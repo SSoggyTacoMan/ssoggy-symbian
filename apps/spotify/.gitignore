@@ -1,0 +1,30 @@
+# Secrets and personal state: never commit
+token.json
+*.token
+.env
+.env.*
+credentials.json
+librespot-cache/
+**/librespot/cache/
+
+# Phone build output
+*.sis
+*.sisx
+phone/shell/build*/
+phone/shell/Makefile*
+phone/shell/*.mmp
+phone/shell/bld.inf
+phone/shell/*_template.pkg
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
