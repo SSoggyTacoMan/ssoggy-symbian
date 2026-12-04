@@ -1,0 +1,233 @@
+"""Setup, pairing, sign-in, browsing, state and commands against a fake Spotify."""
+
+import asyncio
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from symspot_relay.auth import AuthError
+
+from .conftest import CLIENT_ID, csrf_of
+
+
+# --- setup page is local-only and CSRF-protected ---------------------------
+async def test_setup_refuses_foreign_host_header(client):
+    # DNS rebinding: a page on evil.com resolving to 127.0.0.1 sends Host: evil.com.
+    resp = await client.get("/setup", headers={"Host": "evil.com:8800"})
+    assert resp.status == 403
+
+
+async def test_setup_post_needs_csrf(client):
+    resp = await client.post("/setup/client-id", json={"client_id": CLIENT_ID})
+    assert resp.status == 403
+    csrf = await csrf_of(client)
+    resp = await client.post(
+        "/setup/client-id", json={"client_id": CLIENT_ID}, headers={"X-Symspot-CSRF": csrf}
+    )
+    assert (await resp.json())["ok"] is True
+
+
+async def test_bad_client_id_is_rejected(client):
+    csrf = await csrf_of(client)
+    resp = await client.post(
+        "/setup/client-id", json={"client_id": "nope"}, headers={"X-Symspot-CSRF": csrf}
+    )
+    assert resp.status == 400
+
+
+# --- pairing ---------------------------------------------------------------
+async def test_unpaired_phone_is_refused(client):
+    resp = await client.get("/v1/state", params={"wait": "0"})
+    assert resp.status == 401
+    assert (await resp.json())["error"] == "unpaired"
+
+
+async def test_pairing_flow_and_revoke(client, token, services):
+    resp = await client.get("/v1/state", params={"wait": "0"}, headers={"X-Symspot-Token": token})
+    assert resp.status == 200
+    phones = services.pairing.phones()
+    assert len(phones) == 1 and token not in str(phones)  # stored hashed
+    key = next(iter(phones))
+    csrf = await csrf_of(client)
+    await client.post(f"/setup/phones/{key}/revoke", headers={"X-Symspot-CSRF": csrf})
+    resp = await client.get("/v1/state", params={"wait": "0"}, headers={"X-Symspot-Token": token})
+    assert resp.status == 401
+
+
+async def test_denied_pairing(client):
+    req = await (await client.post("/v1/pair", json={"name": "x"})).json()
+    csrf = await csrf_of(client)
+    await client.post(f"/setup/pair/{req['id']}/deny", headers={"X-Symspot-CSRF": csrf})
+    status = await (await client.get(f"/v1/pair/{req['id']}")).json()
+    assert status == {"state": "denied", "code": req["code"]}
+
+
+# --- Spotify sign-in -------------------------------------------------------
+async def test_sign_in_with_pkce(client, services, spotify):
+    services.auth.set_client_id(CLIENT_ID)
+    resp = await client.get("/setup/signin", allow_redirects=False)
+    assert resp.status == 302
+    url = urlsplit(resp.headers["Location"])
+    q = {k: v[0] for k, v in parse_qs(url.query).items()}
+    assert q["client_id"] == CLIENT_ID
+    assert q["code_challenge_method"] == "S256"
+    assert q["redirect_uri"] == "http://127.0.0.1:8800/login"
+    resp = await client.get("/login", params={"code": "abc", "state": q["state"]}, allow_redirects=False)
+    assert resp.status == 302 and resp.headers["Location"] == "/setup"
+    assert services.auth.signed_in
+    exchange = next(c for c in spotify.calls if c[1] == "/api/token")
+    assert exchange[2]["code_verifier"] and exchange[2]["grant_type"] == "authorization_code"
+    assert services.auth.account_name == "Maaren"
+    # The state is single-use.
+    resp = await client.get("/login", params={"code": "abc", "state": q["state"]})
+    assert "failed" in await resp.text()
+
+
+async def test_revoked_refresh_token_signs_out(signed_in):
+    signed_in.auth.tokens.save({"refresh_token": "revoked"})
+    with pytest.raises(AuthError) as err:
+        await signed_in.auth.access_token()
+    assert err.value.code == "not_signed_in"
+    assert not signed_in.auth.signed_in
+
+
+# --- browse ----------------------------------------------------------------
+async def test_playlists_mark_mine_and_count(client, auth_headers, signed_in):
+    body = await (await client.get("/v1/playlists", headers=auth_headers)).json()
+    mine, followed = body["items"]
+    assert mine["mine"] is True and mine["count"] == 3  # items.total (Feb 2026)
+    assert followed["mine"] is False and followed["count"] == 9  # deprecated tracks.total
+
+
+async def test_followed_playlist_is_playable_but_not_listable(client, auth_headers, signed_in):
+    body = await (await client.get(f"/v1/playlist/{'q' * 22}", headers=auth_headers)).json()
+    assert body["listable"] is False and body["items"] == []
+    assert body["playlist"]["uri"] == f"spotify:playlist:{'q' * 22}"
+
+
+async def test_own_playlist_lists_items(client, auth_headers, signed_in):
+    body = await (await client.get(f"/v1/playlist/{'p' * 22}", headers=auth_headers)).json()
+    assert body["listable"] is True
+    assert [t["name"] for t in body["items"]] == ["Song 1", "Song 2"]
+
+
+async def test_bad_ids_never_reach_spotify(client, auth_headers, signed_in, spotify):
+    resp = await client.get("/v1/album/..%2Fme", headers=auth_headers)
+    assert resp.status in (400, 404)
+    assert not any("/albums" in c[1] for c in spotify.calls)
+
+
+async def test_search_uses_ten_result_pages(client, auth_headers, signed_in, spotify):
+    resp = await client.get("/v1/search", params={"q": "abba", "type": "track"}, headers=auth_headers)
+    body = await resp.json()
+    call = next(c for c in spotify.calls if c[1] == "/search")
+    assert call[2]["limit"] == "10"
+    assert body["tracks"]["next"] == 10 and body["tracks"]["total"] == 25
+
+
+async def test_browse_is_cached(client, auth_headers, signed_in, spotify):
+    for _ in range(3):
+        await client.get("/v1/playlists", headers=auth_headers)
+    assert sum(1 for c in spotify.calls if c[1] == "/me/playlists") == 1
+    await client.get("/v1/playlists", params={"fresh": "1"}, headers=auth_headers)
+    assert sum(1 for c in spotify.calls if c[1] == "/me/playlists") == 2
+
+
+async def test_not_signed_in_is_503(client, auth_headers):
+    resp = await client.get("/v1/home", headers=auth_headers)
+    assert resp.status == 503
+    assert (await resp.json())["error"] == "not_signed_in"
+
+
+# --- state -----------------------------------------------------------------
+async def test_long_poll_wakes_on_change(client, auth_headers, services):
+    first = await (await client.get("/v1/state", params={"wait": "0"}, headers=auth_headers)).json()
+    waiter = asyncio.create_task(
+        client.get("/v1/state", params={"since": first["rev"], "wait": "10"}, headers=auth_headers)
+    )
+    await asyncio.sleep(0.05)
+    assert not waiter.done()
+    await services.hub.update(shuffle=True)
+    resp = await asyncio.wait_for(waiter, 2)
+    body = await resp.json()
+    assert body["rev"] > first["rev"] and body["shuffle"] is True
+    assert body["setup"]["device_name"] == "N8"
+
+
+async def test_poll_ignores_position_jitter(signed_in, spotify):
+    hub, sync = signed_in.hub, signed_in.sync
+    track = {"id": "1" * 22, "uri": "spotify:track:" + "1" * 22, "name": "x", "duration_ms": 1000}
+    spotify.player = {"is_playing": True, "progress_ms": 10_000, "item": track, "device": None}
+    await sync.poll()
+    rev = hub.rev
+    spotify.player = dict(spotify.player, progress_ms=10_400)  # within slack of the clock
+    await sync.poll()
+    assert hub.rev == rev
+    spotify.player = dict(spotify.player, progress_ms=60_000)  # a real seek
+    await sync.poll()
+    assert hub.rev == rev + 1 and hub.state["pos_ms"] == 60_000
+
+
+# --- commands ----------------------------------------------------------------
+async def test_pause_is_optimistic(client, auth_headers, signed_in, spotify):
+    await signed_in.hub.update(playing=True)
+    resp = await client.post("/v1/cmd", json={"op": "pause"}, headers=auth_headers)
+    assert (await resp.json())["ok"] is True
+    assert signed_in.hub.state["playing"] is False
+    assert ("PUT", "/me/player/pause", {}) in spotify.calls
+
+
+async def test_play_without_device_falls_back_to_phone(client, auth_headers, signed_in, spotify):
+    spotify.devices = [{"id": "dev-n8", "name": "N8", "type": "Smartphone", "is_active": False}]
+    spotify.fail_next["PUT /me/player/play"] = (
+        404,
+        {"error": {"status": 404, "message": "Player command failed: No active device found", "reason": "NO_ACTIVE_DEVICE"}},
+    )
+    album = f"spotify:album:{'a' * 22}"
+    resp = await client.post("/v1/cmd", json={"op": "play", "context_uri": album}, headers=auth_headers)
+    assert (await resp.json())["ok"] is True
+    retry = [c for c in spotify.calls if c[1] == "/me/player/play"][-1]
+    assert retry[2]["device_id"] == "dev-n8"
+    assert retry[2]["_body"] == {"context_uri": album}
+
+
+async def test_no_device_anywhere_is_reported(client, auth_headers, signed_in, spotify):
+    spotify.fail_next["PUT /me/player/play"] = (404, {"error": {"status": 404, "message": "No active device found"}})
+    resp = await client.post("/v1/cmd", json={"op": "resume"}, headers=auth_headers)
+    assert resp.status == 400 and (await resp.json())["error"] == "no_device"
+
+
+async def test_command_rejects_bad_uri(client, auth_headers, signed_in, spotify):
+    resp = await client.post(
+        "/v1/cmd", json={"op": "queue", "uri": "spotify:track:x/../../me"}, headers=auth_headers
+    )
+    assert resp.status == 400
+    assert not any(c[1] == "/me/player/queue" for c in spotify.calls)
+
+
+async def test_prev_restarts_song_after_three_seconds(client, auth_headers, signed_in, spotify):
+    await signed_in.hub.update(playing=False, pos_ms=50_000)
+    await client.post("/v1/cmd", json={"op": "prev"}, headers=auth_headers)
+    assert ("PUT", "/me/player/seek", {"position_ms": "0"}) in spotify.calls
+    assert not any(c[1] == "/me/player/previous" for c in spotify.calls)
+
+
+async def test_skip_on_phone_flushes_audio(client, auth_headers, signed_in):
+    await signed_in.hub.update(device={"id": "d", "name": "N8", "is_phone": True, "volume": 50})
+    epoch = signed_in.audio.epoch
+    await client.post("/v1/cmd", json={"op": "next"}, headers=auth_headers)
+    assert signed_in.audio.epoch == epoch + 1
+
+
+async def test_save_uses_library_endpoint(client, auth_headers, signed_in, spotify):
+    uri = f"spotify:track:{'1' * 22}"
+    await client.post("/v1/cmd", json={"op": "save", "uri": uri, "on": True}, headers=auth_headers)
+    assert ("PUT", "/me/library", {"uris": uri}) in spotify.calls
+
+
+async def test_devices_always_lists_the_phone(client, auth_headers, signed_in, spotify):
+    spotify.devices = [{"id": "mac", "name": "MacBook", "type": "Computer", "is_active": True}]
+    body = await (await client.get("/v1/devices", headers=auth_headers)).json()
+    names = [d["name"] for d in body["devices"]]
+    assert names[0] == "N8" and body["devices"][0]["offline"] is True
+    assert "MacBook" in names

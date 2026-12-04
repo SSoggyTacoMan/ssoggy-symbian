@@ -1,0 +1,393 @@
+"""The HTTP API the phone talks to (JSON over plain HTTP on the home LAN).
+
+Every `/v1/` route except health and pairing needs the phone's pairing
+token, sent as the `X-Symspot-Token` header, or as `t=` in the query for
+URLs QML hands to Image/audio elements, which can't set headers.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import secrets
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from aiohttp import ClientError, web
+
+from . import API_VERSION, __version__
+from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, StreamClosed
+from .commands import CommandError
+from .images import clamp_size, is_allowed_image_url, resize_to_jpeg
+from .setup import is_local
+from .webapi import ApiError
+
+log = logging.getLogger(__name__)
+
+SPOTIFY_ID = re.compile(r"^[0-9A-Za-z]{22}$")
+PUBLIC = {"/v1/health", "/v1/pair"}
+TTL = {
+    "home": 60,
+    "playlists": 120,
+    "playlist": 120,
+    "album": 900,
+    "artist": 900,
+    "liked": 60,
+    "albums": 120,
+    "artists": 300,
+    "search": 120,
+}
+
+
+SERVICES_KEY = web.AppKey("services", object)
+
+
+class UpstreamError(Exception):
+    pass
+
+
+@dataclass
+class TtlCache:
+    entries: dict[str, tuple[float, Any]] = field(default_factory=dict)
+
+    def get(self, key: str) -> Any | None:
+        hit = self.entries.get(key)
+        if hit and hit[0] > time.monotonic():
+            return hit[1]
+        return None
+
+    def put(self, key: str, ttl: float, value: Any) -> None:
+        if len(self.entries) > 300:
+            now = time.monotonic()
+            self.entries = {k: v for k, v in self.entries.items() if v[0] > now}
+        self.entries[key] = (time.monotonic() + ttl, value)
+
+    def clear(self) -> None:
+        self.entries.clear()
+
+
+def token_of(request: web.Request) -> str | None:
+    return request.headers.get("X-Symspot-Token") or request.query.get("t")
+
+
+@web.middleware
+async def require_pairing(request: web.Request, handler):
+    path = request.path
+    if path.startswith("/v1/") and path not in PUBLIC and not path.startswith("/v1/pair/"):
+        services = request.app[SERVICES_KEY]
+        if not services.pairing.check(token_of(request)):
+            return web.json_response(
+                {"error": "unpaired", "message": "Pair this phone on the relay's setup page."},
+                status=401,
+            )
+    return await handler(request)
+
+
+def _offset(request: web.Request) -> int:
+    try:
+        return max(0, min(100_000, int(request.query.get("offset", "0"))))
+    except ValueError:
+        raise web.HTTPBadRequest(text="offset must be a number") from None
+
+
+def _spotify_id(request: web.Request) -> str:
+    value = request.match_info["id"]
+    if not SPOTIFY_ID.match(value):
+        raise web.HTTPBadRequest(text="not a Spotify ID")
+    return value
+
+
+def _error(exc: ApiError) -> web.Response:
+    if exc.status == 401:
+        code, status = "not_signed_in", 503
+    elif exc.status == 429:
+        code, status = "rate_limited", 503
+    elif exc.status == 404:
+        code, status = "not_found", 404
+    else:
+        code, status = "spotify_error", 502
+    return web.json_response({"error": code, "message": exc.message}, status=status)
+
+
+class PhoneApi:
+    def __init__(self, services) -> None:
+        self.s = services
+        self.cache = TtlCache()
+
+    def add_to(self, app: web.Application) -> None:
+        r = app.router
+        r.add_get("/v1/health", self.health)
+        r.add_post("/v1/pair", self.pair_request)
+        r.add_get("/v1/pair/{id}", self.pair_status)
+        r.add_get("/v1/state", self.state)
+        r.add_post("/v1/cmd", self.command)
+        r.add_get("/v1/home", self.browse("home", lambda q: self.s.api.home()))
+        r.add_get("/v1/playlists", self.browse("playlists", lambda q: self.s.api.my_playlists(_offset(q))))
+        r.add_get(
+            "/v1/playlist/{id}",
+            self.browse("playlist", lambda q: self.s.api.playlist(_spotify_id(q), _offset(q))),
+        )
+        r.add_get("/v1/album/{id}", self.browse("album", lambda q: self.s.api.album(_spotify_id(q))))
+        r.add_get("/v1/artist/{id}", self.browse("artist", lambda q: self.s.api.artist(_spotify_id(q))))
+        r.add_get("/v1/liked", self.browse("liked", lambda q: self.s.api.liked(_offset(q))))
+        r.add_get("/v1/albums", self.browse("albums", lambda q: self.s.api.saved_albums(_offset(q))))
+        r.add_get(
+            "/v1/artists",
+            self.browse("artists", lambda q: self.s.api.followed_artists(q.query.get("after") or None)),
+        )
+        r.add_get("/v1/search", self.search)
+        r.add_get("/v1/devices", self.devices)
+        r.add_get("/v1/queue", self.queue)
+        r.add_get("/v1/saved", self.saved)
+        r.add_get("/v1/img", self.image)
+        r.add_get("/v1/stream", self.stream)
+        r.add_post("/internal/event", self.librespot_event)
+
+    # --- public ----------------------------------------------------------
+    async def health(self, request: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "ok": True,
+                "name": "symspot-relay",
+                "version": __version__,
+                "api": API_VERSION,
+                "time_ms": int(time.time() * 1000),
+                "paired": self.s.pairing.check(token_of(request)),
+            }
+        )
+
+    async def pair_request(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        name = str(body.get("name", "")) if isinstance(body, dict) else ""
+        req = self.s.pairing.request(name)
+        return web.json_response({"id": req.id, "code": req.code})
+
+    async def pair_status(self, request: web.Request) -> web.Response:
+        return web.json_response(self.s.pairing.status(request.match_info["id"]))
+
+    # --- state & commands --------------------------------------------------
+    def _setup_info(self) -> dict[str, Any]:
+        auth = self.s.auth
+        return {
+            "client_id": bool(auth.client_id),
+            "signed_in": auth.signed_in,
+            "account": auth.account_name or "",
+            "device_name": self.s.config.device_name,
+        }
+
+    async def state(self, request: web.Request) -> web.Response:
+        try:
+            since = int(request.query.get("since", "0"))
+            wait = max(0.0, min(30.0, float(request.query.get("wait", "25"))))
+        except ValueError:
+            raise web.HTTPBadRequest(text="since and wait are numbers") from None
+        snap = await self.s.hub.wait(since, wait)
+        snap["setup"] = self._setup_info()
+        return web.json_response(snap, headers={"Cache-Control": "no-store"})
+
+    async def command(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            raise web.HTTPBadRequest(text="JSON body expected") from None
+        if not isinstance(body, dict) or not isinstance(body.get("op"), str):
+            raise web.HTTPBadRequest(text="{op: ...} expected")
+        try:
+            result = await self.s.commands.run(body["op"], body)
+        except CommandError as exc:
+            return web.json_response(
+                {"ok": False, "error": exc.code, "message": exc.message}, status=400
+            )
+        if body["op"] == "save":
+            self.cache.clear()
+        return web.json_response(result)
+
+    # --- browse ------------------------------------------------------------
+    def browse(self, kind: str, fetch):
+        async def handler(request: web.Request) -> web.Response:
+            key = f"{request.path}?{request.query_string}"
+            fresh = request.query.get("fresh") == "1"
+            body = None if fresh else self.cache.get(key.replace("&fresh=1", ""))
+            if body is None:
+                try:
+                    body = await fetch(request)
+                except ApiError as exc:
+                    return _error(exc)
+                self.cache.put(key.replace("&fresh=1", ""), TTL[kind], body)
+            return web.json_response(body)
+
+        return handler
+
+    async def search(self, request: web.Request) -> web.Response:
+        q = request.query.get("q", "").strip()[:100]
+        kind = request.query.get("type", "all")
+        if kind not in ("all", "track", "album", "artist", "playlist"):
+            raise web.HTTPBadRequest(text="bad type")
+        if not q:
+            return web.json_response({"query": "", "offset": 0})
+        key = f"search:{kind}:{_offset(request)}:{q.lower()}"
+        body = self.cache.get(key)
+        if body is None:
+            try:
+                body = await self.s.api.search(q, kind, _offset(request))
+            except ApiError as exc:
+                return _error(exc)
+            self.cache.put(key, TTL["search"], body)
+        return web.json_response(body)
+
+    async def devices(self, request: web.Request) -> web.Response:
+        try:
+            devices = await self.s.api.devices()
+        except ApiError as exc:
+            return _error(exc)
+        names = {d["name"] for d in devices}
+        phone = self.s.librespot
+        if self.s.config.device_name not in names:
+            # Show the phone even when Spotify hasn't listed it yet.
+            devices.append(
+                {
+                    "id": "phone",
+                    "name": self.s.config.device_name,
+                    "type": "smartphone",
+                    "active": False,
+                    "volume": None,
+                    "can_volume": True,
+                    "restricted": False,
+                    "is_phone": True,
+                    "offline": phone.status != "ready",
+                }
+            )
+        devices.sort(key=lambda d: (not d["is_phone"], not d["active"], d["name"].lower()))
+        return web.json_response({"devices": devices, "phone_status": phone.status})
+
+    async def queue(self, request: web.Request) -> web.Response:
+        try:
+            return web.json_response(await self.s.api.queue())
+        except ApiError as exc:
+            return _error(exc)
+
+    async def saved(self, request: web.Request) -> web.Response:
+        uris = [u for u in request.query.get("uris", "").split(",") if u][:40]
+        try:
+            flags = await self.s.api.is_saved(uris)
+        except ApiError as exc:
+            return _error(exc)
+        return web.json_response({"saved": dict(zip(uris, flags, strict=False))})
+
+    # --- covers ------------------------------------------------------------
+    async def image(self, request: web.Request) -> web.Response:
+        url = request.query.get("u", "")
+        if not is_allowed_image_url(url):
+            raise web.HTTPBadRequest(text="u must be an https Spotify image URL")
+        try:
+            size = clamp_size(request.query.get("s"))
+        except ValueError:
+            raise web.HTTPBadRequest(text="s must be a number") from None
+        cache = self.s.images
+        jpeg = await asyncio.to_thread(cache.get, url, size)
+        if jpeg is None:
+            try:
+                source = await self.s.fetch(url)
+            except (UpstreamError, ClientError, asyncio.TimeoutError):
+                raise web.HTTPBadGateway(text="could not fetch image") from None
+            try:
+                jpeg = await asyncio.to_thread(resize_to_jpeg, source, size)
+            except Exception:
+                raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
+            await asyncio.to_thread(cache.put, url, size, jpeg)
+        return web.Response(
+            body=jpeg,
+            content_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=604800"},
+        )
+
+    # --- live audio --------------------------------------------------------
+    async def stream(self, request: web.Request) -> web.StreamResponse:
+        fmt = request.query.get("fmt", "pcm")
+        if fmt not in ("pcm", "mp3"):
+            raise web.HTTPBadRequest(text="fmt is pcm or mp3")
+        if fmt == "mp3" and not self.s.config.ffmpeg:
+            raise web.HTTPServiceUnavailable(text="MP3 needs ffmpeg on the relay")
+        audio = self.s.audio
+        client = audio.connect()
+        resp = web.StreamResponse(
+            headers={
+                "Content-Type": "audio/mpeg" if fmt == "mp3" else "application/octet-stream",
+                "Cache-Control": "no-store",
+                "X-Symspot-Epoch": str(client.epoch),
+                "X-Symspot-Format": f"s16le;{SAMPLE_RATE};{CHANNELS}",
+            }
+        )
+        resp.enable_chunked_encoding()
+        await resp.prepare(request)
+        try:
+            if fmt == "pcm":
+                await self._send_pcm(client, resp)
+            else:
+                await self._send_mp3(client, resp)
+        except (StreamClosed, ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            audio.disconnect(client)
+        return resp
+
+    async def _send_pcm(self, client, resp: web.StreamResponse) -> None:
+        while True:
+            data = await client.get()
+            # Coalesce small chunks; fewer, larger writes are easier on the phone.
+            while client.queued_bytes > 0 and len(data) < BYTES_PER_SECOND // 4:
+                data += await client.get()
+            await resp.write(data)
+
+    async def _send_mp3(self, client, resp: web.StreamResponse) -> None:
+        proc = await asyncio.create_subprocess_exec(
+            self.s.config.ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", str(CHANNELS), "-i", "pipe:0",
+            "-c:a", "libmp3lame", "-b:a", "160k", "-f", "mp3", "pipe:1",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        assert proc.stdin and proc.stdout
+
+        async def feed() -> None:
+            try:
+                while True:
+                    proc.stdin.write(await client.get())
+                    await proc.stdin.drain()
+            except (StreamClosed, BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                proc.stdin.close()
+
+        feeder = asyncio.create_task(feed())
+        try:
+            while True:
+                data = await proc.stdout.read(8192)
+                if not data:
+                    break
+                await resp.write(data)
+        finally:
+            feeder.cancel()
+            if proc.returncode is None:
+                proc.kill()
+            await proc.wait()
+
+    # --- librespot events (hook.py) ----------------------------------------
+    async def librespot_event(self, request: web.Request) -> web.Response:
+        if not is_local(request) or not secrets.compare_digest(
+            request.headers.get("X-Hook-Key", ""), self.s.librespot.hook_key
+        ):
+            raise web.HTTPForbidden()
+        try:
+            event = await request.json()
+        except ValueError:
+            raise web.HTTPBadRequest() from None
+        if isinstance(event, dict):
+            await self.s.librespot.on_event(event)
+        return web.Response(status=204)

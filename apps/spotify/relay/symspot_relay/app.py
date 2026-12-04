@@ -1,123 +1,119 @@
-"""HTTP API the phone talks to (plain HTTP + JSON on the home LAN)."""
+"""Assemble the relay: services, routes and background tasks."""
 
 from __future__ import annotations
 
-import asyncio
-import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 
-from aiohttp import ClientError, ClientSession, ClientTimeout, web
+from aiohttp import ClientSession, ClientTimeout, web
 
-from . import API_VERSION, __version__
+from .api import SERVICES_KEY, PhoneApi, UpstreamError, require_pairing
+from .audio import AudioHub
+from .auth import SpotifyAuth
+from .commands import Commands
 from .config import Config
-from .images import (
-    MAX_SOURCE_BYTES,
-    ImageCache,
-    clamp_size,
-    is_allowed_image_url,
-    resize_to_jpeg,
-)
+from .discovery import start_discovery
+from .images import MAX_SOURCE_BYTES, ImageCache
+from .librespot import Librespot
+from .pairing import Pairing
+from .setup import SetupRoutes
+from .state import PlayerSync, StateHub
+from .store import JsonStore
+from .webapi import WebApi
 
 Fetcher = Callable[[str], Awaitable[bytes]]
 
-CONFIG_KEY = web.AppKey("config", Config)
-IMAGES_KEY = web.AppKey("images", ImageCache)
-FETCH_KEY = web.AppKey("fetch", object)
-SESSION_KEY = web.AppKey("session", ClientSession)
+__all__ = ["create_app", "SERVICES_KEY", "Services", "UpstreamError"]
 
 
-class UpstreamError(Exception):
-    pass
+@dataclass
+class Services:
+    config: Config
+    session: ClientSession | None = None
+    fetch: Fetcher | None = None
+    auth: SpotifyAuth = field(init=False)
+    api: WebApi = field(init=False)
+    hub: StateHub = field(init=False)
+    sync: PlayerSync = field(init=False)
+    audio: AudioHub = field(init=False)
+    librespot: Librespot = field(init=False)
+    commands: Commands = field(init=False)
+    pairing: Pairing = field(init=False)
+    images: ImageCache = field(init=False)
 
+    def __post_init__(self) -> None:
+        c = self.config
+        get_session = lambda: self.session  # noqa: E731 - set at startup
+        self.auth = SpotifyAuth(c, get_session)
+        self.api = WebApi(c, self.auth, get_session)
+        self.hub = StateHub()
+        self.sync = PlayerSync(self.hub, self.api, c.device_name)
+        self.audio = AudioHub()
+        self.librespot = Librespot(
+            c, self.audio, self.hub, self.sync, f"http://127.0.0.1:{c.port}/internal/event"
+        )
+        self.commands = Commands(self.api, self.hub, self.sync, self.librespot)
+        self.pairing = Pairing(JsonStore(c.config_dir / "phones.json"))
+        self.images = ImageCache(c.cache_dir / "img", c.image_cache_bytes)
+        if self.fetch is None:
+            self.fetch = self._fetch_image
 
-async def health(request: web.Request) -> web.Response:
-    return web.json_response(
-        {
-            "ok": True,
-            "name": "symspot-relay",
-            "version": __version__,
-            "api": API_VERSION,
-            "time_ms": int(time.time() * 1000),
-        }
-    )
-
-
-async def image(request: web.Request) -> web.Response:
-    url = request.query.get("u", "")
-    if not is_allowed_image_url(url):
-        raise web.HTTPBadRequest(text="u must be an https Spotify image URL")
-    try:
-        size = clamp_size(request.query.get("s"))
-    except ValueError:
-        raise web.HTTPBadRequest(text="s must be a number") from None
-
-    cache = request.app[IMAGES_KEY]
-    jpeg = cache.get(url, size)
-    if jpeg is None:
-        fetch: Fetcher = request.app[FETCH_KEY]  # type: ignore[assignment]
-        try:
-            source = await fetch(url)
-        except (UpstreamError, ClientError, asyncio.TimeoutError):
-            raise web.HTTPBadGateway(text="could not fetch image") from None
-        try:
-            jpeg = await asyncio.to_thread(resize_to_jpeg, source, size)
-        except Exception:
-            raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
-        cache.put(url, size, jpeg)
-
-    return web.Response(
-        body=jpeg,
-        content_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=604800"},
-    )
-
-
-async def _default_fetch(app: web.Application, url: str) -> bytes:
-    # No redirects: following one would let an allowed CDN URL lead anywhere,
-    # bypassing is_allowed_image_url (server-side request forgery).
-    async with app[SESSION_KEY].get(url, allow_redirects=False) as resp:
-        if resp.status != 200:
-            raise UpstreamError(f"HTTP {resp.status}")
-        data = await resp.content.read(MAX_SOURCE_BYTES + 1)
-        if len(data) > MAX_SOURCE_BYTES:
-            raise UpstreamError("image too large")
-        return data
+    async def _fetch_image(self, url: str) -> bytes:
+        assert self.session is not None
+        # No redirects: following one would let an allowed CDN URL lead anywhere,
+        # bypassing is_allowed_image_url (server-side request forgery).
+        async with self.session.get(url, allow_redirects=False) as resp:
+            if resp.status != 200:
+                raise UpstreamError(f"HTTP {resp.status}")
+            data = await resp.content.read(MAX_SOURCE_BYTES + 1)
+            if len(data) > MAX_SOURCE_BYTES:
+                raise UpstreamError("image too large")
+            return data
 
 
 @web.middleware
 async def no_store_for_qml(request: web.Request, handler):
-    # The phone reloads QML straight from the relay while we develop the UI;
+    # The phone can load QML straight from the relay while we develop the UI;
     # it must never get a stale cached copy.
     resp = await handler(request)
     if request.path.startswith("/qml/"):
         resp.headers["Cache-Control"] = "no-store"
         # aiohttp's static handler has its own MIME table without .qml.
-        # Qt 4.8 on Belle Refresh is picky about missing Content-Type, so be explicit.
         if request.path.endswith((".qml", ".js")):
             resp.headers["Content-Type"] = "text/plain; charset=utf-8"
     return resp
 
 
-def create_app(config: Config | None = None, fetch: Fetcher | None = None) -> web.Application:
+def create_app(
+    config: Config | None = None,
+    fetch: Fetcher | None = None,
+    *,
+    background: bool = True,
+) -> web.Application:
+    """`background=False` skips librespot, the poller and discovery (for tests)."""
     config = config or Config.from_env()
-    app = web.Application(middlewares=[no_store_for_qml])
-    app[CONFIG_KEY] = config
-    app[IMAGES_KEY] = ImageCache(config.cache_dir / "img")
+    app = web.Application(middlewares=[no_store_for_qml, require_pairing])
+    services = Services(config, fetch=fetch)
+    app[SERVICES_KEY] = services
 
-    if fetch is None:
+    async def lifecycle(app: web.Application):
+        services.session = ClientSession(timeout=ClientTimeout(total=15))
+        discovery = None
+        if background:
+            discovery = await start_discovery(config.port, config.discovery_port)
+            services.sync.start()
+            services.librespot.start()
+        yield
+        if background:
+            await services.librespot.stop()
+            await services.sync.stop()
+            if discovery:
+                discovery.close()
+        await services.session.close()
 
-        async def session_ctx(app: web.Application):
-            app[SESSION_KEY] = ClientSession(timeout=ClientTimeout(total=15))
-            yield
-            await app[SESSION_KEY].close()
-
-        app.cleanup_ctx.append(session_ctx)
-        app[FETCH_KEY] = lambda url: _default_fetch(app, url)
-    else:
-        app[FETCH_KEY] = fetch
-
-    app.router.add_get("/v1/health", health)
-    app.router.add_get("/v1/img", image)
+    app.cleanup_ctx.append(lifecycle)
+    PhoneApi(services).add_to(app)
+    SetupRoutes(services).add_to(app)
     if config.qml_dir.is_dir():
         app.router.add_static("/qml/", config.qml_dir, follow_symlinks=False)
     return app

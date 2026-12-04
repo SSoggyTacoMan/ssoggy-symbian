@@ -71,20 +71,31 @@ def resize_to_jpeg(data: bytes, size: int) -> bytes:
 
 
 class ImageCache:
-    """Resized covers on disk, keyed by source URL and size."""
+    """Resized covers on disk, keyed by source URL and size, trimmed oldest-first."""
 
-    def __init__(self, directory: Path) -> None:
+    TRIM_EVERY = 50
+
+    def __init__(self, directory: Path, max_bytes: int = 200 * 1024 * 1024) -> None:
         self.directory = directory
+        self.max_bytes = max_bytes
+        self._puts = 0
 
     def _path(self, url: str, size: int) -> Path:
         digest = hashlib.sha256(f"{size}:{url}".encode()).hexdigest()
         return self.directory / digest[:2] / f"{digest}.jpg"
 
     def get(self, url: str, size: int) -> bytes | None:
+        path = self._path(url, size)
         try:
-            return self._path(url, size).read_bytes()
+            data = path.read_bytes()
         except FileNotFoundError:
             return None
+        # Mark as recently used (the trim removes the least recently used).
+        try:
+            os.utime(path)
+        except OSError:
+            pass
+        return data
 
     def put(self, url: str, size: int, jpeg: bytes) -> None:
         path = self._path(url, size)
@@ -94,3 +105,28 @@ class ImageCache:
         with os.fdopen(fd, "wb") as f:
             f.write(jpeg)
         os.replace(tmp, path)
+        self._puts += 1
+        if self._puts % self.TRIM_EVERY == 0:
+            self.trim()
+
+    def trim(self) -> int:
+        """Delete least recently used covers until under max_bytes; returns bytes freed."""
+        files = []
+        total = 0
+        for path in self.directory.glob("*/*.jpg"):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            files.append((st.st_mtime, st.st_size, path))
+            total += st.st_size
+        freed = 0
+        for _, size, path in sorted(files):
+            if total - freed <= self.max_bytes:
+                break
+            try:
+                path.unlink()
+                freed += size
+            except OSError:
+                pass
+        return freed

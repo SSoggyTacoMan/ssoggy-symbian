@@ -3,49 +3,24 @@ import io
 import pytest
 from PIL import Image
 
-from symspot_relay.app import create_app
-from symspot_relay.config import Config
-from symspot_relay.images import is_allowed_image_url
+from symspot_relay.images import ImageCache, is_allowed_image_url
+
+from .conftest import png_bytes
 
 COVER_URL = "https://i.scdn.co/image/ab67616d0000b273abcdef"
 
 
-def png_bytes(size: int = 640) -> bytes:
-    out = io.BytesIO()
-    Image.new("RGB", (size, size), (29, 185, 84)).save(out, "PNG")
-    return out.getvalue()
-
-
-@pytest.fixture
-def qml_dir(tmp_path):
-    d = tmp_path / "qml"
-    d.mkdir()
-    (d / "main.qml").write_text("import QtQuick 1.1\nItem {}\n")
-    (tmp_path / "secret.txt").write_text("nope")
-    return d
-
-
-@pytest.fixture
-def fetch_calls():
-    return []
-
-
-@pytest.fixture
-async def client(aiohttp_client, tmp_path, qml_dir, fetch_calls):
-    async def fake_fetch(url: str) -> bytes:
-        fetch_calls.append(url)
-        return png_bytes()
-
-    config = Config(qml_dir=qml_dir, cache_dir=tmp_path / "cache")
-    return await aiohttp_client(create_app(config, fetch=fake_fetch))
-
-
-async def test_health(client):
+async def test_health_is_public(client):
     resp = await client.get("/v1/health")
     assert resp.status == 200
     body = await resp.json()
-    assert body["ok"] is True and body["api"] == 1
+    assert body["ok"] is True and body["api"] == 1 and body["paired"] is False
     assert isinstance(body["time_ms"], int)
+
+
+async def test_health_reports_paired(client, auth_headers):
+    body = await (await client.get("/v1/health", headers=auth_headers)).json()
+    assert body["paired"] is True
 
 
 @pytest.mark.parametrize(
@@ -70,20 +45,25 @@ def test_accepts_spotify_cdns():
     assert is_allowed_image_url("https://image-cdn-ak.spotifycdn.com/image/abc")
 
 
-async def test_img_rejects_foreign_host(client, fetch_calls):
-    resp = await client.get("/v1/img", params={"u": "https://example.com/a.jpg"})
+async def test_img_needs_pairing(client):
+    resp = await client.get("/v1/img", params={"u": COVER_URL})
+    assert resp.status == 401
+
+
+async def test_img_rejects_foreign_host(client, fetch_calls, token):
+    resp = await client.get("/v1/img", params={"u": "https://example.com/a.jpg", "t": token})
     assert resp.status == 400
     assert fetch_calls == []
 
 
-async def test_img_rejects_bad_size(client):
-    resp = await client.get("/v1/img", params={"u": COVER_URL, "s": "big"})
+async def test_img_rejects_bad_size(client, token):
+    resp = await client.get("/v1/img", params={"u": COVER_URL, "s": "big", "t": token})
     assert resp.status == 400
 
 
-async def test_img_resizes_to_baseline_jpeg_and_caches(client, fetch_calls):
+async def test_img_resizes_to_baseline_jpeg_and_caches(client, fetch_calls, token):
     for _ in range(2):
-        resp = await client.get("/v1/img", params={"u": COVER_URL, "s": "200"})
+        resp = await client.get("/v1/img", params={"u": COVER_URL, "s": "200", "t": token})
         assert resp.status == 200
         assert resp.content_type == "image/jpeg"
         with Image.open(io.BytesIO(await resp.read())) as img:
@@ -92,19 +72,21 @@ async def test_img_resizes_to_baseline_jpeg_and_caches(client, fetch_calls):
     assert fetch_calls == [COVER_URL]  # second request came from the disk cache
 
 
-async def test_img_size_is_clamped(client):
-    resp = await client.get("/v1/img", params={"u": COVER_URL, "s": "5000"})
+async def test_img_size_is_clamped(client, token):
+    resp = await client.get("/v1/img", params={"u": COVER_URL, "s": "5000", "t": token})
     with Image.open(io.BytesIO(await resp.read())) as img:
         assert img.size == (400, 400)
 
 
-async def test_img_upstream_failure_is_502(aiohttp_client, tmp_path, qml_dir):
+async def test_img_upstream_failure_is_502(aiohttp_client, config, token, client):
+    from symspot_relay.app import create_app
+
     async def broken_fetch(url: str) -> bytes:
         return b"not an image"
 
-    config = Config(qml_dir=qml_dir, cache_dir=tmp_path / "cache")
-    client = await aiohttp_client(create_app(config, fetch=broken_fetch))
-    resp = await client.get("/v1/img", params={"u": COVER_URL})
+    other = await aiohttp_client(create_app(config, fetch=broken_fetch, background=False))
+    # Same config dir, so the token paired on `client` works here too.
+    resp = await other.get("/v1/img", params={"u": COVER_URL, "t": token})
     assert resp.status == 502
 
 
@@ -117,18 +99,31 @@ def test_resize_rejects_decompression_bomb(side):
     # 12000^2 sits in the band where Pillow only warns; 20000^2 trips Pillow's own error.
     out = io.BytesIO()
     Image.new("1", (side, side)).save(out, "PNG")
-    assert len(out.getvalue()) < MAX_BOMB_WIRE_BYTES
+    assert len(out.getvalue()) < 1024 * 1024
     with pytest.raises(ImageTooLarge):
         resize_to_jpeg(out.getvalue(), 200)
 
 
-MAX_BOMB_WIRE_BYTES = 1024 * 1024
+def test_image_cache_trims_least_recently_used(tmp_path):
+    import os
+    import time
+
+    cache = ImageCache(tmp_path, max_bytes=2500)
+    for i in range(3):
+        cache.put(f"https://i.scdn.co/{i}", 200, b"x" * 1000)
+    # Make 0 the most recently used, so 1 is the oldest.
+    old = time.time() - 100
+    for i, age in ((0, 0), (1, 50), (2, 10)):
+        os.utime(cache._path(f"https://i.scdn.co/{i}", 200), (old + 100 - age, old + 100 - age))
+    assert cache.trim() == 1000
+    assert cache.get("https://i.scdn.co/1", 200) is None
+    assert cache.get("https://i.scdn.co/0", 200) is not None
 
 
-async def test_default_fetch_does_not_follow_redirects(aiohttp_client, aiohttp_server, tmp_path, qml_dir):
+async def test_image_fetch_does_not_follow_redirects(aiohttp_client, aiohttp_server, config):
     from aiohttp import web
 
-    from symspot_relay.app import SESSION_KEY, _default_fetch
+    from symspot_relay.app import SERVICES_KEY, UpstreamError, create_app
 
     hits = []
 
@@ -144,14 +139,12 @@ async def test_default_fetch_does_not_follow_redirects(aiohttp_client, aiohttp_s
     upstream.router.add_get("/elsewhere", elsewhere)
     server = await aiohttp_server(upstream)
 
-    app = create_app(Config(qml_dir=qml_dir, cache_dir=tmp_path / "cache"))
+    app = create_app(config, background=False)
     await aiohttp_client(app)  # runs startup, which opens the client session
-    from symspot_relay.app import UpstreamError
-
+    services = app[SERVICES_KEY]
     with pytest.raises(UpstreamError):
-        await _default_fetch(app, str(server.make_url("/cover")))
+        await services.fetch(str(server.make_url("/cover")))
     assert hits == []
-    assert not app[SESSION_KEY].closed
 
 
 async def test_qml_served_without_caching(client):

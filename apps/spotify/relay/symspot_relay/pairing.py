@@ -1,0 +1,132 @@
+"""Pairing: only phones you approved on the relay's own screen can use it.
+
+The relay controls your Spotify account and listens on the whole LAN, so
+every phone request carries a token. To get one, the phone asks to pair and
+shows a 4-digit code; the same code appears on the setup page (which only
+answers on the relay host itself), and you click Approve. Tokens are stored
+hashed in ~/.config/symspot/phones.json and can be revoked there.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import time
+from dataclasses import dataclass, field
+
+from .store import JsonStore
+
+REQUEST_TTL = 600.0
+MAX_PENDING = 5
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@dataclass
+class PairRequest:
+    id: str
+    code: str
+    name: str
+    created: float = field(default_factory=time.monotonic)
+    state: str = "pending"  # pending | approved | denied
+    token: str | None = None
+
+
+class Pairing:
+    def __init__(self, store: JsonStore) -> None:
+        self.store = store
+        self.requests: dict[str, PairRequest] = {}
+
+    # --- phones ------------------------------------------------------------
+    def phones(self) -> dict[str, dict]:
+        return dict(self.store.load().get("phones", {}))
+
+    def check(self, token: str | None) -> bool:
+        if not token or len(token) > 200:
+            return False
+        digest = _hash(token)
+        phones = self.phones()
+        # compare_digest over every stored hash: no timing hint about prefixes.
+        found = None
+        for key in phones:
+            if secrets.compare_digest(key, digest):
+                found = key
+        if found is None:
+            return False
+        entry = phones[found]
+        if time.time() - entry.get("last_seen", 0) > 3600:
+            entry["last_seen"] = int(time.time())
+            self._save_phones(phones)
+        return True
+
+    def revoke(self, key: str) -> bool:
+        phones = self.phones()
+        if phones.pop(key, None) is None:
+            return False
+        self._save_phones(phones)
+        return True
+
+    def _save_phones(self, phones: dict[str, dict]) -> None:
+        self.store.update(phones=phones)
+
+    # --- requests ----------------------------------------------------------
+    def _expire(self) -> None:
+        now = time.monotonic()
+        self.requests = {
+            k: r for k, r in self.requests.items() if now - r.created < REQUEST_TTL
+        }
+
+    def request(self, name: str) -> PairRequest:
+        self._expire()
+        pending = [r for r in self.requests.values() if r.state == "pending"]
+        if len(pending) >= MAX_PENDING:
+            oldest = min(pending, key=lambda r: r.created)
+            del self.requests[oldest.id]
+        name = "".join(ch for ch in name if ch.isprintable())[:40].strip() or "Phone"
+        req = PairRequest(
+            id=secrets.token_urlsafe(16),
+            code=f"{secrets.randbelow(10000):04d}",
+            name=name,
+        )
+        self.requests[req.id] = req
+        return req
+
+    def pending(self) -> list[PairRequest]:
+        self._expire()
+        return [r for r in self.requests.values() if r.state == "pending"]
+
+    def approve(self, req_id: str) -> bool:
+        self._expire()
+        req = self.requests.get(req_id)
+        if not req or req.state != "pending":
+            return False
+        token = secrets.token_urlsafe(32)
+        phones = self.phones()
+        phones[_hash(token)] = {
+            "name": req.name,
+            "created": int(time.time()),
+            "last_seen": int(time.time()),
+        }
+        self._save_phones(phones)
+        req.state, req.token = "approved", token
+        return True
+
+    def deny(self, req_id: str) -> bool:
+        req = self.requests.get(req_id)
+        if not req or req.state != "pending":
+            return False
+        req.state = "denied"
+        return True
+
+    def status(self, req_id: str) -> dict:
+        self._expire()
+        req = self.requests.get(req_id)
+        if not req:
+            return {"state": "expired"}
+        if req.state == "approved":
+            # Hand the token over once, then forget it.
+            del self.requests[req_id]
+            return {"state": "approved", "token": req.token}
+        return {"state": req.state, "code": req.code}
