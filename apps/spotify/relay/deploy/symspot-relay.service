@@ -9,6 +9,7 @@ Wants=network-online.target
 User=ubuntu
 WorkingDirectory=/home/ubuntu/symspot/relay
 Environment=SYMSPOT_LIBRESPOT=/home/ubuntu/.cargo/bin/librespot
+Environment=PYTHONUNBUFFERED=1
 ExecStart=/home/ubuntu/symspot/.venv/bin/python -m symspot_relay
 Restart=on-failure
 RestartSec=5
