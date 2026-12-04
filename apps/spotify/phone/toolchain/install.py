@@ -70,7 +70,7 @@ def extract(entry: dict, archive: Path, dest: Path) -> None:
         with zipfile.ZipFile(archive) as z:
             data = z.read(entry["extract"]["member"])
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:bz2") as tar:
-            tar.extractall(dest, members=safe_tar_members(tar, dest))
+            tar.extractall(dest, members=safe_tar_members(tar, dest), filter="data")
     else:
         sys.exit(f"unknown extract kind {kind}")
 

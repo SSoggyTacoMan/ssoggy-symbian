@@ -25,6 +25,20 @@ uv run --python 3.13 --extra dev pytest      # tests
 uv run --python 3.13 python -m symspot_relay # serves on port 8800
 ```
 
+## Trying the M0 build on the phone
+
+1. Get the newest `.sis` from CI: run `tools/fetch-sis.sh` (needs the GitHub CLI), or download the `symspot-sis` artifact from the latest **build-sis** run on the Actions tab.
+2. Start the relay on your computer (see above) and note the computer's LAN address, for example `192.168.1.20`.
+3. On the phone, create `E:\Data\Symspot\relay.txt` containing one line: `http://192.168.1.20:8800`.
+4. Copy `symspot.sis` to the phone and open it to install. Symspot appears in the app grid.
+5. Open Symspot. It loads its UI from the relay and should show "Relay 0.1.0 answered in … ms".
+
+The package is signed with Qt's public self-signed test certificate, which expired in 2019. Reborn CFW should accept it. If the installer says the certificate expired, temporarily set the phone's date to 2019 while installing, and open an issue.
+
+## How the phone app is built
+
+GitHub Actions builds the `.sis` on a Windows runner (`.github/workflows/build-sis.yml`). It downloads the archived Qt 4.7.4 Belle SDK and GCCE 4.6.3 from the Internet Archive, verifies their checksums, and runs `phone/tools/symbuild.py`, a small build driver that replaces Nokia's Raptor build system. See `phone/toolchain/SOURCES.md`.
+
 ## Legal
 
 Symspot is an independent project. It is not affiliated with or endorsed by Spotify; Spotify is a trademark of Spotify AB.

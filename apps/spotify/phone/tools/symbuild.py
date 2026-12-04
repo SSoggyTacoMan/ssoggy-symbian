@@ -260,7 +260,7 @@ class Build:
             *[f'"{rsc.resolve()}" - "{dest}"' for rsc, dest in resources],
         ]
         pkg = self.out / f"{self.target}.pkg"
-        pkg.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
+        pkg.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))
         log(f"package file:\n{pkg.read_text()}")
 
         unsigned = self.out / f"{self.target}_unsigned.sis"

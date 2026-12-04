@@ -16,7 +16,7 @@ jobs:
   sis:
     runs-on: windows-latest
     env:
-      SYMBIAN_ROOT: ${{ github.workspace }}\..\symbian
+      SYMBIAN_ROOT: ${{ runner.workspace }}\symbian
     steps:
       - uses: actions/checkout@v4
 
@@ -28,7 +28,7 @@ jobs:
         id: toolchain
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}\..\symbian
+          path: ${{ runner.workspace }}\symbian
           key: symbian-${{ runner.os }}-${{ hashFiles('phone/toolchain/manifest.json', 'phone/toolchain/install.py') }}
 
       - name: Install Symbian toolchain (archive.org, checksum-verified)
@@ -62,6 +62,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: symspot-sis
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: symspot.sis
+      # First-party gh CLI instead of a third-party release action.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" symspot.sis --repo "$GITHUB_REPOSITORY" --title "Symspot $TAG" --generate-notes

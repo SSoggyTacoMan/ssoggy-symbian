@@ -112,6 +112,8 @@ GET  /v1/health
 
 **The licence catch:** a public repo must not contain the Nokia SDK. The manifest only lists *where* to download each archive (Internet Archive mirrors, community re-uploads) and its checksum, and the runner fetches them at build time. The Actions cache is private to the repo. Each source URL and its licence status go in `phone/toolchain/SOURCES.md`.
 
+**S2 result (2026-12-04):** the archived SDK (`Belle_SDK_for_QtSDK_v1.2.1_SymbianSR1Qt474.7z`, 84 MB) plus `Gcce4.6.3.zip` from the Internet Archive are enough, without the 1.9 GB Qt SDK installer. A leftover 2014 Raptor log inside the SDK gave the exact compile, link and `elf2e32` flags, so `phone/tools/symbuild.py` replaces Raptor. The original spike notes follow.
+
 **Spike S2 (first thing in M0):** get a hello-world `.sis` from the Windows runner. Unknowns: whether the old 32-bit installers run silently on Windows Server 2025, and whether the downloads still exist. Debugging uses a `workflow_dispatch` run with a tmate/RDP debug step. **Fallback:** [Phorepoc PDK](https://github.com/Phorepoc/pdk), an actively maintained (Dec 2026) Linux/Docker toolchain (`phe image sis`) that says it works with stock Nokia Symbian phones and lets you distribute what you build under any licence. It would run on an `ubuntu-latest` runner. Its PhoneLab tool can also install straight to the phone over USB. If S2 stalls for more than a couple of days, switch to the PDK.
 
 **Bonus for UI work:** the [EKA2L1](https://github.com/EKA2L1/EKA2L1) Symbian emulator might run the app on the Mac for quick UI checks (Symbian^3/Belle support is partial; unverified).
@@ -124,7 +126,7 @@ Each one ends with an installable `.sis` from CI.
 
 ### M0: de-risk (about 1 week)
 - [ ] Phone facts: `*#0000#` model, Reborn version, Qt version (from the shell's About screen), and whether nnproject's SSL patch is installed.
-- [ ] **S2:** the Windows Actions workflow builds and releases a hello-world `.sis`, and it installs on the phone.
+- [x] **S2 (CI half, done 2026-12-04):** the Windows Actions workflow builds a hello-world `.sis` in about 40 s: archive.org toolchain + `phone/tools/symbuild.py`, no Raptor or Perl. SIS v9 structure verified. **Still to do:** install it on the phone (Qt's test certificate expired in 2019; if Reborn refuses it, add a project certificate).
 - [ ] The shell loads `main.qml` from the relay on the Mac and hot-reloads.
 - [ ] Relay skeleton: `/v1/health`, static QML, `/v1/img`, `pytest` in CI.
 - [ ] **S1 audio bake-off:** a 30-minute test stream as PCM, MP3 128k and AAC 96k. Measure: survives 30 minutes (the 2:15 bug), skip latency with an epoch flush, battery and CPU use. Pick a default.
