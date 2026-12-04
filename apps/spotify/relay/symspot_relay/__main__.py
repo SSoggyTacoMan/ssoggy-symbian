@@ -4,23 +4,73 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import ipaddress
 import logging
+import re
+import shutil
 import socket
+import subprocess
 
 from aiohttp import web
 
 from .app import create_app
 from .config import Config
 
+# Interfaces that are never the home WLAN/LAN: VPN tunnels, VM and container
+# bridges, loopback.
+_VIRTUAL = re.compile(r"^(lo|utun|tun|tap|ppp|ipsec|gif|stf|awdl|llw|anpi|ap\d|bridge|vmnet|vnic|veth|docker|br-|virbr|zt|tailscale|wg)")
 
-def lan_address() -> str:
-    """Best guess at this computer's WLAN address, to show the user."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+
+def _interface_addresses() -> list[tuple[str, str]]:
+    """(interface, IPv4 address) pairs, from `ifconfig` (macOS, BSD, most
+    Linux) or `ip` (newer Linux)."""
+    pairs: list[tuple[str, str]] = []
+    for cmd in (["ifconfig"], ["ip", "-o", "-4", "addr", "show"]):
+        exe = shutil.which(cmd[0])
+        if not exe:
+            continue
         try:
-            s.connect(("192.0.2.1", 9))  # TEST-NET; nothing is sent
-            return s.getsockname()[0]
-        except OSError:
-            return "127.0.0.1"
+            out = subprocess.run([exe, *cmd[1:]], capture_output=True, text=True, timeout=3, check=False).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        iface = ""
+        for line in out.splitlines():
+            if cmd[0] == "ip":
+                m = re.match(r"\d+:\s+(\S+)\s+inet\s+([\d.]+)", line)
+                if m:
+                    pairs.append((m.group(1), m.group(2)))
+                continue
+            head = re.match(r"^(\S+?):?\s", line)
+            if head and not line[0].isspace():
+                iface = head.group(1)
+            m = re.search(r"\binet (?:addr:)?([\d.]+)", line)
+            if m and iface:
+                pairs.append((iface, m.group(1)))
+        if pairs:
+            break
+    return pairs
+
+
+def lan_addresses() -> list[str]:
+    """This computer's likely home-network addresses, best first."""
+    found = []
+    for iface, addr in _interface_addresses():
+        if _VIRTUAL.match(iface) or addr.startswith(("127.", "169.254.")):
+            continue
+        if ipaddress.ip_address(addr).is_private:
+            # Wi-Fi/Ethernet names first (en0, wlan0, eth0, ...)
+            rank = 0 if re.match(r"^(en|wl|eth)", iface) else 1
+            found.append((rank, addr))
+    addrs = [a for _, a in sorted(found)]
+    if not addrs:
+        # Fall back to the address of the default route.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect(("192.0.2.1", 9))  # TEST-NET; nothing is sent
+                addrs = [s.getsockname()[0]]
+            except OSError:
+                addrs = ["127.0.0.1"]
+    return list(dict.fromkeys(addrs))
 
 
 def main() -> None:
@@ -39,11 +89,15 @@ def main() -> None:
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
 
     def banner(_aiohttp_message: str) -> None:
-        print(
-            "\n  Symspot relay is running.\n"
-            f"  Set up (on this computer):  http://127.0.0.1:{config.port}/setup\n"
-            f"  The phone finds it at:      http://{lan_address()}:{config.port}\n"
-        )
+        addrs = lan_addresses()
+        lines = [
+            "",
+            "  Symspot relay is running.",
+            f"  Set up (on this computer):  http://127.0.0.1:{config.port}/setup",
+            f"  The phone finds it at:      http://{addrs[0]}:{config.port}",
+        ]
+        lines += [f"                         or http://{a}:{config.port}" for a in addrs[1:3]]
+        print("\n".join(lines) + "\n")
 
     web.run_app(create_app(config), host=config.host, port=config.port, print=banner)
 

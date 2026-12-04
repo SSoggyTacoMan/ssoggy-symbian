@@ -1,0 +1,335 @@
+// Now Playing: big cover (swipe it to skip), like, position bar, controls,
+// and where the music is playing.
+import QtQuick 1.1
+import com.nokia.symbian 1.1
+import "../components"
+import "../js/util.js" as Util
+import "../js/relay.js" as Relay
+
+Page {
+    id: page
+    property Item store
+    property bool showMiniPlayer: false
+    property variant track: store.track
+    property bool saved: false
+    property string savedFor: ""
+
+    orientationLock: PageOrientation.LockPortrait
+
+    property bool waiting: store.phoneIsPlayer && store.playing
+                           && (store.audioStatus === "connecting" || store.audioStatus === "buffering")
+
+    function checkSaved() {
+        if (!track || track.uri === savedFor)
+            return;
+        var uri = track.uri;
+        savedFor = uri;
+        saved = false;
+        Relay.get("/v1/saved?uris=" + encodeURIComponent(uri), function (err, body) {
+            if (!err && body && body.saved && page.track && page.track.uri === uri)
+                page.saved = !!body.saved[uri];
+        });
+    }
+
+    function toggleSaved() {
+        if (!track)
+            return;
+        var on = !saved;
+        saved = on;   // show it at once; undo if Spotify refuses
+        Relay.command("save", {uri: track.uri, on: on}, function (err) {
+            if (err)
+                page.saved = !on;
+        });
+    }
+
+    function cycleRepeat() {
+        var next = store.repeat === "off" ? "context" : store.repeat === "context" ? "track" : "off";
+        store.command("repeat", {mode: next});
+    }
+
+    onTrackChanged: checkSaved()
+    Component.onCompleted: checkSaved()
+
+    tools: ToolBarLayout {
+        ToolButton {
+            iconSource: "toolbar-back"
+            onClicked: pageStack.pop()
+        }
+        ToolButton {
+            iconSource: page.store.phoneIsPlayer ? Qt.resolvedUrl("../images/devices_on.png")
+                                                 : Qt.resolvedUrl("../images/devices.png")
+            onClicked: page.store.navigate("Devices", {})
+        }
+        ToolButton {
+            iconSource: Qt.resolvedUrl("../images/queue.png")
+            onClicked: page.store.navigate("Queue", {})
+        }
+    }
+
+    // Soft dark backdrop
+    Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#2e2e2e" }
+            GradientStop { position: 0.6; color: "#121212" }
+            GradientStop { position: 1; color: "#000000" }
+        }
+    }
+
+    Column {
+        id: column
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: 24
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 12
+        visible: page.track !== null
+
+        // Where it plays
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            color: page.store.phoneIsPlayer ? "#1db954" : platformStyle.colorNormalMid
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+            text: !page.store.device ? "Not playing on any device"
+                  : page.store.phoneIsPlayer ? "Playing on this phone"
+                  : "Playing on " + page.store.device.name
+        }
+
+        // Cover; swipe it sideways to change song
+        Item {
+            id: artBox
+            width: parent.width
+            height: Math.min(width, 290)
+            clip: false
+
+            Cover {
+                id: art
+                width: parent.height
+                height: parent.height
+                x: (parent.width - width) / 2
+                store: page.store
+                url: page.track ? page.track.img : ""
+                size: 300
+
+                Behavior on x { enabled: !swipe.pressed; NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
+            }
+
+            MouseArea {
+                id: swipe
+                anchors.fill: parent
+                property int startX: 0
+                onPressed: startX = mouse.x
+                onPositionChanged: art.x = (artBox.width - art.width) / 2 + (mouse.x - startX) * 0.8
+                onReleased: {
+                    var dx = mouse.x - startX;
+                    art.x = (artBox.width - art.width) / 2;
+                    if (dx < -80)
+                        page.store.command("next");
+                    else if (dx > 80)
+                        page.store.command("prev");
+                }
+                onCanceled: art.x = (artBox.width - art.width) / 2
+            }
+        }
+
+        // Title, artists, like
+        Item {
+            width: parent.width
+            height: 56
+
+            Column {
+                anchors.left: parent.left
+                anchors.right: heart.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    color: "#ffffff"
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: 24
+                    font.bold: true
+                    text: page.track ? page.track.name : ""
+                }
+
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    color: platformStyle.colorNormalMid
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeMedium
+                    text: page.track ? page.track.artists : ""
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: page.track && page.track.artist_id !== ""
+                        onClicked: page.store.open({kind: "artist", uri: "spotify:artist:" + page.track.artist_id,
+                                                    name: page.track.artists, img: ""})
+                    }
+                }
+            }
+
+            IconButton {
+                id: heart
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                source: page.saved ? "../images/heart_on.png" : "../images/heart.png"
+                enabled: page.track && page.track.kind === "track"
+                onClicked: page.toggleSaved()
+            }
+        }
+
+        // Position
+        Column {
+            width: parent.width
+            spacing: 0
+
+            Scrubber {
+                id: scrubber
+                width: parent.width
+                value: page.store.positionMs
+                maximum: page.store.durationMs
+                onSeek: page.store.command("seek", {ms: ms})
+            }
+
+            Item {
+                width: parent.width
+                height: 18
+
+                Text {
+                    anchors.left: parent.left
+                    color: platformStyle.colorNormalMid
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeSmall - 2
+                    text: Util.formatTime(scrubber.shown)
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    color: platformStyle.colorNormalMid
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeSmall - 2
+                    text: Util.formatTime(page.store.durationMs)
+                }
+            }
+        }
+
+        // Controls
+        Item {
+            width: parent.width
+            height: 76
+
+            IconButton {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                source: page.store.shuffle ? "../images/shuffle_on.png" : "../images/shuffle.png"
+                onClicked: page.store.command("shuffle", {on: !page.store.shuffle})
+            }
+
+            IconButton {
+                anchors.right: playPause.left
+                anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../images/prev.png"
+                onClicked: page.store.command("prev")
+            }
+
+            Item {
+                id: playPause
+                anchors.centerIn: parent
+                width: 76
+                height: 76
+
+                IconButton {
+                    anchors.fill: parent
+                    visible: !page.waiting
+                    source: page.store.playing ? "../images/big_pause.png" : "../images/big_play.png"
+                    onClicked: page.store.togglePlay()
+                }
+
+                BusyIndicator {
+                    anchors.centerIn: parent
+                    width: 56
+                    height: 56
+                    running: page.waiting
+                    visible: page.waiting
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: page.waiting
+                    onClicked: page.store.togglePlay()
+                }
+            }
+
+            IconButton {
+                anchors.left: playPause.right
+                anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../images/next.png"
+                onClicked: page.store.command("next")
+            }
+
+            IconButton {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                source: page.store.repeat === "track" ? "../images/repeat_one.png"
+                        : page.store.repeat === "context" ? "../images/repeat_on.png"
+                        : "../images/repeat.png"
+                onClicked: page.cycleRepeat()
+            }
+        }
+
+        // Sound status on this phone, when something is wrong or slow
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            color: page.store.audioStatus === "error" ? "#e57373" : platformStyle.colorNormalMid
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+            visible: text !== ""
+            text: {
+                if (!page.store.phoneIsPlayer)
+                    return "";
+                if (page.store.audioStatus === "error")
+                    return pcm.errorString !== "" ? pcm.errorString : "Sound stopped. Retrying…";
+                if (page.waiting)
+                    return "Buffering…";
+                return "";
+            }
+        }
+    }
+
+    Column {
+        anchors.centerIn: parent
+        width: parent.width - 48
+        spacing: platformStyle.paddingLarge
+        visible: page.track === null
+
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            color: platformStyle.colorNormalLight
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeLarge
+            font.bold: true
+            text: "Nothing playing"
+        }
+
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            color: platformStyle.colorNormalMid
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+            text: "Pick a song, album or playlist to start."
+        }
+    }
+}

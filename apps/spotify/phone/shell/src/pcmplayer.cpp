@@ -105,7 +105,9 @@ void PcmPlayer::setPaused(bool paused)
 
 void PcmPlayer::expectEpoch(int epoch)
 {
-    if (!m_wanted || epoch <= m_streamEpoch)
+    // m_streamEpoch < 0: still connecting. The relay labels the stream with
+    // the current epoch and ends it at the next one, so there's nothing to do.
+    if (!m_wanted || m_streamEpoch < 0 || epoch <= m_streamEpoch)
         return;
     // Old audio: drop it now, and reconnect for the new epoch.
     flush();

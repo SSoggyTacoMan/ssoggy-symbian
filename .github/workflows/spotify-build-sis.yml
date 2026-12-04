@@ -29,6 +29,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Fail fast on QML/JS syntax errors (they'd only show on the phone).
+      - name: Check QML syntax
+        run: python phone/tools/qmlcheck.py phone/qml
+
       - name: Restore Symbian toolchain
         id: toolchain
         uses: actions/cache@v4

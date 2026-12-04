@@ -1,0 +1,322 @@
+// The app's single source of truth: the relay connection, the live player
+// state (long-polled), commands, and starting/stopping audio on the phone.
+import QtQuick 1.1
+import "../js/relay.js" as Relay
+import "../js/util.js" as Util
+import "../js/pending.js" as Pending
+
+Item {
+    id: store
+
+    // --- connection -------------------------------------------------------
+    property string base: relay.base
+    property bool paired: relay.token !== ""
+    property bool connected: false          // last state request succeeded
+    property bool reconnecting: false       // it failed and we're retrying
+    property int failures: 0
+
+    // --- player state (from GET /v1/state) ----------------------------------
+    property int rev: 0
+    property variant player: ({})
+    property variant track: player.track ? player.track : null
+    property string trackUri: track ? track.uri : ""
+    property variant device: player.device ? player.device : null
+    property bool playing: !!player.playing
+    property bool shuffle: !!player.shuffle
+    property string repeat: player.repeat ? player.repeat : "off"
+    property int epoch: player.epoch ? player.epoch : 0
+    property variant setup: player.setup ? player.setup : ({})
+    property variant phone: player.phone ? player.phone : ({status: "off"})
+    property bool signedIn: !!(player.setup && player.setup.signed_in)
+    property bool phoneIsPlayer: !!(device && device.is_phone)
+    property int volume: device && device.volume !== null && device.volume !== undefined ? device.volume : -1
+
+    // Local clock minus the relay's, so positions from the relay line up.
+    property real clockOffset: 0
+    property int positionMs: 0
+    property int durationMs: track ? track.ms : 0
+
+    // Audio on this phone
+    property string audioFormat: settings.value("audio/format", "pcm")
+    property string audioStatus: audioFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
+    property int audioLatencyMs: audioFormat === "mp3" ? 0 : pcm.bufferedMs
+
+    // Space the mini player takes at the bottom of every page (set by main.qml).
+    property int barSpace: 0
+
+    signal toast(string text)
+    signal unpaired()
+    // Ask main.qml to push a page: navigate("Collection", {uri: ...}).
+    signal navigate(string page, variant props)
+    // A volume key was pressed (main.qml shows the volume overlay).
+    signal volumeKey()
+
+    // --- helpers ----------------------------------------------------------
+    function url(path) { return base + path; }
+    function cover(imageUrl, size) { return Util.coverUrl(base, imageUrl, size || 200); }
+
+    // Plain-data entry points for other components. Anything that needs a
+    // callback goes through js/relay.js directly (see the note there).
+    function command(op, args) {
+        Relay.command(op, args || {});
+    }
+
+    function reportError(code, message) {
+        toast(Util.errorText(code, message));
+    }
+
+    function play(contextUri, offsetUri) {
+        var args = {context_uri: contextUri};
+        if (offsetUri)
+            args.offset_uri = offsetUri;
+        command("play", args);
+    }
+
+    function playTracks(uris, index) {
+        // Play a list of tracks that has no Spotify context (search results).
+        command("play", {uris: uris.slice(index, index + 50)});
+    }
+
+    function togglePlay() { command(playing ? "pause" : "resume"); }
+
+    // Open whatever a row or tile stands for.
+    function open(e) {
+        if (!e)
+            return;
+        var props = {uri: e.uri || "", name: e.name || e.hint || "", img: e.img || ""};
+        switch (e.kind) {
+        case "album":
+        case "playlist":
+            props.kind = e.kind;
+            navigate("Collection", props);
+            break;
+        case "liked":
+            navigate("Collection", {kind: "liked", uri: "", name: "Liked Songs", img: ""});
+            break;
+        case "artist":
+            navigate("Artist", props);
+            break;
+        case "track":
+        case "episode":
+            playTracks([e.uri], 0);
+            break;
+        }
+    }
+
+    // --- long-poll --------------------------------------------------------
+    function start() {
+        failures = 0;
+        poll(0);
+    }
+
+    function stop() {
+        Pending.abort();
+        retryTimer.stop();
+        watchdog.stop();
+    }
+
+    function poll(waitSeconds) {
+        if (!paired || !base)
+            return;
+        Pending.abort();
+        var path = "/v1/state?since=" + rev + "&wait=" + waitSeconds;
+        watchdog.restart();
+        Pending.set(Relay.request("GET", url(path), null, function (error, body) {
+            Pending.clear();
+            watchdog.stop();
+            if (error) {
+                if (error.code === "unpaired") {
+                    handleUnpaired();
+                    return;
+                }
+                failures += 1;
+                connected = false;
+                reconnecting = true;
+                retryTimer.interval = Math.min(10000, 500 * Math.pow(2, Math.min(failures, 5)));
+                retryTimer.restart();
+                return;
+            }
+            failures = 0;
+            connected = true;
+            reconnecting = false;
+            apply(body);
+            // Ask again at once; the relay holds the request until something changes.
+            poll(25);
+        }));
+    }
+
+    function apply(state) {
+        if (!state)
+            return;
+        clockOffset = new Date().getTime() - state.server_ms;
+        rev = state.rev;
+        player = state;
+        updatePosition();
+        syncAudio();
+    }
+
+    function handleUnpaired() {
+        stop();
+        stopAudio();
+        connected = false;
+        relay.token = "";
+        settings.remove("relay/token");
+        unpaired();
+    }
+
+    // Position extrapolated from the relay's last report, minus what is still
+    // buffered on the phone, so the bar matches what you hear.
+    function updatePosition() {
+        if (!player.at_ms && player.at_ms !== 0)
+            return;
+        var pos = player.pos_ms;
+        if (playing)
+            pos += (new Date().getTime() - clockOffset) - player.at_ms;
+        if (phoneIsPlayer)
+            pos -= audioLatencyMs;
+        positionMs = Math.max(0, Math.min(pos, durationMs > 0 ? durationMs : pos));
+    }
+
+    // --- audio on the phone -----------------------------------------------------
+    function streamUrl(fmt) {
+        var u = url("/v1/stream?fmt=" + fmt);
+        // QtMultimedia makes its own requests (no token header): put it in the URL.
+        if (fmt === "mp3")
+            u += "&t=" + encodeURIComponent(relay.token);
+        return u;
+    }
+
+    function syncAudio() {
+        if (!phoneIsPlayer || !paired) {
+            stopAudio();
+            return;
+        }
+        if (audioFormat === "mp3") {
+            pcm.stop();
+            if (mp3Loader.item)
+                mp3Loader.item.sync(streamUrl("mp3"), playing, epoch);
+        } else {
+            if (mp3Loader.item)
+                mp3Loader.item.stop();
+            if (playing || pcm.active) {
+                pcm.play(streamUrl("pcm"));
+                pcm.expectEpoch(epoch);
+                pcm.setPaused(!playing);
+            }
+        }
+    }
+
+    function stopAudio() {
+        pcm.stop();
+        if (mp3Loader.item)
+            mp3Loader.item.stop();
+    }
+
+    function setAudioFormat(fmt) {
+        stopAudio();
+        settings.setValue("audio/format", fmt);
+        audioFormat = fmt;
+        syncAudio();
+    }
+
+    Loader {
+        id: mp3Loader
+        // Only loaded when chosen, so a phone without Qt Mobility's
+        // multimedia still runs everything else.
+        source: store.audioFormat === "mp3" ? "Mp3Player.qml" : ""
+        onLoaded: store.syncAudio()
+    }
+
+    // --- timers -----------------------------------------------------------
+    Timer {
+        id: retryTimer
+        repeat: false
+        onTriggered: store.poll(0)
+    }
+
+    // A long-poll that hangs past the relay's 25 s (WLAN gone) is restarted.
+    Timer {
+        id: watchdog
+        interval: 35000
+        onTriggered: {
+            store.failures += 1;
+            store.reconnecting = true;
+            store.poll(0);
+        }
+    }
+
+    Timer {
+        interval: 500
+        repeat: true
+        running: store.playing && Qt.application.active
+        onTriggered: store.updatePosition()
+    }
+
+    Connections {
+        target: pcm
+        onBufferedMsChanged: store.updatePosition()
+        onStatusChanged: {
+            if (pcm.status === "error" && pcm.errorString)
+                store.toast(pcm.errorString);
+        }
+    }
+
+    // --- volume keys ----------------------------------------------------------
+    // Key repeats arrive every 150 ms; send at most one volume command per
+    // 300 ms with the summed change, and show the new level at once.
+    property int volumeDelta: 0
+    property int shownVolume: volume
+
+    function stepVolume(delta) {
+        if (!device) {
+            toast("Nothing is playing.");
+            return;
+        }
+        var from = shownVolume >= 0 ? shownVolume : 50;
+        shownVolume = Math.max(0, Math.min(100, from + delta));
+        volumeDelta += delta;
+        volumeKey();
+        if (!volumeTimer.running)
+            volumeTimer.start();
+    }
+
+    Timer {
+        id: volumeTimer
+        interval: 300
+        onTriggered: {
+            if (store.volumeDelta !== 0)
+                store.command("volume", {pct: store.shownVolume});
+            store.volumeDelta = 0;
+        }
+    }
+
+    onVolumeChanged: if (!volumeTimer.running) shownVolume = volume
+
+    Connections {
+        target: mediaKeys
+        onVolumeUp: store.stepVolume(5)
+        onVolumeDown: store.stepVolume(-5)
+        onPlayPause: store.togglePlay()
+        onPlay: store.command("resume")
+        onPause: store.command("pause")
+        onStop: store.command("pause")
+        onNext: store.command("next")
+        onPrevious: store.command("prev")
+    }
+
+    Component.onCompleted: {
+        Relay.attach(store);
+        if (paired)
+            start();
+    }
+
+    onPairedChanged: {
+        if (paired)
+            start();
+    }
+    onBaseChanged: {
+        rev = 0;
+        if (paired)
+            start();
+    }
+}

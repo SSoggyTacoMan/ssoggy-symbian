@@ -1,62 +1,208 @@
-// M0 hello page: proves the phone can load QML from the relay and call its API.
-// Loaded by the C++ shell from http://<relay>:8800/qml/main.qml during development.
+// Symspot: Spotify on a Nokia N8, played and controlled through the relay
+// on your computer. This file holds the window, the shared Store, the mini
+// player, toasts, and page navigation.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import com.nokia.extras 1.1
+import "components"
+import "pages"
+import "js/relay.js" as Relay
 
 PageStackWindow {
     id: window
     showStatusBar: true
     showToolBar: true
-    initialPage: helloPage
 
-    Page {
-        id: helloPage
-        tools: ToolBarLayout {
-            ToolButton {
-                iconSource: "toolbar-refresh"
-                onClicked: helloPage.ping()
-            }
+    property variant current: pageStack.currentPage
+    property bool unpairedByUser: false
+    property bool miniAllowed: current !== null && current !== undefined && current.showMiniPlayer === true
+
+    Store {
+        id: store
+        barSpace: miniPlayer.visible ? miniPlayer.height : 0
+        onToast: window.toast(text)
+        onUnpaired: {
+            window.showWelcome(window.unpairedByUser ? ""
+                               : "This phone isn't paired any more. Pair it again to continue.");
+            window.unpairedByUser = false;
         }
+        onNavigate: window.go(page, props)
+    }
 
-        property string status: "Tap refresh to ping the relay"
+    function toast(text) {
+        banner.text = text;
+        banner.open();
+    }
 
-        function ping() {
-            status = "Pinging…"
-            var started = new Date().getTime()
-            var xhr = new XMLHttpRequest()
-            xhr.onreadystatechange = function() {
-                if (xhr.readyState !== XMLHttpRequest.DONE) return
-                if (xhr.status === 200) {
-                    var body = JSON.parse(xhr.responseText)
-                    status = "Relay " + body.version + " answered in "
-                            + (new Date().getTime() - started) + " ms"
-                } else {
-                    status = "No answer from the relay (HTTP " + xhr.status + ")"
-                }
-            }
-            xhr.open("GET", Qt.resolvedUrl("../v1/health"))
-            xhr.send()
+    // Pages are declared below as Components so each one gets `store` the
+    // moment it is created.
+    function go(name, props) {
+        var target = null;
+        switch (name) {
+        case "Collection": target = collectionPage; break;
+        case "Artist": target = artistPage; break;
+        case "List": target = listPage; break;
+        case "NowPlaying": target = nowPlayingPage; break;
+        case "Queue": target = queuePage; break;
+        case "Devices": target = devicesPage; break;
+        case "Settings": target = settingsPage; break;
         }
+        if (!target)
+            return;
+        // Don't stack a second copy of a page that's already on top.
+        if (current && current.objectName === name && name !== "Collection" && name !== "Artist" && name !== "List")
+            return;
+        pageStack.push(target, props || {});
+    }
 
-        Column {
+    function showMain() {
+        pageStack.clear();
+        pageStack.push(mainPage);
+    }
+
+    function showWelcome(message) {
+        pageStack.clear();
+        pageStack.push(welcomePage, {message: message || ""});
+    }
+
+    // Leaving stops music that plays on this phone, so ask first then.
+    function askExit() {
+        if (store.phoneIsPlayer && store.playing)
+            exitDialog.open();
+        else
+            Qt.quit();
+    }
+
+    function exitNow() {
+        if (store.phoneIsPlayer && store.playing) {
+            Relay.command("pause", {}, function () { Qt.quit(); });
+            quitTimer.start();   // don't wait forever for the relay
+        } else {
+            Qt.quit();
+        }
+    }
+
+    Timer {
+        id: quitTimer
+        interval: 1500
+        onTriggered: Qt.quit()
+    }
+
+    // --- overlays (above every page) -------------------------------------
+    // Placed from the page area's real edges (between status bar and
+    // toolbar), whatever item the window puts us in.
+    property real pagesTop: pageStack.height >= 0 ? miniPlayer.parent.mapFromItem(pageStack, 0, 0).y : 0
+    property real pagesBottom: pageStack.height >= 0 ? miniPlayer.parent.mapFromItem(pageStack, 0, pageStack.height).y : 0
+
+    MiniPlayer {
+        id: miniPlayer
+        anchors.left: parent.left
+        anchors.right: parent.right
+        y: window.pagesBottom - height
+        store: store
+        visible: window.miniAllowed && store.track !== null
+        onClicked: store.navigate("NowPlaying", {})
+    }
+
+    Rectangle {
+        id: reconnectBar
+        y: window.pagesTop
+        width: parent.width
+        height: 30
+        color: "#5c3d00"
+        visible: store.paired && store.reconnecting && store.failures >= 2
+
+        Text {
             anchors.centerIn: parent
-            spacing: platformStyle.paddingLarge
-            width: parent.width - 2 * platformStyle.paddingLarge
-
-            Label {
-                text: "Symspot"
-                font.pixelSize: platformStyle.fontSizeLarge * 1.6
-                color: "#1DB954"
-                anchors.horizontalCenter: parent.horizontalCenter
-            }
-            Label {
-                text: helloPage.status
-                width: parent.width
-                wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
-            }
+            width: parent.width - 16
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            color: "#ffffff"
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+            text: "Can't reach your computer. Retrying…"
         }
+    }
 
-        Component.onCompleted: ping()
+    VolumeOverlay {
+        anchors.centerIn: parent
+        store: store
+    }
+
+    InfoBanner {
+        id: banner
+        timeout: 3000
+    }
+
+    QueryDialog {
+        id: exitDialog
+        titleText: "Exit Symspot?"
+        message: "Music playing on this phone will stop."
+        acceptButtonText: "Exit"
+        rejectButtonText: "Cancel"
+        onAccepted: window.exitNow()
+    }
+
+    // --- pages ----------------------------------------------------------------
+    Component {
+        id: mainPage
+        MainPage {
+            objectName: "Main"
+            store: store
+            onExitRequested: window.askExit()
+        }
+    }
+    Component {
+        id: welcomePage
+        WelcomePage {
+            objectName: "Welcome"
+            store: store
+            onPaired: window.showMain()
+            onExitRequested: Qt.quit()
+        }
+    }
+    Component {
+        id: collectionPage
+        CollectionPage { objectName: "Collection"; store: store }
+    }
+    Component {
+        id: artistPage
+        ArtistPage { objectName: "Artist"; store: store }
+    }
+    Component {
+        id: listPage
+        ListPage { objectName: "List"; store: store }
+    }
+    Component {
+        id: nowPlayingPage
+        NowPlayingPage { objectName: "NowPlaying"; store: store }
+    }
+    Component {
+        id: queuePage
+        QueuePage { objectName: "Queue"; store: store }
+    }
+    Component {
+        id: devicesPage
+        DevicesPage { objectName: "Devices"; store: store }
+    }
+    Component {
+        id: settingsPage
+        SettingsPage {
+            objectName: "Settings"
+            store: store
+            onUnpairRequested: {
+                window.unpairedByUser = true;
+                store.handleUnpaired();
+            }
+            onExitRequested: window.askExit()
+        }
+    }
+
+    Component.onCompleted: {
+        relay.connectNetwork();
+        if (store.paired)
+            pageStack.push(mainPage);
+        else
+            pageStack.push(welcomePage);
     }
 }

@@ -1,0 +1,13 @@
+Cover Cover.qml
+Feed Feed.qml
+IconButton IconButton.qml
+MediaRow MediaRow.qml
+MediaTile MediaTile.qml
+MiniPlayer MiniPlayer.qml
+Mp3Player Mp3Player.qml
+Placeholder Placeholder.qml
+Scrubber Scrubber.qml
+SetupNotice SetupNotice.qml
+Store Store.qml
+TrackMenu TrackMenu.qml
+VolumeOverlay VolumeOverlay.qml

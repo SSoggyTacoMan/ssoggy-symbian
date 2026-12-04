@@ -1,0 +1,222 @@
+// Settings: which computer, Spotify sign-in status, sound format, about.
+import QtQuick 1.1
+import com.nokia.symbian 1.1
+import "../components"
+
+Page {
+    id: page
+    property Item store
+    property bool showMiniPlayer: true
+    signal unpairRequested()
+    signal exitRequested()
+
+    orientationLock: PageOrientation.LockPortrait
+
+    function phoneText(status) {
+        switch (status) {
+        case "ready": return "Ready to play on this phone.";
+        case "starting": return "Starting…";
+        case "needs_login": return "Needs signing in on the computer's setup page.";
+        case "logging_in": return "Waiting for sign-in in the computer's browser…";
+        case "missing": return "librespot isn't installed on the computer.";
+        case "error": return "Stopped with an error. See the setup page.";
+        default: return "Off.";
+        }
+    }
+
+    function saveAddress() {
+        var base = relay.normalize(address.text);
+        if (base === "") {
+            store.toast("That doesn't look like an address. Try 192.168.1.20:8800.");
+            return;
+        }
+        relay.base = base;
+        settings.setValue("relay/base", base);
+        address.text = base;
+        store.toast("Saved. Connecting to " + base);
+    }
+
+    Connections {
+        target: relay
+        onRelayFound: {
+            address.text = url;
+            page.store.toast("Found " + name + " at " + url);
+        }
+    }
+
+    tools: ToolBarLayout {
+        ToolButton {
+            iconSource: "toolbar-back"
+            onClicked: pageStack.pop()
+        }
+    }
+
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        anchors.bottomMargin: page.store.barSpace
+        contentHeight: column.height + 2 * platformStyle.paddingLarge
+        clip: true
+
+        Column {
+            id: column
+            width: parent.width
+            spacing: platformStyle.paddingMedium
+
+            Item {
+                width: parent.width
+                height: 64
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: platformStyle.paddingLarge
+                    anchors.bottom: parent.bottom
+                    color: platformStyle.colorNormalLight
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: 28
+                    font.bold: true
+                    text: "Settings"
+                }
+            }
+
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Computer" }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                color: page.store.connected ? "#1db954" : platformStyle.colorNormalMid
+                text: page.store.connected ? "Connected to " + page.store.base
+                      : page.store.reconnecting ? "Can't reach " + page.store.base + ". Retrying…"
+                      : "Not connected."
+            }
+
+            TextField {
+                id: address
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                text: page.store.base
+                placeholderText: "192.168.1.20:8800"
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
+            }
+
+            Row {
+                x: platformStyle.paddingLarge
+                spacing: platformStyle.paddingMedium
+
+                Button {
+                    text: "Save address"
+                    onClicked: page.saveAddress()
+                }
+                Button {
+                    text: relay.discovering ? "Searching…" : "Find it"
+                    enabled: !relay.discovering
+                    onClicked: relay.discover()
+                }
+            }
+
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Spotify" }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                text: page.store.signedIn
+                      ? "Signed in" + (page.store.setup.account ? " as " + page.store.setup.account : "") + "."
+                      : "Not signed in. Open http://127.0.0.1:8800/setup on the computer."
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalMid
+                text: "Phone player: " + page.phoneText(page.store.phone.status)
+            }
+
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Sound on this phone" }
+            }
+
+            ButtonRow {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                exclusive: true
+
+                Button {
+                    text: "Best (PCM)"
+                    checked: page.store.audioFormat === "pcm"
+                    onClicked: page.store.setAudioFormat("pcm")
+                }
+                Button {
+                    text: "Data saver (MP3)"
+                    checked: page.store.audioFormat === "mp3"
+                    onClicked: page.store.setAudioFormat("mp3")
+                }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: page.store.audioFormat === "pcm"
+                      ? "CD-quality sound with no decoding on the phone. Needs about 1.4 Mbit/s of WLAN."
+                      : "160 kbit/s MP3, decoded by the phone. Uses far less WLAN; needs Qt Mobility's audio."
+            }
+
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "About" }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "Symspot " + appVersion + " · Qt " + qtVersion
+                      + (devMode ? " · developer mode (screens load from the computer)" : "")
+                      + "\nNot affiliated with Spotify. Needs Spotify Premium."
+            }
+
+            Item { width: 1; height: platformStyle.paddingMedium }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                text: "Unpair this phone"
+                onClicked: unpairDialog.open()
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                text: "Exit Symspot"
+                onClicked: page.exitRequested()
+            }
+        }
+    }
+
+    ScrollDecorator {
+        flickableItem: flick
+    }
+
+    QueryDialog {
+        id: unpairDialog
+        titleText: "Unpair this phone?"
+        message: "You'll need to pair it again on the computer's setup page to use Symspot."
+        acceptButtonText: "Unpair"
+        rejectButtonText: "Cancel"
+        onAccepted: page.unpairRequested()
+    }
+}

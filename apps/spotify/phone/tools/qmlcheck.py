@@ -1,0 +1,332 @@
+"""Syntax check for the phone's QML without a Qt install.
+
+Parses each .qml file's object structure (objects, properties, signals,
+functions, bindings, handlers) and has Node compile every piece of
+JavaScript it finds. Catches unbalanced braces, broken bindings and JS
+syntax errors, which would otherwise only show up on the phone as the
+"couldn't load" screen. It doesn't know Qt's types, so it can't catch a
+misspelled property; the phone's own log does that.
+
+    python3 phone/tools/qmlcheck.py phone/qml       (needs `node` on PATH)
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
+OPEN = "([{"
+CLOSE = ")]}"
+
+
+class QmlError(Exception):
+    pass
+
+
+@dataclass
+class Snippet:
+    file: str
+    line: int
+    kind: str  # expr | handler | function | block
+    code: str
+
+
+def strip_comments(src: str) -> str:
+    """Blank out comments (keeping newlines, so line numbers stay right)."""
+    out = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            out.append(src[i : j + 1])
+            i = j + 1
+        elif src.startswith("//", i):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            if j < 0:
+                raise QmlError("unclosed /* comment")
+            out.append(re.sub(r"[^\n]", " ", src[i : j + 2]))
+            i = j + 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+class Parser:
+    def __init__(self, name: str, src: str) -> None:
+        self.name = name
+        self.s = strip_comments(src)
+        self.i = 0
+        self.snippets: list[Snippet] = []
+
+    # --- helpers -----------------------------------------------------------
+    def line(self, pos: int | None = None) -> int:
+        return self.s.count("\n", 0, self.i if pos is None else pos) + 1
+
+    def fail(self, msg: str) -> None:
+        raise QmlError(f"{self.name}:{self.line()}: {msg}")
+
+    def ws(self, newlines: bool = True) -> None:
+        while self.i < len(self.s) and self.s[self.i] in (" \t\r\n;" if newlines else " \t\r"):
+            self.i += 1
+
+    def peek(self) -> str:
+        return self.s[self.i] if self.i < len(self.s) else ""
+
+    def ident(self) -> str:
+        m = IDENT.match(self.s, self.i)
+        if not m:
+            self.fail(f"expected a name, found {self.s[self.i:self.i + 20]!r}")
+        self.i = m.end()
+        return m.group(0)
+
+    def balanced(self) -> str:
+        """Read from an opening bracket to its match (strings respected)."""
+        start = self.i
+        stack = []
+        while self.i < len(self.s):
+            c = self.s[self.i]
+            if c in "\"'":
+                self.skip_string(c)
+                continue
+            if c in OPEN:
+                stack.append(CLOSE[OPEN.index(c)])
+            elif c in CLOSE:
+                if not stack or stack.pop() != c:
+                    self.fail(f"unexpected {c!r}")
+                if not stack:
+                    self.i += 1
+                    return self.s[start : self.i]
+            self.i += 1
+        self.fail("unclosed bracket")
+        return ""
+
+    def skip_string(self, q: str) -> None:
+        j = self.i + 1
+        while j < len(self.s) and self.s[j] != q:
+            if self.s[j] == "\n":
+                self.fail("string runs past the end of the line")
+            j += 2 if self.s[j] == "\\" else 1
+        self.i = j + 1
+
+    def expression(self) -> str:
+        """JS up to the end of the statement: a newline or ';' at depth 0,
+        unless the line obviously continues."""
+        start = self.i
+        depth = 0
+        while self.i < len(self.s):
+            c = self.s[self.i]
+            if c in "\"'":
+                self.skip_string(c)
+                continue
+            if c in OPEN:
+                depth += 1
+            elif c in CLOSE:
+                if depth == 0:
+                    break  # the enclosing object's }
+                depth -= 1
+            elif depth == 0 and c == ";":
+                break
+            elif depth == 0 and c == "\n":
+                before = self.s[start : self.i].rstrip()
+                rest = self.s[self.i :].lstrip()
+                if before and before[-1] in "?:+-*/%&|=<>!,." and not before.endswith(("++", "--")):
+                    self.i += 1
+                    continue
+                if re.match(r"(\?|:|\.|\+|-|\*|/(?!/)|%|&&|\|\||===?|!==?|<|>)", rest):
+                    self.i += 1
+                    continue
+                break
+            self.i += 1
+        return self.s[start : self.i].strip()
+
+    # --- grammar -------------------------------------------------------------
+    def document(self) -> None:
+        self.ws()
+        while self.s.startswith("import", self.i) or self.s.startswith(".pragma", self.i):
+            j = self.s.find("\n", self.i)
+            self.i = len(self.s) if j < 0 else j
+            self.ws()
+        self.ident()
+        self.ws()
+        if self.peek() != "{":
+            self.fail("expected '{' after the root type")
+        self.object_body()
+        self.ws()
+        if self.i < len(self.s):
+            self.fail("text after the root object")
+
+    def object_body(self) -> None:
+        self.i += 1  # {
+        while True:
+            self.ws()
+            c = self.peek()
+            if c == "":
+                self.fail("file ends inside an object")
+            if c == "}":
+                self.i += 1
+                return
+            self.member()
+
+    def member(self) -> None:
+        line = self.line()
+        word = self.ident()
+        if word in ("default", "readonly"):
+            self.ws(False)
+            word = self.ident()
+            if word != "property":
+                self.fail(f"expected 'property' after a modifier, got {word!r}")
+        if word == "property":
+            self.ws(False)
+            self.ident()  # type
+            self.ws(False)
+            name = self.ident()
+            self.ws(False)
+            if self.peek() == ":":
+                self.i += 1
+                self.value(name, line)
+            return
+        if word == "signal":
+            self.ws(False)
+            self.ident()
+            self.ws(False)
+            if self.peek() == "(":
+                self.balanced()
+            return
+        if word == "function":
+            self.ws(False)
+            name = self.ident()
+            self.ws(False)
+            params = self.balanced()
+            self.ws()
+            if self.peek() != "{":
+                self.fail(f"function {name} has no body")
+            body = self.balanced()
+            self.snippets.append(Snippet(self.name, line, "function", f"function {name}{params} {body}"))
+            return
+        self.ws(False)
+        if re.match(r"on\s+[A-Za-z_]", self.s[self.i :]) and word[:1].isupper():
+            # value source / interceptor: `Behavior on x { ... }`
+            self.i += 2
+            self.ws(False)
+            self.ident()
+            self.ws(False)
+        c = self.peek()
+        if c == "{":
+            # a child object, or grouped properties such as `font { bold: true }`
+            self.object_body()
+            return
+        if c == ":":
+            self.i += 1
+            self.value(word, line)
+            return
+        self.fail(f"expected ':' or '{{' after {word!r}")
+
+    def value(self, name: str, line: int) -> None:
+        self.ws(False)
+        m = IDENT.match(self.s, self.i)
+        if m and m.group(0).split(".")[-1][:1].isupper():
+            j = m.end()
+            while j < len(self.s) and self.s[j] in " \t":
+                j += 1
+            if j < len(self.s) and self.s[j] == "{" and m.group(0) not in ("Math", "Qt", "JSON"):
+                self.i = j
+                self.object_body()
+                return
+        if self.peek() == "[" and re.match(r"\[\s*[A-Z][A-Za-z0-9_.]*\s*\{", self.s[self.i :]):
+            # a list of objects: states: [ State {...}, State {...} ]
+            self.i += 1
+            while True:
+                self.ws()
+                if self.peek() == "]":
+                    self.i += 1
+                    return
+                if self.peek() == ",":
+                    self.i += 1
+                    continue
+                self.ident()
+                self.ws()
+                self.object_body()
+        code = self.expression()
+        if not code:
+            self.fail(f"empty value for {name!r}")
+        last = name.split(".")[-1]
+        if re.match(r"on[A-Z]", last):
+            kind = "handler"
+        elif code.startswith("{"):
+            kind = "block"
+        else:
+            kind = "expr"
+        self.snippets.append(Snippet(self.name, line, kind, code))
+
+
+NODE_CHECK = r"""
+const vm = require('vm');
+const items = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+let bad = 0;
+for (const it of items) {
+  let src;
+  if (it.kind === 'function') src = it.code;
+  else if (it.kind === 'handler') src = '(function(){\n' + it.code + '\n})';
+  else if (it.kind === 'block') src = '(function()' + it.code + ')';
+  else src = '(function(){ return (\n' + it.code + '\n); })';
+  try { new vm.Script(src); }
+  catch (e) { bad++; console.log(it.file + ':' + it.line + ': ' + e.message + '\n    ' + it.code.split('\n')[0].slice(0, 100)); }
+}
+process.exit(bad ? 1 : 0);
+"""
+
+
+def main(argv: list[str]) -> int:
+    root = Path(argv[1] if len(argv) > 1 else "phone/qml")
+    files = sorted(root.rglob("*.qml"))
+    snippets: list[Snippet] = []
+    errors = 0
+    for f in files:
+        p = Parser(str(f.relative_to(root.parent)), f.read_text(encoding="utf-8"))
+        try:
+            p.document()
+        except QmlError as exc:
+            print(exc)
+            errors += 1
+            continue
+        snippets.extend(p.snippets)
+    # Directories imported over HTTP (developer mode) need a complete qmldir.
+    for qmldir in sorted(root.rglob("qmldir")):
+        listed = {line.split()[-1] for line in qmldir.read_text().splitlines() if line.strip()}
+        for f in sorted(qmldir.parent.glob("*.qml")):
+            if f.name not in listed:
+                print(f"{qmldir.relative_to(root.parent)}: {f.name} is missing")
+                errors += 1
+    # The .js files are plain JS, except Qt's ".pragma library" line.
+    for f in sorted(root.rglob("*.js")):
+        code = re.sub(r"^\.pragma library", "", f.read_text(encoding="utf-8"), flags=re.M)
+        snippets.append(Snippet(str(f.relative_to(root.parent)), 1, "function", code))
+    result = subprocess.run(
+        ["node", "-e", NODE_CHECK],
+        input=json.dumps([s.__dict__ for s in snippets]),
+        text=True,
+        capture_output=True,
+    )
+    sys.stdout.write(result.stdout + result.stderr)
+    errors += result.returncode != 0
+    print(f"qmlcheck: {len(files)} QML files, {len(snippets)} scripts, "
+          + ("OK" if not errors else "FAILED"))
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

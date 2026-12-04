@@ -1,0 +1,177 @@
+"""Draw the few icons Belle's toolbar set lacks (shuffle, repeat, heart, ...).
+
+Run from the repo root (Pillow comes with the relay's dependencies):
+
+    cd relay && uv run --python 3.13 python ../phone/tools/make_icons.py
+
+Writes PNGs into phone/qml/images/. Shapes are drawn 8x larger and scaled
+down, which gives clean anti-aliased edges at phone size.
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw
+
+OUT = Path(__file__).resolve().parent.parent / "qml" / "images"
+SS = 8  # supersampling factor
+
+WHITE = (255, 255, 255)
+GREEN = (29, 185, 84)
+GREY = (179, 179, 179)
+BLACK = (0, 0, 0)
+
+
+def canvas(size: int) -> tuple[Image.Image, ImageDraw.ImageDraw, float]:
+    mask = Image.new("L", (size * SS, size * SS), 0)
+    return mask, ImageDraw.Draw(mask), size * SS / 100.0  # draw in 0..100 units
+
+
+def finish(mask: Image.Image, size: int, color, name: str) -> None:
+    small = mask.resize((size, size), Image.LANCZOS)
+    img = Image.new("RGBA", (size, size), color + (0,))
+    img.putalpha(small)
+    solid = Image.new("RGBA", (size, size), color + (255,))
+    solid.putalpha(small)
+    solid.save(OUT / f"{name}.png", optimize=True)
+
+
+def P(u: float, *pts: float) -> list[tuple[float, float]]:
+    return [(pts[i] * u, pts[i + 1] * u) for i in range(0, len(pts), 2)]
+
+
+def line(d: ImageDraw.ImageDraw, u: float, pts: list[float], width: float) -> None:
+    xy = P(u, *pts)
+    d.line(xy, fill=255, width=int(width * u), joint="curve")
+    r = width * u / 2
+    for x, y in (xy[0], xy[-1]):
+        d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+
+
+def arrow_head(d, u, tip, angle_deg, size=16) -> None:
+    a = math.radians(angle_deg)
+    tx, ty = tip
+    back = (tx - size * math.cos(a), ty - size * math.sin(a))
+    left = (back[0] + size * 0.6 * math.sin(a), back[1] - size * 0.6 * math.cos(a))
+    right = (back[0] - size * 0.6 * math.sin(a), back[1] + size * 0.6 * math.cos(a))
+    d.polygon(P(u, tx, ty, *left, *right), fill=255)
+
+
+# --- shapes ----------------------------------------------------------------
+def play(d, u, inset=0):
+    d.polygon(P(u, 30 + inset, 20 + inset, 30 + inset, 80 - inset, 82 - inset, 50), fill=255)
+
+
+def pause(d, u):
+    d.rounded_rectangle(P(u, 26, 20, 42, 80), radius=4 * u, fill=255)
+    d.rounded_rectangle(P(u, 58, 20, 74, 80), radius=4 * u, fill=255)
+
+
+def next_(d, u):
+    d.polygon(P(u, 22, 20, 22, 80, 66, 50), fill=255)
+    d.rounded_rectangle(P(u, 68, 20, 80, 80), radius=3 * u, fill=255)
+
+
+def shuffle(d, u):
+    line(d, u, [12, 72, 30, 72, 62, 28, 76, 28], 8)
+    line(d, u, [12, 28, 30, 28, 40, 42], 8)
+    line(d, u, [52, 58, 62, 72, 76, 72], 8)
+    arrow_head(d, u, (92, 28), 0, 20)
+    arrow_head(d, u, (92, 72), 0, 20)
+
+
+def repeat(d, u, one=False):
+    d.rounded_rectangle(P(u, 12, 26, 88, 76), radius=16 * u, outline=255, width=int(8 * u))
+    # gaps for the arrow heads
+    d.rectangle(P(u, 56, 18, 74, 34), fill=0)
+    d.rectangle(P(u, 26, 68, 44, 84), fill=0)
+    arrow_head(d, u, (72, 30), 0, 20)
+    arrow_head(d, u, (28, 72), 180, 20)
+    if one:
+        d.rectangle(P(u, 46, 38, 54, 64), fill=255)
+        d.polygon(P(u, 46, 38, 54, 38, 54, 46, 38, 48), fill=255)
+
+
+def heart_shape(d, u, shrink=0.0, fill=255):
+    s = shrink
+    r = 22 - s
+    d.ellipse(P(u, 30 - r, 36 - r, 30 + r, 36 + r), fill=fill)
+    d.ellipse(P(u, 70 - r, 36 - r, 70 + r, 36 + r), fill=fill)
+    d.polygon(P(u, 10 + s * 1.05, 44 - s * 0.2, 90 - s * 1.05, 44 - s * 0.2, 50, 86 - s * 1.5), fill=fill)
+
+
+def heart(d, u, filled):
+    heart_shape(d, u)
+    if not filled:
+        heart_shape(d, u, shrink=8, fill=0)
+
+
+def devices(d, u):
+    d.rounded_rectangle(P(u, 26, 8, 74, 92), radius=8 * u, outline=255, width=int(7 * u))
+    d.ellipse(P(u, 36, 44, 64, 72), outline=255, width=int(7 * u))
+    d.ellipse(P(u, 45, 20, 55, 30), fill=255)
+
+
+def queue(d, u):
+    for y in (24, 46):
+        line(d, u, [10, y, 70, y], 8)
+    line(d, u, [10, 68, 46, 68], 8)
+    d.polygon(P(u, 60, 56, 60, 88, 90, 72), fill=255)
+
+
+def note(d, u):
+    d.ellipse(P(u, 22, 62, 50, 86), fill=255)
+    d.rectangle(P(u, 42, 16, 50, 74), fill=255)
+    d.polygon(P(u, 42, 16, 78, 8, 78, 22, 50, 30), fill=255)
+
+
+def circled(size: int, inner, name: str) -> None:
+    """A white disc with a black glyph cut out (the big Now Playing button)."""
+    mask, d, u = canvas(size)
+    d.ellipse(P(u, 1, 1, 99, 99), fill=255)
+    glyph, gd, _ = canvas(size)
+    inner(gd, u)
+    # shrink the glyph to ~45% around the centre
+    small = glyph.resize((int(size * SS * 0.62),) * 2, Image.LANCZOS)
+    hole = Image.new("L", mask.size, 0)
+    off = (mask.size[0] - small.size[0]) // 2
+    hole.paste(small, (off + (int(size * SS * 0.02) if inner is play else 0), off))
+    mask = ImageChops.subtract(mask, hole)
+    finish(mask, size, WHITE, name)
+
+
+def icon(size, draw, name, colors) -> None:
+    for suffix, color in colors.items():
+        mask, d, u = canvas(size)
+        draw(d, u)
+        finish(mask, size, color, name + suffix)
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    plain = {"": WHITE}
+    toggles = {"": GREY, "_on": GREEN}
+    icon(32, play, "play", plain)
+    icon(32, pause, "pause", plain)
+    icon(40, next_, "next", plain)
+    icon(40, lambda d, u: next_(d, u), "prev_src", plain)
+    # prev is next mirrored
+    Image.open(OUT / "prev_src.png").transpose(Image.FLIP_LEFT_RIGHT).save(OUT / "prev.png", optimize=True)
+    (OUT / "prev_src.png").unlink()
+    icon(32, shuffle, "shuffle", toggles)
+    icon(32, repeat, "repeat", toggles)
+    icon(32, lambda d, u: repeat(d, u, one=True), "repeat_one", {"": GREEN})
+    icon(32, lambda d, u: heart(d, u, False), "heart", {"": GREY})
+    icon(32, lambda d, u: heart(d, u, True), "heart_on", {"": GREEN})
+    icon(32, devices, "devices", toggles)
+    icon(32, queue, "queue", {"": GREY})
+    icon(48, note, "note", {"": (110, 110, 110)})
+    circled(72, play, "big_play")
+    circled(72, pause, "big_pause")
+    print("icons written to", OUT)
+
+
+if __name__ == "__main__":
+    main()

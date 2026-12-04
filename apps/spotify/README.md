@@ -9,31 +9,54 @@ Symspot has two parts:
 
 Sign-in follows [Spotifast](https://github.com/crmne/spotifast): you register your own Spotify app, sign in once for your library, and once more for playback.
 
-**Status:** early development (milestone M0). See [PLAN.md](PLAN.md) for the design and roadmap.
+**Status:** feature-complete for a first phone test (v0.2). See [PLAN.md](PLAN.md) for the design.
+
+## What it does
+
+- **Home**: recently played, your playlists, top artists and saved albums.
+- **Search** as you type: songs, artists, albums, playlists, with "See all" lists.
+- **Library**: Liked Songs, saved albums, followed artists, your playlists.
+- **Now Playing**: big cover (swipe it to skip), like, seek bar, shuffle, repeat, queue.
+- **Play anywhere**: on the phone itself (streamed from your computer over WLAN), or control any other Spotify device.
+- Volume keys and headset buttons work; a mini player sits above the toolbar on every screen.
 
 ## Requirements
 
 - Spotify **Premium**. Spotify requires it for the account that owns the developer app, and for any playback control.
 - A Nokia N8 (Symbian Belle; developed on Reborn CFW).
-- A computer on the same network to run the relay (macOS or Linux).
+- A computer on the same WLAN to run the relay (macOS or Linux), with [uv](https://docs.astral.sh/uv/), and `librespot` (`brew install librespot`) for playback on the phone. `ffmpeg` is only needed for the MP3 sound option.
 
-## Running the relay (development)
+## Getting started
+
+1. **Start the relay** on your computer:
+
+   ```sh
+   cd relay
+   uv run --python 3.13 python -m symspot_relay
+   ```
+
+   It prints its setup page and the address the phone will use, for example `http://192.168.1.20:8800`.
+
+2. **Set it up** in a browser on the same computer: open <http://127.0.0.1:8800/setup> and follow the steps. You register your own Spotify app (redirect URI `http://127.0.0.1:8800/login`), sign in with Spotify, and sign in the phone player (librespot opens its own Spotify sign-in once).
+
+3. **Install the app**: get the newest `.sis` with `tools/fetch-sis.sh` (needs the GitHub CLI), or download the `symspot-sis` artifact from the latest **build-sis** run on the Actions tab. Copy it to the phone and open it. The phone asks you to confirm an untrusted app once.
+
+4. **Pair**: open Symspot on the phone. It finds the relay on your WLAN (or type the address). It shows a 4-digit code; approve the same code on the setup page.
+
+That's it. To play on the phone, open **Menu → Devices** and choose *this phone*, or just start something when no other device is active.
+
+The package is self-signed with Symspot's own certificate ([`phone/signing/symspot.cer`](phone/signing/symspot.cer), valid 2010–2049); Reborn CFW allows self-signed apps. Builds from pull requests made in forks can't see the signing key, so they're signed with Qt's old test certificate (expired 2019) instead: install those only for testing.
+
+## Development
 
 ```sh
-cd relay
-uv run --python 3.13 --extra dev pytest      # tests
-uv run --python 3.13 python -m symspot_relay # serves on port 8800
+cd relay && uv run --python 3.13 --extra dev pytest    # relay tests
+python3 phone/tools/qmlcheck.py phone/qml              # QML/JS syntax check (needs node)
 ```
 
-## Trying the M0 build on the phone
+**Faster UI changes:** create `E:\Data\Symspot\dev.txt` on the phone containing the relay's address (`http://192.168.1.20:8800`). The app then loads its screens from `phone/qml` on your computer instead of the copy built into the `.sis`, so a QML change needs only a restart of the app, not a new build. Delete the file to go back.
 
-1. Get the newest `.sis` from CI: run `tools/fetch-sis.sh` (needs the GitHub CLI), or download the `symspot-sis` artifact from the latest **build-sis** run on the Actions tab.
-2. Start the relay on your computer (see above) and note the computer's LAN address, for example `192.168.1.20`.
-3. On the phone, create `E:\Data\Symspot\relay.txt` containing one line: `http://192.168.1.20:8800`.
-4. Copy `symspot.sis` to the phone and open it to install. Symspot appears in the app grid.
-5. Open Symspot. It loads its UI from the relay and should show "Relay 0.1.0 answered in … ms".
-
-The package is self-signed with Symspot's own certificate ([`phone/signing/symspot.cer`](phone/signing/symspot.cer), valid 2010–2049). The phone asks you to confirm an untrusted app once; Reborn CFW allows self-signed apps. Builds from pull requests made in forks can't see the signing key, so they're signed with Qt's old test certificate (expired 2019) instead: install those only for testing.
+Icons that Belle doesn't have (shuffle, repeat, heart, …) are drawn by `phone/tools/make_icons.py`.
 
 ## How the phone app is built
 

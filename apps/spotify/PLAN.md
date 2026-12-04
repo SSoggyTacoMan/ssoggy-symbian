@@ -8,7 +8,11 @@ The phone app is built by **GitHub Actions on Windows runners** in a **public re
 The phone can't run librespot (Rust, modern TLS, Ogg Vorbis decoding), so a small **relay** does that
 work and the phone is the remote and the speaker.
 
-Status: plan only. Last updated 2026-12-03.
+Status (2026-12-04): M0–M3 built together, ahead of the first phone test. The relay
+(sign-in, Web API, librespot, PCM/MP3 stream, pairing, discovery) has 58 passing tests; the
+phone app (C++ shell plus the full Belle QML UI) builds into a signed `.sis` on CI. Nothing
+has run on a real N8 yet: the first full phone test decides D4 (PCM vs MP3) and what M4 fixes.
+The M1 local-file player is not built yet.
 
 ---
 
