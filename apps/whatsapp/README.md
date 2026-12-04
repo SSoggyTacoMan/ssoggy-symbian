@@ -28,7 +28,7 @@ Early development. See [docs/PLAN.md](docs/PLAN.md).
 | Milestone | State |
 |---|---|
 | M0a: gateway running, number linked | files ready → [gateway/](gateway/README.md) |
-| M0b: Windows CI builds a probe `.sis` | in progress |
+| M0b: Windows CI builds a probe `.sis` | ✅ builds in CI; device test pending |
 | M1–M4 | not started |
 
 ## Building the phone app
