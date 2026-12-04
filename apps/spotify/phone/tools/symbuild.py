@@ -152,6 +152,30 @@ class Build:
             outputs.append(dst)
         return outputs
 
+    def rcc(self) -> list[Path]:
+        """Compile the QML UI into the app (qrc:/qml/...) with Qt's rcc."""
+        qml_dir = self.cfg.get("qml_dir")
+        if not qml_dir:
+            return []
+        root = (self.project / qml_dir).resolve()
+        files = sorted(
+            f for f in root.rglob("*")
+            if f.is_file() and f.suffix.lower() in (".qml", ".js", ".png", ".jpg", ".svg", ".qmldir")
+            or f.name == "qmldir"
+        )
+        if not files:
+            sys.exit(f"[symbuild] no QML files in {root}")
+        entries = "\n".join(
+            f'    <file alias="qml/{f.relative_to(root).as_posix()}">{p(f)}</file>' for f in files
+        )
+        qrc = self.out / "qml.qrc"
+        qrc.write_text(f'<!DOCTYPE RCC><RCC version="1.0">\n<qresource prefix="/">\n{entries}\n</qresource>\n</RCC>\n')
+        out = self.moc_dir / "qrc_qml.cpp"
+        self.moc_dir.mkdir(parents=True, exist_ok=True)
+        run([str(self.sdk / "bin" / "rcc.exe"), "-name", "qml", p(qrc), "-o", p(out)], env=self.env)
+        log(f"bundled {len(files)} QML files")
+        return [out]
+
     def compile(self, sources: list[Path]) -> list[Path]:
         self.obj_dir.mkdir(parents=True, exist_ok=True)
         base = [
@@ -284,7 +308,7 @@ class Build:
             shutil.rmtree(self.out)
         self.out.mkdir(parents=True)
         log(f"building {self.target} ({self.variant}) from {self.project}")
-        sources = [self.project / s for s in self.cfg["sources"]] + self.moc()
+        sources = [self.project / s for s in self.cfg["sources"]] + self.moc() + self.rcc()
         exe = self.elf2e32(self.link(self.compile(sources)))
         sis = self.package(exe, self.resources())
         log(f"done: {sis} ({sis.stat().st_size} bytes)")
