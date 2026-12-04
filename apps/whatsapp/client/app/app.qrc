@@ -1,0 +1,32 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<qresource prefix="/">
+    <file>icons/bellechat.svg</file>
+    <file>images/muted.png</file>
+    <file>images/pause.png</file>
+    <file>images/photo.png</file>
+    <file>images/play.png</file>
+    <file>images/send.png</file>
+    <file>images/tick_delivered.png</file>
+    <file>images/tick_failed.png</file>
+    <file>images/tick_pending.png</file>
+    <file>images/tick_read.png</file>
+    <file>images/tick_sent.png</file>
+    <file>qml/AudioEngine.qml</file>
+    <file>qml/Avatar.qml</file>
+    <file>qml/Banner.qml</file>
+    <file>qml/ChatDelegate.qml</file>
+    <file>qml/ChatListPage.qml</file>
+    <file>qml/ChatPage.qml</file>
+    <file>qml/ImageViewerPage.qml</file>
+    <file>qml/LinkPage.qml</file>
+    <file>qml/MessageDelegate.qml</file>
+    <file>qml/SettingsPage.qml</file>
+    <file>qml/Ticks.qml</file>
+    <file>qml/VoiceNote.qml</file>
+    <file>qml/WelcomePage.qml</file>
+    <file>qml/js/Live.js</file>
+    <file>qml/js/Store.js</file>
+    <file>qml/js/Util.js</file>
+    <file>qml/main.qml</file>
+</qresource>
+</RCC>

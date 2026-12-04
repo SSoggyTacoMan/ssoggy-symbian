@@ -1,0 +1,31 @@
+name: relay-tests
+
+on:
+  push:
+    paths: ["relay/**", ".github/workflows/relay-tests.yml"]
+  pull_request:
+    paths: ["relay/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install
+        run: pip install -r requirements.txt pytest==8.3.5 pytest-asyncio==0.26.0
+      - name: Test (incl. isolation suite)
+        run: python -m pytest -q
+      - name: Docker image builds
+        run: docker build -t belle-relay:ci .

@@ -1,0 +1,215 @@
+import QtQuick 1.1
+import com.nokia.symbian 1.1
+import "js/Util.js" as Util
+
+// One message bubble. Outgoing: WhatsApp-green bubble on the right with ticks.
+// Incoming: theme-tinted bubble on the left; in groups the sender's name on top.
+Item {
+    id: row
+    property bool showUnreadBar: false
+    property int unreadCount: 0
+    property bool isGroup: false
+    signal longPressed
+    signal openImage(string msgId)
+    signal retry
+
+    property bool mine: model.me
+    property string type: model.type
+    property bool sticker: type === "sticker"
+    property bool hasText: (type === "text" || type === "other" || type === "image") && model.body !== ""
+    property real maxW: width * 0.8
+    property real pad: 9
+    property real textW: Math.min(maxW - 2 * pad, measure.paintedWidth + 2)
+    property real mediaW: type === "image" ? 220 : (sticker ? 140 : (type === "audio" ? 230 : 0))
+    property bool inlineMeta: type === "text" && measure.paintedWidth + meta.width + 12 <= maxW - 2 * pad
+    property real innerW: inlineMeta ? textW + 12 + meta.width
+                                     : Math.max(hasText ? textW : 0, mediaW, meta.width,
+                                                author.visible ? Math.min(maxW - 2 * pad, author.paintedWidth) : 0)
+
+    width: ListView.view ? ListView.view.width : 360
+    height: unreadBar.height + bubble.height + 6
+
+    Rectangle {
+        id: unreadBar
+        visible: row.showUnreadBar
+        width: parent.width
+        height: visible ? 30 : 0
+        color: Qt.rgba(0, 0, 0, 0.25)
+        Text {
+            anchors.centerIn: parent
+            text: row.unreadCount === 1 ? "1 unread message" : row.unreadCount + " unread messages"
+            color: platformStyle.colorNormalLight
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+        }
+    }
+
+    Text {  // single-line width of the text, for shrink-wrapping the bubble
+        id: measure
+        visible: false
+        text: model.body
+        textFormat: Text.PlainText
+        font: body.font
+    }
+
+    Item {
+        id: bubble
+        x: row.mine ? row.width - width - 10 : 10
+        y: unreadBar.height + 3
+        width: row.innerW + 2 * row.pad
+        height: col.height + 2 * 6
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 10
+            smooth: true
+            visible: !row.sticker
+            color: row.mine ? app.outgoing : platformStyle.colorNormalLight
+            opacity: row.mine ? 1 : 0.14
+        }
+
+        Column {
+            id: col
+            x: row.pad
+            y: 6
+            spacing: 3
+
+            Text {
+                id: author
+                visible: row.isGroup && !row.mine && model.author !== ""
+                width: Math.min(row.maxW - 2 * row.pad, paintedWidth)
+                text: model.author
+                elide: Text.ElideRight
+                color: Util.avatarColor(model.author)
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+                font.bold: true
+            }
+
+            Item {  // quoted reply
+                visible: model.quoted !== ""
+                width: row.innerW
+                height: visible ? quotedText.paintedHeight + 8 : 0
+                Rectangle { width: 3; height: parent.height; color: app.green }
+                Text {
+                    id: quotedText
+                    x: 9
+                    y: 4
+                    width: parent.width - 12
+                    text: model.quoted
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    color: row.mine ? "#CDE7E0" : platformStyle.colorNormalMid
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeSmall
+                }
+            }
+
+            Loader {
+                id: mediaLoader
+                visible: status === Loader.Ready
+                sourceComponent: row.type === "image" ? imageComp
+                               : row.sticker ? stickerComp
+                               : row.type === "audio" ? voiceComp : null
+            }
+
+            Text {
+                id: body
+                visible: row.hasText
+                width: row.textW
+                text: model.body
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                textFormat: Text.PlainText
+                color: row.mine ? "white" : platformStyle.colorNormalLight
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeMedium
+                font.italic: row.type === "other"
+            }
+
+            Item {  // room for the time row when it doesn't fit beside the text
+                visible: !row.inlineMeta
+                width: row.innerW
+                height: meta.height
+            }
+        }
+
+        Row {
+            id: meta
+            spacing: 4
+            x: bubble.width - width - row.pad + (row.sticker ? 4 : 0)
+            y: bubble.height - height - 5
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: Util.hhmm(model.ts)
+                color: row.mine ? "#CDE7E0" : platformStyle.colorNormalMid
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall - 2
+            }
+            Ticks {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: row.mine
+                ack: model.ack
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            z: -1
+            onPressAndHold: row.longPressed()
+            onClicked: if (row.mine && model.ack === "failed") row.retry()
+        }
+    }
+
+    Component {
+        id: imageComp
+        Item {
+            width: 220
+            height: img.status === Image.Ready && img.sourceSize.width > 0
+                    ? Math.min(300, Math.round(220 * img.sourceSize.height / img.sourceSize.width)) : 160
+            Rectangle {
+                anchors.fill: parent
+                color: Qt.rgba(0, 0, 0, 0.25)
+                visible: img.status !== Image.Ready
+                Image { anchors.centerIn: parent; source: "../images/photo.png"; visible: img.status !== Image.Loading }
+                BusyIndicator { anchors.centerIn: parent; running: img.status === Image.Loading; visible: running }
+            }
+            Image {
+                id: img
+                anchors.fill: parent
+                asynchronous: true
+                fillMode: Image.PreserveAspectCrop
+                clip: true
+                smooth: true
+                source: app.mediaUrl(model.msgId, 320)
+            }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: row.openImage(model.msgId)
+                onPressAndHold: row.longPressed()
+            }
+        }
+    }
+
+    Component {
+        id: stickerComp
+        Image {
+            width: 140
+            height: 140
+            asynchronous: true
+            smooth: true
+            fillMode: Image.PreserveAspectFit
+            source: app.mediaUrl(model.msgId, 160)
+        }
+    }
+
+    Component {
+        id: voiceComp
+        VoiceNote {
+            msgId: model.msgId
+            mine: row.mine
+        }
+    }
+}

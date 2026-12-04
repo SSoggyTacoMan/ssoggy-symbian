@@ -24,3 +24,4 @@ client/**/qrc_*.cpp
 client/**/.make.cache
 __pycache__/
 *.pyc
+.pytest_cache/

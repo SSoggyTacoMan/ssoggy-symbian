@@ -1,0 +1,395 @@
+import QtQuick 1.1
+import com.nokia.symbian 1.1
+import com.nokia.extras 1.1
+import "js/Util.js" as Util
+import "js/Store.js" as Store
+import "js/Live.js" as Live
+
+PageStackWindow {
+    id: app
+
+    showStatusBar: true
+    showToolBar: true
+    platformSoftwareInputPanelEnabled: true
+
+    // WhatsApp green only for outgoing bubbles, unread badges and the send button (PLAN section 4)
+    property color green: "#25D366"
+    property color outgoing: "#005C4B"
+
+    property string accountState: "unknown"   // ready | linking | connecting | unlinked
+    property bool gatewayDown: false
+    property bool online: true
+    property bool keyRejected: false
+    property string openChat: ""
+    property int seq: 0
+    property bool polling: false
+    property int retryDelay: 2000
+    property real lastNotify: 0
+
+    // voice note playback (one at a time)
+    property string voiceId: ""
+    property string voiceLoadingId: ""
+    property bool voicePlaying: false
+    property int voicePosition: 0
+    property int voiceDuration: 0
+
+    signal messageEvent(variant m)
+    signal ackEvent(variant a)
+    signal deleteEvent(variant d)
+    signal statusMessage(string text)
+
+    ListModel { id: chatModel }
+    property alias chats: chatModel
+
+    // ---------------------------------------------------------------- network
+    function request(method, path, body, cb, base) {
+        var xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            var data = null;
+            try {
+                data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+            } catch (e) {
+                data = null;
+            }
+            if (xhr.status === 401 && !base)
+                app.keyRejected = true;
+            if (cb)
+                cb(xhr.status, data);
+        };
+        xhr.open(method, (base || config.relayUrl) + path);
+        if (body !== undefined && body !== null) {
+            xhr.setRequestHeader("Content-Type", "application/json");
+            xhr.send(JSON.stringify(body));
+        } else {
+            xhr.send();
+        }
+        return xhr;
+    }
+
+    function mediaUrl(msgId, w) {
+        return config.relayUrl + "/media/" + encodeURIComponent(msgId) + "?w=" + w;
+    }
+
+    // ---------------------------------------------------------------- start-up
+    function start() {
+        keyRejected = false;
+        seq = parseInt(Store.get("seq:" + config.relayUrl, "0"), 10) || 0;
+        var cached = Store.getJson("chats:" + config.relayUrl, []);
+        chatModel.clear();
+        for (var i = 0; i < cached.length; i++)
+            upsertChat(cached[i]);
+        pageStack.clear();
+        pageStack.push(Qt.resolvedUrl("ChatListPage.qml"));
+        refreshMe(function (state) {
+            if (state === "ready") {
+                loadChats();
+            } else if (state === "linking" || state === "unlinked") {
+                showLink();
+            }
+        });
+        startPolling();
+    }
+
+    function refreshMe(done) {
+        request("GET", "/me", null, function (status, data) {
+            if (status === 200 && data) {
+                gatewayDown = data.gateway === "down";
+                accountState = data.state;
+                if (seq === 0 || seq > data.last_seq)
+                    seq = data.last_seq;  // nothing to replay from before we knew this relay
+                if (done) done(data.state);
+            } else if (done) {
+                done("");
+            }
+        });
+    }
+
+    function loadChats(done) {
+        request("GET", "/chats", null, function (status, data) {
+            if (status === 200 && data) {
+                chatModel.clear();
+                for (var i = 0; i < data.chats.length; i++)
+                    upsertChat(data.chats[i]);
+                saveChats();
+            }
+            if (done) done(status);
+        });
+    }
+
+    function saveChats() {
+        var list = [];
+        for (var i = 0; i < chatModel.count && i < 60; i++) {
+            var c = chatModel.get(i);
+            list.push({ id: c.chatId, name: c.name, initials: c.initials, group: c.group, snippet: c.snippet,
+                        snippet_me: c.snippetMe, snippet_type: c.snippetType, ts: c.ts, unread: c.unread, muted: c.muted });
+        }
+        Store.setJson("chats:" + config.relayUrl, list);
+    }
+
+    function showLink() {
+        if (pageStack.currentPage && pageStack.currentPage.objectName === "linkPage")
+            return;
+        pageStack.push(Qt.resolvedUrl("LinkPage.qml"));
+    }
+
+    function linked() {
+        if (!pageStack.currentPage || pageStack.currentPage.objectName !== "linkPage")
+            return;  // already handled
+        accountState = "ready";
+        start();
+    }
+
+    // ---------------------------------------------------------------- chat list
+    function chatIndex(id) {
+        for (var i = 0; i < chatModel.count; i++)
+            if (chatModel.get(i).chatId === id)
+                return i;
+        return -1;
+    }
+
+    function chatName(id) {
+        var i = chatIndex(id);
+        return i >= 0 ? chatModel.get(i).name : "";
+    }
+
+    function upsertChat(c) {
+        var row = { chatId: c.id, name: c.name, initials: c.initials || "#", group: !!c.group,
+                    snippet: c.snippet || "", snippetMe: !!c.snippet_me, snippetType: c.snippet_type || "text",
+                    ts: c.ts || 0, unread: c.unread || 0, muted: !!c.muted };
+        var at = chatIndex(c.id);
+        if (at >= 0)
+            chatModel.remove(at);
+        var pos = 0;
+        while (pos < chatModel.count && chatModel.get(pos).ts > row.ts)
+            pos++;
+        chatModel.insert(pos, row);
+    }
+
+    function setChatField(id, field, value) {
+        var i = chatIndex(id);
+        if (i >= 0)
+            chatModel.setProperty(i, field, value);
+    }
+
+    function markRead(id) {
+        setChatField(id, "unread", 0);
+        request("POST", "/chats/" + encodeURIComponent(id) + "/read", {}, null);
+    }
+
+    // ---------------------------------------------------------------- live events (long-poll)
+    function startPolling() {
+        if (polling || !config.configured)
+            return;
+        polling = true;
+        poll();
+    }
+
+    function stopPolling() {
+        polling = false;
+        pollWatchdog.stop();
+        retryTimer.stop();
+    }
+
+    function poll() {
+        if (!polling)
+            return;
+        pollWatchdog.restart();
+        Live.setXhr(request("GET", "/events?since=" + seq, null, function (status, data) {
+            pollWatchdog.stop();
+            if (!polling)
+                return;
+            if (status === 0 && Live.wasStale()) {
+                poll();  // our own watchdog cut a hung request: just ask again
+                return;
+            }
+            if (status === 200 && data) {
+                online = true;
+                retryDelay = 2000;
+                if (data.reset) {
+                    seq = data.seq;
+                    loadChats();
+                } else {
+                    for (var i = 0; i < data.events.length; i++)
+                        handleEvent(data.events[i]);
+                    seq = data.seq;
+                }
+                Store.set("seq:" + config.relayUrl, seq);
+                poll();
+            } else {
+                online = status === 401 ? online : false;
+                if (status === 401)
+                    polling = false;
+                else
+                    retryTimer.start();
+            }
+        }));
+    }
+
+    Timer {  // a long-poll that hangs past the relay's 25 s answer time is dead: start a new one
+        id: pollWatchdog
+        interval: 40000
+        onTriggered: Live.abortStale()
+    }
+
+    Timer {
+        id: retryTimer
+        interval: app.retryDelay
+        onTriggered: {
+            app.retryDelay = Math.min(app.retryDelay * 2, 60000);
+            app.refreshMe(null);
+            app.poll();
+        }
+    }
+
+    function handleEvent(e) {
+        var d = e.data;
+        if (e.kind === "msg") {
+            messageEvent(d);
+            if (d["new"] && !d.me)
+                maybeNotify(d);
+        } else if (e.kind === "ack") {
+            ackEvent(d);
+        } else if (e.kind === "del") {
+            deleteEvent(d);
+        } else if (e.kind === "chat") {
+            if (d.id === openChat && platform.active)
+                d.unread = 0;
+            upsertChat(d);
+            saveChats();
+        } else if (e.kind === "chat_hidden") {
+            var i = chatIndex(d.id);
+            if (i >= 0)
+                chatModel.remove(i);
+            saveChats();
+        } else if (e.kind === "session") {
+            var was = accountState;
+            accountState = d.state;
+            if (d.state === "ready" && was !== "ready")
+                loadChats();
+        }
+    }
+
+    function maybeNotify(m) {
+        var i = chatIndex(m.chat);
+        if (i >= 0 && chatModel.get(i).muted)
+            return;
+        if (platform.active && openChat === m.chat)
+            return;
+        if (!platform.active && !config.notifications)
+            return;
+        var now = new Date().getTime();
+        if (now - lastNotify < 3000)
+            return;  // a burst of messages gives one popup, not ten
+        lastNotify = now;
+        var title = chatName(m.chat) || "New message";
+        if (m.author)
+            title = m.author + " @ " + title;
+        var text = m.type === "text" || m.type === "other" ? m.body
+                 : (m.type === "image" ? "Photo" : (m.type === "audio" ? "Voice message" : "Sticker"));
+        platform.notify(title, text);
+        if (config.vibrate)
+            platform.vibrate(250);
+    }
+
+    Connections {
+        target: platform
+        onActiveChanged: {
+            if (platform.active) {
+                if (!app.polling) app.startPolling();
+                if (app.openChat !== "") app.markRead(app.openChat);
+            } else if (!config.notifications) {
+                app.stopPolling();  // user switched background checking off
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- voice notes
+    Loader {
+        id: audioLoader
+        source: "AudioEngine.qml"
+    }
+    property bool canPlayAudio: audioLoader.status === Loader.Ready
+
+    function toggleVoice(id) {
+        if (!canPlayAudio) {
+            statusMessage("This phone can't play voice notes (QtMultimediaKit missing)");
+            return;
+        }
+        var p = audioLoader.item;
+        if (voiceId === id && p.playing) {
+            if (p.paused) p.play(); else p.pause();
+            return;
+        }
+        stopVoice();
+        var url = audioCache.cached(id);
+        if (url === "") {
+            voiceLoadingId = id;
+            audioCache.fetch(id);
+            return;
+        }
+        playFile(id, url);
+    }
+
+    function playFile(id, url) {
+        var p = audioLoader.item;
+        voiceId = id;
+        voicePosition = 0;
+        voiceDuration = 0;
+        p.source = url;
+        p.play();
+        voiceTimer.start();
+    }
+
+    function stopVoice() {
+        if (canPlayAudio && audioLoader.item.playing)
+            audioLoader.item.stop();
+        voiceId = "";
+        voiceLoadingId = "";
+        voicePlaying = false;
+        voiceTimer.stop();
+    }
+
+    Timer {
+        id: voiceTimer
+        interval: 200
+        repeat: true
+        onTriggered: {
+            var p = audioLoader.item;
+            if (!p) return;
+            app.voicePlaying = p.playing && !p.paused;
+            app.voicePosition = p.position;
+            if (p.duration > 0) app.voiceDuration = p.duration;
+            if (!p.playing && app.voiceId !== "" && p.status === 7 /* EndOfMedia */) {
+                app.voicePosition = app.voiceDuration;
+                app.voiceId = "";
+                app.voicePlaying = false;
+                stop();
+            }
+        }
+    }
+
+    Connections {
+        target: audioCache
+        onReady: if (messageId === app.voiceLoadingId) { app.voiceLoadingId = ""; app.playFile(messageId, url); }
+        onFailed: if (messageId === app.voiceLoadingId) { app.voiceLoadingId = ""; app.statusMessage(reason); }
+    }
+
+    InfoBanner {
+        id: toast
+        timeout: 3500
+    }
+    onStatusMessage: {
+        toast.text = text;
+        toast.open();
+    }
+
+    // ---------------------------------------------------------------- boot
+    Component.onCompleted: {
+        if (config.configured)
+            start();
+        else
+            pageStack.push(Qt.resolvedUrl("WelcomePage.qml"));
+    }
+}

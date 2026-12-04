@@ -1,0 +1,142 @@
+"""In-memory stand-in for the OpenWA v0.35.0 routes the relay uses. Shapes follow OpenWA's openapi.json."""
+
+from __future__ import annotations
+
+import base64
+import itertools
+import time
+
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import Response
+
+KEY = "test-master-key-0123456789abcdef0123456789"
+_ids = itertools.count(1)
+
+
+class FakeState:
+    def __init__(self) -> None:
+        self.sessions: dict[str, dict] = {}
+        self.chats: dict[str, list[dict]] = {}
+        self.history: dict[tuple[str, str], list[dict]] = {}
+        self.media: dict[str, tuple[bytes, str]] = {}
+        self.sent: list[dict] = []
+        self.read: list[tuple[str, str]] = []
+        self.calls: list[str] = []
+        self.qr_png = b"\x89PNG\r\n\x1a\nfake-qr"
+        self.fail_send = False
+
+
+def build(state: FakeState) -> FastAPI:
+    app = FastAPI()
+
+    def auth(key: str) -> None:
+        if key != KEY:
+            raise HTTPException(401, "bad key")
+
+    def sess(sid: str) -> dict:
+        if sid not in state.sessions:
+            raise HTTPException(404, "no session")
+        return state.sessions[sid]
+
+    @app.post("/api/sessions")
+    async def create(request: Request, x_api_key: str = Header("")):
+        auth(x_api_key)
+        body = await request.json()
+        sid = f"sess-{next(_ids)}"
+        state.sessions[sid] = {"id": sid, "name": body["name"], "status": "created", "engineLoaded": False, "webhooks": []}
+        state.calls.append(f"create {sid}")
+        return {"id": sid, "name": body["name"], "status": "created"}
+
+    @app.get("/api/sessions/{sid}")
+    async def get(sid: str, x_api_key: str = Header("")):
+        auth(x_api_key)
+        s = sess(sid)
+        return {k: v for k, v in s.items() if k != "webhooks"}
+
+    @app.post("/api/sessions/{sid}/start")
+    async def start(sid: str, x_api_key: str = Header("")):
+        auth(x_api_key)
+        s = sess(sid)
+        state.calls.append(f"start {sid}")
+        s["engineLoaded"], s["status"] = True, "qr_ready"
+        return {"ok": True}
+
+    @app.post("/api/sessions/{sid}/logout")
+    async def logout(sid: str, x_api_key: str = Header("")):
+        auth(x_api_key)
+        s = sess(sid)
+        state.calls.append(f"logout {sid}")
+        s["engineLoaded"], s["status"] = False, "disconnected"
+        return {"ok": True}
+
+    @app.get("/api/sessions/{sid}/qr")
+    async def qr(sid: str, x_api_key: str = Header("")):
+        auth(x_api_key)
+        s = sess(sid)
+        if s["status"] != "qr_ready":
+            raise HTTPException(400, "not in qr state")
+        return {"qrCode": "data:image/png;base64," + base64.b64encode(state.qr_png).decode(), "status": s["status"]}
+
+    @app.post("/api/sessions/{sid}/pairing-code")
+    async def pairing(sid: str, request: Request, x_api_key: str = Header("")):
+        auth(x_api_key)
+        s = sess(sid)
+        body = await request.json()
+        assert body["phoneNumber"].isdigit()
+        state.calls.append(f"pair {sid} {body['phoneNumber']}")
+        return {"pairingCode": "ABCD1234", "status": s["status"]}
+
+    @app.get("/api/sessions/{sid}/webhooks")
+    async def hooks(sid: str, x_api_key: str = Header("")):
+        auth(x_api_key)
+        return [{"id": str(i), "url": h["url"], "events": h["events"]} for i, h in enumerate(sess(sid)["webhooks"])]
+
+    @app.post("/api/sessions/{sid}/webhooks")
+    async def add_hook(sid: str, request: Request, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)["webhooks"].append(await request.json())
+        return {"ok": True}
+
+    @app.get("/api/sessions/{sid}/chats")
+    async def chats(sid: str, limit: int = 100, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        return state.chats.get(sid, [])[:limit]
+
+    @app.get("/api/sessions/{sid}/messages/{chat}/history")
+    async def history(sid: str, chat: str, limit: int = 50, deep: bool = False, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        if limit > 100 and not deep:
+            raise HTTPException(400, "limit > 100 needs deep")
+        items = state.history.get((sid, chat), [])
+        return items[-limit:]
+
+    @app.post("/api/sessions/{sid}/messages/send-text")
+    async def send_text(sid: str, request: Request, x_api_key: str = Header(""), idempotency_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        if state.fail_send:
+            raise HTTPException(500, "engine error")
+        body = await request.json()
+        mid = f"true_{body['chatId']}_OUT{next(_ids)}"
+        state.sent.append({**body, "idem": idempotency_key, "id": mid})
+        return {"messageId": mid, "timestamp": int(time.time())}
+
+    @app.post("/api/sessions/{sid}/chats/read")
+    async def read(sid: str, request: Request, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        state.read.append((sid, (await request.json())["chatId"]))
+        return {"success": True}
+
+    @app.get("/api/sessions/{sid}/messages/{chat}/{mid}/media")
+    async def media(sid: str, chat: str, mid: str, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        if mid not in state.media:
+            raise HTTPException(404, "no media")
+        data, mime = state.media[mid]
+        return Response(data, media_type=mime)
+
+    return app

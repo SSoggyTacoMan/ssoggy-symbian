@@ -32,11 +32,22 @@ jobs:
         shell: pwsh
         run: ./ci/assemble-sdk.ps1
 
-      - name: Build probe .sis
+      - name: Build Belle Chat .sis
         shell: cmd
-        run: call ci\build-probe.cmd
+        run: call ci\build-qt.cmd app BelleChat
 
-      - name: Upload .sis
+      - name: Build device probe .sis
+        shell: cmd
+        run: call ci\build-qt.cmd probe BelleProbe
+
+      - name: Upload Belle Chat .sis
+        uses: actions/upload-artifact@v4
+        with:
+          name: BelleChat-sis
+          path: C:\build\app\*.sis
+          if-no-files-found: error
+
+      - name: Upload probe .sis
         uses: actions/upload-artifact@v4
         with:
           name: BelleProbe-sis

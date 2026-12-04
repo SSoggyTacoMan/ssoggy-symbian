@@ -1,0 +1,113 @@
+import QtQuick 1.1
+import com.nokia.symbian 1.1
+import "js/Store.js" as Store
+
+Page {
+    id: page
+    orientationLock: PageOrientation.LockPortrait
+
+    tools: ToolBarLayout {
+        ToolButton {
+            iconSource: "toolbar-back"
+            onClicked: pageStack.pop()
+        }
+    }
+
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        contentHeight: column.height + platformStyle.paddingLarge
+        clip: true
+
+        Column {
+            id: column
+            width: parent.width
+
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Server" } }
+
+            ListItem {
+                subItemIndicator: true
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Server and key" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: config.address + "  " + config.keyHint }
+                onClicked: pageStack.push(Qt.resolvedUrl("WelcomePage.qml"), { fromSettings: true })
+            }
+
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Notifications" } }
+
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: notifySwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Check for messages in the background"
+                }
+                Switch {
+                    id: notifySwitch
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    checked: config.notifications
+                    onCheckedChanged: config.notifications = checked
+                }
+            }
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    text: "Vibrate on new messages"
+                }
+                Switch {
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    checked: config.vibrate
+                    onCheckedChanged: config.vibrate = checked
+                }
+            }
+
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Account" } }
+
+            ListItem {
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Link account" }
+                onClicked: app.showLink()
+            }
+            ListItem {
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Unlink and forget this account" }
+                onClicked: unlinkDialog.open()
+            }
+            ListItem {
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Clear saved voice notes" }
+                onClicked: { audioCache.clear(); app.statusMessage("Voice notes cleared"); }
+            }
+
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "About" } }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * platformStyle.paddingLarge
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "Belle Chat " + config.version + "\n\nAn unofficial client. Not affiliated with, endorsed by or connected to WhatsApp or Meta. "
+                      + "Your messages go through the Belle Chat server of the person who gave you your key, on their home network.\n\n"
+                      + "Linking an unofficial client can get a number restricted or banned. Sending is limited on purpose."
+            }
+        }
+    }
+
+    ScrollDecorator { flickableItem: flick }
+
+    QueryDialog {
+        id: unlinkDialog
+        titleText: "Unlink account?"
+        message: "WhatsApp on the server is logged out and this phone forgets your chats. You can link again afterwards."
+        acceptButtonText: "Unlink"
+        rejectButtonText: "Cancel"
+        onAccepted: {
+            app.request("POST", "/link/reset", {}, function (status) {
+                app.chats.clear();
+                Store.setJson("chats:" + config.relayUrl, []);
+                app.accountState = "unlinked";
+                app.showLink();
+            });
+        }
+    }
+}

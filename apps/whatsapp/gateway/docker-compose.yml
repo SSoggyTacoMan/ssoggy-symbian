@@ -29,5 +29,32 @@ services:
       retries: 3
       start_period: 30s
 
+  # The relay is the only thing the phones talk to. It holds the friends' keys, enforces send limits,
+  # converts media and receives OpenWA's webhooks on the internal network (http://relay:8080/hook/...).
+  relay:
+    build: ../relay
+    image: belle-relay:local
+    container_name: belle-relay
+    restart: unless-stopped
+    depends_on:
+      openwa:
+        condition: service_healthy
+    # LAN only: bind to the server's LAN address (RELAY_BIND in .env) and never port-forward this.
+    ports: ["${RELAY_BIND:-0.0.0.0}:${RELAY_PORT:-8080}:8080"]
+    environment:
+      - OPENWA_URL=http://openwa:2785/api
+      - OPENWA_KEY=${API_MASTER_KEY}
+      - RELAY_HOOK_BASE=http://relay:8080
+      - RELAY_DATA=/data
+      - RELAY_TLS=${RELAY_TLS:-0}
+      - TZ=${TZ:-Europe/Amsterdam}
+    volumes: [relay-data:/data]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 512m
+
 volumes:
   openwa-data:
+  relay-data:
