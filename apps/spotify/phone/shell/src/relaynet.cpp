@@ -156,7 +156,7 @@ void RelayNet::discover()
         m_udp = new QUdpSocket(this);
         connect(m_udp, SIGNAL(readyRead()), this, SLOT(readReplies()));
     }
-    if (m_udp->state() != QAbstractSocket::BoundState && !m_udp->bind(QHostAddress::Any, 0)) {
+    if (m_udp->state() != QAbstractSocket::BoundState && !m_udp->bind(QHostAddress(QHostAddress::Any), quint16(0))) {
         return;
     }
     m_seen.clear();
