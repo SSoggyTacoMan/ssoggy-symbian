@@ -55,6 +55,22 @@ Open Belle Chat, type the server address (`192.168.1.10:8080`) and the key, tap 
 
 Linking is each person's own decision about their own number. Read the ban-risk warning in the main README first.
 
+## On a cloud server instead of at home
+
+The phones then reach the relay over the internet, so put it behind HTTPS. Qt 4.7 on Belle speaks TLS 1.0 at most, so a dedicated port has to allow it:
+
+1. In `.env`: `RELAY_BIND=127.0.0.1`, `RELAY_PORT=8090`, `RELAY_TLS=1`.
+2. Make a self-signed certificate and use [nginx-belle-chat.conf](nginx-belle-chat.conf) (port 9445, TLS 1.0-1.2 on that port only):
+   ```bash
+   sudo mkdir -p /etc/nginx/belle-chat && cd /etc/nginx/belle-chat
+   sudo openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=belle-chat-relay" -keyout relay.key -out relay.crt
+   sudo openssl dhparam -out dhparam.pem 2048
+   sudo openssl x509 -in relay.crt -noout -fingerprint -sha1    # compare with what the phone shows
+   ```
+3. Open TCP 9445 in the server's firewall and in the cloud provider's (on Oracle: the subnet's security list).
+
+Phones use `https://<server>:9445`. The app trusts the certificate it sees on *Test connection* and from then on accepts only that one; the first six bytes of its fingerprint are shown there and in Settings.
+
 ## Send limits
 
 The relay refuses sends that come too fast, per key: at least 3 s apart, bursts of 5 at most, 60 an hour, 300 a day. Three refusals within 10 minutes pause sending for 15 minutes. Messages only go to chats that already exist; there is no way to message new numbers, list contacts or broadcast.
