@@ -108,6 +108,52 @@ async def test_img_upstream_failure_is_502(aiohttp_client, tmp_path, qml_dir):
     assert resp.status == 502
 
 
+@pytest.mark.parametrize("side", [12000, 20000])
+@pytest.mark.filterwarnings("ignore::PIL.Image.DecompressionBombWarning")
+def test_resize_rejects_decompression_bomb(side):
+    from symspot_relay.images import ImageTooLarge, resize_to_jpeg
+
+    # A 1-bit PNG this size is tiny on the wire but hundreds of MB as RGB.
+    # 12000^2 sits in the band where Pillow only warns; 20000^2 trips Pillow's own error.
+    out = io.BytesIO()
+    Image.new("1", (side, side)).save(out, "PNG")
+    assert len(out.getvalue()) < MAX_BOMB_WIRE_BYTES
+    with pytest.raises(ImageTooLarge):
+        resize_to_jpeg(out.getvalue(), 200)
+
+
+MAX_BOMB_WIRE_BYTES = 1024 * 1024
+
+
+async def test_default_fetch_does_not_follow_redirects(aiohttp_client, aiohttp_server, tmp_path, qml_dir):
+    from aiohttp import web
+
+    from symspot_relay.app import SESSION_KEY, _default_fetch
+
+    hits = []
+
+    async def redirect(request):
+        raise web.HTTPFound("/elsewhere")
+
+    async def elsewhere(request):
+        hits.append(request.path)
+        return web.Response(body=png_bytes(8), content_type="image/png")
+
+    upstream = web.Application()
+    upstream.router.add_get("/cover", redirect)
+    upstream.router.add_get("/elsewhere", elsewhere)
+    server = await aiohttp_server(upstream)
+
+    app = create_app(Config(qml_dir=qml_dir, cache_dir=tmp_path / "cache"))
+    await aiohttp_client(app)  # runs startup, which opens the client session
+    from symspot_relay.app import UpstreamError
+
+    with pytest.raises(UpstreamError):
+        await _default_fetch(app, str(server.make_url("/cover")))
+    assert hits == []
+    assert not app[SESSION_KEY].closed
+
+
 async def test_qml_served_without_caching(client):
     resp = await client.get("/qml/main.qml")
     assert resp.status == 200

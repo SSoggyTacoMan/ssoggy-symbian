@@ -73,7 +73,9 @@ async def image(request: web.Request) -> web.Response:
 
 
 async def _default_fetch(app: web.Application, url: str) -> bytes:
-    async with app[SESSION_KEY].get(url) as resp:
+    # No redirects: following one would let an allowed CDN URL lead anywhere,
+    # bypassing is_allowed_image_url (server-side request forgery).
+    async with app[SESSION_KEY].get(url, allow_redirects=False) as resp:
         if resp.status != 200:
             raise UpstreamError(f"HTTP {resp.status}")
         data = await resp.content.read(MAX_SOURCE_BYTES + 1)

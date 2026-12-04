@@ -140,6 +140,8 @@ Each one ends with an installable `.sis` from CI.
 - Relay setup flow (section 1), Web API client, state hub, long-poll.
 - Phone: Home (recently played, your playlists), Library (Playlists, Liked Songs, Albums, Artists), Search, Album/Playlist/Artist pages, device picker, volume.
 - Optimistic play/pause, "Reconnecting…" pill on WLAN drops, "no devices" hint.
+- **Pairing token:** once the relay can control playback, every phone request carries a token. The phone gets it by showing a 4-digit code that you confirm on the relay's setup page. `/setup` only answers on `127.0.0.1`. (From the 2026-12-04 security review: the relay is otherwise unauthenticated on the LAN.)
+- Cover cache gets an LRU size cap (about 200 MB).
 
 ### M3: live playback on the phone (about 1–2 weeks)
 - librespot as "N8", the audio pipeline and epochs.
