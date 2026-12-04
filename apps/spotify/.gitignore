@@ -28,3 +28,7 @@ dist/
 .DS_Store
 .vscode/
 .idea/
+
+# Local build output
+/build/
+/dist/

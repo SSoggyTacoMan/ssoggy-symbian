@@ -1,0 +1,67 @@
+name: build-sis
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: ["phone/**", ".github/workflows/build-sis.yml"]
+  pull_request:
+    paths: ["phone/**", ".github/workflows/build-sis.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sis:
+    runs-on: windows-latest
+    env:
+      SYMBIAN_ROOT: ${{ github.workspace }}\..\symbian
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore Symbian toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}\..\symbian
+          key: symbian-${{ runner.os }}-${{ hashFiles('phone/toolchain/manifest.json', 'phone/toolchain/install.py') }}
+
+      - name: Install Symbian toolchain (archive.org, checksum-verified)
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: python phone/toolchain/install.py --dest "$env:SYMBIAN_ROOT"
+
+      - name: Build symspot.sis
+        run: >
+          python phone/tools/symbuild.py
+          --sdk "$env:SYMBIAN_ROOT\SymbianSR1Qt474"
+          --gcce "$env:SYMBIAN_ROOT\arm-2012.03"
+          --project phone/shell
+          --out build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symspot-sis
+          path: |
+            build/symspot.sis
+            build/symspot.pkg
+            build/symspot.exe.map
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: sis
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: symspot-sis
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: symspot.sis

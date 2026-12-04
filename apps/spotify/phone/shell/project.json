@@ -1,0 +1,23 @@
+{
+  "target": "symspot",
+  "caption": "Symspot",
+  "vendor": "Symspot",
+  "uid3": "0xE5F07A01",
+  "version": [0, 1, 0],
+  "sources": ["src/main.cpp", "src/shell.cpp"],
+  "moc_headers": ["src/shell.h"],
+  "qt_modules": ["QtCore", "QtGui", "QtNetwork", "QtDeclarative"],
+  "capabilities": ["LocalServices", "NetworkServices", "ReadUserData", "WriteUserData"],
+  "stack": "0x14000",
+  "heap": ["0x20000", "0x4000000"],
+  "system_libs": [
+    "avkon", "apgrfx", "apmime", "cone", "efsrv", "bafl", "aknicon", "aknnotify",
+    "CommonDialogs", "centralrepository", "dscstore", "libstdcppv5",
+    "libpthread", "libc", "libm", "euser", "libdl", "stdnew"
+  ],
+  "resources": [
+    {"rss": "symspot.rss", "install": "!:\\resource\\apps\\symspot.rsc"},
+    {"rss": "symspot_reg.rss", "install": "!:\\private\\10003a3f\\import\\apps\\symspot_reg.rsc",
+     "uids": ["0x101f8021", "0xE5F07A01"]}
+  ]
+}

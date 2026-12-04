@@ -1,0 +1,21 @@
+{
+  "comment": "Archived Nokia/Symbian toolchain, downloaded by CI at build time. Nothing here is redistributed by this repo. See SOURCES.md.",
+  "files": [
+    {
+      "name": "Belle_SDK_for_QtSDK_v1.2.1_SymbianSR1Qt474.7z",
+      "url": "https://archive.org/download/nokia_sdks_n_dev_tools/Belle_SDK_for_QtSDK_v1.2.1_SymbianSR1Qt474.7z",
+      "size": 84090665,
+      "sha1": "b6210c48d1e90ce81199e29cc1f55c84b5645c78",
+      "extract": {"kind": "7z"},
+      "provides": "SymbianSR1Qt474"
+    },
+    {
+      "name": "Gcce4.6.3.zip",
+      "url": "https://archive.org/download/nokia_sdks_n_dev_tools/Gcce4.6.3.zip",
+      "size": 62039903,
+      "sha1": "e0f808bbb0b3654b2d7d9d5c14c329e6ba501246",
+      "extract": {"kind": "zip-member-tarbz2", "member": "arm-2012.03-42-arm-none-symbianelf-i686-mingw32.tar.bz2"},
+      "provides": "arm-2012.03"
+    }
+  ]
+}
