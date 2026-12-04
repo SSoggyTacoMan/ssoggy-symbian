@@ -2,13 +2,17 @@
 #include "version.h"
 
 #include <QAtomicInt>
+#include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QNetworkDiskCache>
+#include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSettings>
+#include <QSslCertificate>
+#include <QSslConfiguration>
 
 namespace {
 QMutex g_lock;
@@ -18,6 +22,20 @@ QByteArray g_key;
 QString g_pendingHost;
 int g_pendingPort = -1;
 QByteArray g_pendingKey;
+QByteArray g_pin;         // hex SHA-1 of the pinned certificate (DER); Qt 4.7 has no SHA-256
+QByteArray g_pendingPin;
+
+QString hint(const QByteArray &pin)
+{
+    // "AB:CD:EF:01:23:45" - enough to compare by eye with what the server owner sees.
+    QString out;
+    for (int i = 0; i + 1 < pin.size() && i < 12; i += 2) {
+        if (!out.isEmpty())
+            out += QLatin1Char(':');
+        out += QString::fromLatin1(pin.mid(i, 2)).toUpper();
+    }
+    return out;
+}
 
 void split(const QString &url, QString *host, int *port)
 {
@@ -35,6 +53,10 @@ Config::Config(QObject *parent)
     m_key = s.value("relay/key").toString();
     m_notifications = s.value("ui/notifications", true).toBool();
     m_vibrate = s.value("ui/vibrate", true).toBool();
+    {
+        QMutexLocker l(&g_lock);
+        g_pin = s.value("relay/pin").toByteArray();
+    }
     publish();
 }
 
@@ -61,6 +83,18 @@ bool Config::notifications() const { return m_notifications; }
 bool Config::vibrate() const { return m_vibrate; }
 QString Config::version() const { return QString::fromLatin1(BELLE_VERSION); }
 
+QString Config::certHint() const
+{
+    QMutexLocker l(&g_lock);
+    return hint(g_pin);
+}
+
+QString Config::pendingCertHint() const
+{
+    QMutexLocker l(&g_lock);
+    return hint(g_pendingPin);
+}
+
 void Config::setNotifications(bool on)
 {
     if (on == m_notifications)
@@ -81,12 +115,26 @@ void Config::setVibrate(bool on)
 
 void Config::save(const QString &address, const QString &key)
 {
+    const QString old = relayUrl();
     m_address = address.trimmed();
     if (!key.trimmed().isEmpty())
         m_key = key.trimmed();
+    {
+        // The certificate accepted while testing this address becomes the pinned one. Another
+        // address without a test starts over (trusted on first use).
+        QMutexLocker l(&g_lock);
+        QString host;
+        int port;
+        split(relayUrl(), &host, &port);
+        if (!g_pendingPin.isEmpty() && host == g_pendingHost && port == g_pendingPort)
+            g_pin = g_pendingPin;
+        else if (relayUrl() != old)
+            g_pin.clear();
+    }
     QSettings s;
     s.setValue("relay/address", m_address);
     s.setValue("relay/key", m_key);
+    s.setValue("relay/pin", g_pin);
     s.sync();
     clearPending();
     publish();
@@ -97,6 +145,7 @@ void Config::setPending(const QString &address, const QString &key)
 {
     QMutexLocker l(&g_lock);
     split(normalize(address), &g_pendingHost, &g_pendingPort);
+    g_pendingPin.clear();
     g_pendingKey = key.trimmed().isEmpty() ? m_key.toUtf8() : key.trimmed().toUtf8();
 }
 
@@ -106,6 +155,7 @@ void Config::clearPending()
     g_pendingHost.clear();
     g_pendingPort = -1;
     g_pendingKey.clear();
+    g_pendingPin.clear();
 }
 
 void Config::publish()
@@ -131,9 +181,33 @@ bool Config::keyFor(const QUrl &url, QByteArray *key)
     return false;
 }
 
+bool Config::acceptCertificate(const QUrl &url, const QByteArray &fingerprint)
+{
+    if (url.scheme() != QLatin1String("https") || fingerprint.isEmpty())
+        return false;
+    const QString host = url.host().toLower();
+    const int port = url.port(443);
+    QMutexLocker l(&g_lock);
+    if (!g_pendingHost.isEmpty() && host == g_pendingHost && port == g_pendingPort) {
+        if (g_pendingPin.isEmpty())
+            g_pendingPin = fingerprint;  // the user is testing this server right now
+        return g_pendingPin == fingerprint;
+    }
+    if (!g_host.isEmpty() && host == g_host && port == g_port) {
+        if (g_pin.isEmpty()) {
+            g_pin = fingerprint;
+            QSettings().setValue("relay/pin", g_pin);
+        }
+        return g_pin == fingerprint;
+    }
+    return false;
+}
+
 RelayNam::RelayNam(QObject *parent, bool diskCache)
     : QNetworkAccessManager(parent)
 {
+    connect(this, SIGNAL(sslErrors(QNetworkReply*,QList<QSslError>)),
+            this, SLOT(onSslErrors(QNetworkReply*,QList<QSslError>)));
     if (diskCache) {
         QString dir = QDesktopServices::storageLocation(QDesktopServices::CacheLocation);
         if (dir.isEmpty())
@@ -158,6 +232,16 @@ QNetworkReply *RelayNam::createRequest(Operation op, const QNetworkRequest &req,
         return QNetworkAccessManager::createRequest(op, r, outgoingData);
     }
     return QNetworkAccessManager::createRequest(op, req, outgoingData);
+}
+
+void RelayNam::onSslErrors(QNetworkReply *reply, const QList<QSslError> &errors)
+{
+    // Only the relay's own pinned certificate is let through; the request (and the key in it)
+    // is sent only after this, so a wrong certificate never sees the key.
+    const QSslCertificate cert = reply->sslConfiguration().peerCertificate();
+    const QByteArray fp = cert.isNull() ? QByteArray() : cert.digest(QCryptographicHash::Sha1).toHex();
+    if (Config::acceptCertificate(reply->url(), fp))
+        reply->ignoreSslErrors(errors);
 }
 
 QNetworkAccessManager *RelayNamFactory::create(QObject *parent)

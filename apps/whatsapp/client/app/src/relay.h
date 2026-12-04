@@ -4,7 +4,9 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
+#include <QList>
 #include <QNetworkAccessManager>
+#include <QSslError>
 #include <QDeclarativeNetworkAccessManagerFactory>
 
 // Relay address + personal key, stored in QSettings. The key never goes into a URL:
@@ -19,6 +21,7 @@ class Config : public QObject
     Q_PROPERTY(bool notifications READ notifications WRITE setNotifications NOTIFY changed)
     Q_PROPERTY(bool vibrate READ vibrate WRITE setVibrate NOTIFY changed)
     Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(QString certHint READ certHint NOTIFY changed)
 
 public:
     explicit Config(QObject *parent = 0);
@@ -32,6 +35,10 @@ public:
     bool vibrate() const;
     void setVibrate(bool on);
     QString version() const;
+    // Short form of the pinned server certificate ("" for plain http or not yet seen).
+    QString certHint() const;
+    // The certificate seen during the last test of a candidate address (setPending).
+    Q_INVOKABLE QString pendingCertHint() const;
 
     // "192.168.1.10:8080" -> "http://192.168.1.10:8080"; empty when unusable.
     Q_INVOKABLE QString normalize(const QString &address) const;
@@ -43,6 +50,9 @@ public:
 
     // Thread-safe: called from the QML image loader threads.
     static bool keyFor(const QUrl &url, QByteArray *key);
+    // HTTPS with the relay's self-signed certificate: trust the first certificate seen for the
+    // relay (while testing it on the welcome screen, or on first use), then only that one.
+    static bool acceptCertificate(const QUrl &url, const QByteArray &fingerprint);
 
 signals:
     void changed();
@@ -62,6 +72,8 @@ public:
     explicit RelayNam(QObject *parent = 0, bool diskCache = true);
 protected:
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &req, QIODevice *outgoingData);
+private slots:
+    void onSslErrors(QNetworkReply *reply, const QList<QSslError> &errors);
 };
 
 class RelayNamFactory : public QDeclarativeNetworkAccessManagerFactory

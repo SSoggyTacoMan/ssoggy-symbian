@@ -104,6 +104,11 @@ class Config(QObject):
     configured = Property(bool, lambda s: bool(s._relay() and s._key), notify=changed)
     keyHint = Property(str, lambda s: "...abcd" if s._key else "", notify=changed)
     version = Property(str, lambda s: "1.0.0-harness", constant=True)
+    certHint = Property(str, lambda s: "", notify=changed)
+
+    @Slot(result=str)
+    def pendingCertHint(self):
+        return ""
 
     def _gn(self):
         return self._notify

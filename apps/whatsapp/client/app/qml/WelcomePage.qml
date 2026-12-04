@@ -31,15 +31,16 @@ Page {
         app.request("GET", "/health", null, function (status, data) {
             if (status !== 200 || !data || !data.ok) {
                 busy = false;
-                result = status === 0 ? "Can't reach " + base + ". Same Wi-Fi as the server?" : "That isn't a Belle Chat server (" + status + ")";
+                result = status === 0 ? "Can't reach " + base + ". Check the address and your connection." : "That isn't a Belle Chat server (" + status + ")";
                 return;
             }
-            var tls = data.tls;
+            var tls = base.indexOf("https:") === 0;
             app.request("GET", "/me", null, function (s2, me) {
                 busy = false;
                 if (s2 === 200 && me) {
                     tested = true;
-                    result = "Connected as " + me.name + (tls ? " (encrypted)" : "");
+                    result = "Connected as " + me.name
+                             + (tls ? "\nEncrypted. Server certificate " + config.pendingCertHint() : "");
                 } else {
                     result = s2 === 401 ? "The server doesn't accept this key." : Util.friendlyError(s2, me);
                 }
