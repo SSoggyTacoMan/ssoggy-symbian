@@ -3,9 +3,8 @@ TEMPLATE = app
 TARGET = BelleChat
 VERSION = 1.0.0
 QT += declarative network
-DEFINES += BELLE_VERSION=\\\"$$VERSION\\\"
 
-HEADERS += src/relay.h src/audiocache.h src/platform.h
+HEADERS += src/version.h src/relay.h src/audiocache.h src/platform.h
 SOURCES += src/main.cpp src/relay.cpp src/audiocache.cpp src/platform.cpp
 RESOURCES += app.qrc
 OTHER_FILES += $$files(qml/*.qml) $$files(qml/js/*.js)

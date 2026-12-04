@@ -1,4 +1,5 @@
 #include "relay.h"
+#include "version.h"
 
 #include <QAtomicInt>
 #include <QDesktopServices>

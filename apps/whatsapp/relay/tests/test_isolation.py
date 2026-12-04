@@ -142,3 +142,18 @@ async def test_sticker_becomes_png(env, ab):
     r = await a.get("/media/stk", params={"w": 160})
     assert r.headers["content-type"] == "image/png"
     assert Image.open(io.BytesIO(r.content)).mode == "RGBA"
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+async def test_playlist_disguised_as_voice_note_is_refused(env, ab, tmp_path):
+    a, _ = ab
+    secret = tmp_path / "secret.txt"
+    secret.write_text("do not leak")
+    for payload in (b"#EXTM3U\n#EXTINF:1,\nfile://" + str(secret).encode() + b"\n",
+                    b"ffconcat version 1.0\nfile " + str(secret).encode() + b"\n"):
+        env.fake.media["a-voice"] = (payload, "audio/ogg")
+        for p in (tmp_path / "media").rglob("*"):
+            if p.is_file():
+                p.unlink()
+        r = await a.get("/media/a-voice/audio")
+        assert r.status_code == 415

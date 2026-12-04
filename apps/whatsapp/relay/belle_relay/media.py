@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 WIDTHS = (160, 320, 640)
+AUDIO_DEMUXERS = "ogg,mp3,mov,matroska,wav,aac,amr,flac"
 
 
 def pick_width(w: int) -> int:
@@ -47,8 +48,15 @@ def shrink_image(raw: bytes, width: int, sticker: bool) -> tuple[bytes, str]:
 async def to_m4a(src: Path, dst: Path) -> None:
     """Mono 32 kbps AAC-LC in an MP4 container: plays in the Symbian media framework."""
     tmp = dst.with_suffix(".tmp.m4a")
+    # The bytes come from whoever sent the voice note: let ffmpeg read only this local file, and only
+    # through plain audio demuxers (no playlists/concat lists that could pull in other files or URLs).
+    head = src.read_bytes()[:64].lstrip()
+    if head.startswith((b"#EXTM3U", b"ffconcat", b"#EXT")):
+        raise RuntimeError("refusing playlist-like input")
     proc = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(src),
+        "ffmpeg", "-nostdin", "-loglevel", "error", "-y",
+        "-protocol_whitelist", "file", "-format_whitelist", AUDIO_DEMUXERS,
+        "-i", str(src),
         "-vn", "-ac", "1", "-ar", "22050", "-c:a", "aac", "-b:a", "32k", "-movflags", "+faststart",
         str(tmp),
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
