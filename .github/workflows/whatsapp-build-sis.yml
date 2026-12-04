@@ -28,14 +28,17 @@ jobs:
         shell: pwsh
         run: ./ci/fetch.ps1
 
-      # Stage 1 (exploration): learn the installer's layout before automating the install.
-      - name: Inspect installer payload
+      - name: Assemble Symbian Belle toolchain in C:\QtSDK
         shell: pwsh
-        run: |
-          python -I ci/carve7z.py D:\dl\QtSdk-offline-win-x86-v1.2.1.exe D:\carved
-          Get-ChildItem D:\carved\*.7z | ForEach-Object {
-            Write-Host "===== $($_.Name)"
-            & 7z l -ba $_.FullName | Select-Object -First 6
-          }
-          Write-Host "===== Belle SDK add-on"
-          & 7z l -ba D:\dl\Belle_SDK_for_QtSDK_v1.2.1_SymbianSR1Qt474.7z | Select-Object -First 40
+        run: ./ci/assemble-sdk.ps1
+
+      - name: Build probe .sis
+        shell: cmd
+        run: call ci\build-probe.cmd
+
+      - name: Upload .sis
+        uses: actions/upload-artifact@v4
+        with:
+          name: BelleProbe-sis
+          path: C:\build\probe\*.sis
+          if-no-files-found: error
