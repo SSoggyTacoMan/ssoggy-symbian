@@ -189,6 +189,12 @@ class Parser:
             word = self.ident()
             if word != "property":
                 self.fail(f"expected 'property' after a modifier, got {word!r}")
+        if word == "property" and self.s[self.i :].lstrip(" \t").startswith(":"):
+            # Binding { property: "x" }: an ordinary property named "property"
+            self.ws(False)
+            self.i += 1
+            self.value(word, line)
+            return
         if word == "property":
             self.ws(False)
             self.ident()  # type

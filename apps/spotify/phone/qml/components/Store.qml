@@ -12,6 +12,8 @@ Item {
     property string base: relay.base
     property bool paired: relay.token !== ""
     property bool secure: base.indexOf("https://") === 0
+    // Across the internet (not a LAN address): more delay and jitter.
+    property bool remote: base !== "" && !Util.isPrivateHost(Util.hostOf(base))
     property bool certChanged: false        // the relay showed a different certificate
     property bool connected: false          // last state request succeeded
     property bool reconnecting: false       // it failed and we're retrying
@@ -40,9 +42,10 @@ Item {
 
     // Audio on this phone
     property string audioFormat: settings.value("audio/format", "pcm")
-    // The phone's own media player can't check the relay's certificate, so
-    // MP3 is only offered over plain HTTP (on the LAN).
-    property bool mp3Allowed: !secure
+    // The phone's own media player can't check the relay's certificate or
+    // send the token, so over HTTPS it plays through the app's local proxy.
+    property bool proxyReady: streamProxy.local("http://127.0.0.1/v1/stream") !== ""
+    property bool mp3Allowed: !secure || proxyReady
     property string playFormat: mp3Allowed ? audioFormat : "pcm"
     property string audioStatus: playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: playFormat === "mp3" ? 0 : pcm.bufferedMs
@@ -191,10 +194,14 @@ Item {
     // --- audio on the phone -----------------------------------------------------
     function streamUrl(fmt) {
         var u = url("/v1/stream?fmt=" + fmt);
-        // QtMultimedia makes its own requests (no token header): put it in the URL.
-        if (fmt === "mp3")
-            u += "&t=" + encodeURIComponent(relay.token);
-        return u;
+        if (fmt !== "mp3")
+            return u;
+        // The media player makes its own requests: over HTTPS through the
+        // local proxy (which adds the token), on the LAN with the token in
+        // the URL.
+        if (secure)
+            return streamProxy.local(u);
+        return u + "&t=" + encodeURIComponent(relay.token);
     }
 
     function syncAudio() {
@@ -228,6 +235,14 @@ Item {
         settings.setValue("audio/format", fmt);
         audioFormat = fmt;
         syncAudio();
+    }
+
+    // Wait longer before starting across the internet; the player adds more
+    // by itself after each dropout.
+    Binding {
+        target: pcm
+        property: "startBufferMs"
+        value: store.remote ? 1500 : 700
     }
 
     Loader {

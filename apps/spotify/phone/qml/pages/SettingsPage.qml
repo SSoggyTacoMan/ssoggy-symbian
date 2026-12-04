@@ -186,7 +186,19 @@ Page {
                 text: (page.store.playFormat === "pcm"
                        ? "CD-quality sound with no decoding on the phone. Needs about 1.4 Mbit/s."
                        : "160 kbit/s MP3, decoded by the phone. Uses far less data; needs Qt Mobility's audio.")
-                      + (page.store.mp3Allowed ? "" : " MP3 needs a plain-HTTP relay on your WLAN: the phone's media player can't check the relay's certificate.")
+                      + (page.store.mp3Allowed ? "" : " MP3 isn't available: this phone can't run the local stream proxy.")
+                      + (page.store.remote && page.store.playFormat === "pcm" ? " On mobile data, Data saver uses about a ninth as much." : "")
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                visible: page.store.playFormat === "pcm" && pcm.underruns > 0
+                color: platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "The connection dropped out " + pcm.underruns + (pcm.underruns === 1 ? " time" : " times")
+                      + ", so Symspot now buffers " + (pcm.targetBufferMs / 1000).toFixed(1) + " s before playing."
             }
 
             ListHeading {

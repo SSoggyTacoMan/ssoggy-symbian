@@ -13,14 +13,16 @@
     "src/settings.cpp",
     "src/relaynet.cpp",
     "src/pcmplayer.cpp",
-    "src/mediakeys.cpp"
+    "src/mediakeys.cpp",
+    "src/streamproxy.cpp"
   ],
   "moc_headers": [
     "src/settings.h",
     "src/relaynet.h",
     "src/pcmplayer.h",
     "src/mediakeys.h",
-    "src/loader.h"
+    "src/loader.h",
+    "src/streamproxy.h"
   ],
   "qt_modules": [
     "QtCore",

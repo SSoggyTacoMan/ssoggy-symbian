@@ -9,8 +9,11 @@
 
 namespace {
 const int kBytesPerSecond = 44100 * 2 * 2;
-// Start (and resume after an underrun) once this much audio is buffered.
-const int kStartBytes = kBytesPerSecond * 7 / 10;     // 0.7 s
+// Start (and resume after an underrun) once this much audio is buffered:
+// by default 0.7 s, growing by kGrowMs per underrun up to kMaxStartMs.
+const int kDefaultStartMs = 700;
+const int kGrowMs = 750;
+const int kMaxStartMs = 5000;
 // Never hold more than this; the relay paces itself, so this is a safety net.
 const int kMaxBytes = kBytesPerSecond * 12;            // 12 s
 // Ask the device for roughly a quarter second of its own buffer.
@@ -21,7 +24,8 @@ const int kPumpMs = 20;
 PcmPlayer::PcmPlayer(QNetworkAccessManager *nam, QObject *parent)
     : QObject(parent), m_nam(nam), m_reply(0), m_output(0), m_device(0), m_readPos(0),
       m_status(QLatin1String("stopped")), m_wanted(false), m_paused(false), m_started(false),
-      m_streamEpoch(-1), m_failures(0), m_lastBufferedMs(0)
+      m_streamEpoch(-1), m_failures(0), m_lastBufferedMs(0),
+      m_floorMs(kDefaultStartMs), m_startMs(kDefaultStartMs), m_underruns(0)
 {
     m_pumpTimer.setInterval(kPumpMs);
     connect(&m_pumpTimer, SIGNAL(timeout()), this, SLOT(pump()));
@@ -40,6 +44,17 @@ int PcmPlayer::bufferedMs() const
     if (m_output && m_device)
         bytes += qMax(0, m_output->bufferSize() - m_output->bytesFree());
     return int(bytes * 1000 / kBytesPerSecond);
+}
+
+void PcmPlayer::setStartBufferMs(int ms)
+{
+    ms = qBound(200, ms, kMaxStartMs);
+    if (ms == m_floorMs)
+        return;
+    m_floorMs = ms;
+    // Keep what underruns taught us, but never go below the new floor.
+    m_startMs = m_underruns > 0 ? qMax(m_startMs, ms) : ms;
+    emit bufferChanged();
 }
 
 void PcmPlayer::setStatus(const QString &status, const QString &error)
@@ -82,6 +97,10 @@ void PcmPlayer::stop()
         m_device = 0;
     }
     m_streamEpoch = -1;
+    // A fresh start forgets how bad the last connection was.
+    m_startMs = m_floorMs;
+    m_underruns = 0;
+    emit bufferChanged();
     setStatus(QLatin1String("stopped"));
     if (was)
         emit activeChanged();
@@ -266,7 +285,7 @@ void PcmPlayer::pump()
     if (!m_wanted)
         return;
     if (!m_started) {
-        if (available() < kStartBytes)
+        if (available() < qint64(m_startMs) * kBytesPerSecond / 1000)
             goto report;
         if (!ensureOutput())
             return;
@@ -285,6 +304,13 @@ void PcmPlayer::pump()
         if (available() < period && m_output->bytesFree() >= m_output->bufferSize() - period) {
             if (available() == 0 && !m_reply)
                 m_pumpTimer.stop();
+            if (m_reply) {
+                // Ran dry while the stream is still open: the network was
+                // slower than playback. Gather more before going on.
+                ++m_underruns;
+                m_startMs = qMin(kMaxStartMs, m_startMs + kGrowMs);
+                emit bufferChanged();
+            }
             m_started = false;
             setStatus(QLatin1String("buffering"));
         }

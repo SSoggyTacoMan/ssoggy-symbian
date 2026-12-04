@@ -30,6 +30,13 @@ class PcmPlayer : public QObject
     // Audio received but not heard yet. The UI subtracts it from Spotify's
     // position, so the progress bar matches what you hear.
     Q_PROPERTY(int bufferedMs READ bufferedMs NOTIFY bufferChanged)
+    // How much audio to gather before starting. The app sets the floor
+    // (short on a home WLAN, longer for a relay across the internet); each
+    // underrun while playing adds to it, up to a limit, so a jittery
+    // connection settles instead of stuttering again and again.
+    Q_PROPERTY(int startBufferMs READ startBufferMs WRITE setStartBufferMs NOTIFY bufferChanged)
+    Q_PROPERTY(int targetBufferMs READ targetBufferMs NOTIFY bufferChanged)
+    Q_PROPERTY(int underruns READ underruns NOTIFY bufferChanged)
 
 public:
     explicit PcmPlayer(QNetworkAccessManager *nam, QObject *parent = 0);
@@ -40,6 +47,10 @@ public:
     bool active() const { return m_wanted; }
     int epoch() const { return m_streamEpoch; }
     int bufferedMs() const;
+    int startBufferMs() const { return m_floorMs; }
+    void setStartBufferMs(int ms);
+    int targetBufferMs() const { return m_startMs; }
+    int underruns() const { return m_underruns; }
 
     Q_INVOKABLE void play(const QString &url);
     Q_INVOKABLE void stop();
@@ -85,6 +96,9 @@ private:
     int m_streamEpoch;
     int m_failures;
     int m_lastBufferedMs;
+    int m_floorMs;       // set by the app
+    int m_startMs;       // current start threshold, >= m_floorMs
+    int m_underruns;
     QTimer m_pumpTimer;
     QTimer m_retryTimer;
 };

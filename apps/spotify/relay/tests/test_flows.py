@@ -231,3 +231,27 @@ async def test_devices_always_lists_the_phone(client, auth_headers, signed_in, s
     names = [d["name"] for d in body["devices"]]
     assert names[0] == "N8" and body["devices"][0]["offline"] is True
     assert "MacBook" in names
+
+
+def test_one_open_pairing_request_per_address(services):
+    pairing = services.pairing
+    first = pairing.request("Nokia N8", "198.51.100.7")
+    again = pairing.request("Nokia N8", "198.51.100.7")
+    other = pairing.request("Nokia N8", "192.0.2.4")
+    open_ids = {r.id for r in pairing.pending()}
+    assert first.id not in open_ids  # replaced by the newer request
+    assert {again.id, other.id} <= open_ids
+
+
+def test_repeated_requests_cant_push_out_another_phone(services):
+    pairing = services.pairing
+    mine = pairing.request("Nokia N8", "192.0.2.4")
+    for _ in range(50):
+        pairing.request("spam", "198.51.100.7")
+    assert mine.id in {r.id for r in pairing.pending()}
+
+
+async def test_setup_page_shows_where_a_request_came_from(client):
+    await client.post("/v1/pair", json={"name": "Nokia N8"})
+    status = await (await client.get("/setup/status")).json()
+    assert status["pending"][0]["source"] == "127.0.0.1"

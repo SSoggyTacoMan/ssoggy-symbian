@@ -165,7 +165,7 @@ class PhoneApi:
         except ValueError:
             body = {}
         name = str(body.get("name", "")) if isinstance(body, dict) else ""
-        req = self.s.pairing.request(name)
+        req = self.s.pairing.request(name, request.remote or "")
         return web.json_response({"id": req.id, "code": req.code})
 
     async def pair_status(self, request: web.Request) -> web.Response:

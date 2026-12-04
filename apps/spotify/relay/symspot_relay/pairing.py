@@ -29,6 +29,7 @@ class PairRequest:
     id: str
     code: str
     name: str
+    source: str = ""  # the requesting IP, shown on the setup page
     created: float = field(default_factory=time.monotonic)
     state: str = "pending"  # pending | approved | denied
     token: str | None = None
@@ -78,8 +79,13 @@ class Pairing:
             k: r for k, r in self.requests.items() if now - r.created < REQUEST_TTL
         }
 
-    def request(self, name: str) -> PairRequest:
+    def request(self, name: str, source: str = "") -> PairRequest:
         self._expire()
+        # The relay may face the internet: one open request per address, so
+        # a stranger asking over and over can't push yours off the list.
+        if source:
+            for r in [r for r in self.requests.values() if r.state == "pending" and r.source == source]:
+                del self.requests[r.id]
         pending = [r for r in self.requests.values() if r.state == "pending"]
         if len(pending) >= MAX_PENDING:
             oldest = min(pending, key=lambda r: r.created)
@@ -89,6 +95,7 @@ class Pairing:
             id=secrets.token_urlsafe(16),
             code=f"{secrets.randbelow(10000):04d}",
             name=name,
+            source=source,
         )
         self.requests[req.id] = req
         return req

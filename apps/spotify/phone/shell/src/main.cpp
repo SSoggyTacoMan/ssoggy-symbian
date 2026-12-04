@@ -26,6 +26,7 @@
 #include "pcmplayer.h"
 #include "relaynet.h"
 #include "settings.h"
+#include "streamproxy.h"
 
 static const char kVersion[] = "0.2.0";
 
@@ -92,6 +93,8 @@ int main(int argc, char *argv[])
     MediaKeys keys;
     RelayNam audioNam;  // the stream gets its own manager: no cache, own connection
     PcmPlayer pcm(&audioNam);
+    RelayNam proxyNam;  // MP3 through the local proxy (see streamproxy.h)
+    StreamProxy streamProxy(&proxyNam);
 
     QString devBase = devQmlBase();
     QDeclarativeContext *ctx = view.rootContext();
@@ -99,6 +102,7 @@ int main(int argc, char *argv[])
     ctx->setContextProperty("relay", &relay);
     ctx->setContextProperty("mediaKeys", &keys);
     ctx->setContextProperty("pcm", &pcm);
+    ctx->setContextProperty("streamProxy", &streamProxy);
     ctx->setContextProperty("appVersion", QLatin1String(kVersion));
     ctx->setContextProperty("qtVersion", QLatin1String(qVersion()));
     ctx->setContextProperty("sslSupported", sslSupported);

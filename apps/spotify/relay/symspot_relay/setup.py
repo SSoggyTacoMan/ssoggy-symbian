@@ -84,7 +84,8 @@ class SetupRoutes:
                 "device_name": c.config.device_name,
             },
             "pending": [
-                {"id": r.id, "code": r.code, "name": r.name, "age": int(time.monotonic() - r.created)}
+                {"id": r.id, "code": r.code, "name": r.name, "source": r.source,
+                 "age": int(time.monotonic() - r.created)}
                 for r in c.pairing.pending()
             ],
             "phones": [
@@ -264,7 +265,7 @@ PAGE = r"""<!doctype html>
 </section>
 
 <section id="s4"><h2><span class="n"><span>4</span></span> Pair your phone</h2>
-  <p>Open Symspot on the phone. It finds this relay on the same WLAN (or type its address) and shows a code. Approve the same code here.</p>
+  <p>Open Symspot on the phone. It finds this relay on the same WLAN (or type its address) and shows a code. Approve the same code here, and only if it's your phone: check the address it comes from.</p>
   <p id="tlsnote" class="muted" hidden>The phone connects with HTTPS. It also shows a fingerprint: check it reads <b id="tlsfp"></b>. If it doesn't, deny the request: something is between the phone and this relay.</p>
   <div id="pending"></div>
   <div id="phones"></div>
@@ -335,7 +336,7 @@ async function refresh() {
   for (const r of s.pending) {
     pend.append(el("div", {className: "row"},
       el("span", {className: "code", textContent: r.code}),
-      el("span", {textContent: r.name}),
+      el("span", {textContent: r.name + (r.source ? " · from " + r.source : "")}),
       el("button", {className: "primary", textContent: "Approve", onclick: () => post(`/setup/pair/${r.id}/approve`)}),
       el("button", {textContent: "Deny", onclick: () => post(`/setup/pair/${r.id}/deny`)})));
   }

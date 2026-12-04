@@ -67,8 +67,11 @@ Page {
         target = base;
         fingerprint = "";
         relay.setPairingTarget(base);
-        // First a quick check that a Symspot relay answers there.
+        // First a quick check that a Symspot relay answers there. Across the
+        // internet a blocked port can hang for minutes, so give up sooner.
+        connectTimeout.restart();
         Pending.set(Relay.request("GET", base + "/v1/health", null, function (err, body) {
+            connectTimeout.stop();
             if (err && err.code === "network" && fallback !== "") {
                 var next = fallback;
                 fallback = "";
@@ -141,11 +144,29 @@ Page {
 
     function cancel(reason) {
         poller.stop();
+        connectTimeout.stop();
         Pending.abort();
         relay.setPairingTarget("");
         mode = "find";
         busy = false;
         error = reason || "";
+    }
+
+    Timer {
+        id: connectTimeout
+        interval: 15000
+        onTriggered: {
+            Pending.abort();
+            if (page.fallback !== "") {
+                var next = page.fallback;
+                page.fallback = "";
+                page.check(next);
+                return;
+            }
+            page.busy = false;
+            relay.setPairingTarget("");
+            page.error = "No answer from " + page.target + ". Is the relay running, and is its port open to this phone?";
+        }
     }
 
     Timer {

@@ -113,7 +113,7 @@ Page {
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: "Music on “this phone” is streamed from your computer over WLAN."
+                text: "Music on “this phone” is streamed from the Symspot relay, over WLAN or mobile data."
             }
 
             Item { width: 1; height: platformStyle.paddingMedium }
