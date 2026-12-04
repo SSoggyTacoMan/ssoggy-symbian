@@ -66,6 +66,7 @@ Page {
         busy = true;
         target = base;
         fingerprint = "";
+        relay.setPairingTarget(base);
         // First a quick check that a Symspot relay answers there.
         Pending.set(Relay.request("GET", base + "/v1/health", null, function (err, body) {
             if (err && err.code === "network" && fallback !== "") {
@@ -76,16 +77,25 @@ Page {
             }
             if (err || !body || body.name !== "symspot-relay") {
                 busy = false;
+                relay.setPairingTarget("");
                 error = err && err.code !== "network"
                         ? "Something answered at " + base + ", but it isn't Symspot."
                         : "Can't reach " + base + ". Is the relay running, and is its port open to this phone?";
                 return;
             }
-            if (base.indexOf("https://") === 0)
+            if (base.indexOf("https://") === 0) {
                 fingerprint = relay.fingerprintFor(base);
+                if (fingerprint === "") {
+                    busy = false;
+                    relay.setPairingTarget("");
+                    error = "Couldn't read the relay's certificate at " + base + ".";
+                    return;
+                }
+            }
             Pending.set(Relay.request("POST", base + "/v1/pair", {name: "Nokia N8"}, function (err2, pair) {
                 busy = false;
                 if (err2 || !pair || !pair.id) {
+                    relay.setPairingTarget("");
                     error = "The computer didn't accept the pairing request. Try again.";
                     return;
                 }
@@ -116,6 +126,7 @@ Page {
                 relay.pin = fingerprint;
                 relay.base = target;
                 relay.token = body.token;
+                relay.setPairingTarget("");
                 settings.setValue("relay/base", target);
                 settings.setValue("relay/pin", fingerprint);
                 settings.setValue("relay/token", body.token);
@@ -131,6 +142,7 @@ Page {
     function cancel(reason) {
         poller.stop();
         Pending.abort();
+        relay.setPairingTarget("");
         mode = "find";
         busy = false;
         error = reason || "";
@@ -365,5 +377,6 @@ Page {
     Component.onDestruction: {
         poller.stop();
         Pending.abort();
+        relay.setPairingTarget("");
     }
 }

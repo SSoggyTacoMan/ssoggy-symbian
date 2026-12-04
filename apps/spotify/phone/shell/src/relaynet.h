@@ -26,10 +26,12 @@ public:
     bool matches(const QUrl &url, QByteArray *token) const;
 
     // HTTPS: the relay's certificate is self-signed, so Qt reports errors for
-    // it. Accept it if it is the pinned one (the paired relay), or if nothing
-    // is pinned for that address yet (first contact, before pairing).
-    // `fingerprint` is the SHA-1 of the certificate, uppercase hex.
+    // it. Accepted only from the paired relay when it is the pinned one, or
+    // from the address being paired (before there is a pin). Every other
+    // host keeps Qt's normal checks. `fingerprint` is the SHA-1 of the
+    // certificate, uppercase hex.
     bool acceptCertificate(const QUrl &url, const QByteArray &fingerprint);
+    void setPairingTarget(const QUrl &url);
     QByteArray seenFingerprint(const QUrl &url) const;
     bool pinMismatch() const;
 
@@ -41,6 +43,7 @@ private:
     int m_port;
     QByteArray m_token;
     QByteArray m_pin;
+    QString m_pairing;   // host:port being paired, or empty
     QHash<QString, QByteArray> m_seen;
     bool m_mismatch;
 };
@@ -109,6 +112,9 @@ public:
     Q_INVOKABLE QString fingerprintFor(const QString &base) const;
     // The paired relay showed a different certificate than the pinned one.
     Q_INVOKABLE bool pinMismatch() const;
+    // Pairing with this address: accept its certificate before it is pinned.
+    // "" when pairing ends.
+    Q_INVOKABLE void setPairingTarget(const QString &base);
 
 signals:
     void baseChanged();

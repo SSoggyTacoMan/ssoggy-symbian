@@ -51,14 +51,27 @@ void RelayConfig::set(const QUrl &base, const QByteArray &token, const QByteArra
 bool RelayConfig::acceptCertificate(const QUrl &url, const QByteArray &fingerprint)
 {
     QMutexLocker locker(&m_lock);
-    m_seen.insert(key(url), fingerprint);
-    bool pairedRelay = url.host() == m_host && url.port(443) == m_port;
+    QString k = key(url);
+    if (!m_pairing.isEmpty() && k == m_pairing) {
+        // Pairing: the phone shows this fingerprint for you to compare, and
+        // pins it once you approve.
+        m_seen.insert(k, fingerprint);
+        return true;
+    }
+    bool pairedRelay = url.scheme() == QLatin1String("https")
+                       && url.host() == m_host && url.port(443) == m_port;
     if (!pairedRelay || m_pin.isEmpty())
-        return true;  // first contact: pinned when pairing finishes
+        return false;
     if (fingerprint == m_pin)
         return true;
     m_mismatch = true;
     return false;
+}
+
+void RelayConfig::setPairingTarget(const QUrl &url)
+{
+    QMutexLocker locker(&m_lock);
+    m_pairing = url.isEmpty() ? QString() : key(url);
 }
 
 QByteArray RelayConfig::seenFingerprint(const QUrl &url) const
@@ -78,8 +91,11 @@ bool RelayConfig::matches(const QUrl &url, QByteArray *token) const
     QMutexLocker locker(&m_lock);
     if (m_host.isEmpty() || m_token.isEmpty())
         return false;
-    if (url.host() != m_host || url.port(url.scheme() == QLatin1String("https") ? 443 : 80) != m_port)
+    bool https = url.scheme() == QLatin1String("https");
+    if (url.host() != m_host || url.port(https ? 443 : 80) != m_port)
         return false;
+    if (https && m_pin.isEmpty())
+        return false;  // never send the token to an unpinned certificate
     *token = m_token;
     return true;
 }
@@ -196,6 +212,11 @@ QString RelayNet::fingerprintFor(const QString &base) const
 bool RelayNet::pinMismatch() const
 {
     return RelayConfig::instance().pinMismatch();
+}
+
+void RelayNet::setPairingTarget(const QString &base)
+{
+    RelayConfig::instance().setPairingTarget(base.isEmpty() ? QUrl() : QUrl(base));
 }
 
 QString RelayNet::normalize(const QString &address) const
