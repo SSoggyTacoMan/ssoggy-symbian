@@ -44,7 +44,7 @@ Page {
                 busy = false;
                 error = err && err.code !== "network"
                         ? "Something answered at " + base + ", but it isn't Symspot."
-                        : "Can't reach " + base + ". Is the relay running, and is the phone on the same WLAN?";
+                        : "Can't reach " + base + ". Is the relay running, and is its port open to this phone?";
                 return;
             }
             Pending.set(Relay.request("POST", base + "/v1/pair", {name: "Nokia N8"}, function (err2, pair) {
@@ -153,7 +153,7 @@ Page {
                 color: platformStyle.colorNormalLight
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeMedium
-                text: "Spotify on your N8, through your computer. Start the Symspot relay on your computer and keep this phone on the same WLAN."
+                text: "Spotify on your N8, through the Symspot relay on your computer or server. On the same WLAN it’s found automatically; otherwise type its address below."
             }
 
             Text {
@@ -210,7 +210,7 @@ Page {
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: "No computer found. Check that the relay is running, then tap refresh — or type its address below. The relay prints it when it starts."
+                text: "Nothing found on this WLAN. If the relay runs on a server, type its address below (for example 203.0.113.10:8800)."
             }
 
             BusyIndicator {
@@ -278,7 +278,7 @@ Page {
             color: platformStyle.colorNormalMid
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
-            text: "On the computer running Symspot, open http://127.0.0.1:8800/setup and approve the code shown here."
+            text: "Open the relay’s setup page (http://127.0.0.1:8800/setup on its computer, or through your SSH tunnel) and approve the code shown here."
         }
 
         BusyIndicator {

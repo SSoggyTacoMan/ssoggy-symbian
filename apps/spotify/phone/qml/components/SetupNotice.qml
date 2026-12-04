@@ -48,7 +48,7 @@ Rectangle {
             color: platformStyle.colorNormalLight
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
-            text: notice.step + "\nOpen http://127.0.0.1:8800/setup in a browser on the computer running Symspot."
+            text: notice.step + "\nOpen http://127.0.0.1:8800/setup on the relay’s computer (or through your SSH tunnel to the server)."
         }
     }
 }

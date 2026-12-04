@@ -1,0 +1,21 @@
+# Runs the Symspot relay on a Linux server (tested: Ubuntu 24.04, Oracle
+# Cloud ARM). Install: see relay/deploy/README.md.
+[Unit]
+Description=Symspot relay (Spotify for Nokia N8)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/symspot/relay
+Environment=SYMSPOT_LIBRESPOT=/home/ubuntu/.cargo/bin/librespot
+ExecStart=/home/ubuntu/symspot/.venv/bin/python -m symspot_relay
+Restart=on-failure
+RestartSec=5
+# The relay only needs its own config/cache folders.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
