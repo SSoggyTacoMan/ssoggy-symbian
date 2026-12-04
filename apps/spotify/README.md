@@ -33,7 +33,7 @@ uv run --python 3.13 python -m symspot_relay # serves on port 8800
 4. Copy `symspot.sis` to the phone and open it to install. Symspot appears in the app grid.
 5. Open Symspot. It loads its UI from the relay and should show "Relay 0.1.0 answered in … ms".
 
-The package is signed with Qt's public self-signed test certificate, which expired in 2019. Reborn CFW should accept it. If the installer says the certificate expired, temporarily set the phone's date to 2019 while installing, and open an issue.
+The package is self-signed with Symspot's own certificate ([`phone/signing/symspot.cer`](phone/signing/symspot.cer), valid 2010–2049). The phone asks you to confirm an untrusted app once; Reborn CFW allows self-signed apps. Builds from pull requests made in forks can't see the signing key, so they're signed with Qt's old test certificate (expired 2019) instead: install those only for testing.
 
 ## How the phone app is built
 

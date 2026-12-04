@@ -126,7 +126,7 @@ Each one ends with an installable `.sis` from CI.
 
 ### M0: de-risk (about 1 week)
 - [ ] Phone facts: `*#0000#` model, Reborn version, Qt version (from the shell's About screen), and whether nnproject's SSL patch is installed.
-- [x] **S2 (CI half, done 2026-12-04):** the Windows Actions workflow builds a hello-world `.sis` in about 40 s: archive.org toolchain + `phone/tools/symbuild.py`, no Raptor or Perl. SIS v9 structure verified. **Still to do:** install it on the phone (Qt's test certificate expired in 2019; if Reborn refuses it, add a project certificate).
+- [x] **S2 (CI half, done 2026-12-04):** the Windows Actions workflow builds a hello-world `.sis` in about 40 s: archive.org toolchain + `phone/tools/symbuild.py`, no Raptor or Perl. SIS v9 structure verified. Signed with Symspot's own self-signed certificate (DSA-1024/SHA-1 like Qt's, valid 2010–2049; key in the `SYMSPOT_SIGN_KEY` secret). **Still to do:** install it on the phone.
 - [ ] The shell loads `main.qml` from the relay on the Mac and hot-reloads.
 - [ ] Relay skeleton: `/v1/health`, static QML, `/v1/img`, `pytest` in CI.
 - [ ] **S1 audio bake-off:** a 30-minute test stream as PCM, MP3 128k and AAC 96k. Measure: survives 30 minutes (the 2:15 bug), skip latency with an epoch flush, battery and CPU use. Pick a default.

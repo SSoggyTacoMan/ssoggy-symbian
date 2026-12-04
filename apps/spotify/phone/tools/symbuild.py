@@ -53,8 +53,15 @@ def p(path: Path) -> str:
 
 
 class Build:
-    def __init__(self, sdk: Path, gcce: Path, project: Path, out: Path, debug: bool) -> None:
+    def __init__(self, sdk: Path, gcce: Path, project: Path, out: Path, debug: bool,
+                 signer: tuple[Path, Path] | None = None) -> None:
         self.sdk = sdk.resolve()
+        # (certificate, private key) for signsis. None: Qt's public test cert,
+        # which expired in 2019; used only where Symspot's key isn't available.
+        if signer is None:
+            qt = self.sdk / "src" / "s60installs"
+            signer = (qt / "selfsigned.cer", qt / "selfsigned.key")
+        self.signer = tuple(path.resolve() for path in signer)
         self.epoc = self.sdk / "epoc32"
         self.tools = self.epoc / "tools"
         self.gcce_bin = gcce.resolve() / "bin"
@@ -266,10 +273,9 @@ class Build:
         unsigned = self.out / f"{self.target}_unsigned.sis"
         signed = self.out / f"{self.target}.sis"
         run([str(self.tools / "makesis.exe"), str(pkg), str(unsigned)], cwd=self.out, env=self.env)
-        # Qt's public self-signed test certificate; Reborn CFW accepts self-signed apps.
-        certs = self.sdk / "src" / "s60installs"
-        run([str(self.tools / "signsis.exe"), str(unsigned), str(signed),
-             str(certs / "selfsigned.cer"), str(certs / "selfsigned.key")],
+        cert, key = self.signer
+        log(f"signing with {cert.name}")
+        run([str(self.tools / "signsis.exe"), str(unsigned), str(signed), str(cert), str(key)],
             cwd=self.out, env=self.env)
         return signed
 
@@ -292,8 +298,18 @@ def main() -> None:
     ap.add_argument("--project", type=Path, required=True, help="directory with project.json")
     ap.add_argument("--out", type=Path, default=Path("build"))
     ap.add_argument("--debug", action="store_true", help="udeb build")
+    ap.add_argument("--cert", type=Path, help="signing certificate (PEM); needs --key")
+    ap.add_argument("--key", type=Path, help="unencrypted PEM private key for --cert")
     args = ap.parse_args()
-    Build(args.sdk, args.gcce, args.project, args.out, args.debug).all()
+    if (args.cert is None) != (args.key is None):
+        ap.error("--cert and --key go together")
+    signer = None
+    if args.cert:
+        for path in (args.cert, args.key):
+            if not path.is_file() or path.stat().st_size == 0:
+                ap.error(f"missing or empty: {path}")
+        signer = (args.cert, args.key)
+    Build(args.sdk, args.gcce, args.project, args.out, args.debug, signer).all()
 
 
 if __name__ == "__main__":

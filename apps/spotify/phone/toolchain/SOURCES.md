@@ -10,4 +10,4 @@ Each one is checked against the SHA-1 and size in `manifest.json` before use.
 
 The SDK archive also contains a leftover Raptor build log from 2014 (`epoc32/build/*.log`). `phone/tools/symbuild.py` copies its compiler, linker and `elf2e32` flags, so we don't need Raptor or Perl.
 
-Signing uses Qt's public self-signed test certificate (`src/s60installs/selfsigned.cer/.key` in the SDK). Reborn CFW installs self-signed packages.
+Signing uses Symspot's own self-signed certificate, `phone/signing/symspot.cer` (see the README there). Its private key is only in the `SYMSPOT_SIGN_KEY` Actions secret. Pull-request builds from forks, which can't read secrets, fall back to Qt's public test certificate in the SDK (`src/s60installs/selfsigned.cer/.key`, expired 2019). Reborn CFW installs self-signed packages.

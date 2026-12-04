@@ -15,6 +15,8 @@ permissions:
 jobs:
   sis:
     runs-on: windows-latest
+    outputs:
+      signer: ${{ steps.build.outputs.signer }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,13 +40,34 @@ jobs:
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: python phone/toolchain/install.py --dest "$env:SYMBIAN_ROOT"
 
+      # Symspot's own self-signed cert (phone/signing/symspot.cer, valid to 2049).
+      # Its private key lives only in the SYMSPOT_SIGN_KEY secret. Without it
+      # (pull requests from forks, or before the secret is set) the build signs
+      # with Qt's expired test cert and says so; the release job refuses those.
       - name: Build symspot.sis
-        run: >
-          python phone/tools/symbuild.py
-          --sdk "$env:SYMBIAN_ROOT\SymbianSR1Qt474"
-          --gcce "$env:SYMBIAN_ROOT\arm-2012.03"
-          --project phone/shell
-          --out build
+        id: build
+        env:
+          SIGN_KEY: ${{ secrets.SYMSPOT_SIGN_KEY }}
+        run: |
+          $sign = @()
+          $key = $null
+          if ($env:SIGN_KEY) {
+            $key = Join-Path $env:RUNNER_TEMP "symspot.key"
+            [IO.File]::WriteAllText($key, $env:SIGN_KEY)
+            $sign = @("--cert", "phone/signing/symspot.cer", "--key", $key)
+            Add-Content $env:GITHUB_OUTPUT "signer=symspot"
+          } else {
+            Write-Output "::warning::SYMSPOT_SIGN_KEY is not set: signing with Qt's expired test certificate."
+            Add-Content $env:GITHUB_OUTPUT "signer=qt"
+          }
+          python phone/tools/symbuild.py `
+            --sdk "$env:SYMBIAN_ROOT\SymbianSR1Qt474" `
+            --gcce "$env:SYMBIAN_ROOT\arm-2012.03" `
+            --project phone/shell `
+            --out build @sign
+          $rc = $LASTEXITCODE
+          if ($key) { Remove-Item $key -Force }
+          exit $rc
 
       - uses: actions/upload-artifact@v4
         with:
@@ -62,6 +85,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Require Symspot's own signature
+        if: needs.sis.outputs.signer != 'symspot'
+        run: |
+          echo "::error::This build was signed with Qt's test certificate. Set the SYMSPOT_SIGN_KEY secret and re-run."
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           name: symspot-sis
