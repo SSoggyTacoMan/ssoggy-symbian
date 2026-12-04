@@ -1,0 +1,26 @@
+# local tooling
+.remember/
+.DS_Store
+
+# secrets — never commit
+.env
+*.key
+*.pem
+gateway/.env
+
+# build output
+*.sis
+*.sisx
+client/**/Makefile*
+client/**/*.mmp
+client/**/*.loc
+client/**/*.rss
+client/**/*_reg.rss
+client/**/bld.inf
+client/**/*_template.pkg
+client/**/*_installer.pkg
+client/**/moc_*.cpp
+client/**/qrc_*.cpp
+client/**/.make.cache
+__pycache__/
+*.pyc

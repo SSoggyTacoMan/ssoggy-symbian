@@ -1,0 +1,41 @@
+name: build-sis
+
+on:
+  push:
+    paths:
+      - "client/**"
+      - "ci/**"
+      - ".github/workflows/build-sis.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache SDK downloads
+        uses: actions/cache@v4
+        with:
+          path: D:\dl
+          key: qtsdk121-ef3c33cb-da6e98f3
+
+      - name: Download toolchain (pinned, MD5-checked)
+        shell: pwsh
+        run: ./ci/fetch.ps1
+
+      # Stage 1 (exploration): learn the installer's layout before automating the install.
+      - name: Inspect installer payload
+        shell: pwsh
+        run: |
+          python -I ci/carve7z.py D:\dl\QtSdk-offline-win-x86-v1.2.1.exe D:\carved
+          Get-ChildItem D:\carved\*.7z | ForEach-Object {
+            Write-Host "===== $($_.Name)"
+            & 7z l -ba $_.FullName | Select-Object -First 6
+          }
+          Write-Host "===== Belle SDK add-on"
+          & 7z l -ba D:\dl\Belle_SDK_for_QtSDK_v1.2.1_SymbianSR1Qt474.7z | Select-Object -First 40

@@ -1,0 +1,27 @@
+# OpenWA gateway for Belle Chat.
+# Binds to 127.0.0.1 only: nothing on the LAN talks to OpenWA directly.
+# The relay (added in M1) joins this compose file and receives webhooks.
+services:
+  openwa:
+    image: ghcr.io/rmyndharis/openwa:${OPENWA_TAG:-0.35.0}   # pin; upgrade on purpose
+    container_name: belle-openwa
+    restart: unless-stopped
+    stop_grace_period: 90s
+    ports:
+      - "127.0.0.1:2785:2785"
+    env_file: .env
+    environment:
+      - PORT=2785
+      - TZ=${TZ:-Europe/Amsterdam}
+      # whatsapp-web.js: live history + receipts (~300-500 MB RAM per linked account)
+      - ENGINE_TYPE=${ENGINE_TYPE:-whatsapp-web.js}
+      # Webhooks go to the relay container (M1); allow that one internal host.
+      - SSRF_ALLOWED_HOSTS=relay
+    volumes:
+      - openwa-data:/app/data
+    mem_limit: ${OPENWA_MEM_LIMIT:-3g}
+    security_opt:
+      - "no-new-privileges:true"
+
+volumes:
+  openwa-data:
