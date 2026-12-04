@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<!--
+  Approximate renders of Symspot's main screens at the N8's 360 x 640, for
+  reviewing layout without a phone. They follow the QML's sizes and colours;
+  Symbian's own platformStyle values and toolbar icons are approximated.
+  Open with ?v=after for the revised design.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Symspot screens</title>
+<style>
+  :root {
+    --font-large: 26px; --font-medium: 22px; --font-small: 18px;
+    --pad-medium: 8px; --pad-large: 12px;
+    --light: #ffffff; --mid: #9e9e9e; --green: #1db954;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #555; font-family: "Nokia Sans S60", "Nokia Pure Text", "Helvetica Neue", Arial, sans-serif; }
+  .row { display: flex; gap: 28px; flex-wrap: wrap; }
+  .label { color: #eee; font: 14px -apple-system, sans-serif; margin: 0 0 6px; }
+  .phone { width: 360px; height: 640px; background: #000; position: relative; overflow: hidden; color: var(--light); }
+  .status { height: 26px; background: #000; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 14px; color: #ddd; }
+  .status .bars { letter-spacing: -2px; }
+  .page { position: absolute; top: 26px; bottom: 62px; left: 0; right: 0; overflow: hidden; }
+  .toolbar { position: absolute; bottom: 0; left: 0; right: 0; height: 62px; background: linear-gradient(#2a2a2a, #0d0d0d); border-top: 1px solid #3a3a3a; display: flex; align-items: center; justify-content: space-between; padding: 0 6px; }
+  .tb { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; color: #ddd; font-size: 26px; }
+  .tb img { width: 32px; height: 32px; }
+  .tabs { display: flex; border: 1px solid #555; border-radius: 6px; overflow: hidden; }
+  .tabs div { width: 62px; height: 46px; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #ccc; background: linear-gradient(#333, #1a1a1a); }
+  .tabs div.on { background: linear-gradient(#1a7fd1, #0d5ea6); color: #fff; }
+  .h1 { font-weight: bold; }
+  .muted { color: var(--mid); }
+  .cover { background: #282828; display: flex; align-items: center; justify-content: center; }
+  .cover img { width: 45%; opacity: .7; }
+  .art1 { background: linear-gradient(135deg, #e0623a, #6b1f6e); }
+  .art2 { background: linear-gradient(135deg, #2b5876, #4e4376); }
+  .art3 { background: linear-gradient(135deg, #11998e, #38ef7d); }
+  .art4 { background: linear-gradient(135deg, #f7971e, #ffd200); }
+  .art5 { background: linear-gradient(135deg, #434343, #000); border: 1px solid #333; }
+  .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn { border: 1px solid #666; border-radius: 6px; background: linear-gradient(#4a4a4a, #262626); height: 48px; display: flex; align-items: center; justify-content: center; font-size: var(--font-medium); }
+  .btn.primary { background: linear-gradient(#1ed760, #169c46); border-color: #1db954; color: #000; font-weight: bold; }
+  .heading { height: 36px; background: linear-gradient(#3a3a3a, #262626); display: flex; align-items: center; padding: 0 var(--pad-large); font-size: var(--font-small); color: #ccc; }
+  .field { height: 48px; border-radius: 6px; background: #fff; color: #000; display: flex; align-items: center; padding: 0 10px; font-size: var(--font-medium); }
+</style>
+</head>
+<body>
+<div class="row" id="row"></div>
+<script>
+const after = new URLSearchParams(location.search).get("v") === "after";
+const img = n => `../../qml/images/${n}.png`;
+const status = `<div class="status"><span class="bars">▂▄▆█ WLAN</span><span>14:32</span><span>▮▮▮▯</span></div>`;
+const toolbar = inner => `<div class="toolbar">${inner}</div>`;
+const tb = c => `<div class="tb">${c}</div>`;
+const mainTools = toolbar(tb("↩") + `<div class="tabs"><div class="on">⌂</div><div>⌕</div><div>☰</div></div>` + tb("⋮"));
+const cover = (cls, size) => `<div class="cover ${cls}" style="width:${size}px;height:${size}px"></div>`;
+
+function tile(cls, title, sub, w = 136) {
+  return `<div style="width:${w}px;flex:none">${cover(cls, w)}
+    <div class="ellipsis h1" style="margin-top:6px;font-size:19px">${title}</div>
+    <div class="ellipsis muted" style="margin-top:2px;font-size:var(--font-small)">${sub}</div></div>`;
+}
+
+function section(title, tiles) {
+  return `<div style="margin-top:var(--pad-large)">
+    <div class="h1 ellipsis" style="padding:0 12px;font-size:var(--font-large);margin-bottom:8px">${title}</div>
+    <div style="display:flex;gap:12px;padding-left:12px;overflow:hidden">${tiles}</div></div>`;
+}
+
+function mini() {
+  if (after) {
+    return `<div style="position:absolute;left:0;right:0;bottom:0;height:64px;background:#1f2a22;display:flex;align-items:center;padding:0 4px 0 8px">
+      <div style="position:absolute;top:0;left:0;right:0;height:2px;background:#3a3a3a"></div>
+      <div style="position:absolute;top:0;left:0;width:42%;height:2px;background:var(--green)"></div>
+      ${cover("art1", 48)}
+      <div style="flex:1;margin-left:10px;min-width:0">
+        <div class="ellipsis h1" style="font-size:var(--font-medium)">Midnight Static</div>
+        <div class="ellipsis muted" style="font-size:var(--font-small);display:flex;align-items:center;gap:4px"><img src="${img("devices_on")}" style="width:18px;height:18px">Low Orbit</div></div>
+      <img src="${img("pause")}" style="width:48px;height:48px"></div>`;
+  }
+  return `<div style="position:absolute;left:0;right:0;bottom:0;height:64px;background:#202020;display:flex;align-items:center;padding:0 4px 0 8px">
+    <div style="position:absolute;top:0;left:0;right:0;height:1px;background:#333"></div>
+    <div style="position:absolute;top:0;left:0;width:42%;height:2px;background:#fff"></div>
+    ${cover("art1", 48)}
+    <div style="flex:1;margin-left:10px;min-width:0">
+      <div class="ellipsis h1" style="font-size:var(--font-medium)">Midnight Static</div>
+      <div class="ellipsis muted" style="font-size:var(--font-small)">Low Orbit</div></div>
+    <img src="${img("pause")}" style="width:48px;height:48px"></div>`;
+}
+
+function home() {
+  const recent = tile("art1", "Midnight Static", "Low Orbit") + tile("art2", "Paper Harbour", "The Quiet Kind") + tile("art3", "Greenhouse", "Mira Vale");
+  const lists = tile("art4", "Sunday Slow", "By you") + tile("art5", "Liked Songs", "248 songs") + tile("art2", "Run 5k", "By you");
+  const head = after
+    ? `<div style="height:64px;display:flex;align-items:flex-end;padding:0 12px"><span class="h1" style="font-size:30px">Good afternoon</span></div>
+       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 12px 0">
+         ${[["art5","Liked Songs"],["art1","Midnight Static"],["art2","Paper Harbour"],["art3","Greenhouse"]].map(([c,t]) =>
+           `<div style="display:flex;align-items:center;background:#262626;border-radius:4px;overflow:hidden;height:52px">${t === "Liked Songs" ? `<div style="width:52px;height:52px;flex:none;background:linear-gradient(#4527a0,#8e7cc3);display:flex;align-items:center;justify-content:center"><img src="${img("heart")}" style="width:28px"></div>` : cover(c,52)}<span class="h1" style="font-size:18px;padding:0 8px;line-height:1.1">${t}</span></div>`).join("")}
+       </div>`
+    : `<div style="height:64px;display:flex;align-items:flex-end;padding:0 12px"><span class="h1" style="font-size:30px">Good afternoon</span></div>`;
+  return `<div class="phone">${status}<div class="page">${head}
+    ${section("Recently played", recent)}${section(after ? "Your playlists" : "Your playlists", lists)}
+    ${mini()}</div>${mainTools}</div>`;
+}
+
+function nowPlaying() {
+  const bg = after
+    ? "background:linear-gradient(#0006 0%, #000b 45%, #000f 100%), linear-gradient(135deg, #e0623a, #6b1f6e)"
+    : "background:linear-gradient(#2e2e2e 0%, #121212 60%, #000 100%)";
+  const where = after
+    ? `<div style="display:flex;align-items:center;justify-content:center;gap:6px;font-size:var(--font-small);color:var(--green)"><img src="${img("devices_on")}" style="width:20px;height:20px">Playing on this phone</div>`
+    : `<div style="text-align:center;font-size:var(--font-small);color:var(--green)">Playing on this phone</div>`;
+  const icon = (n, s = 48) => `<img src="${img(n)}" style="width:${s}px;height:${s}px">`;
+  return `<div class="phone">${status}<div class="page" style="${bg}">
+    <div style="position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:12px">
+      ${where}
+      <div style="display:flex;justify-content:center"><div style="box-shadow:${after ? "0 10px 28px #000c" : "none"}">${cover("art1", 290)}</div></div>
+      <div style="display:flex;align-items:center;height:56px">
+        <div style="flex:1;min-width:0"><div class="ellipsis h1" style="font-size:24px">Midnight Static</div>
+          <div class="ellipsis muted" style="font-size:var(--font-medium)">Low Orbit</div></div>${icon("heart_on")}</div>
+      <div><div style="height:28px;position:relative"><div style="position:absolute;top:12px;left:0;right:0;height:4px;border-radius:2px;background:#4d4d4d"></div>
+        <div style="position:absolute;top:12px;left:0;width:42%;height:4px;border-radius:2px;background:#fff"></div>
+        <div style="position:absolute;top:7px;left:calc(42% - 7px);width:14px;height:14px;border-radius:7px;background:#fff"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:16px" class="muted"><span>1:32</span><span>3:38</span></div></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;height:76px">
+        ${icon("shuffle")}<div style="display:flex;align-items:center;gap:14px">${icon("prev")}${icon("big_pause", 76)}${icon("next")}</div>${icon("repeat_on")}</div>
+    </div></div>${toolbar(tb("↩") + tb(icon("devices_on", 32)) + tb(icon("queue", 32)))}</div>`;
+}
+
+function pairing() {
+  const fp = after
+    ? `<div style="background:#1b1b1b;border:1px solid #333;border-radius:8px;padding:10px 12px;text-align:center">
+        <div style="font-size:18px;color:var(--green)">Encrypted connection</div>
+        <div style="font-size:18px" class="muted">The setup page should show this key. If not, cancel.</div>
+        <div style="font:bold 22px Courier, monospace;margin-top:2px;white-space:nowrap">6F8D 57D6 06F3 6F90</div></div>`
+    : `<div style="text-align:center;font-size:var(--font-small)">Encrypted. The setup page should show this key:<br><b>6F8D 57D6 06F3 6F90</b><br>If it shows a different one, cancel.</div>`;
+  const steps = after
+    ? `<div style="font-size:var(--font-small);line-height:1.35" class="muted">
+        <div style="width:max-content;margin:0 auto">1&nbsp; Open the relay’s setup page<br>2&nbsp; Check the code (and key) match<br>3&nbsp; Tap Approve</div></div>`
+    : `<div style="text-align:center;font-size:var(--font-small)" class="muted">Open the relay’s setup page (http://127.0.0.1:8800/setup on its computer, or through your SSH tunnel) and approve the code shown here.</div>`;
+  return `<div class="phone">${status}<div class="page">
+    <div style="position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:18px;align-items:stretch">
+      <div class="h1" style="text-align:center;font-size:var(--font-large)">Approve this phone on your computer</div>
+      <div class="h1" style="text-align:center;font-size:64px;letter-spacing:8px;color:var(--green)">4821</div>
+      ${steps}${fp}
+      <div style="display:flex;justify-content:center"><div style="width:40px;height:40px;border-radius:20px;border:4px solid #444;border-top-color:#1a7fd1"></div></div>
+      <div style="display:flex;justify-content:center"><div class="btn" style="width:160px">Cancel</div></div>
+    </div></div>${toolbar(tb("↩") + tb("⟳"))}</div>`;
+}
+
+function welcome() {
+  const item = (t, s) => `<div style="height:66px;padding:8px 12px;border-bottom:1px solid #222;display:flex;align-items:center"><div style="flex:1"><div style="font-size:var(--font-medium)">${t}</div><div class="muted" style="font-size:var(--font-small)">${s}</div></div><span class="muted">›</span></div>`;
+  const intro = after
+    ? `<div style="display:flex;align-items:center;gap:10px"><div style="width:44px;height:44px;border-radius:22px;background:var(--green);display:flex;align-items:center;justify-content:center"><img src="${img("note")}" style="width:26px;height:26px"></div><div class="h1" style="font-size:34px">Symspot</div></div>
+       <div style="font-size:var(--font-medium)">Spotify on your N8, through your Symspot relay.</div>`
+    : `<div class="h1" style="font-size:40px;color:var(--green)">Symspot</div>
+       <div style="font-size:var(--font-medium)">Spotify on your N8, through the Symspot relay on your computer or server. On the same WLAN it’s found automatically; otherwise type its address below.</div>`;
+  const found = after
+    ? `<div class="heading" style="margin:0 -12px">On this WLAN</div><div class="muted" style="font-size:var(--font-small)">No relay found nearby. For a relay on a server, type its address below.</div>`
+    : `<div class="heading" style="margin:0 -12px">Computers found</div><div class="muted" style="font-size:var(--font-small)">Nothing found on this WLAN. If the relay runs on a server, type its address below (for example 203.0.113.10).</div>`;
+  return `<div class="phone">${status}<div class="page"><div style="padding:12px;display:flex;flex-direction:column;gap:12px">
+    ${intro}${found}
+    <div class="heading" style="margin:0 -12px">${after ? "Relay address" : "Or enter the address"}</div>
+    <div class="field"><span style="color:#999">${after ? "203.0.113.10" : "203.0.113.10 or 192.168.1.20"}</span></div>
+    <div class="btn">Connect</div>
+    </div></div>${toolbar(tb("↩") + tb("⟳"))}</div>`;
+}
+
+const screens = [["Welcome", welcome()], ["Pairing", pairing()], ["Home", home()], ["Now Playing", nowPlaying()]];
+document.getElementById("row").innerHTML = screens.map(([n, h]) =>
+  `<div><p class="label">${n}${after ? " — after" : " — current"}</p>${h}</div>`).join("");
+</script>
+</body>
+</html>

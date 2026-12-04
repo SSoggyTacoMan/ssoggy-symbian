@@ -215,12 +215,33 @@ Page {
             width: parent.width - 2 * x
             spacing: platformStyle.paddingLarge
 
-            Text {
-                color: "#1db954"
-                font.family: platformStyle.fontFamilyRegular
-                font.pixelSize: 40
-                font.bold: true
-                text: "Symspot"
+            Row {
+                spacing: platformStyle.paddingMedium
+
+                Rectangle {
+                    width: 44
+                    height: 44
+                    radius: 22
+                    color: "#1db954"
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Image {
+                        anchors.centerIn: parent
+                        width: 26
+                        height: 26
+                        smooth: true
+                        source: "../images/note.png"
+                    }
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: platformStyle.colorNormalLight
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: 34
+                    font.bold: true
+                    text: "Symspot"
+                }
             }
 
             Text {
@@ -229,7 +250,7 @@ Page {
                 color: platformStyle.colorNormalLight
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeMedium
-                text: "Spotify on your N8, through the Symspot relay on your computer or server. On the same WLAN it’s found automatically; otherwise type its address below."
+                text: "Spotify on your N8, through your Symspot relay."
             }
 
             Text {
@@ -257,7 +278,7 @@ Page {
                 ListItemText {
                     anchors.fill: parent.paddingItem
                     role: "Heading"
-                    text: relay.discovering ? "Looking for your computer…" : "Computers found"
+                    text: relay.discovering ? "Looking on this WLAN…" : "On this WLAN"
                 }
             }
 
@@ -286,7 +307,7 @@ Page {
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: "Nothing found on this WLAN. If the relay runs on a server, type its address below (for example 203.0.113.10)."
+                text: "No relay found nearby. For a relay on a server, type its address below."
             }
 
             BusyIndicator {
@@ -299,13 +320,13 @@ Page {
 
             ListHeading {
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Or enter the address" }
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Relay address" }
             }
 
             TextField {
                 id: address
                 width: parent.width
-                placeholderText: "203.0.113.10 or 192.168.1.20"
+                placeholderText: "203.0.113.10"
                 text: relay.base
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
             }
@@ -348,25 +369,56 @@ Page {
         }
 
         Text {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            anchors.horizontalCenter: parent.horizontalCenter
             color: platformStyle.colorNormalMid
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
-            text: "Open the relay’s setup page (http://127.0.0.1:8800/setup on its computer, or through your SSH tunnel) and approve the code shown here."
+            text: "1  Open the relay’s setup page\n2  Check the code (and key) match\n3  Tap Approve"
+            lineHeight: 1.3
         }
 
-        Text {
+        // The relay's key, to compare with the setup page (HTTPS only).
+        Rectangle {
             width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            height: keyColumn.height + 2 * platformStyle.paddingMedium
             visible: page.fingerprint !== ""
-            color: platformStyle.colorNormalLight
-            font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: platformStyle.fontSizeSmall
-            text: "Encrypted. The setup page should show this key:\n<b>" + Util.shortFp(page.fingerprint)
-                  + "</b>\nIf it shows a different one, cancel."
+            radius: 8
+            color: "#1b1b1b"
+            border.color: "#333333"
+
+            Column {
+                id: keyColumn
+                anchors.centerIn: parent
+                width: parent.width - 2 * platformStyle.paddingLarge
+                spacing: 2
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    color: "#1db954"
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    text: "Encrypted connection"
+                }
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    color: platformStyle.colorNormalMid
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    text: "The setup page should show this key. If not, cancel."
+                }
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    color: platformStyle.colorNormalLight
+                    font.family: "Courier"
+                    font.pixelSize: platformStyle.fontSizeMedium
+                    font.bold: true
+                    text: Util.shortFp(page.fingerprint)
+                }
+            }
         }
 
         Text {

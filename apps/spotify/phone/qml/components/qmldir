@@ -11,3 +11,4 @@ SetupNotice SetupNotice.qml
 Store Store.qml
 TrackMenu TrackMenu.qml
 VolumeOverlay VolumeOverlay.qml
+QuickTile QuickTile.qml

@@ -9,7 +9,8 @@ Rectangle {
     signal clicked()
 
     height: 64
-    color: "#202020"
+    // A hint of green while the music plays on this phone.
+    color: store.phoneIsPlayer ? "#1c2621" : "#202020"
 
     property bool waiting: store.phoneIsPlayer && store.playing
                            && (store.audioStatus === "connecting" || store.audioStatus === "buffering")
@@ -25,7 +26,7 @@ Rectangle {
     Rectangle {
         anchors.top: parent.top
         height: 2
-        color: "#ffffff"
+        color: "#1db954"
         width: store.durationMs > 0 ? parent.width * Math.min(1, store.positionMs / store.durationMs) : 0
     }
 
@@ -63,14 +64,29 @@ Rectangle {
                 text: store.track ? store.track.name : ""
             }
 
-            Text {
+            Row {
                 width: parent.width
-                elide: Text.ElideRight
-                color: bar.elsewhere ? "#1db954" : platformStyle.colorNormalMid
-                font.family: platformStyle.fontFamilyRegular
-                font.pixelSize: platformStyle.fontSizeSmall
-                text: bar.elsewhere ? "Playing on " + store.device.name
-                                    : (store.track ? store.track.artists : "")
+                spacing: 4
+
+                Image {
+                    id: phoneIcon
+                    width: 18
+                    height: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    smooth: true
+                    visible: store.phoneIsPlayer
+                    source: "../images/devices_on.png"
+                }
+
+                Text {
+                    width: parent.width - (phoneIcon.visible ? phoneIcon.width + parent.spacing : 0)
+                    elide: Text.ElideRight
+                    color: bar.elsewhere ? "#1db954" : platformStyle.colorNormalMid
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    text: bar.elsewhere ? "Playing on " + store.device.name
+                                        : (store.track ? store.track.artists : "")
+                }
             }
         }
 

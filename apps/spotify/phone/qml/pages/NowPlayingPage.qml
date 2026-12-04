@@ -76,6 +76,31 @@ Page {
         }
     }
 
+    // The cover's colours behind everything: the same (cached) cover decoded
+    // at 6 x 6 pixels and stretched smoothly, which reads as a soft blur
+    // without any effects QML 1.1 doesn't have.
+    Image {
+        anchors.fill: parent
+        asynchronous: true
+        smooth: true
+        fillMode: Image.Stretch
+        sourceSize.width: 6
+        sourceSize.height: 6
+        source: page.track && page.track.img ? page.store.cover(page.track.img, 300) : ""
+        opacity: status === Image.Ready ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 400 } }
+    }
+
+    // Dark towards the bottom, so the white text and controls stay readable.
+    Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#66000000" }
+            GradientStop { position: 0.45; color: "#b3000000" }
+            GradientStop { position: 1; color: "#f2000000" }
+        }
+    }
+
     Column {
         id: column
         anchors.left: parent.left

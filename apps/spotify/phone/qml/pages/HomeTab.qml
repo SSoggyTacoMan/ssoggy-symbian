@@ -13,6 +13,16 @@ Item {
     property bool loading: false
     property string error: ""
     property bool loadedOnce: false
+    // Shortcuts at the top: Liked Songs and the first few recent items.
+    property variant quick: {
+        if (!loadedOnce || sections.length === 0)
+            return [];
+        var list = [{kind: "liked", name: "Liked Songs", uri: "", img: ""}];
+        var first = sections[0].items || [];
+        for (var i = 0; i < first.length && list.length < 4; ++i)
+            list.push(first[i]);
+        return list;
+    }
 
     function load(fresh) {
         if (!store || !store.paired)
@@ -82,6 +92,24 @@ Item {
             SetupNotice {
                 anchors.horizontalCenter: parent.horizontalCenter
                 store: tab.store
+            }
+
+            Grid {
+                x: platformStyle.paddingLarge
+                columns: 2
+                spacing: platformStyle.paddingMedium
+                visible: tab.quick.length > 0
+
+                Repeater {
+                    model: tab.quick
+
+                    QuickTile {
+                        width: (column.width - 2 * platformStyle.paddingLarge - platformStyle.paddingMedium) / 2
+                        store: tab.store
+                        entry: modelData
+                        onClicked: tab.store.open(modelData)
+                    }
+                }
             }
 
             Repeater {
