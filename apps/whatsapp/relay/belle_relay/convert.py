@@ -77,7 +77,9 @@ def message_row(m: dict[str, Any]) -> dict[str, Any]:
         body = label(wa_type, body if wa_type != "revoked" else "", media.get("filename") or "")
     quoted = (m.get("quotedMessage") or {}).get("body") or ""
     from_me = bool(m.get("fromMe"))
-    author = m.get("author") or ("" if from_me else m.get("from") or "")
+    sender = m.get("from") or ""
+    # In a group "from" is the group itself; only "author" names the person.
+    author = m.get("author") or ("" if from_me or sender.endswith("@g.us") else sender)
     author_name = contact.get("name") or contact.get("pushName") or contact.get("shortName") or ""
     return {
         "id": m["id"],

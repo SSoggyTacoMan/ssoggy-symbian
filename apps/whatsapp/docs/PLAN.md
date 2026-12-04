@@ -1,6 +1,6 @@
 # Symbian WhatsApp client — build plan
 
-Status: draft v2 (2026-12-03). This plan builds on the brief in `symbian-whatsapp.md` and changes parts of it. Each change from the brief is marked **⚑**, with the reason.
+Status (2026-12-04): M1–M4 code complete and tested off-device; device test pending. Draft v2 (2026-12-03). This plan builds on the brief in `symbian-whatsapp.md` and changes parts of it. Each change from the brief is marked **⚑**, with the reason.
 
 ### What changed in v2
 - **Phone firmware is Reborn CFW** (N8/E7), not Delight. TLS 1.2 support is *not confirmed*: the `symbuzzer/reborncfw` repo is the CFW's online-services bridge and says nothing about TLS, Qt or install patches. We test it on the device in M0b. If it works, the phone talks HTTPS.
@@ -87,7 +87,7 @@ All endpoints except `/health` and `/dl*` need `X-Api-Key`. Every query is filte
 ### Rate limits (per key)
 Minimum 3 s between sends. Token bucket of 5, refilling 1 per 12 s. 60 per hour, 300 per day. Existing chats only. Every 429 is logged as a strike. Three strikes in 10 min trigger a 15-minute cool-down.
 
-> 🧩 **Your code (M2):** `check_send_allowed(history, now) -> Decision` in `relay/limits.py`, 5–10 lines of policy. I'll scaffold the data around it.
+> Done: `check_send_allowed(history, now) -> Decision` in `relay/belle_relay/limits.py` (3 s gap, bucket of 5, 60/h, 300/day, strikes → 15 min cool-down).
 
 ---
 

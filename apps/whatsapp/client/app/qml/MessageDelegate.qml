@@ -24,7 +24,7 @@ Item {
     property bool inlineMeta: type === "text" && measure.paintedWidth + meta.width + 12 <= maxW - 2 * pad
     property real innerW: inlineMeta ? textW + 12 + meta.width
                                      : Math.max(hasText ? textW : 0, mediaW, meta.width,
-                                                author.visible ? Math.min(maxW - 2 * pad, author.paintedWidth) : 0)
+                                                author.visible ? Math.min(maxW - 2 * pad, authorMeasure.paintedWidth + 2) : 0)
 
     width: ListView.view ? ListView.view.width : 360
     height: unreadBar.height + bubble.height + 6
@@ -52,6 +52,13 @@ Item {
         font: body.font
     }
 
+    Text {  // single-line width of the sender's name (the visible one elides, so it can't measure itself)
+        id: authorMeasure
+        visible: false
+        text: model.author
+        font: author.font
+    }
+
     Item {
         id: bubble
         x: row.mine ? row.width - width - 10 : 10
@@ -77,7 +84,7 @@ Item {
             Text {
                 id: author
                 visible: row.isGroup && !row.mine && model.author !== ""
-                width: Math.min(row.maxW - 2 * row.pad, paintedWidth)
+                width: Math.min(row.maxW - 2 * row.pad, authorMeasure.paintedWidth + 2)
                 text: model.author
                 elide: Text.ElideRight
                 color: Util.avatarColor(model.author)

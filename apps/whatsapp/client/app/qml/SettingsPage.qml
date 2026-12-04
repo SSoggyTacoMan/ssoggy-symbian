@@ -13,9 +13,25 @@ Page {
         }
     }
 
+    Rectangle {
+        id: header
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: 52
+        color: Qt.rgba(1, 1, 1, 0.06)
+        Text {
+            anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+            text: "Settings"
+            color: platformStyle.colorNormalLight
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeLarge + 4
+            font.bold: true
+        }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.12) }
+    }
+
     Flickable {
         id: flick
-        anchors.fill: parent
+        anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: parent.bottom }
         contentHeight: column.height + platformStyle.paddingLarge
         clip: true
 
@@ -45,8 +61,8 @@ Page {
                 Switch {
                     id: notifySwitch
                     anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
-                    checked: config.notifications
-                    onCheckedChanged: config.notifications = checked
+                    Component.onCompleted: checked = config.notifications
+                    onCheckedChanged: if (config.notifications !== checked) config.notifications = checked
                 }
             }
             Item {
@@ -58,8 +74,8 @@ Page {
                 }
                 Switch {
                     anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
-                    checked: config.vibrate
-                    onCheckedChanged: config.vibrate = checked
+                    Component.onCompleted: checked = config.vibrate
+                    onCheckedChanged: if (config.vibrate !== checked) config.vibrate = checked
                 }
             }
 

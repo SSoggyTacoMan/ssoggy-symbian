@@ -198,3 +198,19 @@ async def test_group_message_author(env):
                                             contact={"pushName": "Bob"}))
     msgs = (await a.get("/messages", params={"chat": GROUP})).json()["messages"]
     assert msgs[-1]["author"] == "Bob"
+
+
+async def test_group_preview_names_the_sender(env):
+    u = env.user("gina")
+    group = "120363000000001@g.us"
+    await u.link(chats=[{"id": group, "name": "Crew", "isGroup": True, "kind": "group", "unreadCount": 0,
+                         "timestamp": 1_700_000_000, "lastMessage": "", "lastMessageType": "text",
+                         "archived": False, "pinned": False, "muted": False}])
+    await u.get("/chats")
+    msg = wa_msg("gm1", group, "Pizza after?", 1_700_000_100, author="31655555555@c.us", contact={"pushName": "Jonas Berg"})
+    msg["from"] = group
+    await u.hook("message.received", msg)
+    chats = (await u.get("/chats")).json()["chats"]
+    assert [c["snippet"] for c in chats if c["id"] == group] == ["Jonas: Pizza after?"]
+    msgs = (await u.get("/messages", params={"chat": group})).json()["messages"]
+    assert msgs[-1]["author"] == "Jonas Berg"

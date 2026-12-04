@@ -1,0 +1,28 @@
+import QtQuick 2.15
+// Approximation of the Belle window: status bar, page area, bottom toolbar showing the page's tools.
+Rectangle {
+    id: win
+    width: 360; height: 640
+    color: "#0B0B0B"
+    property bool showStatusBar: true
+    property bool showToolBar: true
+    property var initialPage
+    property bool platformSoftwareInputPanelEnabled: false
+    property alias pageStack: stack
+    default property alias content: extra.data
+
+    Rectangle { id: sbar; width: parent.width; height: showStatusBar ? 26 : 0; color: "black"; z: 5
+        Text { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: "12:34"; color: "white"; font.pixelSize: 14 } }
+    PageStack { id: stack; anchors { top: sbar.bottom; left: parent.left; right: parent.right; bottom: tbar.top } }
+    Rectangle { id: tbar; width: parent.width; height: showToolBar ? 52 : 0; anchors.bottom: parent.bottom; color: "#1A1A1A"; z: 5
+        Rectangle { width: parent.width; height: 1; color: "#333" }
+        Item { id: toolHost; anchors.fill: parent }
+    }
+    Item { id: extra; anchors.fill: parent; z: 10 }
+
+    function showTools(page) {
+        for (var i = 0; i < toolHost.children.length; i++) toolHost.children[i].visible = false;
+        if (page && page.tools) { page.tools.parent = toolHost; page.tools.anchors.fill = toolHost; page.tools.visible = true; }
+    }
+    Connections { target: stack; function onCurrentPageChanged() { win.showTools(stack.currentPage) } }
+}

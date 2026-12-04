@@ -1,60 +1,69 @@
-# M0a — run OpenWA and link your number
+# Server setup: gateway + relay
 
-Run these on your server. You need Docker with the compose plugin and about 1 GB of free RAM per linked account.
+Run this on a machine on your home network that stays on (a mini PC, NAS or old laptop). You need Docker with the compose plugin and about 1 GB of free RAM per linked account.
+
+Two containers start:
+
+- **openwa**: the WhatsApp gateway. Listens on `127.0.0.1:2785` only, so nothing outside the server can reach it.
+- **relay**: what the phones talk to. Listens on port 8080 on your LAN. It holds the keys, the send limits, the message cache and the media conversion. Each friend gets their own WhatsApp session inside the gateway.
+
+Do **not** forward port 8080 (or 2785) on your router. The phones connect over your home Wi-Fi.
+
+## 1. Start it
 
 ```bash
 cd gateway
 cp .env.example .env
 sed -i "s/change-me/$(openssl rand -hex 32)/" .env     # macOS: sed -i ''
-docker compose up -d
-docker compose ps                                      # wait until STATUS says (healthy), ~30-60 s
-curl -s http://127.0.0.1:2785/api/health/ready         # JSON with "status":"ok"
+docker compose up -d --build
+docker compose ps                                      # wait until both say (healthy), ~30-60 s
+curl -s http://127.0.0.1:8080/health                   # {"ok":true,...}
 ```
 
-If the container keeps restarting, run `docker compose logs openwa`. OpenWA deliberately refuses to start when `API_MASTER_KEY` is still `change-me` or shorter than 32 characters.
+If `openwa` keeps restarting, run `docker compose logs openwa`. OpenWA refuses to start when `API_MASTER_KEY` is still `change-me` or shorter than 32 characters.
 
-Set the admin key in your shell (it's read from `.env`, never typed in a URL):
+To listen on one LAN address only, set `RELAY_BIND=192.168.1.10` in `.env`.
+
+## 2. Give each friend a key
 
 ```bash
-export KEY=$(grep API_MASTER_KEY .env | cut -d= -f2)
-API=http://127.0.0.1:2785/api
+docker compose exec relay python -m belle_relay.admin issue anna
 ```
 
-## 1. Create and start a session
+The key (`bc_...`) is printed once. Give it to Anna in person or over a channel you trust. Never put it in a URL or a group chat. Other admin commands:
 
 ```bash
-curl -s -X POST $API/sessions -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
-  -d '{"name":"me"}'
-# → note the "id" in the reply
-SID=<id from above>
-curl -s -X POST $API/sessions/$SID/start -H "X-API-Key: $KEY"
+docker compose exec relay python -m belle_relay.admin list            # users, link state, sends today
+docker compose exec relay python -m belle_relay.admin revoke anna     # cut the key off at once
+docker compose exec relay python -m belle_relay.admin unlink anna     # log Anna's WhatsApp out of the gateway
+docker compose exec relay python -m belle_relay.admin strikes         # recent rate-limit refusals
 ```
 
-## 2. Link your phone (pick one)
+## 3. Put the app where phones can get it
 
-**QR:** OpenWA's dashboard at `http://127.0.0.1:2785/` shows the QR (open it in a browser on the server, or through an SSH tunnel: `ssh -L 2785:127.0.0.1:2785 server`). On your modern phone: WhatsApp → Settings → Linked devices → Link a device.
-
-**Phone number:**
-```bash
-curl -s -X POST $API/sessions/$SID/pairing-code -H "X-API-Key: $KEY" \
-  -H 'Content-Type: application/json' -d '{"phoneNumber":"31612345678"}'
-```
-On your phone: WhatsApp → Linked devices → Link a device → *Link with phone number instead* → type the code.
-
-Check the session state. It goes `initializing` → `qr_ready` → `authenticating` → `ready`:
-```bash
-curl -s $API/sessions/$SID -H "X-API-Key: $KEY"
-```
-
-## 3. Done when
+Download `BelleChat-sis` from the latest successful [build-sis run](../../../actions/workflows/build-sis.yml), unzip it, then:
 
 ```bash
-# a message lands on another phone of yours (number + @c.us)
-curl -s -X POST $API/sessions/$SID/messages/send-text -H "X-API-Key: $KEY" \
-  -H 'Content-Type: application/json' -d '{"chatId":"31612345678@c.us","text":"hello from M0"}'
-
-# your real chats come back
-curl -s "$API/sessions/$SID/chats?limit=5" -H "X-API-Key: $KEY"
+docker compose cp BelleChat.sis relay:/data/dl/BelleChat.sis
 ```
 
-Both work → M0a is done. Exact field names can change between OpenWA versions; Swagger at `http://127.0.0.1:2785/api/docs` is the reference for your pinned version.
+On the phone, open the browser at `http://<server address>:8080/dl` and tap *Install Belle Chat*. The phone needs to allow self-signed apps (Settings → Application manager → Installation settings → Software installation: *All*; Reborn CFW allows this already).
+
+## 4. Link on the phone
+
+Open Belle Chat, type the server address (`192.168.1.10:8080`) and the key, tap *Test connection*, then *Continue*. The app shows a QR code, or a pairing code under *Phone number*. On the modern phone that holds the WhatsApp account: Settings → Linked devices → Link a device, then scan, or choose *Link with phone number instead* and type the code.
+
+Linking is each person's own decision about their own number. Read the ban-risk warning in the main README first.
+
+## Send limits
+
+The relay refuses sends that come too fast, per key: at least 3 s apart, bursts of 5 at most, 60 an hour, 300 a day. Three refusals within 10 minutes pause sending for 15 minutes. Messages only go to chats that already exist; there is no way to message new numbers, list contacts or broadcast.
+
+## Updating
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Keys, links and the message cache live in the `relay-data` and `openwa-data` volumes and survive updates.

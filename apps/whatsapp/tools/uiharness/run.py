@@ -1,0 +1,513 @@
+"""Desktop harness for the Belle Chat UI.
+
+Runs the phone's real QML (client/app/qml) on Qt 6 / PySide6 with stand-ins for the Symbian components and
+for the C++ shell, against the real relay (relay/) backed by an in-memory fake OpenWA. Scripted scenarios
+take screenshots and every QML warning or error is collected; the run fails if QML reports an error.
+
+It is not the phone: look and Qt 4.7 quirks differ. It catches binding/JS errors and layout mistakes early.
+
+  pip install -r relay/requirements.txt PySide6-Essentials
+  python tools/uiharness/run.py [--out DIR] [--scenario main|link|welcome|all]
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import hmac
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from hashlib import sha256
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "relay"))
+sys.path.insert(0, str(ROOT))
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+
+import httpx  # noqa: E402
+import uvicorn  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtQuick import QQuickView  # noqa: E402
+
+from belle_relay.app import create_app  # noqa: E402
+from belle_relay.config import Settings  # noqa: E402
+from belle_relay.db import DB  # noqa: E402
+from belle_relay.openwa import OpenWA  # noqa: E402
+from tests import fake_openwa  # noqa: E402
+
+PORT = 18765
+BASE = f"http://127.0.0.1:{PORT}"
+STATE = {"key": ""}
+
+# ----------------------------------------------------------------------------- QML preprocessing
+
+ENUMS = {
+    "PageStatus.Inactive": "0", "PageStatus.Activating": "1", "PageStatus.Active": "2", "PageStatus.Deactivating": "3",
+    "PageOrientation.Automatic": "0", "PageOrientation.LockPortrait": "1", "PageOrientation.LockLandscape": "2",
+}
+
+
+def prepare_qml(dst: Path) -> Path:
+    src = ROOT / "client" / "app"
+    for sub in ("qml", "images", "icons"):
+        shutil.copytree(src / sub, dst / sub)
+    for f in (dst / "qml").rglob("*"):
+        if f.suffix not in (".qml", ".js"):
+            continue
+        t = f.read_text()
+        t = t.replace("import QtQuick 1.1", "import QtQuick 2.15")
+        for k, v in ENUMS.items():
+            t = t.replace(k, v)
+        if f.name == "Store.js":
+            t = t.replace(".pragma library", ".pragma library\n.import QtQuick.LocalStorage 2.15 as Sql")
+            t = t.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
+        for patch in filter(None, os.environ.get("HARNESS_PATCH", "").split(";;")):  # debugging aid: file|old|new
+            name, old, new = patch.split("|")
+            if f.name == name:
+                assert old in t, patch
+                t = t.replace(old, new)
+        f.write_text(t)
+    return dst / "qml" / "main.qml"
+
+
+# ----------------------------------------------------------------------------- C++ shell stand-ins
+
+class Config(QObject):
+    changed = Signal()
+
+    def __init__(self, configured: bool):
+        super().__init__()
+        self._address = f"127.0.0.1:{PORT}" if configured else ""
+        self._key = "set" if configured else ""
+        self._notify = True
+        self._vibrate = True
+
+    def _relay(self):
+        return self.normalize(self._address)
+
+    relayUrl = Property(str, _relay, notify=changed)
+    address = Property(str, lambda s: s._address, notify=changed)
+    configured = Property(bool, lambda s: bool(s._relay() and s._key), notify=changed)
+    keyHint = Property(str, lambda s: "...abcd" if s._key else "", notify=changed)
+    version = Property(str, lambda s: "1.0.0-harness", constant=True)
+
+    def _gn(self):
+        return self._notify
+
+    def _sn(self, v):
+        self._notify = v
+        self.changed.emit()
+
+    notifications = Property(bool, _gn, _sn, notify=changed)
+
+    def _gv(self):
+        return self._vibrate
+
+    def _sv(self, v):
+        self._vibrate = v
+        self.changed.emit()
+
+    vibrate = Property(bool, _gv, _sv, notify=changed)
+
+    @Slot(str, result=str)
+    def normalize(self, a):
+        a = a.strip()
+        if not a:
+            return ""
+        if not a.startswith("http"):
+            a = "http://" + a
+        return a.rstrip("/")
+
+    @Slot(str, str)
+    def save(self, address, key):
+        self._address = address.strip()
+        if key.strip():
+            self._key = key.strip()
+        self.changed.emit()
+
+    @Slot(str, str)
+    def setPending(self, a, k):
+        pass
+
+    @Slot()
+    def clearPending(self):
+        pass
+
+
+class Platform(QObject):
+    activeChanged = Signal()
+
+    def __init__(self, log):
+        super().__init__()
+        self.log = log
+
+    active = Property(bool, lambda s: True, notify=activeChanged)
+
+    @Slot(str, str)
+    def notify(self, title, text):
+        self.log.append(f"NOTIFY {title}: {text}")
+
+    @Slot(int)
+    def vibrate(self, ms):
+        self.log.append(f"VIBRATE {ms}")
+
+    @Slot()
+    def minimize(self):
+        self.log.append("MINIMIZE")
+
+    @Slot(str)
+    def copy(self, t):
+        self.log.append(f"COPY {t}")
+
+
+class AudioCache(QObject):
+    ready = Signal(str, str, arguments=["messageId", "url"])
+    failed = Signal(str, str, arguments=["messageId", "reason"])
+
+    @Slot(str, result=str)
+    def cached(self, mid):
+        return ""
+
+    @Slot(str)
+    def fetch(self, mid):
+        r = httpx.get(f"{BASE}/media/{httpx.URL(mid)}/audio".replace(f"{httpx.URL(mid)}", mid), headers={"X-Api-Key": STATE["key"]})
+        if r.status_code == 200:
+            p = Path(tempfile.gettempdir()) / "belle-voice.m4a"
+            p.write_bytes(r.content)
+            QTimer.singleShot(300, lambda: self.ready.emit(mid, QUrl.fromLocalFile(str(p)).toString()))
+        else:
+            QTimer.singleShot(100, lambda: self.failed.emit(mid, f"Download failed {r.status_code}"))
+
+    @Slot(str, result=bool)
+    def busy(self, mid):
+        return False
+
+    @Slot()
+    def clear(self):
+        pass
+
+
+# ----------------------------------------------------------------------------- relay with seeded data
+
+def photo_bytes() -> bytes:
+    im = Image.new("RGB", (1200, 900))
+    d = ImageDraw.Draw(im)
+    for y in range(900):
+        d.line([(0, y), (1200, y)], fill=(40 + y // 6, 90 + y // 10, 160 - y // 8))
+    d.ellipse([820, 120, 1020, 320], fill=(255, 220, 120))
+    d.polygon([(0, 900), (380, 420), (760, 900)], fill=(30, 70, 50))
+    d.polygon([(500, 900), (900, 500), (1200, 900)], fill=(45, 95, 65))
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=85)
+    return b.getvalue()
+
+
+def qr_like_png() -> bytes:
+    """Not a real code: a QR-looking pattern so the link screen shows something sized like one."""
+    import random
+    rnd = random.Random(7)
+    n, cell = 29, 8
+    im = Image.new("L", ((n + 8) * cell, (n + 8) * cell), 255)
+    d = ImageDraw.Draw(im)
+    for y in range(n):
+        for x in range(n):
+            finder = any(x0 <= x < x0 + 7 and y0 <= y < y0 + 7 for x0, y0 in ((0, 0), (n - 7, 0), (0, n - 7)))
+            on = (finder and (x % 6 == 0 or y % 6 == 0 or (2 <= x % (n - 7 or 1) <= 4))) if finder else rnd.random() < 0.5
+            if on:
+                d.rectangle([(x + 4) * cell, (y + 4) * cell, (x + 5) * cell - 1, (y + 5) * cell - 1], fill=0)
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue()
+
+
+def voice_bytes() -> bytes:
+    p = Path(tempfile.gettempdir()) / "belle-harness.ogg"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=330:duration=4",
+                    "-c:a", "libopus", "-b:a", "16k", str(p)], check=True)
+    return p.read_bytes()
+
+
+MILA, CREW, DAD, SAM = "31611111111@c.us", "120363041234@g.us", "31622222222@c.us", "31633333333@c.us"
+
+
+def m(mid, chat, body, ts, me=False, type_="text", **kw):
+    return {"id": mid, "from": "me@c.us" if me else chat, "to": chat if me else "me@c.us", "chatId": chat, "body": body,
+            "type": type_, "timestamp": ts, "fromMe": me, "isGroup": chat.endswith("@g.us"),
+            "kind": "group" if chat.endswith("@g.us") else "individual", **kw}
+
+
+def add_key(app, key):
+    """The phone's C++ network layer adds X-Api-Key. A Python NAM factory would be called from Qt's loader
+    threads and deadlock on the GIL, so here the relay side adds the header to keyless requests instead."""
+    async def wrapped(scope, receive, send):
+        if scope["type"] == "http" and not any(k == b"x-api-key" for k, _ in scope["headers"]):
+            scope = dict(scope, headers=list(scope["headers"]) + [(b"x-api-key", key.encode())])
+        await app(scope, receive, send)
+    return wrapped
+
+
+class Relay:
+    def __init__(self, tmp: Path, linked: bool):
+        self.fake = fake_openwa.FakeState()
+        self.fake.qr_png = qr_like_png()
+        self.wa = OpenWA("http://openwa/api", fake_openwa.KEY, transport=httpx.ASGITransport(app=fake_openwa.build(self.fake)))
+        self.db = DB(tmp / "relay.db")
+        self.settings = Settings("http://openwa/api", fake_openwa.KEY, "http://relay:8080", tmp, False, 25.0)
+        self.app = create_app(self.settings, wa=self.wa, db=self.db)
+        self.key = self.db.issue("harness")
+        self.uid = self.db.user_by_name("harness")["id"]
+        STATE["key"] = self.key
+        self.server = uvicorn.Server(uvicorn.Config(add_key(self.app, self.key), host="127.0.0.1", port=PORT, log_level="warning"))
+        self.thread = threading.Thread(target=self.server.run, daemon=True)
+        self.thread.start()
+        for _ in range(100):
+            try:
+                httpx.get(f"{BASE}/health")
+                break
+            except httpx.HTTPError:
+                time.sleep(0.05)
+        if linked:
+            self.link()
+
+    def h(self):
+        return {"X-Api-Key": self.key}
+
+    def hook(self, event, data):
+        u = self.db.user(self.uid)
+        body = json.dumps({"event": event, "timestamp": "x", "sessionId": u["session_id"], "idempotencyKey": "k",
+                           "deliveryId": f"d{time.time_ns()}", "data": data}).encode()
+        sig = "sha256=" + hmac.new(u["hook_secret"].encode(), body, sha256).hexdigest()
+        return httpx.post(f"{BASE}/hook/{self.uid}", content=body, headers={"X-OpenWA-Signature": sig, "Content-Type": "application/json"})
+
+    def link(self):
+        httpx.post(f"{BASE}/link/start", headers=self.h(), json={})
+        time.sleep(0.2)
+        sid = self.db.user(self.uid)["session_id"]
+        self.fake.sessions[sid]["status"] = "ready"
+        self.hook("session.status", {"sessionId": sid, "status": "ready"})
+        now = int(time.time())
+        self.fake.chats[sid] = [
+            {"id": MILA, "name": "Mila Jansen", "isGroup": False, "kind": "individual", "unreadCount": 2, "timestamp": now - 300,
+             "lastMessage": "Are you coming tonight?", "lastMessageType": "text", "archived": False, "pinned": False, "muted": False},
+            {"id": CREW, "name": "Weekend crew", "isGroup": True, "kind": "group", "unreadCount": 5, "timestamp": now - 3600,
+             "lastMessage": "", "lastMessageType": "image", "archived": False, "pinned": False, "muted": False},
+            {"id": SAM, "name": "Sam", "isGroup": False, "kind": "individual", "unreadCount": 0, "timestamp": now - 90000,
+             "lastMessage": "", "lastMessageType": "voice", "archived": False, "pinned": False, "muted": False},
+            {"id": DAD, "name": "Dad", "isGroup": False, "kind": "individual", "unreadCount": 1, "timestamp": now - 200000,
+             "lastMessage": "Call me when you can", "lastMessageType": "text", "archived": False, "pinned": False, "muted": True},
+            {"id": "31644444444@c.us", "name": "", "isGroup": False, "kind": "individual", "unreadCount": 0, "timestamp": now - 900000,
+             "lastMessage": "Thanks!", "lastMessageType": "text", "archived": False, "pinned": False, "muted": False},
+        ]
+        y = now - 86400
+        self.fake.history[(sid, MILA)] = [
+            m("h1", MILA, "Hey! Did you get the tickets?", y, False),
+            m("h2", MILA, "Yes, two for Saturday", y + 60, True),
+            m("h3", MILA, "", y + 120, False, "image", media={"mimetype": "image/jpeg"}),
+            m("h4", MILA, "That's the view from the venue. Not bad right? It's a bit of a walk from the station, "
+                          "so leave a bit earlier than you'd think.", y + 180, False),
+            m("h5", MILA, "", y + 240, True, "voice", media={"mimetype": "audio/ogg; codecs=opus"}),
+            m("h6", MILA, "Haha ok", now - 600, True),
+            m("h7", MILA, "Are you coming tonight?", now - 300, False),
+            m("h7b", MILA, "Bring a jacket, it gets cold", now - 280, False),
+        ]
+        self.fake.history[(sid, CREW)] = [
+            m("g1", CREW, "Who's bringing the speaker?", now - 7200, False, author="31655555555@c.us", contact={"pushName": "Jonas"}),
+            m("g2", CREW, "Me", now - 7100, True),
+            m("g3", CREW, "", now - 3600, False, "sticker", author="31666666666@c.us", contact={"pushName": "Priya"},
+              media={"mimetype": "image/webp"}),
+        ]
+        self.fake.media["h3"] = (photo_bytes(), "image/jpeg")
+        self.fake.media["h5"] = (voice_bytes(), "audio/ogg")
+        st = io.BytesIO()
+        sticker = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        ImageDraw.Draw(sticker).ellipse([40, 40, 472, 472], fill=(255, 200, 40, 255))
+        ImageDraw.Draw(sticker).arc([150, 180, 362, 380], 20, 160, fill=(80, 40, 0, 255), width=24)
+        sticker.save(st, "WEBP")
+        self.fake.media["g3"] = (st.getvalue(), "image/webp")
+        httpx.get(f"{BASE}/chats", headers=self.h())
+
+    def incoming(self, chat, body, author=None, name=None):
+        extra = {"author": author, "contact": {"pushName": name}} if author else {}
+        return self.hook("message.received", m(f"live{time.time_ns()}", chat, body, int(time.time()), False, **extra))
+
+    def ack_all(self, status):
+        for s in self.fake.sent:
+            self.hook("message.ack", {"id": s["id"], "messageId": s["id"], "status": status, "ack": 3, "chatId": s["chatId"]})
+
+
+# ----------------------------------------------------------------------------- scenarios
+
+class Harness:
+    def __init__(self, out: Path, scenario: str):
+        self.out = out
+        self.scenario = scenario
+        self.log: list[str] = []
+        self.tmp = Path(tempfile.mkdtemp(prefix="belle-ui-"))
+        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main",))
+        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
+        # Qt's own stderr goes to a file. A Python message handler would be called from Qt's loader threads
+        # while the main thread holds the GIL inside QQmlExpression.evaluate(): a deadlock.
+        os.environ["QT_MESSAGE_PATTERN"] = "%{if-warning}WARN%{endif}%{if-critical}ERROR%{endif}%{if-fatal}FATAL%{endif}%{if-info}INFO%{endif}%{if-debug}INFO%{endif} %{message}"
+        self.qtlog = self.tmp / "qt.log"
+        self._saved_err = os.dup(2)
+        if not os.environ.get("HARNESS_LIVE"):
+            os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
+        main = prepare_qml(self.tmp / "app")
+        self.view = QQuickView()
+        eng = self.view.engine()
+        eng.addImportPath(str(Path(__file__).parent / "mock"))
+        eng.setOfflineStoragePath(str(self.tmp / "storage"))
+        self.config = Config(configured=scenario != "welcome")
+        self.platform = Platform(self.log)
+        self.audio = AudioCache()
+        ctx = eng.rootContext()
+        ctx.setContextProperty("config", self.config)
+        ctx.setContextProperty("platform", self.platform)
+        ctx.setContextProperty("audioCache", self.audio)
+        ctx.setContextProperty("platformStyle", {
+            "fontFamilyRegular": "Helvetica", "fontSizeLarge": 22, "fontSizeMedium": 20, "fontSizeSmall": 16,
+            "paddingSmall": 4, "paddingMedium": 8, "paddingLarge": 12, "borderSizeMedium": 20, "graphicSizeSmall": 32,
+            "colorNormalLight": "#FFFFFF", "colorNormalMid": "#A6A6A6", "colorNormalDark": "#4D4D4D",
+            "colorNormalLink": "#5EA6FF", "colorBackground": "#000000",
+        })
+        self.view.setResizeMode(QQuickView.SizeRootObjectToView)
+        self.view.resize(360, 640)
+        self.view.setSource(QUrl.fromLocalFile(str(main)))
+        self.view.show()
+        self.steps: list[tuple[int, callable]] = []
+        self.shots: list[str] = []
+
+    # helpers: everything is driven through JS evaluated in the app's own QML scopes
+    def root(self):
+        return self.view.rootObject()
+
+    def js(self, expr, obj=None):
+        from PySide6.QtQml import QQmlEngine, QQmlExpression
+        obj = obj or self.root()
+        e = QQmlExpression(QQmlEngine.contextForObject(obj), obj, expr)
+        v = e.evaluate()
+        if e.hasError():
+            self.log.append(f"HARNESS-ERROR js {expr!r}: {e.error().toString()}")
+        return v
+
+    def page(self):
+        self._n = getattr(self, "_n", 0) + 1
+        name = f"harness-page-{self._n}"
+        self.js(f"app.pageStack.currentPage.objectName = '{name}'")
+        return self.root().findChild(QObject, name)
+
+    def pjs(self, expr):
+        p = self.page()
+        if p is None:
+            self.log.append(f"HARNESS-ERROR no current page for {expr!r}")
+            return None
+        return self.js(expr, p)
+
+    def shot(self, name):
+        img = self.view.grabWindow()
+        p = self.out / f"{self.scenario}-{name}.png"
+        img.save(str(p))
+        self.shots.append(str(p))
+
+    def at(self, ms, fn):
+        self.steps.append((ms, fn))
+
+    def run(self):
+        s = self.scenario
+        say = lambda text: f"composer.text = {json.dumps(text)}; send()"
+        if s == "main":
+            self.at(1800, lambda: self.shot("01-chats"))
+            self.at(2000, lambda: self.pjs("openChat(0)"))
+            self.at(3800, lambda: self.shot("02-conversation"))
+            self.at(4000, lambda: self.pjs(say("On my way, 10 min!")))
+            self.at(4500, lambda: self.shot("03-sending"))
+            self.at(4800, lambda: self.relay.ack_all("read"))
+            self.at(5200, lambda: self.relay.incoming(MILA, "Great, see you there"))
+            self.at(6200, lambda: self.shot("04-read-and-incoming"))
+            self.at(6400, lambda: self.pjs(say("quick one")))
+            self.at(6700, lambda: self.pjs(say("and another")))
+            self.at(7400, lambda: self.shot("05-slow-down"))
+            self.at(7600, lambda: self.js("toggleVoice('h5')"))
+            self.at(9200, lambda: self.shot("06-voice"))
+            self.at(9400, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('ImageViewerPage.qml'), {msgId: 'h3'})"))
+            self.at(11000, lambda: self.shot("07-photo"))
+            self.at(11200, lambda: self.js("app.pageStack.pop()"))
+            self.at(11400, lambda: self.js("app.pageStack.pop()"))
+            self.at(11600, lambda: self.relay.incoming(CREW, "Pizza after?", "31655555555@c.us", "Jonas"))
+            self.at(12600, lambda: self.shot("08-chats-after"))
+            self.at(12800, lambda: self.pjs("openChat(0)"))
+            self.at(14400, lambda: self.shot("09-group"))
+            self.at(14600, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            self.at(15400, lambda: self.shot("10-settings"))
+            end = 15800
+        elif s == "link":
+            self.at(1500, lambda: self.shot("01-link-starting"))
+            self.at(6500, lambda: self.shot("02-link-qr"))
+            self.at(6700, lambda: self.pjs("phone.text = '31612345678'; tabBar.children; tabs.currentTab = phoneTab"))
+            self.at(6900, lambda: self.pjs("requestCode()"))
+            self.at(8500, lambda: self.shot("03-link-code"))
+            end = 8800
+        else:  # welcome
+            self.at(1200, lambda: self.shot("01-welcome"))
+            self.at(1300, lambda: self.pjs(f"address.text = '127.0.0.1:{PORT}'; key.text = '{self.relay.key}'"))
+            self.at(1400, lambda: self.pjs("test()"))
+            self.at(2600, lambda: self.shot("02-tested"))
+            end = 2800
+        for ms, fn in self.steps:
+            QTimer.singleShot(ms, self._safe(fn))
+        QTimer.singleShot(end, self.app.quit)
+        self.app.exec()
+        self.relay.server.should_exit = True
+        sys.stderr.flush()
+        os.dup2(self._saved_err, 2)
+        if self.qtlog.exists():
+            self.log = [l for l in self.qtlog.read_text(errors="replace").splitlines() if l.strip()] + self.log
+        return self.log, self.shots
+
+    def _safe(self, fn):
+        def go():
+            try:
+                fn()
+            except Exception as e:  # report and keep going
+                self.log.append(f"HARNESS-ERROR {type(e).__name__}: {e}")
+        return go
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
+    ap.add_argument("--scenario", default="all")
+    a = ap.parse_args()
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    scenarios = ["welcome", "link", "main"] if a.scenario == "all" else [a.scenario]
+    if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
+        bad = 0
+        for s in scenarios:
+            bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s]).returncode
+        sys.exit(bad)
+    log, shots = Harness(out, scenarios[0]).run()
+    errors = [l for l in log if l.startswith(("ERROR", "FATAL", "HARNESS-ERROR")) or
+              re.search(r"(TypeError|ReferenceError|is not defined|Cannot assign|Unable to assign|is not a function|Cannot read)", l)]
+    print(f"\n== {scenarios[0]}: {len(shots)} screenshots, {len(errors)} errors")
+    for l in log:
+        print("  ", l[:400])
+    sys.exit(1 if errors else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -23,17 +23,31 @@ Everything WhatsApp-related runs on a server you own. The phone only talks to th
 
 ## Status
 
-Early development. See [docs/PLAN.md](docs/PLAN.md).
+All parts are written and tested off-device; the first test on a real phone is next.
 
-| Milestone | State |
+| Part | State |
 |---|---|
-| M0a: gateway running, number linked | files ready → [gateway/](gateway/README.md) |
-| M0b: Windows CI builds a probe `.sis` | ✅ builds in CI; device test pending |
-| M1–M4 | not started |
+| Gateway + relay (Docker) | done, 43 automated tests; not yet run against a real WhatsApp account |
+| Phone app (`BelleChat.sis`) | builds in CI; UI checked on the desktop harness; device test pending |
+
+The phone app does: chats and groups, text, photos (viewer with zoom), stickers, voice notes (played on the phone, converted on the server), delivery and read ticks, unread counts, notifications and vibration while in the background, drafts, linking by QR code or phone number. It does not send media, make calls or show statuses.
+
+Server setup, keys and installing the app: [gateway/README.md](gateway/README.md). Design and milestones: [docs/PLAN.md](docs/PLAN.md).
 
 ## Building the phone app
 
 GitHub Actions builds the `.sis` on a Windows runner with the Qt SDK 1.2.1 Symbian toolchain (Belle target, Qt 4.7.4). The SDK is downloaded from the Internet Archive during the build, checked against published checksums, and **never stored in this repository**. See [`.github/workflows/build-sis.yml`](.github/workflows/build-sis.yml).
+
+## Checking the UI without a phone
+
+`tools/uiharness/run.py` runs the app's real QML on Qt 6 (PySide6) with stand-ins for the Symbian components, against the real relay and a fake gateway, and saves screenshots of every screen to `dist/ui/`. It fails on any QML error.
+
+```bash
+pip install -r relay/requirements.txt PySide6-Essentials   # ffmpeg must be installed too
+python tools/uiharness/run.py
+```
+
+It is not the phone: fonts, the Belle theme and Qt 4.7 behaviour differ. It catches script errors, broken bindings and layout mistakes before a device test.
 
 ## License
 

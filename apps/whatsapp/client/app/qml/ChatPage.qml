@@ -72,7 +72,26 @@ Page {
             pos--;
         msgs.insert(pos, row);
         if (scroll || stick)
-            list.positionViewAtEnd();
+            scrollToEnd();
+    }
+
+    // Positioning straight after a model change runs while the new bubbles are still sizing themselves,
+    // and can leave the list relayouting in a loop. Let them settle for a moment, then position.
+    property int keepIndex: -1
+    function scrollToEnd() {
+        keepIndex = -1;
+        scrollTimer.restart();
+    }
+    Timer {
+        id: scrollTimer
+        interval: 30
+        onTriggered: {
+            if (page.keepIndex >= 0)
+                list.positionViewAtIndex(page.keepIndex, ListView.Beginning);
+            else
+                list.positionViewAtEnd();
+            page.keepIndex = -1;
+        }
     }
 
     // ------------------------------------------------------------ loading
@@ -89,7 +108,7 @@ Page {
             more = data.more;
             if (unreadAtOpen > 0 && unreadAtOpen < msgs.count)
                 unreadMarker = msgs.count - unreadAtOpen;
-            list.positionViewAtEnd();
+            scrollToEnd();
         });
     }
 
@@ -109,8 +128,10 @@ Page {
             if (unreadMarker >= 0)
                 unreadMarker += add.length;
             more = data.more && add.length > 0;
-            if (add.length > 0)
-                list.positionViewAtIndex(add.length, ListView.Beginning);
+            if (add.length > 0) {
+                keepIndex = add.length;
+                scrollTimer.restart();
+            }
         });
     }
 

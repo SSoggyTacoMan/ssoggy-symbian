@@ -69,6 +69,7 @@ def err(status: int, msg: str, **extra: Any) -> HTTPException:
 
 def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = None) -> FastAPI:
     db = db or DB(settings.db_path)
+    settings.app_sis.parent.mkdir(parents=True, exist_ok=True)  # docker compose cp BelleChat.sis relay:/data/dl/
     wa = wa or OpenWA(settings.openwa_url, settings.openwa_key)
     hub = Hub()
     send_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -196,6 +197,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             (uid, chat_id, kind),
         )
         snippet = convert.snippet(row["type"], row["body"])
+        if chat_id.endswith("@g.us") and not row["from_me"]:
+            who = (row.get("author_name") or convert.number_of(row.get("author") or "")).split(" ")[0]
+            if who:
+                snippet = f"{who}: {snippet}"
         db.x(
             """UPDATE chats SET ts=MAX(ts, ?), snippet=CASE WHEN ?>=ts THEN ? ELSE snippet END,
                  snippet_type=CASE WHEN ?>=ts THEN ? ELSE snippet_type END,
