@@ -1,27 +1,33 @@
-# OpenWA gateway for Belle Chat.
-# Binds to 127.0.0.1 only: nothing on the LAN talks to OpenWA directly.
-# The relay (added in M1) joins this compose file and receives webhooks.
+# OpenWA gateway for Belle Chat. Reachable only from this machine (127.0.0.1).
+# Hardening mirrors upstream OpenWA v0.35.0's own compose file.
 services:
   openwa:
-    image: ghcr.io/rmyndharis/openwa:${OPENWA_TAG:-0.35.0}   # pin; upgrade on purpose
+    image: ghcr.io/rmyndharis/openwa:${OPENWA_TAG:-0.35.0}
     container_name: belle-openwa
     restart: unless-stopped
     stop_grace_period: 90s
-    ports:
-      - "127.0.0.1:2785:2785"
+    ports: ["127.0.0.1:2785:2785"]
     env_file: .env
     environment:
+      - NODE_ENV=production # enables OpenWA's refusal to boot with a placeholder/short API_MASTER_KEY
       - PORT=2785
       - TZ=${TZ:-Europe/Amsterdam}
-      # whatsapp-web.js: live history + receipts (~300-500 MB RAM per linked account)
       - ENGINE_TYPE=${ENGINE_TYPE:-whatsapp-web.js}
-      # Webhooks go to the relay container (M1); allow that one internal host.
       - SSRF_ALLOWED_HOSTS=relay
-    volumes:
-      - openwa-data:/app/data
+    volumes: [openwa-data:/app/data]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID] # entrypoint chown + gosu drop + dumb-init signals
     mem_limit: ${OPENWA_MEM_LIMIT:-3g}
-    security_opt:
-      - "no-new-privileges:true"
+    pids_limit: 2048
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:2785/api/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
 volumes:
   openwa-data:

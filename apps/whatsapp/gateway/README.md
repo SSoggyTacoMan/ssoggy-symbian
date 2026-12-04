@@ -7,8 +7,11 @@ cd gateway
 cp .env.example .env
 sed -i "s/change-me/$(openssl rand -hex 32)/" .env     # macOS: sed -i ''
 docker compose up -d
-docker compose logs -f openwa                          # wait for "listening on 2785"
+docker compose ps                                      # wait until STATUS says (healthy), ~30-60 s
+curl -s http://127.0.0.1:2785/api/health/ready         # JSON with "status":"ok"
 ```
+
+If the container keeps restarting, run `docker compose logs openwa`. OpenWA deliberately refuses to start when `API_MASTER_KEY` is still `change-me` or shorter than 32 characters.
 
 Set the admin key in your shell (it's read from `.env`, never typed in a URL):
 
@@ -38,7 +41,7 @@ curl -s -X POST $API/sessions/$SID/pairing-code -H "X-API-Key: $KEY" \
 ```
 On your phone: WhatsApp → Linked devices → Link a device → *Link with phone number instead* → type the code.
 
-Check the session state; it should say `ready`:
+Check the session state. It goes `initializing` → `qr_ready` → `authenticating` → `ready`:
 ```bash
 curl -s $API/sessions/$SID -H "X-API-Key: $KEY"
 ```
