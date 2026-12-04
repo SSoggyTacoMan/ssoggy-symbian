@@ -15,10 +15,13 @@ permissions:
 jobs:
   sis:
     runs-on: windows-latest
-    env:
-      SYMBIAN_ROOT: ${{ runner.workspace }}\symbian
     steps:
       - uses: actions/checkout@v4
+
+      # The runner context isn't available in job-level env, so set it here.
+      # Outside the checkout and without spaces, which the Symbian tools need.
+      - name: Set toolchain location
+        run: Add-Content $env:GITHUB_ENV "SYMBIAN_ROOT=$env:RUNNER_WORKSPACE\symbian"
 
       - uses: actions/setup-python@v5
         with:
