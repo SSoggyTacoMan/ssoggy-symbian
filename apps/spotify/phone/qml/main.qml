@@ -110,7 +110,7 @@ PageStackWindow {
         width: parent.width
         height: 30
         color: "#5c3d00"
-        visible: store.paired && store.reconnecting && store.failures >= 2
+        visible: store.paired && store.reconnecting && (store.failures >= 2 || store.certChanged)
 
         Text {
             anchors.centerIn: parent
@@ -120,7 +120,8 @@ PageStackWindow {
             color: "#ffffff"
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
-            text: "Can't reach your computer. Retrying…"
+            text: store.certChanged ? "The relay's certificate changed. Not connecting."
+                                    : "Can't reach the relay. Retrying…"
         }
     }
 

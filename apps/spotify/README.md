@@ -35,7 +35,7 @@ Sign-in follows [Spotifast](https://github.com/crmne/spotifast): you register yo
    uv run --python 3.13 python -m symspot_relay
    ```
 
-   It prints its setup page and the address the phone will use, for example `http://192.168.1.20:8800`.
+   It prints its setup page and the address the phone will use, for example `https://192.168.1.20:8801`. The phone talks to it over HTTPS with the relay's own certificate, which it pins when you pair (compare the key the phone shows with the setup page). To run the relay on a server instead, see [relay/deploy/README.md](relay/deploy/README.md).
 
 2. **Set it up** in a browser on the same computer: open <http://127.0.0.1:8800/setup> and follow the steps. You register your own Spotify app (redirect URI `http://127.0.0.1:8800/login`), sign in with Spotify, and sign in the phone player (librespot opens its own Spotify sign-in once).
 

@@ -155,6 +155,7 @@ class PhoneApi:
                 "api": API_VERSION,
                 "time_ms": int(time.time() * 1000),
                 "paired": self.s.pairing.check(token_of(request)),
+                "tls_port": self.s.config.tls_port or None,
             }
         )
 

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, web
 
+from . import tls
 from .api import SERVICES_KEY, PhoneApi, UpstreamError, require_pairing
 from .audio import AudioHub
 from .auth import SpotifyAuth
@@ -40,6 +42,9 @@ class Services:
     commands: Commands = field(init=False)
     pairing: Pairing = field(init=False)
     images: ImageCache = field(init=False)
+    # The HTTPS certificate's files and SHA-1 fingerprint (empty without TLS).
+    tls_files: tuple[Path, Path] | None = field(init=False, default=None)
+    tls_fingerprint: str = field(init=False, default="")
 
     def __post_init__(self) -> None:
         c = self.config
@@ -47,6 +52,9 @@ class Services:
         self.auth = SpotifyAuth(c, get_session)
         self.api = WebApi(c, self.auth, get_session)
         self.hub = StateHub()
+        if c.tls_port:
+            self.tls_files = tls.ensure_certificate(c.tls_dir)
+            self.tls_fingerprint = tls.fingerprint(self.tls_files[0])
         self.sync = PlayerSync(self.hub, self.api, c.device_name)
         self.audio = AudioHub()
         self.librespot = Librespot(
@@ -100,7 +108,7 @@ def create_app(
         services.session = ClientSession(timeout=ClientTimeout(total=15))
         discovery = None
         if background:
-            discovery = await start_discovery(config.port, config.discovery_port)
+            discovery = await start_discovery(config.port, config.discovery_port, config.tls_port)
             services.sync.start()
             services.librespot.start()
         yield

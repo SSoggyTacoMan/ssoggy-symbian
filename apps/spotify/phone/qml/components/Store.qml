@@ -11,6 +11,8 @@ Item {
     // --- connection -------------------------------------------------------
     property string base: relay.base
     property bool paired: relay.token !== ""
+    property bool secure: base.indexOf("https://") === 0
+    property bool certChanged: false        // the relay showed a different certificate
     property bool connected: false          // last state request succeeded
     property bool reconnecting: false       // it failed and we're retrying
     property int failures: 0
@@ -38,8 +40,12 @@ Item {
 
     // Audio on this phone
     property string audioFormat: settings.value("audio/format", "pcm")
-    property string audioStatus: audioFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
-    property int audioLatencyMs: audioFormat === "mp3" ? 0 : pcm.bufferedMs
+    // The phone's own media player can't check the relay's certificate, so
+    // MP3 is only offered over plain HTTP (on the LAN).
+    property bool mp3Allowed: !secure
+    property string playFormat: mp3Allowed ? audioFormat : "pcm"
+    property string audioStatus: playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
+    property int audioLatencyMs: playFormat === "mp3" ? 0 : pcm.bufferedMs
 
     // Space the mini player takes at the bottom of every page (set by main.qml).
     property int barSpace: 0
@@ -130,6 +136,7 @@ Item {
                     return;
                 }
                 failures += 1;
+                certChanged = error.code === "network" && relay.pinMismatch();
                 connected = false;
                 reconnecting = true;
                 retryTimer.interval = Math.min(10000, 500 * Math.pow(2, Math.min(failures, 5)));
@@ -137,6 +144,7 @@ Item {
                 return;
             }
             failures = 0;
+            certChanged = false;
             connected = true;
             reconnecting = false;
             apply(body);
@@ -160,7 +168,10 @@ Item {
         stopAudio();
         connected = false;
         relay.token = "";
+        relay.pin = "";
+        certChanged = false;
         settings.remove("relay/token");
+        settings.remove("relay/pin");
         unpaired();
     }
 
@@ -191,7 +202,7 @@ Item {
             stopAudio();
             return;
         }
-        if (audioFormat === "mp3") {
+        if (playFormat === "mp3") {
             pcm.stop();
             if (mp3Loader.item)
                 mp3Loader.item.sync(streamUrl("mp3"), playing, epoch);
@@ -223,7 +234,7 @@ Item {
         id: mp3Loader
         // Only loaded when chosen, so a phone without Qt Mobility's
         // multimedia still runs everything else.
-        source: store.audioFormat === "mp3" ? "Mp3Player.qml" : ""
+        source: store.playFormat === "mp3" ? "Mp3Player.qml" : ""
         onLoaded: store.syncAudio()
     }
 

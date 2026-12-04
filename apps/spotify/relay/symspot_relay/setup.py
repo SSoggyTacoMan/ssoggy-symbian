@@ -12,9 +12,9 @@ site open in your browser can't press the buttons for you.
 from __future__ import annotations
 
 import html
-import logging
 import ipaddress
 import json
+import logging
 import secrets
 import time
 from typing import Any
@@ -22,6 +22,7 @@ from typing import Any
 from aiohttp import web
 from yarl import URL
 
+from . import tls
 from .auth import AuthError, SpotifyAuth
 
 log = logging.getLogger(__name__)
@@ -91,6 +92,10 @@ class SetupRoutes:
                 for k, v in c.pairing.phones().items()
             ],
             "log": list(c.librespot.log_tail)[-15:],
+            "tls": {
+                "port": c.config.tls_port or None,
+                "fingerprint": tls.short_fingerprint(c.tls_fingerprint) if c.tls_fingerprint else "",
+            },
         }
 
     async def status(self, request: web.Request) -> web.Response:
@@ -259,7 +264,8 @@ PAGE = r"""<!doctype html>
 </section>
 
 <section id="s4"><h2><span class="n"><span>4</span></span> Pair your phone</h2>
-  <p>Open Symspot on the phone. It finds this computer and shows a code. Approve the same code here.</p>
+  <p>Open Symspot on the phone. It finds this relay on the same WLAN (or type its address) and shows a code. Approve the same code here.</p>
+  <p id="tlsnote" class="muted" hidden>The phone connects with HTTPS. It also shows a fingerprint: check it reads <b id="tlsfp"></b>. If it doesn't, deny the request: something is between the phone and this relay.</p>
   <div id="pending"></div>
   <div id="phones"></div>
 </section>
@@ -287,7 +293,7 @@ async function startPlayback() {
   else if (j.error) document.getElementById("s3status").textContent = j.error;
 }
 const STATUS = {
-  missing: "librespot is not installed. Run: brew install librespot",
+  missing: "librespot is not installed (macOS: brew install librespot; Linux: see relay/deploy/README.md).",
   needs_login: "Not set up yet.",
   logging_in: "Waiting for you to approve in the browser tab that just opened…",
   starting: "Connecting to Spotify…",
@@ -323,6 +329,8 @@ async function refresh() {
   link.hidden = !(p.status === "logging_in" && p.login_url);
   if (p.login_url) link.href = p.login_url;
   document.getElementById("log").textContent = s.log.join("\n");
+  document.getElementById("tlsnote").hidden = !s.tls.fingerprint;
+  document.getElementById("tlsfp").textContent = s.tls.fingerprint;
   const pend = document.getElementById("pending"); pend.replaceChildren();
   for (const r of s.pending) {
     pend.append(el("div", {className: "row"},

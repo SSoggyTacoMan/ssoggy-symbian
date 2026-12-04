@@ -12,10 +12,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 @dataclass(frozen=True)
 class Config:
-    # 0.0.0.0 so the phone on the same WLAN can reach it. Do not port-forward:
-    # the phone speaks plain HTTP (see PLAN.md, D8).
+    # 0.0.0.0 so the phone can reach it. Plain HTTP (`port`) is for the home
+    # WLAN and the setup page; over the internet use only `tls_port`.
     host: str = "0.0.0.0"
     port: int = 8800
+    # HTTPS with the relay's own pinned certificate (tls.py). 0 turns it off.
+    tls_port: int = 8801
     qml_dir: Path = REPO_ROOT / "phone" / "qml"
     cache_dir: Path = Path.home() / ".cache" / "symspot"
     # Tokens, Client ID and paired phones. Created with mode 0700.
@@ -35,6 +37,10 @@ class Config:
     image_cache_bytes: int = 200 * 1024 * 1024
 
     @property
+    def tls_dir(self) -> Path:
+        return self.config_dir / "tls"
+
+    @property
     def redirect_uri(self) -> str:
         # Spotify only allows loopback IPs or HTTPS here, and the browser doing
         # the sign-in runs on the relay host, so 127.0.0.1 is right.
@@ -47,6 +53,7 @@ class Config:
         return cls(
             host=env("SYMSPOT_HOST", base.host),
             port=int(env("SYMSPOT_PORT", base.port)),
+            tls_port=int(env("SYMSPOT_TLS_PORT", base.tls_port)),
             qml_dir=Path(env("SYMSPOT_QML_DIR", base.qml_dir)),
             cache_dir=Path(env("SYMSPOT_CACHE_DIR", base.cache_dir)),
             config_dir=Path(env("SYMSPOT_CONFIG_DIR", base.config_dir)),

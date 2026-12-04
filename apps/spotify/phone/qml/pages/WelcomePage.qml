@@ -3,11 +3,16 @@
 // Pairing: the phone asks the relay for a code, shows it, and waits while
 // you approve the same code on the computer's setup page. The relay then
 // hands this phone a token it sends with every request.
+//
+// Over HTTPS the relay's certificate is its own (self-signed). The phone
+// shows its fingerprint while pairing, so you can compare it with the setup
+// page, and pins it once you approve: later connections must show the same.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
 import "../js/relay.js" as Relay
 import "../js/pending.js" as Pending
+import "../js/util.js" as Util
 
 Page {
     id: page
@@ -20,6 +25,8 @@ Page {
     property string code: ""
     property string error: ""
     property bool busy: false
+    property string fingerprint: ""  // relay's certificate (HTTPS), pinned on approval
+    property string fallback: ""     // plain-HTTP address to try next (LAN only)
 
     signal paired()
     signal exitRequested()
@@ -29,17 +36,44 @@ Page {
     ListModel { id: found }
 
     function connectTo(address) {
-        var base = relay.normalize(address);
+        var typed = address.replace(/^\s+|\s+$/g, "");
+        var base = relay.normalize(typed);
         if (base === "") {
-            error = "That doesn't look like an address. Try 192.168.1.20:8800.";
+            error = "That doesn't look like an address. Try 203.0.113.10 or 192.168.1.20.";
             return;
         }
+        // A LAN address typed without a port may be a relay that has no
+        // HTTPS: try its plain-HTTP port next. Never for internet addresses,
+        // where that would let someone in between turn the encryption off.
+        fallback = "";
+        if (typed.indexOf("://") < 0 && !/:\d+\/?$/.test(typed)
+                && Util.isPrivateHost(Util.hostOf(base)))
+            fallback = relay.normalize(typed + ":8800");
+        if (base.indexOf("https://") === 0 && !sslSupported) {
+            if (fallback === "") {
+                error = "This phone's Qt has no HTTPS support, so it can only reach a relay on the same WLAN.";
+                return;
+            }
+            base = fallback;
+            fallback = "";
+        }
+        check(base);
+    }
+
+    function check(base) {
         Pending.abort();
         error = "";
         busy = true;
         target = base;
+        fingerprint = "";
         // First a quick check that a Symspot relay answers there.
         Pending.set(Relay.request("GET", base + "/v1/health", null, function (err, body) {
+            if (err && err.code === "network" && fallback !== "") {
+                var next = fallback;
+                fallback = "";
+                check(next);
+                return;
+            }
             if (err || !body || body.name !== "symspot-relay") {
                 busy = false;
                 error = err && err.code !== "network"
@@ -47,6 +81,8 @@ Page {
                         : "Can't reach " + base + ". Is the relay running, and is its port open to this phone?";
                 return;
             }
+            if (base.indexOf("https://") === 0)
+                fingerprint = relay.fingerprintFor(base);
             Pending.set(Relay.request("POST", base + "/v1/pair", {name: "Nokia N8"}, function (err2, pair) {
                 busy = false;
                 if (err2 || !pair || !pair.id) {
@@ -72,9 +108,16 @@ Page {
             }
             if (body.state === "approved" && body.token) {
                 poller.stop();
+                // The token must have come from the relay whose key was shown.
+                if (fingerprint !== "" && relay.fingerprintFor(target) !== fingerprint) {
+                    cancel("The relay's certificate changed during pairing, so it wasn't saved. Try again.");
+                    return;
+                }
+                relay.pin = fingerprint;
                 relay.base = target;
                 relay.token = body.token;
                 settings.setValue("relay/base", target);
+                settings.setValue("relay/pin", fingerprint);
                 settings.setValue("relay/token", body.token);
                 page.paired();
             } else if (body.state === "denied") {
@@ -210,7 +253,7 @@ Page {
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: "Nothing found on this WLAN. If the relay runs on a server, type its address below (for example 203.0.113.10:8800)."
+                text: "Nothing found on this WLAN. If the relay runs on a server, type its address below (for example 203.0.113.10)."
             }
 
             BusyIndicator {
@@ -229,7 +272,7 @@ Page {
             TextField {
                 id: address
                 width: parent.width
-                placeholderText: "192.168.1.20:8800"
+                placeholderText: "203.0.113.10 or 192.168.1.20"
                 text: relay.base
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
             }
@@ -279,6 +322,29 @@ Page {
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
             text: "Open the relay’s setup page (http://127.0.0.1:8800/setup on its computer, or through your SSH tunnel) and approve the code shown here."
+        }
+
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            visible: page.fingerprint !== ""
+            color: platformStyle.colorNormalLight
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+            text: "Encrypted. The setup page should show this key:\n<b>" + Util.shortFp(page.fingerprint)
+                  + "</b>\nIf it shows a different one, cancel."
+        }
+
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            visible: page.fingerprint === "" && page.target.indexOf("http://") === 0
+            color: "#ffb74d"
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+            text: "Not encrypted: fine on your own WLAN, not over the internet."
         }
 
         BusyIndicator {

@@ -3,11 +3,18 @@
 The relay can run on an always-on Linux server instead of your computer.
 The phone then connects over the internet instead of your home WLAN.
 
-**Security:** the phone can't speak modern TLS, so the phone ↔ relay link
-is plain HTTP. The pairing token and the audio cross the internet
-unencrypted. Open the relay's port only to your home's IP address if you
-can (see "Firewall" below). The setup page only answers on the server
-itself, so you reach it through an SSH tunnel.
+**Security:** the phone talks to the relay over HTTPS on port 8801. The
+relay makes its own certificate on first start (in
+`~/.config/symspot/tls/`); the phone shows its fingerprint while pairing
+and pins it, so compare it with the one on the setup page. Plain HTTP
+(port 8800) stays for the setup page and the LAN: don't open it to the
+internet. The setup page only answers on the server itself, so you reach it
+through an SSH tunnel.
+
+The phone needs TLS 1.0 or newer in its Qt (Reborn CFW has TLS 1.2). The
+MP3 sound option doesn't work over HTTPS (the phone's media player can't
+check the relay's certificate), so a server relay always sends PCM, about
+1.4 Mbit/s.
 
 ## Install (Ubuntu 24.04, user `ubuntu`)
 
@@ -43,18 +50,29 @@ The Spotify app's redirect URI stays `http://127.0.0.1:8800/login`.
 ## Firewall
 
 Two layers on Oracle Cloud: the VCN's security list (in the web console:
-Networking → your VCN → Security Lists → Add Ingress Rule, TCP 8800) and the
-server's own iptables:
+Networking → your VCN → Security Lists → Add Ingress Rule, TCP 8801) and the
+server's own iptables, before its final REJECT rule:
 
 ```sh
-sudo iptables -I INPUT 5 -p tcp --dport 8800 -s YOUR.HOME.IP.0/24 -j ACCEPT
+sudo iptables -I INPUT 5 -p tcp --dport 8801 -j ACCEPT
 sudo netfilter-persistent save
+```
+
+Add `-s YOUR.HOME.IP.0/24` (and the same source in the VCN rule) to let only
+your home in. To check from the server that HTTPS answers, and with which
+TLS versions:
+
+```sh
+curl -sk https://127.0.0.1:8801/v1/health
+openssl s_client -connect 127.0.0.1:8801 -tls1_2 </dev/null | grep -E 'Protocol|Cipher'
 ```
 
 ## On the phone
 
 Discovery only works on the same network, so type the server's address on
-the Welcome screen: `SERVER:8800`.
+the Welcome screen: `SERVER` (the phone adds `https://` and port 8801).
+While it waits for your approval it shows the relay's key, for example
+`A1B2 C3D4 E5F6 0718`: the setup page shows the same under step 4.
 
 ## Updating
 

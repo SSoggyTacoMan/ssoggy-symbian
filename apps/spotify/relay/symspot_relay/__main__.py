@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import contextlib
 import dataclasses
 import ipaddress
 import logging
 import re
 import shutil
+import signal
 import socket
 import subprocess
 
 from aiohttp import web
 
+from . import tls
+from .api import SERVICES_KEY
 from .app import create_app
 from .config import Config
 
@@ -78,28 +83,56 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="symspot-relay")
     parser.add_argument("--host", default=config.host)
     parser.add_argument("--port", type=int, default=config.port)
+    parser.add_argument("--tls-port", type=int, default=config.tls_port, help="HTTPS port (0: off)")
     parser.add_argument("--name", default=config.device_name, help="Spotify Connect name for the phone")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
-    config = dataclasses.replace(config, host=args.host, port=args.port, device_name=args.name)
+    config = dataclasses.replace(
+        config, host=args.host, port=args.port, tls_port=args.tls_port, device_name=args.name
+    )
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(serve(config))
 
-    def banner(_aiohttp_message: str) -> None:
-        addrs = lan_addresses()
-        lines = [
-            "",
-            "  Symspot relay is running.",
-            f"  Set up (on this computer):  http://127.0.0.1:{config.port}/setup",
-            f"  The phone finds it at:      http://{addrs[0]}:{config.port}",
-        ]
-        lines += [f"                         or http://{a}:{config.port}" for a in addrs[1:3]]
-        print("\n".join(lines) + "\n")
 
-    web.run_app(create_app(config), host=config.host, port=config.port, print=banner)
+async def serve(config: Config) -> None:
+    app = create_app(config)
+    services = app[SERVICES_KEY]
+    runner = web.AppRunner(app)
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, config.host, config.port).start()
+        if services.tls_files:
+            ctx = tls.server_context(*services.tls_files)
+            await web.TCPSite(runner, config.host, config.tls_port, ssl_context=ctx).start()
+        print_banner(config, services.tls_fingerprint)
+
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, stop.set)
+        await stop.wait()
+    finally:
+        await runner.cleanup()
+
+
+def print_banner(config: Config, fingerprint: str) -> None:
+    addrs = lan_addresses()
+    phone = f"https://{{}}:{config.tls_port}" if fingerprint else f"http://{{}}:{config.port}"
+    lines = [
+        "",
+        "  Symspot relay is running.",
+        f"  Set up (on this computer):  http://127.0.0.1:{config.port}/setup",
+        f"  The phone finds it at:      {phone.format(addrs[0])}",
+    ]
+    lines += [f"                         or {phone.format(a)}" for a in addrs[1:3]]
+    if fingerprint:
+        lines.append(f"  Relay key (phone shows it): {tls.short_fingerprint(fingerprint)}")
+    print("\n".join(lines) + "\n", flush=True)
 
 
 if __name__ == "__main__":

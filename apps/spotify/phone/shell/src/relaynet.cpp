@@ -9,8 +9,18 @@
 #include <QNetworkSession>
 #include <QRegExp>
 #include <QUdpSocket>
+#ifndef QT_NO_OPENSSL
+#include <QCryptographicHash>
+#include <QNetworkReply>
+#include <QSslCertificate>
+#include <QSslConfiguration>
+#include <QSslError>
+#include <QSslSocket>
+#endif
 
 static const quint16 kDiscoveryPort = 8800;
+static const int kHttpPort = 8800;
+static const int kHttpsPort = 8801;
 static const int kProbeCount = 4;
 
 // --- RelayConfig ----------------------------------------------------------
@@ -21,12 +31,46 @@ RelayConfig &RelayConfig::instance()
     return config;
 }
 
-void RelayConfig::set(const QUrl &base, const QByteArray &token)
+QString RelayConfig::key(const QUrl &url)
+{
+    int fallback = url.scheme() == QLatin1String("https") ? 443 : 80;
+    return url.host() + QLatin1Char(':') + QString::number(url.port(fallback));
+}
+
+void RelayConfig::set(const QUrl &base, const QByteArray &token, const QByteArray &pin)
 {
     QMutexLocker locker(&m_lock);
     m_host = base.host();
-    m_port = base.port(80);
+    m_port = base.port(base.scheme() == QLatin1String("https") ? 443 : 80);
     m_token = token;
+    if (pin != m_pin)
+        m_mismatch = false;
+    m_pin = pin;
+}
+
+bool RelayConfig::acceptCertificate(const QUrl &url, const QByteArray &fingerprint)
+{
+    QMutexLocker locker(&m_lock);
+    m_seen.insert(key(url), fingerprint);
+    bool pairedRelay = url.host() == m_host && url.port(443) == m_port;
+    if (!pairedRelay || m_pin.isEmpty())
+        return true;  // first contact: pinned when pairing finishes
+    if (fingerprint == m_pin)
+        return true;
+    m_mismatch = true;
+    return false;
+}
+
+QByteArray RelayConfig::seenFingerprint(const QUrl &url) const
+{
+    QMutexLocker locker(&m_lock);
+    return m_seen.value(key(url));
+}
+
+bool RelayConfig::pinMismatch() const
+{
+    QMutexLocker locker(&m_lock);
+    return m_mismatch;
 }
 
 bool RelayConfig::matches(const QUrl &url, QByteArray *token) const
@@ -34,13 +78,39 @@ bool RelayConfig::matches(const QUrl &url, QByteArray *token) const
     QMutexLocker locker(&m_lock);
     if (m_host.isEmpty() || m_token.isEmpty())
         return false;
-    if (url.host() != m_host || url.port(80) != m_port)
+    if (url.host() != m_host || url.port(url.scheme() == QLatin1String("https") ? 443 : 80) != m_port)
         return false;
     *token = m_token;
     return true;
 }
 
 // --- RelayNam -------------------------------------------------------------
+
+RelayNam::RelayNam(QObject *parent)
+    : QNetworkAccessManager(parent)
+{
+#ifndef QT_NO_OPENSSL
+    connect(this, SIGNAL(sslErrors(QNetworkReply*,QList<QSslError>)),
+            this, SLOT(onSslErrors(QNetworkReply*,QList<QSslError>)));
+#endif
+}
+
+void RelayNam::onSslErrors(QNetworkReply *reply, const QList<QSslError> &errors)
+{
+#ifndef QT_NO_OPENSSL
+    QSslCertificate cert = reply->sslConfiguration().peerCertificate();
+    for (int i = 0; cert.isNull() && i < errors.size(); ++i)
+        cert = errors.at(i).certificate();
+    if (cert.isNull())
+        return;
+    QByteArray fingerprint = cert.digest(QCryptographicHash::Sha1).toHex().toUpper();
+    if (RelayConfig::instance().acceptCertificate(reply->url(), fingerprint))
+        reply->ignoreSslErrors();
+#else
+    Q_UNUSED(reply);
+    Q_UNUSED(errors);
+#endif
+}
 
 QNetworkReply *RelayNam::createRequest(Operation op, const QNetworkRequest &request,
                                        QIODevice *outgoingData)
@@ -103,9 +173,29 @@ void RelayNet::setToken(const QString &token)
     emit tokenChanged();
 }
 
+void RelayNet::setPin(const QString &pin)
+{
+    QByteArray bytes = pin.toLatin1().toUpper();
+    if (bytes == m_pin)
+        return;
+    m_pin = bytes;
+    publish();
+    emit pinChanged();
+}
+
 void RelayNet::publish()
 {
-    RelayConfig::instance().set(QUrl(m_base), m_token);
+    RelayConfig::instance().set(QUrl(m_base), m_token, m_pin);
+}
+
+QString RelayNet::fingerprintFor(const QString &base) const
+{
+    return QString::fromLatin1(RelayConfig::instance().seenFingerprint(QUrl(base)));
+}
+
+bool RelayNet::pinMismatch() const
+{
+    return RelayConfig::instance().pinMismatch();
 }
 
 QString RelayNet::normalize(const QString &address) const
@@ -113,13 +203,17 @@ QString RelayNet::normalize(const QString &address) const
     QString a = address.trimmed();
     if (a.isEmpty())
         return QString();
-    if (!a.startsWith(QLatin1String("http://")) && !a.startsWith(QLatin1String("https://")))
-        a.prepend(QLatin1String("http://"));
+    if (!a.startsWith(QLatin1String("http://")) && !a.startsWith(QLatin1String("https://"))) {
+        // No scheme: HTTPS, unless the plain-HTTP port is given.
+        QRegExp port(QLatin1String(":(\\d+)/?$"));
+        bool plain = port.indexIn(a) >= 0 && port.cap(1).toInt() == kHttpPort;
+        a.prepend(plain ? QLatin1String("http://") : QLatin1String("https://"));
+    }
     QUrl url(a);
     if (!url.isValid() || url.host().isEmpty())
         return QString();
     if (url.port() == -1)
-        url.setPort(8800);
+        url.setPort(url.scheme() == QLatin1String("https") ? kHttpsPort : kHttpPort);
     return url.scheme() + QLatin1String("://") + url.host() + QLatin1Char(':')
            + QString::number(url.port());
 }
@@ -191,13 +285,23 @@ void RelayNet::readReplies()
         if (m_udp->readDatagram(data.data(), data.size(), &from) < 0)
             continue;
         // The reply is tiny JSON; Qt 4.7 has no C++ JSON parser, so pick the
-        // two fields out directly.
+        // fields out directly.
         QString text = QString::fromUtf8(data);
         QRegExp port(QLatin1String("\"port\"\\s*:\\s*(\\d+)"));
         QRegExp name(QLatin1String("\"name\"\\s*:\\s*\"([^\"]*)\""));
+        QRegExp tlsPort(QLatin1String("\"tls_port\"\\s*:\\s*(\\d+)"));
         if (!text.contains(QLatin1String("\"symspot\"")) || port.indexIn(text) < 0)
             continue;
-        QString url = QLatin1String("http://") + from.toString() + QLatin1Char(':') + port.cap(1);
+        // Prefer the relay's HTTPS port when it has one.
+        bool https = tlsPort.indexIn(text) >= 0;
+#ifndef QT_NO_OPENSSL
+        https = https && QSslSocket::supportsSsl();
+#else
+        https = false;
+#endif
+        QString url = https
+            ? QLatin1String("https://") + from.toString() + QLatin1Char(':') + tlsPort.cap(1)
+            : QLatin1String("http://") + from.toString() + QLatin1Char(':') + port.cap(1);
         if (m_seen.contains(url))
             continue;
         m_seen.append(url);

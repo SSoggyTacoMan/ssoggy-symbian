@@ -153,6 +153,7 @@ def config(tmp_path, qml_dir, spotify):
         qml_dir=qml_dir,
         cache_dir=tmp_path / "cache",
         config_dir=tmp_path / "config",
+        tls_port=0,  # test_tls.py turns it on; RSA keygen is slow
         librespot=None,
         accounts_base=base,
         api_base=base + "/v1",

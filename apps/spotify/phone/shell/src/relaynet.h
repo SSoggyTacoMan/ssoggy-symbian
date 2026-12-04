@@ -2,7 +2,10 @@
 #define SYMSPOT_RELAYNET_H
 
 #include <QDeclarativeNetworkAccessManagerFactory>
+#include <QHash>
+#include <QList>
 #include <QMutex>
+#include <QSslError>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QStringList>
@@ -12,22 +15,34 @@
 class QNetworkSession;
 class QUdpSocket;
 
-// Where the relay is and the phone's pairing token. Shared by every network
-// access manager, including the ones QML creates in its image-loading thread,
-// hence the mutex.
+// Where the relay is, the phone's pairing token, and the relay's pinned
+// HTTPS certificate. Shared by every network access manager, including the
+// ones QML creates in its image-loading thread, hence the mutex.
 class RelayConfig
 {
 public:
     static RelayConfig &instance();
-    void set(const QUrl &base, const QByteArray &token);
+    void set(const QUrl &base, const QByteArray &token, const QByteArray &pin);
     bool matches(const QUrl &url, QByteArray *token) const;
 
+    // HTTPS: the relay's certificate is self-signed, so Qt reports errors for
+    // it. Accept it if it is the pinned one (the paired relay), or if nothing
+    // is pinned for that address yet (first contact, before pairing).
+    // `fingerprint` is the SHA-1 of the certificate, uppercase hex.
+    bool acceptCertificate(const QUrl &url, const QByteArray &fingerprint);
+    QByteArray seenFingerprint(const QUrl &url) const;
+    bool pinMismatch() const;
+
 private:
-    RelayConfig() {}
+    RelayConfig() : m_port(0), m_mismatch(false) {}
+    static QString key(const QUrl &url);
     mutable QMutex m_lock;
     QString m_host;
     int m_port;
     QByteArray m_token;
+    QByteArray m_pin;
+    QHash<QString, QByteArray> m_seen;
+    bool m_mismatch;
 };
 
 // Adds the pairing token to every request that goes to the relay, so QML's
@@ -36,11 +51,14 @@ class RelayNam : public QNetworkAccessManager
 {
     Q_OBJECT
 public:
-    explicit RelayNam(QObject *parent = 0) : QNetworkAccessManager(parent) {}
+    explicit RelayNam(QObject *parent = 0);
 
 protected:
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &request,
                                  QIODevice *outgoingData);
+
+private slots:
+    void onSslErrors(QNetworkReply *reply, const QList<QSslError> &errors);
 };
 
 // QML's network access managers: token-adding, with a disk cache for covers.
@@ -63,6 +81,7 @@ class RelayNet : public QObject
     Q_OBJECT
     Q_PROPERTY(QString base READ base WRITE setBase NOTIFY baseChanged)
     Q_PROPERTY(QString token READ token WRITE setToken NOTIFY tokenChanged)
+    Q_PROPERTY(QString pin READ pin WRITE setPin NOTIFY pinChanged)
     Q_PROPERTY(bool online READ online NOTIFY onlineChanged)
     Q_PROPERTY(bool discovering READ discovering NOTIFY discoveringChanged)
 
@@ -73,6 +92,8 @@ public:
     void setBase(const QString &base);
     QString token() const { return QString::fromLatin1(m_token); }
     void setToken(const QString &token);
+    QString pin() const { return QString::fromLatin1(m_pin); }
+    void setPin(const QString &pin);
     bool online() const { return m_online; }
     bool discovering() const { return m_discovering; }
 
@@ -81,12 +102,18 @@ public:
     Q_INVOKABLE void connectNetwork();
     // Broadcast "SYMSPOT?" and report every relay that answers.
     Q_INVOKABLE void discover();
-    // "192.168.1.20", "192.168.1.20:8800" or "http://..." -> "http://host:port"
+    // "203.0.113.10" or "...:8801" -> "https://host:8801"; "...:8800" ->
+    // "http://host:8800"; an explicit http:// or https:// is kept.
     Q_INVOKABLE QString normalize(const QString &address) const;
+    // The certificate fingerprint last seen at an https address ("" if none).
+    Q_INVOKABLE QString fingerprintFor(const QString &base) const;
+    // The paired relay showed a different certificate than the pinned one.
+    Q_INVOKABLE bool pinMismatch() const;
 
 signals:
     void baseChanged();
     void tokenChanged();
+    void pinChanged();
     void onlineChanged();
     void discoveringChanged();
     void relayFound(const QString &url, const QString &name);
@@ -102,6 +129,7 @@ private:
 
     QString m_base;
     QByteArray m_token;
+    QByteArray m_pin;
     bool m_online;
     bool m_discovering;
     int m_probes;

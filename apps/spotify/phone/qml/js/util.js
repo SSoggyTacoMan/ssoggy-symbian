@@ -62,8 +62,30 @@ function errorText(code, message) {
     case "rate_limited": return "Spotify asked us to slow down. Try again in a moment.";
     case "phone_offline": return "The phone player isn't running on your computer yet.";
     case "unpaired": return "This phone isn't paired any more.";
-    case "network": return "Can't reach your computer. Is it on the same WLAN?";
+    case "network": return "Can't reach the relay. Check the connection and try again.";
+    case "cert_changed": return "The relay's certificate changed. Unpair and pair again if you expected that.";
     case "not_allowed": return "Spotify doesn't allow that here.";
     default: return message || "Something went wrong. Try again.";
     }
+}
+
+// "A1B2C3D4E5F6..." (40 hex digits) -> "A1B2 C3D4 E5F6 7890", as the relay's
+// setup page shows it.
+function shortFp(fp) {
+    var s = (fp || "").replace(/[^0-9A-Fa-f]/g, "").toUpperCase().substr(0, 16);
+    return s.replace(/(....)(?=.)/g, "$1 ");
+}
+
+// 10.x, 172.16-31.x, 192.168.x, 169.254.x: addresses that only exist on a LAN.
+function isPrivateHost(host) {
+    var m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host || "");
+    if (!m)
+        return false;
+    var a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
+function hostOf(url) {
+    var m = /^[a-z]+:[\/]{2}([^:\/]+)/.exec(url || "");
+    return m ? m[1] : "";
 }

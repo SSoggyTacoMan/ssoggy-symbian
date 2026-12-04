@@ -2,6 +2,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
+import "../js/util.js" as Util
 
 Page {
     id: page
@@ -27,7 +28,7 @@ Page {
     function saveAddress() {
         var base = relay.normalize(address.text);
         if (base === "") {
-            store.toast("That doesn't look like an address. Try 192.168.1.20:8800.");
+            store.toast("That doesn't look like an address. Try 203.0.113.10 or 192.168.1.20.");
             return;
         }
         relay.base = base;
@@ -94,12 +95,25 @@ Page {
                       : "Not connected."
             }
 
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                color: page.store.certChanged ? "#e57373" : platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: page.store.certChanged
+                      ? "The relay showed a different certificate than when you paired, so Symspot won't talk to it. If you reinstalled the relay, unpair and pair again."
+                      : page.store.secure
+                        ? (relay.pin !== "" ? "Encrypted (HTTPS). Relay key " + Util.shortFp(relay.pin) + "." : "Encrypted (HTTPS).")
+                        : "Not encrypted (HTTP). Fine on your own WLAN only."
+            }
+
             TextField {
                 id: address
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 text: page.store.base
-                placeholderText: "192.168.1.20:8800"
+                placeholderText: "203.0.113.10 or 192.168.1.20"
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
             }
 
@@ -152,12 +166,13 @@ Page {
 
                 Button {
                     text: "Best (PCM)"
-                    checked: page.store.audioFormat === "pcm"
+                    checked: page.store.playFormat === "pcm"
                     onClicked: page.store.setAudioFormat("pcm")
                 }
                 Button {
                     text: "Data saver (MP3)"
-                    checked: page.store.audioFormat === "mp3"
+                    enabled: page.store.mp3Allowed
+                    checked: page.store.playFormat === "mp3"
                     onClicked: page.store.setAudioFormat("mp3")
                 }
             }
@@ -168,9 +183,10 @@ Page {
                 wrapMode: Text.WordWrap
                 color: platformStyle.colorNormalMid
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: page.store.audioFormat === "pcm"
-                      ? "CD-quality sound with no decoding on the phone. Needs about 1.4 Mbit/s of WLAN."
-                      : "160 kbit/s MP3, decoded by the phone. Uses far less WLAN; needs Qt Mobility's audio."
+                text: (page.store.playFormat === "pcm"
+                       ? "CD-quality sound with no decoding on the phone. Needs about 1.4 Mbit/s."
+                       : "160 kbit/s MP3, decoded by the phone. Uses far less data; needs Qt Mobility's audio.")
+                      + (page.store.mp3Allowed ? "" : " MP3 needs a plain-HTTP relay on your WLAN: the phone's media player can't check the relay's certificate.")
             }
 
             ListHeading {

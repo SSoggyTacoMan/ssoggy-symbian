@@ -16,6 +16,10 @@
 #include <QFile>
 #include <QTextStream>
 #include <QUrl>
+#ifndef QT_NO_OPENSSL
+#include <QSslConfiguration>
+#include <QSslSocket>
+#endif
 
 #include "loader.h"
 #include "mediakeys.h"
@@ -56,6 +60,17 @@ int main(int argc, char *argv[])
     app.setApplicationVersion(QLatin1String(kVersion));
     Q_INIT_RESOURCE(qml);
 
+    bool sslSupported = false;
+#ifndef QT_NO_OPENSSL
+    // Qt 4.7 may default to SSLv3, which the relay refuses. AnyProtocol lets
+    // the phone's OpenSSL pick its best (TLS 1.2 on Reborn, TLS 1.0 on stock
+    // Belle).
+    sslSupported = QSslSocket::supportsSsl();
+    QSslConfiguration ssl = QSslConfiguration::defaultConfiguration();
+    ssl.setProtocol(QSsl::AnyProtocol);
+    QSslConfiguration::setDefaultConfiguration(ssl);
+#endif
+
     QDeclarativeView view;
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);
     // Portrait only: every Symspot screen is designed for 360 x 640.
@@ -73,6 +88,7 @@ int main(int argc, char *argv[])
     RelayNet relay;
     relay.setBase(settings.value(QLatin1String("relay/base")).toString());
     relay.setToken(settings.value(QLatin1String("relay/token")).toString());
+    relay.setPin(settings.value(QLatin1String("relay/pin")).toString());
     MediaKeys keys;
     RelayNam audioNam;  // the stream gets its own manager: no cache, own connection
     PcmPlayer pcm(&audioNam);
@@ -85,6 +101,7 @@ int main(int argc, char *argv[])
     ctx->setContextProperty("pcm", &pcm);
     ctx->setContextProperty("appVersion", QLatin1String(kVersion));
     ctx->setContextProperty("qtVersion", QLatin1String(qVersion()));
+    ctx->setContextProperty("sslSupported", sslSupported);
     ctx->setContextProperty("devMode", !devBase.isEmpty());
     ctx->setContextProperty("loadErrors", QString());
     ctx->setContextProperty("loadSource", QString());
