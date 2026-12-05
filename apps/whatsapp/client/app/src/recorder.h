@@ -3,12 +3,13 @@
 
 #include <QObject>
 #include <QString>
-#include <qmobilityglobal.h>
+#include <qaudiocapturesource.h>
+#include <qmediarecorder.h>
 
-QTM_BEGIN_NAMESPACE
-class QAudioCaptureSource;
-class QMediaRecorder;
-QTM_END_NAMESPACE
+// The Belle SDK's Qt Mobility puts these classes in the global namespace, other builds in QtMobility.
+// Declaring the namespace (empty if unused) lets one using-directive cover both.
+namespace QtMobility {}
+using namespace QtMobility;
 
 // Records a voice note into the app's private folder. AMR when the phone offers it (small,
 // what Symbian records natively), else AAC. The relay turns either into a WhatsApp voice note.
@@ -43,8 +44,8 @@ private slots:
 private:
     void teardown();
 
-    QTM_PREPEND_NAMESPACE(QAudioCaptureSource) *m_source;
-    QTM_PREPEND_NAMESPACE(QMediaRecorder) *m_recorder;
+    QAudioCaptureSource *m_source;
+    QMediaRecorder *m_recorder;
     QString m_path;
     bool m_recording;
     int m_duration;

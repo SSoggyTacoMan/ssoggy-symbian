@@ -6,10 +6,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QUrl>
-#include <qaudiocapturesource.h>
-#include <qmediarecorder.h>
-
-QTM_USE_NAMESPACE
 
 namespace {
 const int kMaxMs = 5 * 60 * 1000;  // the relay cuts at 5 minutes too
@@ -50,13 +46,12 @@ bool Recorder::start()
         audio.setCodec(QLatin1String("AAC"));
         audio.setSampleRate(16000);
         audio.setChannelCount(1);
+        audio.setBitRate(32000);  // speech: plenty, and the relay re-encodes to 24 kbit/s Opus anyway
         container = QLatin1String("audio/mp4");
         suffix = QLatin1String(".m4a");
     } else {
         suffix = QLatin1String(".wav");  // whatever the phone does by default
     }
-    audio.setQuality(QtMultimediaKit::HighQuality);
-    audio.setEncodingMode(QtMultimediaKit::ConstantQualityEncoding);
     m_recorder->setEncodingSettings(audio, QVideoEncoderSettings(), container);
 
     m_path = dir + QLatin1String("/voice-") + QString::number(QDateTime::currentDateTime().toTime_t()) + suffix;
