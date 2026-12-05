@@ -1,13 +1,14 @@
 #ifndef UPLOADER_H
 #define UPLOADER_H
 
-#include <QFutureWatcher>
 #include <QHash>
+#include <QMap>
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
 
 class Config;
+class QDirIterator;
 class QNetworkAccessManager;
 class QNetworkReply;
 
@@ -18,6 +19,7 @@ class Uploader : public QObject
     Q_OBJECT
 public:
     explicit Uploader(Config *config, QObject *parent = 0);
+    ~Uploader();
 
     // kind: "voice" or "photo". Returns "" when started, else the reason it could not be.
     Q_INVOKABLE QString send(const QString &kind, const QString &path, const QString &chatId,
@@ -35,13 +37,19 @@ signals:
 private slots:
     void onProgress(qint64 sent, qint64 total);
     void onFinished();
-    void onScanned();
+    void scanSome();
 
 private:
     Config *m_config;
     QNetworkAccessManager *m_nam;
     QHash<QNetworkReply *, QString> m_pending;
-    QFutureWatcher<QStringList> m_scan;
+    // Photo scan: Qt for Symbian has no QtConcurrent, so the folders are walked a few dozen files
+    // per event-loop turn on the main thread; the UI keeps drawing in between.
+    QStringList m_roots;
+    QDirIterator *m_it;
+    QMap<qint64, QString> m_found;
+    int m_max;
+    bool m_scanning;
 };
 
 #endif

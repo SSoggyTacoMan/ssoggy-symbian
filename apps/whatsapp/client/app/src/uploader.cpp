@@ -11,7 +11,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QUrl>
-#include <QtConcurrentRun>
+#include <QTimer>
 
 namespace {
 const qint64 kVoiceMax = 2000000;   // same caps as the relay, so we fail fast on the phone
@@ -29,42 +29,23 @@ QStringList photoRoots()
     return roots;
 }
 
-QStringList scanPhotos(int max)
+QStringList photoFilters()
 {
-    QMap<qint64, QString> byTime;  // newest last; capped so a huge gallery stays cheap
-    QStringList filters;
-    filters << QLatin1String("*.jpg") << QLatin1String("*.jpeg") << QLatin1String("*.png")
-            << QLatin1String("*.JPG") << QLatin1String("*.JPEG") << QLatin1String("*.PNG");
-    foreach (const QString &root, photoRoots()) {
-        if (!QDir(root).exists())
-            continue;
-        QDirIterator it(root, filters, QDir::Files, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            it.next();
-            const QFileInfo fi = it.fileInfo();
-            if (fi.size() <= 0 || fi.size() > kPhotoMax * 3)
-                continue;  // the relay shrinks big ones, but 24 MB+ is not a photo worth sending
-            qint64 key = qint64(fi.lastModified().toTime_t()) * 1000;
-            while (byTime.contains(key))
-                ++key;
-            byTime.insert(key, fi.absoluteFilePath());
-            if (byTime.size() > max)
-                byTime.erase(byTime.begin());
-        }
-    }
-    QStringList out;
-    QMapIterator<qint64, QString> i(byTime);
-    i.toBack();
-    while (i.hasPrevious())
-        out << i.previous().value();
-    return out;
+    QStringList f;
+    f << QLatin1String("*.jpg") << QLatin1String("*.jpeg") << QLatin1String("*.png")
+      << QLatin1String("*.JPG") << QLatin1String("*.JPEG") << QLatin1String("*.PNG");
+    return f;
 }
 }
 
 Uploader::Uploader(Config *config, QObject *parent)
-    : QObject(parent), m_config(config), m_nam(new RelayNam(this, false))
+    : QObject(parent), m_config(config), m_nam(new RelayNam(this, false)), m_it(0), m_max(60), m_scanning(false)
 {
-    connect(&m_scan, SIGNAL(finished()), this, SLOT(onScanned()));
+}
+
+Uploader::~Uploader()
+{
+    delete m_it;
 }
 
 QString Uploader::send(const QString &kind, const QString &path, const QString &chatId,
@@ -136,15 +117,50 @@ void Uploader::onFinished()
 
 void Uploader::recentPhotos(int max)
 {
-    if (m_scan.isRunning())
-        return;
-    m_scan.setFuture(QtConcurrent::run(scanPhotos, qBound(1, max, 200)));
+    if (m_scanning)
+        return;  // a scan is already running; its result goes to every listener
+    m_scanning = true;
+    m_max = qBound(1, max, 200);
+    m_found.clear();
+    m_roots = photoRoots();
+    QTimer::singleShot(0, this, SLOT(scanSome()));
 }
 
-void Uploader::onScanned()
+void Uploader::scanSome()
 {
-    QVariantList out;
-    foreach (const QString &p, m_scan.result())
-        out << QUrl::fromLocalFile(p).toString();
-    emit photosReady(out);
+    for (int n = 0; n < 40; ++n) {
+        if (!m_it) {
+            if (m_roots.isEmpty()) {
+                QVariantList out;  // newest first
+                QMapIterator<qint64, QString> i(m_found);
+                i.toBack();
+                while (i.hasPrevious())
+                    out << QUrl::fromLocalFile(i.previous().value()).toString();
+                m_found.clear();
+                m_scanning = false;
+                emit photosReady(out);
+                return;
+            }
+            const QString root = m_roots.takeFirst();
+            if (!QDir(root).exists())
+                continue;
+            m_it = new QDirIterator(root, photoFilters(), QDir::Files, QDirIterator::Subdirectories);
+        }
+        if (!m_it->hasNext()) {
+            delete m_it;
+            m_it = 0;
+            continue;
+        }
+        m_it->next();
+        const QFileInfo fi = m_it->fileInfo();
+        if (fi.size() <= 0 || fi.size() > kPhotoMax * 3)
+            continue;  // the relay shrinks big ones, but 24 MB+ is not a photo worth sending
+        qint64 key = qint64(fi.lastModified().toTime_t()) * 1000;
+        while (m_found.contains(key))
+            ++key;
+        m_found.insert(key, fi.absoluteFilePath());
+        if (m_found.size() > m_max)
+            m_found.erase(m_found.begin());  // keep only the newest
+    }
+    QTimer::singleShot(0, this, SLOT(scanSome()));
 }
