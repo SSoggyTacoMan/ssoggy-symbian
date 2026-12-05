@@ -199,6 +199,6 @@ def auth_headers(token):
 @pytest.fixture
 def signed_in(services):
     """Pretend the browser sign-in happened."""
-    services.auth.settings.update(client_id=CLIENT_ID)
-    services.auth.tokens.save({"refresh_token": "refresh-0"})
-    return services
+    services.main.auth.settings.update(client_id=CLIENT_ID)
+    services.main.auth.tokens.save({"refresh_token": "refresh-0"})
+    return services.main

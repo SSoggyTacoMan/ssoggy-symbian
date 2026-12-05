@@ -91,18 +91,16 @@ def main() -> None:
     )
     parser.add_argument("--public-port", type=int, default=config.public_port)
     parser.add_argument(
-        "--reset-owner", action="store_true",
-        help="sign every browser out of the public setup site and print a new claim link",
+        "--max-accounts", type=int, default=config.max_accounts,
+        help="accounts people may make on the public setup site (each runs a player)",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     config = dataclasses.replace(
         config, host=args.host, port=args.port, tls_port=args.tls_port, device_name=args.name,
         public_url=args.public_url.rstrip("/"), public_port=args.public_port,
+        max_accounts=args.max_accounts,
     )
-    if args.reset_owner:
-        reset_owner(config)
-        return
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -130,14 +128,6 @@ async def serve(config: Config) -> None:
             # Loopback only: nginx in front adds the real certificate.
             await web.TCPSite(public, "127.0.0.1", config.public_port).start()
         print_banner(config, services.tls_fingerprint)
-        if config.public_url:
-            token = services.owner.claim_token()
-            if token:
-                print(
-                    "  Open this once to make the setup site yours:\n"
-                    f"    {config.public_url}/claim/{token}\n",
-                    flush=True,
-                )
 
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
@@ -147,20 +137,6 @@ async def serve(config: Config) -> None:
     finally:
         for r in reversed(runners):
             await r.cleanup()
-
-
-def reset_owner(config: Config) -> None:
-    from .owner import Owner
-    from .store import JsonStore
-
-    owner = Owner(JsonStore(config.config_dir / "owner.json"), config.config_dir / "claim.txt")
-    token = owner.reset()
-    base = config.public_url or "https://<your setup site>"
-    print(
-        "Every browser is signed out of the setup site.\n"
-        "Restart the relay if it is running, then open this once:\n"
-        f"  {base}/claim/{token}"
-    )
 
 
 def print_banner(config: Config, fingerprint: str) -> None:
@@ -177,6 +153,7 @@ def print_banner(config: Config, fingerprint: str) -> None:
         lines.append(f"  Relay key (phone shows it): {tls.short_fingerprint(fingerprint)}")
     if config.public_url:
         lines.append(f"  Setup site (any computer):  {config.public_url}")
+        lines.append(f"  Anyone can make an account there (up to {config.max_accounts}).")
     print("\n".join(lines) + "\n", flush=True)
 
 

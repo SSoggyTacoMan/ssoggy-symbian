@@ -18,10 +18,10 @@ from typing import Any
 from aiohttp import ClientError, web
 
 from . import API_VERSION, __version__
+from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, StreamClosed
 from .commands import CommandError
 from .images import clamp_size, is_allowed_image_url, resize_to_jpeg
-from .owner import show_code
 from .setup import is_local
 from .webapi import ApiError
 
@@ -43,6 +43,8 @@ TTL = {
 
 
 SERVICES_KEY = web.AppKey("services", object)
+# The account of the phone making a request (set by require_pairing).
+ACCOUNT_KEY = web.RequestKey("account", object)
 
 
 class UpstreamError(Exception):
@@ -75,14 +77,17 @@ def token_of(request: web.Request) -> str | None:
 
 @web.middleware
 async def require_pairing(request: web.Request, handler):
+    """Every phone route needs a paired phone; its account serves the request."""
     path = request.path
     if path.startswith("/v1/") and path not in PUBLIC and not path.startswith("/v1/pair/"):
         services = request.app[SERVICES_KEY]
-        if not services.pairing.check(token_of(request)):
+        account = services.account(services.pairing.check(token_of(request)))
+        if account is None:
             return web.json_response(
                 {"error": "unpaired", "message": "Pair this phone on the relay's setup page."},
                 status=401,
             )
+        request[ACCOUNT_KEY] = account
     return await handler(request)
 
 
@@ -115,7 +120,6 @@ def _error(exc: ApiError) -> web.Response:
 class PhoneApi:
     def __init__(self, services) -> None:
         self.s = services
-        self.cache = TtlCache()
 
     def add_to(self, app: web.Application) -> None:
         r = app.router
@@ -125,19 +129,19 @@ class PhoneApi:
         r.add_get("/v1/pair/{id}", self.pair_status)
         r.add_get("/v1/state", self.state)
         r.add_post("/v1/cmd", self.command)
-        r.add_get("/v1/home", self.browse("home", lambda q: self.s.api.home()))
-        r.add_get("/v1/playlists", self.browse("playlists", lambda q: self.s.api.my_playlists(_offset(q))))
+        r.add_get("/v1/home", self.browse("home", lambda q, a: a.api.home()))
+        r.add_get("/v1/playlists", self.browse("playlists", lambda q, a: a.api.my_playlists(_offset(q))))
         r.add_get(
             "/v1/playlist/{id}",
-            self.browse("playlist", lambda q: self.s.api.playlist(_spotify_id(q), _offset(q))),
+            self.browse("playlist", lambda q, a: a.api.playlist(_spotify_id(q), _offset(q))),
         )
-        r.add_get("/v1/album/{id}", self.browse("album", lambda q: self.s.api.album(_spotify_id(q))))
-        r.add_get("/v1/artist/{id}", self.browse("artist", lambda q: self.s.api.artist(_spotify_id(q))))
-        r.add_get("/v1/liked", self.browse("liked", lambda q: self.s.api.liked(_offset(q))))
-        r.add_get("/v1/albums", self.browse("albums", lambda q: self.s.api.saved_albums(_offset(q))))
+        r.add_get("/v1/album/{id}", self.browse("album", lambda q, a: a.api.album(_spotify_id(q))))
+        r.add_get("/v1/artist/{id}", self.browse("artist", lambda q, a: a.api.artist(_spotify_id(q))))
+        r.add_get("/v1/liked", self.browse("liked", lambda q, a: a.api.liked(_offset(q))))
+        r.add_get("/v1/albums", self.browse("albums", lambda q, a: a.api.saved_albums(_offset(q))))
         r.add_get(
             "/v1/artists",
-            self.browse("artists", lambda q: self.s.api.followed_artists(q.query.get("after") or None)),
+            self.browse("artists", lambda q, a: a.api.followed_artists(q.query.get("after") or None)),
         )
         r.add_get("/v1/search", self.search)
         r.add_get("/v1/devices", self.devices)
@@ -156,7 +160,7 @@ class PhoneApi:
                 "version": __version__,
                 "api": API_VERSION,
                 "time_ms": int(time.time() * 1000),
-                "paired": self.s.pairing.check(token_of(request)),
+                "paired": self.s.pairing.check(token_of(request)) is not None,
                 "tls_port": self.s.config.tls_port or None,
             }
         )
@@ -184,17 +188,17 @@ class PhoneApi:
         if not self.s.config.public_url:
             return web.json_response(
                 {"error": "no_public_site", "message": "This relay has no public setup site."}, status=404)
-        code = self.s.owner.browser_code()
+        code = self.s.accounts.browser_code(request[ACCOUNT_KEY].id)
         return web.json_response({"code": show_code(code), "link": self.s.config.public_url})
 
     # --- state & commands --------------------------------------------------
-    def _setup_info(self) -> dict[str, Any]:
-        auth = self.s.auth
+    def _setup_info(self, a) -> dict[str, Any]:
+        auth = a.auth
         return {
             "client_id": bool(auth.client_id),
             "signed_in": auth.signed_in,
             "account": auth.account_name or "",
-            "device_name": self.s.config.device_name,
+            "device_name": a.config.device_name,
             # Where to finish setting up from any computer ("" = only on the relay computer).
             "link": self.s.config.public_url,
         }
@@ -205,8 +209,9 @@ class PhoneApi:
             wait = max(0.0, min(30.0, float(request.query.get("wait", "25"))))
         except ValueError:
             raise web.HTTPBadRequest(text="since and wait are numbers") from None
-        snap = await self.s.hub.wait(since, wait)
-        snap["setup"] = self._setup_info()
+        a = request[ACCOUNT_KEY]
+        snap = await a.hub.wait(since, wait)
+        snap["setup"] = self._setup_info(a)
         return web.json_response(snap, headers={"Cache-Control": "no-store"})
 
     async def command(self, request: web.Request) -> web.Response:
@@ -217,13 +222,14 @@ class PhoneApi:
         if not isinstance(body, dict) or not isinstance(body.get("op"), str):
             raise web.HTTPBadRequest(text="{op: ...} expected")
         try:
-            result = await self.s.commands.run(body["op"], body)
+            a = request[ACCOUNT_KEY]
+            result = await a.commands.run(body["op"], body)
         except CommandError as exc:
             return web.json_response(
                 {"ok": False, "error": exc.code, "message": exc.message}, status=400
             )
         if body["op"] == "save":
-            self.cache.clear()
+            a.cache.clear()
         return web.json_response(result)
 
     # --- browse ------------------------------------------------------------
@@ -231,13 +237,14 @@ class PhoneApi:
         async def handler(request: web.Request) -> web.Response:
             key = f"{request.path}?{request.query_string}"
             fresh = request.query.get("fresh") == "1"
-            body = None if fresh else self.cache.get(key.replace("&fresh=1", ""))
+            a = request[ACCOUNT_KEY]
+            body = None if fresh else a.cache.get(key.replace("&fresh=1", ""))
             if body is None:
                 try:
-                    body = await fetch(request)
+                    body = await fetch(request, a)
                 except ApiError as exc:
                     return _error(exc)
-                self.cache.put(key.replace("&fresh=1", ""), TTL[kind], body)
+                a.cache.put(key.replace("&fresh=1", ""), TTL[kind], body)
             return web.json_response(body)
 
         return handler
@@ -250,28 +257,30 @@ class PhoneApi:
         if not q:
             return web.json_response({"query": "", "offset": 0})
         key = f"search:{kind}:{_offset(request)}:{q.lower()}"
-        body = self.cache.get(key)
+        a = request[ACCOUNT_KEY]
+        body = a.cache.get(key)
         if body is None:
             try:
-                body = await self.s.api.search(q, kind, _offset(request))
+                body = await a.api.search(q, kind, _offset(request))
             except ApiError as exc:
                 return _error(exc)
-            self.cache.put(key, TTL["search"], body)
+            a.cache.put(key, TTL["search"], body)
         return web.json_response(body)
 
     async def devices(self, request: web.Request) -> web.Response:
+        a = request[ACCOUNT_KEY]
         try:
-            devices = await self.s.api.devices()
+            devices = await a.api.devices()
         except ApiError as exc:
             return _error(exc)
         names = {d["name"] for d in devices}
-        phone = self.s.librespot
-        if self.s.config.device_name not in names:
+        phone = a.librespot
+        if a.config.device_name not in names:
             # Show the phone even when Spotify hasn't listed it yet.
             devices.append(
                 {
                     "id": "phone",
-                    "name": self.s.config.device_name,
+                    "name": a.config.device_name,
                     "type": "smartphone",
                     "active": False,
                     "volume": None,
@@ -286,14 +295,14 @@ class PhoneApi:
 
     async def queue(self, request: web.Request) -> web.Response:
         try:
-            return web.json_response(await self.s.api.queue())
+            return web.json_response(await request[ACCOUNT_KEY].api.queue())
         except ApiError as exc:
             return _error(exc)
 
     async def saved(self, request: web.Request) -> web.Response:
         uris = [u for u in request.query.get("uris", "").split(",") if u][:40]
         try:
-            flags = await self.s.api.is_saved(uris)
+            flags = await request[ACCOUNT_KEY].api.is_saved(uris)
         except ApiError as exc:
             return _error(exc)
         return web.json_response({"saved": dict(zip(uris, flags, strict=False))})
@@ -332,7 +341,7 @@ class PhoneApi:
             raise web.HTTPBadRequest(text="fmt is pcm or mp3")
         if fmt == "mp3" and not self.s.config.ffmpeg:
             raise web.HTTPServiceUnavailable(text="MP3 needs ffmpeg on the relay")
-        audio = self.s.audio
+        audio = request[ACCOUNT_KEY].audio
         client = audio.connect()
         resp = web.StreamResponse(
             headers={
@@ -399,14 +408,18 @@ class PhoneApi:
 
     # --- librespot events (hook.py) ----------------------------------------
     async def librespot_event(self, request: web.Request) -> web.Response:
-        if not is_local(request) or not secrets.compare_digest(
-            request.headers.get("X-Hook-Key", ""), self.s.librespot.hook_key
-        ):
+        # Each account's librespot has its own key: it says whose event this is.
+        key = request.headers.get("X-Hook-Key", "")
+        player = None
+        for account in list(self.s.live.values()):
+            if secrets.compare_digest(key, account.librespot.hook_key):
+                player = account.librespot
+        if not is_local(request) or player is None:
             raise web.HTTPForbidden()
         try:
             event = await request.json()
         except ValueError:
             raise web.HTTPBadRequest() from None
         if isinstance(event, dict):
-            await self.s.librespot.on_event(event)
+            await player.on_event(event)
         return web.Response(status=204)

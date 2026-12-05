@@ -1,7 +1,19 @@
-"""Assemble the relay: services, routes and background tasks."""
+"""Assemble the relay: accounts, shared services, routes and background tasks.
+
+The relay is shared (HTTPS key, phone pairing, cover cache, the account
+list); each account has its own Spotify side (sign-in, Web API, player
+state, librespot and its audio). On the LAN there is one account, "main";
+with a public setup site, people make their own (see accounts.py).
+"""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import dataclasses
+import logging
+import shutil
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,7 +21,8 @@ from pathlib import Path
 from aiohttp import ClientSession, ClientTimeout, web
 
 from . import tls
-from .api import SERVICES_KEY, PhoneApi, UpstreamError, require_pairing
+from .accounts import MAIN, UNUSED_TTL, Accounts, account_dir
+from .api import SERVICES_KEY, PhoneApi, TtlCache, UpstreamError, require_pairing
 from .audio import AudioHub
 from .auth import SpotifyAuth
 from .commands import Commands
@@ -17,16 +30,47 @@ from .config import Config
 from .discovery import start_discovery
 from .images import MAX_SOURCE_BYTES, ImageCache
 from .librespot import Librespot
-from .owner import Owner
 from .pairing import Pairing
 from .setup import SetupRoutes
 from .state import PlayerSync, StateHub
 from .store import JsonStore
 from .webapi import WebApi
 
+log = logging.getLogger(__name__)
+
 Fetcher = Callable[[str], Awaitable[bytes]]
 
-__all__ = ["SERVICES_KEY", "Services", "UpstreamError", "create_app", "create_public_app"]
+__all__ = ["SERVICES_KEY", "Account", "Services", "UpstreamError", "create_app", "create_public_app"]
+
+
+class Account:
+    """One person's Spotify side of the relay."""
+
+    def __init__(self, account_id: str, config: Config, get_session) -> None:
+        self.id = account_id
+        self.config = config
+        self.auth = SpotifyAuth(config, get_session)
+        self.api = WebApi(config, self.auth, get_session)
+        self.hub = StateHub()
+        self.sync = PlayerSync(self.hub, self.api, config.device_name)
+        self.audio = AudioHub()
+        self.librespot = Librespot(
+            config, self.audio, self.hub, self.sync, f"http://127.0.0.1:{config.port}/internal/event"
+        )
+        self.commands = Commands(self.api, self.hub, self.sync, self.librespot)
+        self.cache = TtlCache()  # browse results for the phone
+        self.running = False
+
+    def start(self) -> None:
+        self.sync.start()
+        self.librespot.start()
+        self.running = True
+
+    async def stop(self) -> None:
+        if self.running:
+            await self.librespot.stop()
+            await self.sync.stop()
+            self.running = False
 
 
 @dataclass
@@ -34,40 +78,96 @@ class Services:
     config: Config
     session: ClientSession | None = None
     fetch: Fetcher | None = None
-    auth: SpotifyAuth = field(init=False)
-    api: WebApi = field(init=False)
-    hub: StateHub = field(init=False)
-    sync: PlayerSync = field(init=False)
-    audio: AudioHub = field(init=False)
-    librespot: Librespot = field(init=False)
-    commands: Commands = field(init=False)
+    # Start each account's background work (player poller, librespot)?
+    background: bool = True
     pairing: Pairing = field(init=False)
-    owner: Owner = field(init=False)
+    accounts: Accounts = field(init=False)
     images: ImageCache = field(init=False)
+    live: dict[str, Account] = field(init=False, default_factory=dict)
     # The HTTPS certificate's files and SHA-1 fingerprint (empty without TLS).
     tls_files: tuple[Path, Path] | None = field(init=False, default=None)
     tls_fingerprint: str = field(init=False, default="")
+    _started: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         c = self.config
-        get_session = lambda: self.session  # noqa: E731 - set at startup
-        self.auth = SpotifyAuth(c, get_session)
-        self.api = WebApi(c, self.auth, get_session)
-        self.hub = StateHub()
         if c.tls_port:
             self.tls_files = tls.ensure_certificate(c.tls_dir)
             self.tls_fingerprint = tls.fingerprint(self.tls_files[0])
-        self.sync = PlayerSync(self.hub, self.api, c.device_name)
-        self.audio = AudioHub()
-        self.librespot = Librespot(
-            c, self.audio, self.hub, self.sync, f"http://127.0.0.1:{c.port}/internal/event"
-        )
-        self.commands = Commands(self.api, self.hub, self.sync, self.librespot)
         self.pairing = Pairing(JsonStore(c.config_dir / "phones.json"))
-        self.owner = Owner(JsonStore(c.config_dir / "owner.json"), c.config_dir / "claim.txt")
+        self.accounts = Accounts(JsonStore(c.config_dir / "accounts.json"), c.max_accounts)
+        if not c.public_url:
+            self.accounts.ensure_main()
         self.images = ImageCache(c.cache_dir / "img", c.image_cache_bytes)
         if self.fetch is None:
             self.fetch = self._fetch_image
+        for account_id in self.accounts.all():
+            self._load(account_id)
+
+    # --- accounts -------------------------------------------------------------
+    @property
+    def main(self) -> Account:
+        """The LAN relay's single account."""
+        return self.live[MAIN]
+
+    def account(self, account_id: str | None) -> Account | None:
+        return self.live.get(account_id) if account_id else None
+
+    def signing_in_player(self) -> Account | None:
+        """The account whose player sign-in is waiting on librespot's
+        callback port (one at a time: they all use the same port)."""
+        for account in self.live.values():
+            if account.librespot.status == "logging_in":
+                return account
+        return None
+
+    def _load(self, account_id: str) -> Account:
+        c = self.config
+        config = dataclasses.replace(
+            c,
+            config_dir=account_dir(c.config_dir, account_id),
+            cache_dir=c.cache_dir if account_id == MAIN else c.cache_dir / "accounts" / account_id,
+        )
+        account = Account(account_id, config, lambda: self.session)
+        self.live[account_id] = account
+        if self._started and self.background:
+            account.start()
+        return account
+
+    def create_account(self, name: str, source: str = "") -> Account:
+        """A new, empty account (AccountsFull if the relay has no room)."""
+        return self._load(self.accounts.create(name, source))
+
+    async def delete_account(self, account_id: str) -> bool:
+        account = self.live.pop(account_id, None)
+        if account is not None:
+            await account.stop()
+        self.pairing.remove_account(account_id)
+        removed = self.accounts.delete(account_id)
+        if account_id != MAIN:
+            for folder in (account_dir(self.config.config_dir, account_id),
+                           self.config.cache_dir / "accounts" / account_id):
+                shutil.rmtree(folder, ignore_errors=True)
+        return removed
+
+    async def remove_unused(self, max_age: float) -> None:
+        """Drop accounts that never even saved a Client ID (abandoned sign-ups)."""
+        for account_id, info in self.accounts.all().items():
+            account = self.live.get(account_id)
+            if (account_id != MAIN and account is not None and not account.auth.client_id
+                    and time.time() - info.get("created", 0) > max_age):
+                log.info("removing unused account %s", account_id)
+                await self.delete_account(account_id)
+
+    def start(self) -> None:
+        self._started = True
+        if self.background:
+            for account in self.live.values():
+                account.start()
+
+    async def stop(self) -> None:
+        for account in list(self.live.values()):
+            await account.stop()
 
     async def _fetch_image(self, url: str) -> bytes:
         assert self.session is not None
@@ -104,7 +204,7 @@ def create_app(
     """`background=False` skips librespot, the poller and discovery (for tests)."""
     config = config or Config.from_env()
     app = web.Application(middlewares=[no_store_for_qml, require_pairing])
-    services = Services(config, fetch=fetch)
+    services = Services(config, fetch=fetch, background=background)
     app[SERVICES_KEY] = services
 
     async def lifecycle(app: web.Application):
@@ -112,14 +212,18 @@ def create_app(
         discovery = None
         if background:
             discovery = await start_discovery(config.port, config.discovery_port, config.tls_port)
-            services.sync.start()
-            services.librespot.start()
+        services.start()
+        sweeper = None
+        if background and config.public_url:
+            sweeper = asyncio.create_task(sweep_unused(services), name="sweep-accounts")
         yield
-        if background:
-            await services.librespot.stop()
-            await services.sync.stop()
-            if discovery:
-                discovery.close()
+        if sweeper:
+            sweeper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sweeper
+        await services.stop()
+        if discovery:
+            discovery.close()
         await services.session.close()
 
     app.cleanup_ctx.append(lifecycle)
@@ -130,8 +234,17 @@ def create_app(
     return app
 
 
+async def sweep_unused(services: Services) -> None:
+    while True:
+        try:
+            await services.remove_unused(UNUSED_TTL)
+        except Exception:  # never let the sweeper die
+            log.exception("could not remove unused accounts")
+        await asyncio.sleep(3600)
+
+
 def create_public_app(services: Services) -> web.Application:
-    """The public setup site: only the setup page, for the owner's browser.
+    """The public setup site, where people make and manage their accounts.
 
     Served on 127.0.0.1:`public_port` behind nginx, which adds the real
     certificate. It has none of the phone API, so nothing else is exposed

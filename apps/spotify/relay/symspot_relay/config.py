@@ -38,6 +38,8 @@ class Config:
     # relay opens on 127.0.0.1 only. See deploy/README.md.
     public_url: str = ""
     public_port: int = 8802
+    # Accounts people may make on the public setup site (each runs a player).
+    max_accounts: int = 10
     # Covers on disk are trimmed to this size (oldest first).
     image_cache_bytes: int = 200 * 1024 * 1024
 
@@ -68,4 +70,5 @@ class Config:
             discovery_port=int(env("SYMSPOT_DISCOVERY_PORT", base.discovery_port)),
             public_url=env("SYMSPOT_PUBLIC_URL", base.public_url).rstrip("/"),
             public_port=int(env("SYMSPOT_PUBLIC_PORT", base.public_port)),
+            max_accounts=int(env("SYMSPOT_MAX_ACCOUNTS", base.max_accounts)),
         )

@@ -126,9 +126,9 @@ async def test_hook_endpoint_needs_key(client, services):
     resp = await client.post(
         "/internal/event",
         json={"PLAYER_EVENT": "session_connected"},
-        headers={"X-Hook-Key": services.librespot.hook_key},
+        headers={"X-Hook-Key": services.main.librespot.hook_key},
     )
-    assert resp.status == 204 and services.librespot.status == "ready"
+    assert resp.status == 204 and services.main.librespot.status == "ready"
 
 
 async def test_stream_route_sends_pcm_and_ends_on_epoch(client, services, token):
@@ -136,9 +136,9 @@ async def test_stream_route_sends_pcm_and_ends_on_epoch(client, services, token)
     assert resp.status == 200
     assert resp.headers["X-Symspot-Format"] == "s16le;44100;2"
     assert resp.headers["X-Symspot-Epoch"] == "0"
-    await services.audio.feed(b"\x01\x02\x03\x04" * 1000)
+    await services.main.audio.feed(b"\x01\x02\x03\x04" * 1000)
     data = await asyncio.wait_for(resp.content.read(4000), 2)
     assert data[:4] == b"\x01\x02\x03\x04"
-    services.audio.new_epoch("test")
+    services.main.audio.new_epoch("test")
     rest = await asyncio.wait_for(resp.content.read(), 2)  # stream ends
     assert rest == b""

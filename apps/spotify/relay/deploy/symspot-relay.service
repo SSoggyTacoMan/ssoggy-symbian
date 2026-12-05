@@ -13,6 +13,7 @@ Environment=PYTHONUNBUFFERED=1
 # The public setup site (see nginx-symspot.conf). Better in an override:
 # sudo systemctl edit symspot-relay
 #Environment=SYMSPOT_PUBLIC_URL=https://symspot.example.com
+#Environment=SYMSPOT_MAX_ACCOUNTS=10
 ExecStart=/home/ubuntu/symspot/.venv/bin/python -m symspot_relay
 Restart=on-failure
 RestartSec=5

@@ -64,7 +64,7 @@ async def test_denied_pairing(client):
 
 # --- Spotify sign-in -------------------------------------------------------
 async def test_sign_in_with_pkce(client, services, spotify):
-    services.auth.set_client_id(CLIENT_ID)
+    services.main.auth.set_client_id(CLIENT_ID)
     resp = await client.get("/setup/signin", allow_redirects=False)
     assert resp.status == 302
     url = urlsplit(resp.headers["Location"])
@@ -74,10 +74,10 @@ async def test_sign_in_with_pkce(client, services, spotify):
     assert q["redirect_uri"] == "http://127.0.0.1:8800/login"
     resp = await client.get("/login", params={"code": "abc", "state": q["state"]}, allow_redirects=False)
     assert resp.status == 302 and resp.headers["Location"] == "/setup"
-    assert services.auth.signed_in
+    assert services.main.auth.signed_in
     exchange = next(c for c in spotify.calls if c[1] == "/api/token")
     assert exchange[2]["code_verifier"] and exchange[2]["grant_type"] == "authorization_code"
-    assert services.auth.account_name == "Maaren"
+    assert services.main.auth.account_name == "Maaren"
     # The state is single-use.
     resp = await client.get("/login", params={"code": "abc", "state": q["state"]})
     assert "failed" in await resp.text()
@@ -147,7 +147,7 @@ async def test_long_poll_wakes_on_change(client, auth_headers, services):
     )
     await asyncio.sleep(0.05)
     assert not waiter.done()
-    await services.hub.update(shuffle=True)
+    await services.main.hub.update(shuffle=True)
     resp = await asyncio.wait_for(waiter, 2)
     body = await resp.json()
     assert body["rev"] > first["rev"] and body["shuffle"] is True

@@ -2,7 +2,8 @@
 //
 // Pairing: the phone asks the relay for a code, shows it, and waits while
 // you enter it on the relay's setup site (any computer, for a relay with a
-// public site) or approve it on the setup page of the relay computer. The
+// public site; the first time, that makes your account) or approve it on the
+// setup page of the relay computer. The
 // relay then hands this phone a token it sends with every request.
 //
 // Over HTTPS the relay's certificate is its own (self-signed). The phone
@@ -347,7 +348,7 @@ Page {
     Column {
         anchors.centerIn: parent
         width: parent.width - 4 * platformStyle.paddingLarge
-        spacing: platformStyle.paddingLarge * 1.5
+        spacing: platformStyle.paddingLarge
         visible: page.mode === "pairing"
 
         Text {
@@ -402,6 +403,17 @@ Page {
             font.bold: true
             font.letterSpacing: page.code.length > 6 ? 2 : 8
             text: page.code
+        }
+
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            visible: page.link !== ""
+            color: platformStyle.colorNormalMid
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+            text: "First time? That makes your account. Already have one? Sign in there first, then type the code."
         }
 
         // The relay's key, to compare with the setup page (HTTPS only).

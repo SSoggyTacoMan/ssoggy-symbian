@@ -10,10 +10,21 @@ and pins it, so compare it with the one on the setup page. Plain HTTP
 (port 8800) stays for the setup page and the LAN: don't open it to the
 internet.
 
-You set it up from any computer's browser on its **setup site**, such as
-`https://symspot.example.com`: nginx in front of the relay gives it a real
-certificate. Only you get in: the first browser opens a one-time claim link
-from the relay's log, and later browsers get a code from a paired phone.
+People set it up from any computer's browser on its **setup site**, such as
+`https://symspot.example.com` (nginx in front of the relay gives it a real
+certificate). **Anyone with a Symspot phone can make an account there:** the
+code the phone shows, typed on the site, makes the account and pairs the
+phone. Each account is separate (its own Spotify app, sign-in, player and
+phones), and a browser only ever sees its own. Later computers sign in with a
+code from a paired phone.
+
+Each account runs its own player (librespot, about 20 MB of memory while
+it plays), so the relay takes at most 10 accounts (`SYMSPOT_MAX_ACCOUNTS`),
+at most 3 new ones per address a day, and removes accounts that never saved
+a Client ID after a day. Every account uses its own Spotify developer app,
+because Spotify only lets a handful of accounts use one app.
+Streaming Spotify for other people from your server may not sit well with
+Spotify's terms: share the site with friends, not the whole internet.
 
 The phone needs TLS 1.0 or newer in its Qt (Reborn CFW has TLS 1.2). It
 talks to the relay directly on port 8801, not through nginx, so it doesn't
@@ -61,17 +72,15 @@ journalctl -u symspot-relay -f      # its log
    sudo systemctl edit symspot-relay
    #   [Service]
    #   Environment=SYMSPOT_PUBLIC_URL=https://symspot.example.com
+   #   Environment=SYMSPOT_MAX_ACCOUNTS=10
    sudo systemctl restart symspot-relay
-   journalctl -u symspot-relay -n 30 | grep claim
    ```
 
-4. Open the **claim link** from the log (`https://symspot.example.com/claim/…`)
-   once: that browser is now yours. The link then stops working. Lost it, or
-   want to sign every browser out?
-   `~/symspot/.venv/bin/python -m symspot_relay --reset-owner` prints a new one.
-5. On the site: register your Spotify app with redirect URI
+4. Each person: open Symspot on the phone, type `symspot.example.com`, and
+   type the code it shows on the site. That makes their account. Then, on
+   the site: register a Spotify app with redirect URI
    `https://symspot.example.com/login`, sign in, approve playback. If
-   playback asks you to sign in with Spotify again, Spotify then sends your
+   playback asks to sign in with Spotify again, Spotify then sends the
    browser to a `http://127.0.0.1:5588/login?code=…` page that won't load:
    paste that address into the box on the site.
 
@@ -103,8 +112,8 @@ openssl s_client -connect 127.0.0.1:8801 -tls1_2 </dev/null | grep -E 'Protocol|
 Discovery only works on the same network, so type the setup site's name on
 the Welcome screen: `symspot.example.com` (the phone adds `https://` and port
 8801). It shows the site's address, a code such as `KQ7M-4HXT` and the
-relay's key, such as `A1B2 C3D4 E5F6 0718`. On the site, check the key under
-**Pair a phone** reads the same, then type the code.
+relay's key, such as `A1B2 C3D4 E5F6 0718`. The site shows the key too:
+check they match, then type the code.
 
 ## Updating
 

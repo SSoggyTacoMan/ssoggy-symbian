@@ -1,10 +1,10 @@
-"""Pairing: only phones you approved on the relay's own screen can use it.
+"""Pairing: only phones you approved can use the relay.
 
-The relay controls your Spotify account and listens on the whole LAN, so
-every phone request carries a token. To get one, the phone asks to pair and
-shows a 4-digit code; the same code appears on the setup page (which only
-answers on the relay host itself), and you click Approve. Tokens are stored
-hashed in ~/.config/symspot/phones.json and can be revoked there.
+The relay controls Spotify accounts and listens on the network, so every
+phone request carries a token. To get one, the phone asks to pair and shows
+a code such as KQ7M-4HXT. On the LAN you approve it on the relay computer's
+setup page; with a public setup site you type it there. Each phone belongs
+to one account. Tokens are stored hashed in ~/.config/symspot/phones.json.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 
-from .owner import new_code
+from .accounts import MAIN, new_code
 from .store import JsonStore
 
 REQUEST_TTL = 600.0
@@ -42,12 +42,18 @@ class Pairing:
         self.requests: dict[str, PairRequest] = {}
 
     # --- phones ------------------------------------------------------------
-    def phones(self) -> dict[str, dict]:
-        return dict(self.store.load().get("phones", {}))
+    def phones(self, account: str | None = None) -> dict[str, dict]:
+        """Paired phones (of one account, if given). Phones paired before
+        accounts existed belong to "main"."""
+        phones = dict(self.store.load().get("phones", {}))
+        if account is None:
+            return phones
+        return {k: v for k, v in phones.items() if v.get("account", MAIN) == account}
 
-    def check(self, token: str | None) -> bool:
+    def check(self, token: str | None) -> str | None:
+        """The account of the phone with this token, or None."""
         if not token or len(token) > 200:
-            return False
+            return None
         digest = _hash(token)
         phones = self.phones()
         # compare_digest over every stored hash: no timing hint about prefixes.
@@ -56,19 +62,24 @@ class Pairing:
             if secrets.compare_digest(key, digest):
                 found = key
         if found is None:
-            return False
+            return None
         entry = phones[found]
         if time.time() - entry.get("last_seen", 0) > 3600:
             entry["last_seen"] = int(time.time())
             self._save_phones(phones)
-        return True
+        return str(entry.get("account", MAIN))
 
-    def revoke(self, key: str) -> bool:
+    def revoke(self, key: str, account: str) -> bool:
         phones = self.phones()
-        if phones.pop(key, None) is None:
+        if phones.get(key, {}).get("account", MAIN) != account:
             return False
+        del phones[key]
         self._save_phones(phones)
         return True
+
+    def remove_account(self, account: str) -> None:
+        phones = {k: v for k, v in self.phones().items() if v.get("account", MAIN) != account}
+        self._save_phones(phones)
 
     def _save_phones(self, phones: dict[str, dict]) -> None:
         self.store.update(phones=phones)
@@ -113,7 +124,7 @@ class Pairing:
         self._expire()
         return [r for r in self.requests.values() if r.state == "pending"]
 
-    def approve(self, req_id: str) -> bool:
+    def approve(self, req_id: str, account: str = MAIN) -> bool:
         self._expire()
         req = self.requests.get(req_id)
         if not req or req.state != "pending":
@@ -122,6 +133,7 @@ class Pairing:
         phones = self.phones()
         phones[_hash(token)] = {
             "name": req.name,
+            "account": account,
             "created": int(time.time()),
             "last_seen": int(time.time()),
         }

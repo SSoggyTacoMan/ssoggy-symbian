@@ -1,13 +1,12 @@
 """The setup page, in two places.
 
-* **Local**, http://127.0.0.1:8800/setup in a browser on the relay host. It
-  trusts whoever sits there: the request must come from a loopback address
-  *and* name a loopback Host (so a web page can't reach it through DNS
-  rebinding).
+* **Local**, http://127.0.0.1:8800/setup in a browser on the relay host,
+  for the LAN relay's single account. It trusts whoever sits there: the
+  request must come from a loopback address *and* name a loopback Host (so
+  a web page can't reach it through DNS rebinding).
 * **Public**, https://<your domain>/setup, through nginx to a port the relay
-  opens on 127.0.0.1 only. Anyone can reach it, so it opens only for the
-  owner's browser (see owner.py). Phones pair here by typing the code they
-  show, and the phone player signs in without an SSH tunnel.
+  opens on 127.0.0.1 only. Anyone can make an account there with the code
+  their phone shows, and then manages only that account (see accounts.py).
 
 Four steps, as in Spotifast: paste your Client ID, sign in with Spotify,
 set up the phone player (librespot), and pair the phone. Every POST needs
@@ -29,13 +28,13 @@ from aiohttp import ClientError, web
 from yarl import URL
 
 from . import tls
-from .auth import AuthError, SpotifyAuth
-from .owner import SESSION_DAYS, normalize_code, show_code
+from .accounts import MAIN, SESSION_DAYS, AccountsFull, normalize_code, show_code
+from .auth import AuthError
 
 log = logging.getLogger(__name__)
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
-COOKIE = "symspot_owner"
+COOKIE = "symspot_session"
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "X-Frame-Options": "DENY",
@@ -72,7 +71,7 @@ def client_address(request: web.Request) -> str:
 
 class SetupRoutes:
     def __init__(self, ctx: Any, public: bool = False) -> None:
-        # ctx: the relay's Services (auth, api, librespot, pairing, owner, config)
+        # ctx: the relay's Services (accounts, pairing, config, live accounts)
         self.ctx = ctx
         self.public = public
         self.csrf = secrets.token_urlsafe(24)
@@ -95,22 +94,27 @@ class SetupRoutes:
         r.add_post("/setup/phones/{key}/revoke", self.revoke)
         if self.public:
             r.add_get("/", self.home)
-            r.add_get("/claim/{token}", self.claim)
             r.add_post("/setup/code", self.enter_code)
             r.add_post("/setup/logout", self.logout)
+            r.add_post("/setup/account/delete", self.delete_account)
             r.add_post("/setup/playback/callback", self.playback_callback)
         else:
             r.add_post("/setup/pair/{id}/{action}", self.pair_action)
 
-    # --- guards ------------------------------------------------------------
-    def is_owner(self, request: web.Request) -> bool:
+    # --- whose account ---------------------------------------------------------
+    def account_of(self, request: web.Request):
+        """The account this browser manages, or None."""
         if self.public:
-            return self.ctx.owner.check_session(request.cookies.get(COOKIE))
-        return is_local(request)
+            return self.ctx.account(self.ctx.accounts.session_account(request.cookies.get(COOKIE)))
+        # A relay with a public site has no local account: everything is on the site.
+        if is_local(request) and not self.ctx.config.public_url:
+            return self.ctx.account(MAIN)
+        return None
 
-    def _guard(self, request: web.Request) -> None:
-        if self.is_owner(request):
-            return
+    def _guard(self, request: web.Request):
+        account = self.account_of(request)
+        if account is not None:
+            return account
         if self.public:
             raise web.HTTPUnauthorized(text="Sign in on the setup page first.")
         raise web.HTTPForbidden(text="The setup page only opens on the relay computer: http://127.0.0.1:8800/setup")
@@ -119,9 +123,10 @@ class SetupRoutes:
         if not secrets.compare_digest(request.headers.get("X-Symspot-CSRF", ""), self.csrf):
             raise web.HTTPForbidden(text="bad CSRF token; reload the page")
 
-    def _post(self, request: web.Request) -> None:
-        self._guard(request)
+    def _post(self, request: web.Request):
+        account = self._guard(request)
         self._csrf(request)
+        return account
 
     def _set_session(self, resp: web.StreamResponse, token: str) -> None:
         resp.set_cookie(
@@ -130,20 +135,23 @@ class SetupRoutes:
         )
 
     # --- JSON status (the page polls it) -----------------------------------
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self, a) -> dict[str, Any]:
         c = self.ctx
+        busy = c.signing_in_player()
         return {
             "owner": True,
             "public": self.public,
-            "client_id": c.auth.client_id or "",
+            "client_id": a.auth.client_id or "",
             "redirect_uri": self.redirect_uri,
-            "signed_in": c.auth.signed_in,
-            "account": c.auth.account_name or "",
+            "signed_in": a.auth.signed_in,
+            "account": a.auth.account_name or "",
             "playback": {
-                "status": c.librespot.status,
-                "detail": c.librespot.detail,
-                "login_url": c.librespot.login_url,
-                "device_name": c.config.device_name,
+                "status": a.librespot.status,
+                "detail": a.librespot.detail,
+                "login_url": a.librespot.login_url,
+                "device_name": a.config.device_name,
+                # Another account's player sign-in holds librespot's callback port.
+                "busy": busy is not None and busy is not a,
             },
             # Public site: phones pair by typing their code, never by a list
             # anyone could add to.
@@ -154,9 +162,9 @@ class SetupRoutes:
             ],
             "phones": [
                 {"key": k, "name": v.get("name", ""), "last_seen": v.get("last_seen", 0)}
-                for k, v in c.pairing.phones().items()
+                for k, v in c.pairing.phones(a.id).items()
             ],
-            "log": list(c.librespot.log_tail)[-15:],
+            "log": list(a.librespot.log_tail)[-15:],
             "tls": {
                 "port": c.config.tls_port or None,
                 "fingerprint": tls.short_fingerprint(c.tls_fingerprint) if c.tls_fingerprint else "",
@@ -164,121 +172,135 @@ class SetupRoutes:
         }
 
     async def status(self, request: web.Request) -> web.Response:
-        if self.public and not self.is_owner(request):
+        account = self.account_of(request)
+        if self.public and account is None:
+            c = self.ctx
+            accounts = c.accounts
+            full = len([a for a in accounts.all() if a != MAIN]) >= accounts.max_accounts
             return web.json_response(
-                {"owner": False, "public": True, "claimed": self.ctx.owner.claimed},
-                headers={"Cache-Control": "no-store"},
-            )
-        self._guard(request)
-        return web.json_response(self.snapshot(), headers={"Cache-Control": "no-store"})
+                {"owner": False, "public": True, "full": full, "tls": {
+                    "fingerprint": tls.short_fingerprint(c.tls_fingerprint) if c.tls_fingerprint else ""}},
+                headers={"Cache-Control": "no-store"})
+        account = self._guard(request)
+        return web.json_response(self.snapshot(account), headers={"Cache-Control": "no-store"})
 
-    # --- owner (public site) ---------------------------------------------------
+    # --- accounts (public site) --------------------------------------------------
     async def home(self, request: web.Request) -> web.Response:
         raise web.HTTPFound("/setup")
 
-    async def claim(self, request: web.Request) -> web.Response:
-        source = client_address(request)
-        if self.ctx.owner.blocked(source):
-            return _message_page("Too many tries", "Wait ten minutes, then try again.", 429)
-        token = self.ctx.owner.redeem_claim(request.match_info["token"])
-        if token is None:
-            self.ctx.owner.failed(source)
-            return _message_page(
-                "This link doesn't work",
-                "It was already used, or it's not this relay's. If this browser is already "
-                "signed in, go to the setup page.", 404)
-        resp = web.Response(status=302, headers={"Location": "/setup", **SECURITY_HEADERS})
-        self._set_session(resp, token)
-        log.info("the relay was claimed from %s", source)
-        return resp
-
     async def enter_code(self, request: web.Request) -> web.Response:
-        """A code from the phone: a pairing code (owner only) or a sign-in code."""
+        """A code from a phone.
+
+        * A sign-in code (Settings → Sign in on a computer): signs this
+          browser in to that phone's account.
+        * A pairing code: pairs the phone to this browser's account; with no
+          account yet, makes one first.
+        """
         self._csrf(request)
-        owner = self.ctx.owner
+        c = self.ctx
+        accounts = c.accounts
         source = client_address(request)
-        if owner.blocked(source):
+        if accounts.blocked(source):
             return web.json_response(
                 {"ok": False, "error": "Too many wrong codes. Wait ten minutes."}, status=429)
         code = normalize_code(str((await _json(request)).get("code", "")))
-        session = owner.redeem_browser_code(code)
-        if session:
+        signed = accounts.redeem_browser_code(code)
+        if signed:
             resp = web.json_response({"ok": True, "kind": "signed_in"})
-            self._set_session(resp, session)
+            self._set_session(resp, signed[1])
             return resp
-        req = self.ctx.pairing.find_by_code(code)
-        if req is not None:
-            if not self.is_owner(request):
-                error = ("This relay isn't set up yet: open the claim link first." if not owner.claimed
-                         else "Sign this browser in first: on a paired phone, open Settings → Sign in on a computer.")
-                return web.json_response({"ok": False, "error": error}, status=401)
-            self.ctx.pairing.approve(req.id)
-            log.info("paired %r from %s", req.name, req.source)
+        req = c.pairing.find_by_code(code)
+        if req is None:
+            accounts.failed(source)
+            return web.json_response(
+                {"ok": False, "error": "That code isn't valid. Codes last ten minutes; check it and try again."},
+                status=400)
+        account = self.account_of(request)
+        if account is not None:
+            c.pairing.approve(req.id, account.id)
+            log.info("paired %r to account %s", req.name, account.id)
             return web.json_response({"ok": True, "kind": "paired", "name": req.name})
-        owner.failed(source)
-        return web.json_response(
-            {"ok": False, "error": "That code isn't valid. Codes last ten minutes; check it and try again."},
-            status=400)
+        try:
+            account = c.create_account(req.name, source)
+        except AccountsFull as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=403)
+        c.pairing.approve(req.id, account.id)
+        log.info("new account %s for %r from %s", account.id, req.name, source)
+        resp = web.json_response({"ok": True, "kind": "created", "name": req.name})
+        self._set_session(resp, accounts.new_session(account.id))
+        return resp
 
     async def logout(self, request: web.Request) -> web.Response:
         self._csrf(request)
-        self.ctx.owner.end_session(request.cookies.get(COOKIE))
+        self.ctx.accounts.end_session(request.cookies.get(COOKIE))
+        resp = web.json_response({"ok": True})
+        resp.del_cookie(COOKIE, path="/")
+        return resp
+
+    async def delete_account(self, request: web.Request) -> web.Response:
+        """Delete this account: its Spotify sign-ins, player and phones."""
+        account = self._post(request)
+        await self.ctx.delete_account(account.id)
+        log.info("account %s deleted by its owner", account.id)
         resp = web.json_response({"ok": True})
         resp.del_cookie(COOKIE, path="/")
         return resp
 
     # --- actions -------------------------------------------------------------
     async def client_id(self, request: web.Request) -> web.Response:
-        self._post(request)
+        a = self._post(request)
         body = await _json(request)
         try:
-            self.ctx.auth.set_client_id(str(body.get("client_id", "")))
+            a.auth.set_client_id(str(body.get("client_id", "")))
         except AuthError as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
         return web.json_response({"ok": True})
 
     async def signin(self, request: web.Request) -> web.Response:
-        self._guard(request)
+        a = self._guard(request)
         try:
-            url = self.ctx.auth.authorize_url(self.redirect_uri)
+            url = a.auth.authorize_url(self.redirect_uri)
         except AuthError:
             raise web.HTTPFound("/setup") from None
         raise web.HTTPFound(url)
 
     async def login_callback(self, request: web.Request) -> web.Response:
-        self._guard(request)
-        auth: SpotifyAuth = self.ctx.auth
+        a = self._guard(request)
         if "error" in request.query:
             return _message_page("Sign-in cancelled", f"Spotify said: {request.query['error']}.")
         try:
-            await auth.finish(request.query.get("code", ""), request.query.get("state", ""))
-            await self.ctx.api.me()
+            await a.auth.finish(request.query.get("code", ""), request.query.get("state", ""))
+            await a.api.me()
         except AuthError as exc:
             return _message_page("Sign-in failed", str(exc))
         except Exception:  # the profile fetch is nice to have
             log.warning("could not read the Spotify profile", exc_info=True)
-        self.ctx.sync.nudge()
+        a.sync.nudge()
         raise web.HTTPFound("/setup")
 
     async def signout(self, request: web.Request) -> web.Response:
-        self._post(request)
-        self.ctx.auth.sign_out()
-        self.ctx.api._me = None
-        self.ctx.sync.nudge()
+        a = self._post(request)
+        a.auth.sign_out()
+        a.api._me = None
+        a.sync.nudge()
         return web.json_response({"ok": True})
 
     async def playback(self, request: web.Request) -> web.Response:
-        self._post(request)
-        lib = self.ctx.librespot
+        a = self._post(request)
+        lib = a.librespot
         # First try the Spotify sign-in we already have: then there's nothing
         # more to approve.
-        auth: SpotifyAuth = self.ctx.auth
-        if auth.signed_in and auth.has_scope("streaming"):
+        if a.auth.signed_in and a.auth.has_scope("streaming"):
             try:
-                if await lib.login_with_token(await auth.access_token()):
+                if await lib.login_with_token(await a.auth.access_token()):
                     return web.json_response({"ok": True, "done": True})
             except AuthError:
                 pass
+        busy = self.ctx.signing_in_player()
+        if busy is not None and busy is not a:
+            return web.json_response(
+                {"ok": False, "error": "Someone else on this relay is approving playback right now. Try again in a minute."},
+                status=409)
         try:
             url = await lib.begin_login()
         except RuntimeError as exc:
@@ -292,8 +314,11 @@ class SetupRoutes:
         computer, where nothing answers. Pasted here, it goes to librespot,
         which is waiting on the relay's own 127.0.0.1:5588.
         """
-        self._post(request)
-        port = self.ctx.config.librespot_oauth_port
+        a = self._post(request)
+        port = a.config.librespot_oauth_port
+        if a.librespot.status != "logging_in":
+            return web.json_response(
+                {"ok": False, "error": "Playback sign-in isn't waiting. Click Approve playback first."}, status=409)
         try:
             url = URL(str((await _json(request)).get("url", "")).strip())
         except ValueError:
@@ -313,15 +338,15 @@ class SetupRoutes:
         return web.json_response({"ok": True})
 
     async def playback_forget(self, request: web.Request) -> web.Response:
-        self._post(request)
-        self.ctx.librespot.forget()
+        a = self._post(request)
+        a.librespot.forget()
         return web.json_response({"ok": True})
 
     async def pair_action(self, request: web.Request) -> web.Response:
-        self._post(request)
+        a = self._post(request)
         req_id, action = request.match_info["id"], request.match_info["action"]
         if action == "approve":
-            ok = self.ctx.pairing.approve(req_id)
+            ok = self.ctx.pairing.approve(req_id, a.id)
         elif action == "deny":
             ok = self.ctx.pairing.deny(req_id)
         else:
@@ -329,16 +354,20 @@ class SetupRoutes:
         return web.json_response({"ok": ok})
 
     async def revoke(self, request: web.Request) -> web.Response:
-        self._post(request)
-        return web.json_response({"ok": self.ctx.pairing.revoke(request.match_info["key"])})
+        a = self._post(request)
+        return web.json_response({"ok": self.ctx.pairing.revoke(request.match_info["key"], a.id)})
 
     # --- the page ----------------------------------------------------------
     async def page(self, request: web.Request) -> web.Response:
-        if not self.public:
-            self._guard(request)
-        # Public: the page itself is served to anyone; without an owner
-        # session it only shows the code box (the data comes from /status).
         c = self.ctx.config
+        if not self.public:
+            if c.public_url and is_local(request):
+                return _message_page(
+                    "Set up on the website",
+                    f"This relay has a setup site, where each person makes their own account: {c.public_url}")
+            self._guard(request)
+        # Public: the page itself is served to anyone; without a session it
+        # only shows the code box (the data comes from /status).
         body = (
             PAGE.replace("{{CSRF}}", json.dumps(self.csrf))
             .replace("{{REDIRECT}}", html.escape(self.redirect_uri))
@@ -391,6 +420,7 @@ PAGE = r"""<!doctype html>
   code { background: #8882; padding: .1rem .3rem; border-radius: 4px; }
   .code { font-size: 2rem; letter-spacing: .4rem; font-weight: 700; }
   .muted { color: var(--muted); } .err { color: #e5484d; }
+  .warn { color: #c77700; } .ok { color: #1db954; font-weight: 600; }
   ol { padding-left: 1.2rem; } li { margin: .2rem 0; }
   pre { font-size: .75rem; max-height: 12rem; overflow: auto; background: #8881; padding: .5rem; border-radius: 6px; }
   .row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: .4rem 0; }
@@ -400,23 +430,28 @@ PAGE = r"""<!doctype html>
 <h1>Symspot</h1>
 <p class="sub" id="sub">Spotify on your Nokia. This page sets up the relay on this computer.</p>
 
-<section id="locked" hidden><h2>Sign in</h2>
-  <p id="lockedtext">Enter the code your phone shows.</p>
+<section id="locked" hidden><h2>Get started</h2>
+  <p>Open Symspot on your Nokia, type this site's address, and enter the code it shows here.
+  New here? That makes your account and pairs the phone in one go.</p>
   <div class="row"><input id="lockcode" class="codein" placeholder="ABCD-EFGH" autocomplete="off" spellcheck="false">
   <button class="primary" onclick="enterCode('lockcode')">Continue</button></div>
-  <p class="muted">On a paired phone: Settings → <b>Sign in on a computer</b>.</p>
+  <p id="lockkey" class="muted" hidden>The phone also shows a key. Only go on if it reads <b class="fp"></b>:
+  if not, something is between the phone and this site.</p>
+  <p id="lockfull" class="warn" hidden>This relay has no room for new accounts right now. You can still sign in to an account you have.</p>
+  <p class="muted">Already have an account? On a paired phone: Settings → <b>Sign in on a computer</b>, then enter that code.</p>
 </section>
 
-<section id="pairbox" hidden><h2>Pair a phone</h2>
-  <p>Type the code the phone shows:</p>
+<section id="pairbox" hidden><h2>Pair another phone</h2>
+  <p>Type the code that phone shows:</p>
   <div class="row"><input id="paircode" class="codein" placeholder="ABCD-EFGH" autocomplete="off" spellcheck="false">
   <button class="primary" onclick="enterCode('paircode')">Pair</button></div>
-  <p id="pairkey" class="muted" hidden>The phone also shows a key. Only pair if it reads <b id="pairfp"></b>:
+  <p id="pairkey" class="muted" hidden>The phone also shows a key. Only pair if it reads <b class="fp"></b>:
   if not, something is between the phone and this relay.</p>
   <p id="pairmsg" class="muted"></p>
 </section>
 
 <div id="steps">
+<p id="welcome" class="ok" hidden>Your account is made and your phone is paired. Three steps left, about five minutes.</p>
 
 <section id="s1"><h2><span class="n"><span>1</span></span> Register Symspot with Spotify</h2>
   <div id="s1body">
@@ -459,7 +494,8 @@ PAGE = r"""<!doctype html>
   <div id="pending"></div>
   <div id="phones"></div>
 </section>
-<p id="logoutrow" hidden><button onclick="logout()">Sign this browser out</button></p>
+<p id="logoutrow" hidden><button onclick="logout()">Sign this browser out</button>
+  <button onclick="deleteAccount()">Delete my account</button></p>
 </div>
 
 <script>
@@ -473,6 +509,7 @@ async function enterCode(id) {
   if (j.ok) {
     box.value = "";
     if (j.kind === "paired") msg.textContent = "Paired " + j.name + ". It connects in a moment.";
+    if (j.kind === "created") document.getElementById("welcome").hidden = false;
   } else {
     if (id === "paircode") msg.textContent = j.error || "That didn't work."; else alert(j.error || "That didn't work.");
   }
@@ -482,6 +519,10 @@ async function pasteCallback() {
   if (!j.ok) alert(j.error || "That didn't work."); else document.getElementById("pasteurl").value = "";
 }
 async function logout() { await post("/setup/logout"); location.reload(); }
+async function deleteAccount() {
+  if (!confirm("Delete your Symspot account? This signs out Spotify and the phone player, and unpairs your phones. It can't be undone.")) return;
+  await post("/setup/account/delete"); location.reload();
+}
 for (const id of ["lockcode", "paircode"])
   document.getElementById(id).addEventListener("keydown", e => { if (e.key === "Enter") enterCode(id); });
 async function post(url, body) {
@@ -526,15 +567,15 @@ async function refresh() {
   document.getElementById("steps").hidden = !s.owner;
   document.getElementById("pairbox").hidden = !(s.owner && s.public);
   document.getElementById("logoutrow").hidden = !(s.owner && s.public);
-  if (s.public) document.getElementById("sub").textContent = "Spotify on your Nokia. Set up your Symspot relay from any computer.";
+  if (s.public) document.getElementById("sub").textContent = "Spotify on your Nokia, through this Symspot relay.";
+  for (const b of document.querySelectorAll(".fp")) b.textContent = s.tls ? s.tls.fingerprint : "";
   if (!s.owner) {
-    document.getElementById("lockedtext").textContent = s.claimed
-      ? "Enter the code your phone shows."
-      : "This relay hasn't been claimed yet. Open the claim link from the relay's log first.";
+    document.getElementById("lockfull").hidden = !s.full;
+    document.getElementById("lockkey").hidden = !(s.tls && s.tls.fingerprint);
     return;
   }
   if (s.public) document.getElementById("s4text").textContent =
-    "In Symspot on the phone, enter this site's address. The phone then shows a code: type it in the box at the top of this page.";
+    "Your phone is paired. To add another one, type its code in “Pair another phone” above.";
   const step = (id, done) => document.getElementById(id).classList.toggle("done", !!done);
   step("s1", s.client_id); step("s2", s.signed_in);
   step("s3", s.playback.status === "ready"); step("s4", s.phones.length > 0);
@@ -547,7 +588,9 @@ async function refresh() {
     ? "Signed in" + (s.account ? " as " + s.account : "") + "."
     : (s.client_id ? "Lets Symspot show your library and control playback." : "Save a Client ID first.");
   const p = s.playback;
-  document.getElementById("s3status").textContent = (STATUS[p.status] || p.status) + (p.status === "error" ? p.detail : (p.detail ? " (" + p.detail + ")" : ""));
+  document.getElementById("s3status").textContent = (p.busy && p.status !== "logging_in"
+    ? "Someone else on this relay is approving playback right now; if you click below, wait a minute first. " : "")
+    + (STATUS[p.status] || p.status) + (p.status === "error" ? p.detail : (p.detail ? " (" + p.detail + ")" : ""));
   document.getElementById("playback").hidden = !["needs_login", "error"].includes(p.status) || !s.signed_in;
   document.getElementById("forget").hidden = !["ready", "starting"].includes(p.status);
   const link = document.getElementById("playlink");
@@ -558,7 +601,6 @@ async function refresh() {
   document.getElementById("tlsnote").hidden = !s.tls.fingerprint || s.public;
   document.getElementById("tlsfp").textContent = s.tls.fingerprint;
   document.getElementById("pairkey").hidden = !s.tls.fingerprint;
-  document.getElementById("pairfp").textContent = s.tls.fingerprint;
   const pend = document.getElementById("pending"); pend.replaceChildren(); pend.hidden = s.public;
   for (const r of s.pending) {
     pend.append(el("div", {className: "row"},
