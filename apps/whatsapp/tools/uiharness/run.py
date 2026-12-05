@@ -206,6 +206,110 @@ class AudioCache(QObject):
         pass
 
 
+class Recorder(QObject):
+    """Stands in for QtMultimediaKit: 'records' a tone with ffmpeg so the relay gets a real AAC file."""
+    recordingChanged = Signal()
+    durationChanged = Signal()
+    failed = Signal(str, arguments=["reason"])
+
+    def __init__(self):
+        super().__init__()
+        self._rec, self._ms = False, 0
+        self._tick = QTimer(self)
+        self._tick.setInterval(100)
+        self._tick.timeout.connect(self._step)
+
+    def _step(self):
+        self._ms += 100
+        self.durationChanged.emit()
+
+    @Property(bool, notify=recordingChanged)
+    def recording(self):
+        return self._rec
+
+    @Property(int, notify=durationChanged)
+    def duration(self):
+        return self._ms
+
+    @Slot(result=bool)
+    def start(self):
+        self._rec, self._ms = True, 0
+        self._tick.start()
+        self.recordingChanged.emit()
+        self.durationChanged.emit()
+        return True
+
+    @Slot(result=str)
+    def stop(self):
+        self._tick.stop()
+        secs = max(1, self._ms // 1000)
+        self._rec = False
+        self.recordingChanged.emit()
+        p = Path(tempfile.gettempdir()) / f"belle-rec-{time.time_ns()}.m4a"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=260:duration={secs}",
+                        "-ac", "1", "-c:a", "aac", str(p)], check=True)
+        return str(p)
+
+    @Slot()
+    def cancel(self):
+        self._tick.stop()
+        if self._rec:
+            self._rec = False
+            self.recordingChanged.emit()
+
+    @Slot(str)
+    def discard(self, path):
+        pass
+
+
+class Uploader(QObject):
+    """The C++ Uploader: raw file bytes to /messages/voice or /messages/photo, plus the photo scan."""
+    progress = Signal(str, "qint64", "qint64", arguments=["clientId", "sent", "total"])
+    finished = Signal(str, int, str, arguments=["clientId", "status", "body"])
+    photosReady = Signal("QVariantList", arguments=["photos"])
+
+    def __init__(self, gallery: Path):
+        super().__init__()
+        self.gallery = gallery
+
+    @Slot(str, str, str, str, str, result=str)
+    def send(self, kind, path, chat, cid, caption):
+        local = QUrl(path).toLocalFile() if path.startswith("file:") else path
+        data = Path(local).read_bytes()
+        params = {"chat": chat, "client_id": cid}
+        if kind == "photo" and caption:
+            params["caption"] = caption
+
+        def go():
+            self.progress.emit(cid, len(data) // 2, len(data))
+            r = httpx.post(f"{BASE}/messages/{kind}", params=params, content=data,
+                           headers={"X-Api-Key": STATE["key"], "Content-Type": "application/octet-stream"}, timeout=30)
+            self.finished.emit(cid, r.status_code, r.text)
+        QTimer.singleShot(400, go)
+        return ""
+
+    @Slot(str)
+    def abort(self, cid):
+        pass
+
+    @Slot(str, result=bool)
+    def busy(self, cid):
+        return False
+
+    @Slot(int)
+    def recentPhotos(self, n):
+        self.gallery.mkdir(parents=True, exist_ok=True)
+        out = []
+        for i in range(9):
+            p = self.gallery / f"IMG_{i:04d}.jpg"
+            if not p.exists():
+                im = Image.new("RGB", (1600, 1200), (30 + 25 * i, 120 - 8 * i, 180 - 12 * i))
+                ImageDraw.Draw(im).ellipse([500, 300, 1100, 900], fill=(250, 210 - 10 * i, 120))
+                im.save(p, "JPEG", quality=80)
+            out.append(QUrl.fromLocalFile(str(p)).toString())
+        QTimer.singleShot(300, lambda: self.photosReady.emit(out))
+
+
 # ----------------------------------------------------------------------------- relay with seeded data
 
 def photo_bytes() -> bytes:
@@ -216,6 +320,19 @@ def photo_bytes() -> bytes:
     d.ellipse([820, 120, 1020, 320], fill=(255, 220, 120))
     d.polygon([(0, 900), (380, 420), (760, 900)], fill=(30, 70, 50))
     d.polygon([(500, 900), (900, 500), (1200, 900)], fill=(45, 95, 65))
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=85)
+    return b.getvalue()
+
+
+def face_jpeg(group: bool) -> bytes:
+    """A stand-in profile picture: soft background with a simple head-and-shoulders shape."""
+    im = Image.new("RGB", (640, 640), (70, 120, 170) if group else (200, 140, 110))
+    d = ImageDraw.Draw(im)
+    for i, x in enumerate((150, 320, 490) if group else (320,)):
+        c = (240, 220, 200) if (i % 2 == 0) else (120, 80, 60)
+        d.ellipse([x - 90, 150, x + 90, 330], fill=c)
+        d.ellipse([x - 160, 360, x + 160, 760], fill=(40, 60, 90) if group else (60, 90, 120))
     b = io.BytesIO()
     im.save(b, "JPEG", quality=85)
     return b.getvalue()
@@ -269,7 +386,12 @@ class Relay:
     def __init__(self, tmp: Path, linked: bool):
         self.fake = fake_openwa.FakeState()
         self.fake.qr_png = qr_like_png()
-        self.wa = OpenWA("http://openwa/api", fake_openwa.KEY, transport=httpx.ASGITransport(app=fake_openwa.build(self.fake)))
+        self.fake.pictures = {MILA: "https://pps.whatsapp.net/mila.jpg", CREW: "https://pps.whatsapp.net/crew.jpg"}
+
+        def cdn(request):  # stands in for WhatsApp's picture CDN
+            return httpx.Response(200, content=face_jpeg("crew" in str(request.url)), headers={"content-type": "image/jpeg"})
+        self.wa = OpenWA("http://openwa/api", fake_openwa.KEY, transport=httpx.ASGITransport(app=fake_openwa.build(self.fake)),
+                         picture_transport=httpx.MockTransport(cdn))
         self.db = DB(tmp / "relay.db")
         self.settings = Settings("http://openwa/api", fake_openwa.KEY, "http://relay:8080", tmp, False, 25.0)
         self.app = create_app(self.settings, wa=self.wa, db=self.db)
@@ -379,10 +501,14 @@ class Harness:
         self.config = Config(configured=scenario != "welcome")
         self.platform = Platform(self.log)
         self.audio = AudioCache()
+        self.recorder = Recorder()
+        self.uploader = Uploader(self.tmp / "gallery")
         ctx = eng.rootContext()
         ctx.setContextProperty("config", self.config)
         ctx.setContextProperty("platform", self.platform)
         ctx.setContextProperty("audioCache", self.audio)
+        ctx.setContextProperty("recorder", self.recorder)
+        ctx.setContextProperty("uploader", self.uploader)
         ctx.setContextProperty("platformStyle", {
             "fontFamilyRegular": "Helvetica", "fontSizeLarge": 22, "fontSizeMedium": 20, "fontSizeSmall": 16,
             "paddingSmall": 4, "paddingMedium": 8, "paddingLarge": 12, "borderSizeMedium": 20, "graphicSizeSmall": 32,
@@ -451,14 +577,34 @@ class Harness:
             self.at(9400, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('ImageViewerPage.qml'), {msgId: 'h3'})"))
             self.at(11000, lambda: self.shot("07-photo"))
             self.at(11200, lambda: self.js("app.pageStack.pop()"))
-            self.at(11400, lambda: self.js("app.pageStack.pop()"))
-            self.at(11600, lambda: self.relay.incoming(CREW, "Pizza after?", "31655555555@c.us", "Jonas"))
-            self.at(12600, lambda: self.shot("08-chats-after"))
-            self.at(12800, lambda: self.pjs("openChat(0)"))
-            self.at(14400, lambda: self.shot("09-group"))
-            self.at(14600, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
-            self.at(15400, lambda: self.shot("10-settings"))
-            end = 15800
+            # voice note: tap the mic, talk, tap send
+            self.at(12000, lambda: self.pjs("startRecording()"))
+            self.at(14000, lambda: self.shot("11-recording"))
+            self.at(14200, lambda: self.pjs("sendRecording()"))
+            self.at(14450, lambda: self.shot("12-voice-sending"))
+            self.at(15400, lambda: self.shot("13-voice-sent"))
+            # photo: attach, pick, caption, send
+            self.at(15600, lambda: self.pjs("var p = pageStack.push(Qt.resolvedUrl('PhotoPickerPage.qml'), "
+                                            "{chatId: chatId, chatName: chatName}); p.picked.connect(sendPicked)"))
+            self.at(16800, lambda: self.shot("14-photo-picker"))
+            self.at(16900, lambda: self.pjs("chosen = photoModel.get(2).url; caption.text = 'Sunset from the roof'"))
+            self.at(18000, lambda: self.shot("15-photo-caption"))
+            self.at(18200, lambda: self.pjs("picked(chosen, caption.text); pageStack.pop()"))
+            self.at(18450, lambda: self.shot("16-photo-sending"))
+            self.at(22000, lambda: self.relay.ack_all("delivered"))
+            self.at(23000, lambda: self.shot("17-media-sent"))
+            if os.environ.get("HARNESS_DUMP"):  # debugging aid: the chat's rows as the page sees them
+                self.at(23050, lambda: print("ROWS", self.pjs("var o=[];for(var i=0;i<msgs.count;i++){var r=msgs.get(i);"
+                                                               "o.push([r.msgId,r.type,r.ack,r.localPath,r.body].join('|'))};o.join('\\n')"),
+                                             "\nSENT", [(x.get("path"), x.get("id")) for x in self.relay.fake.sent], file=sys.__stdout__))
+            self.at(23200, lambda: self.js("app.pageStack.pop()"))
+            self.at(23400, lambda: self.relay.incoming(CREW, "Pizza after?", "31655555555@c.us", "Jonas"))
+            self.at(24400, lambda: self.shot("08-chats-after"))
+            self.at(24600, lambda: self.pjs("openChat(0)"))
+            self.at(26200, lambda: self.shot("09-group"))
+            self.at(26400, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            self.at(27200, lambda: self.shot("10-settings"))
+            end = 27600
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
@@ -476,6 +622,7 @@ class Harness:
             QTimer.singleShot(ms, self._safe(fn))
         QTimer.singleShot(end, self.app.quit)
         self.app.exec()
+        self.view.setSource(QUrl())  # drop the QML before the C++ stand-ins go, or bindings see null
         self.relay.server.should_exit = True
         sys.stderr.flush()
         os.dup2(self._saved_err, 2)

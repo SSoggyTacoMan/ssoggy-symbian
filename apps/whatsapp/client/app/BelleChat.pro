@@ -3,16 +3,20 @@ TEMPLATE = app
 TARGET = BelleChat
 VERSION = 1.0.0
 QT += declarative network
+# Qt Mobility 1.2 is in Belle's firmware: QtMultimediaKit records voice notes.
+CONFIG += mobility
+MOBILITY += multimedia
 
-HEADERS += src/version.h src/relay.h src/audiocache.h src/platform.h
-SOURCES += src/main.cpp src/relay.cpp src/audiocache.cpp src/platform.cpp
+HEADERS += src/version.h src/relay.h src/audiocache.h src/platform.h src/recorder.h src/uploader.h
+SOURCES += src/main.cpp src/relay.cpp src/audiocache.cpp src/platform.cpp src/recorder.cpp src/uploader.cpp
 RESOURCES += app.qrc
 OTHER_FILES += $$files(qml/*.qml) $$files(qml/js/*.js)
 
 symbian {
     # 0xE... = unprotected test UID range, fine for self-signed installs
     TARGET.UID3 = 0xE1B3C4A2
-    TARGET.CAPABILITY = NetworkServices
+    # UserEnvironment: microphone (voice notes). Both are user-grantable for self-signed apps.
+    TARGET.CAPABILITY = NetworkServices UserEnvironment
     TARGET.EPOCHEAPSIZE = 0x100000 0x4000000
     ICON = icons/bellechat.svg
 

@@ -22,7 +22,15 @@ _delivery = itertools.count(1)
 class Env:
     def __init__(self, tmp_path):
         self.fake = fake_openwa.FakeState()
-        self.wa = OpenWA("http://openwa/api", fake_openwa.KEY, transport=httpx.ASGITransport(app=fake_openwa.build(self.fake)))
+        self.picture_hits: list[str] = []
+
+        def cdn(request: httpx.Request) -> httpx.Response:  # stands in for WhatsApp's image servers
+            self.picture_hits.append(str(request.url))
+            return httpx.Response(200, content=self.fake.picture_bytes, headers={"content-type": "image/jpeg"})
+
+        self.fake.picture_bytes = b""
+        self.wa = OpenWA("http://openwa/api", fake_openwa.KEY, transport=httpx.ASGITransport(app=fake_openwa.build(self.fake)),
+                         picture_transport=httpx.MockTransport(cdn))
         self.settings = Settings(
             openwa_url="http://openwa/api", openwa_key=fake_openwa.KEY, hook_base="http://relay:8080",
             data_dir=tmp_path, tls=False, poll_timeout=1.5,

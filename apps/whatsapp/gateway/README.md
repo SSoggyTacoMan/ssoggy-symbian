@@ -1,6 +1,6 @@
 # Server setup: gateway + relay
 
-Run this on a machine on your home network that stays on (a mini PC, NAS or old laptop). You need Docker with the compose plugin and about 1 GB of free RAM per linked account.
+Run this on a machine on your home network that stays on (a mini PC, NAS or old laptop). You need Docker with the compose plugin and a few hundred MB of free RAM: the gateway uses the browser-free Baileys engine by default.
 
 Two containers start:
 

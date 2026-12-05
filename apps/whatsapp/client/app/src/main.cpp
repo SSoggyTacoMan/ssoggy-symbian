@@ -6,7 +6,9 @@
 
 #include "audiocache.h"
 #include "platform.h"
+#include "recorder.h"
 #include "relay.h"
+#include "uploader.h"
 
 int main(int argc, char *argv[])
 {
@@ -21,14 +23,25 @@ int main(int argc, char *argv[])
     Config config;
     Platform platform;
     AudioCache audio(&config);
+    Recorder recorder;
+    Uploader uploader(&config);
 
     QDeclarativeView view;
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);
+    // The QML root paints the whole screen, so skip Qt's background fill and painter-state
+    // saves on every frame: noticeably smoother list scrolling on a 680 MHz phone.
+    view.setAttribute(Qt::WA_OpaquePaintEvent);
+    view.setAttribute(Qt::WA_NoSystemBackground);
+    view.viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
+    view.viewport()->setAttribute(Qt::WA_NoSystemBackground);
+    view.setOptimizationFlags(QGraphicsView::DontSavePainterState);
     view.engine()->setNetworkAccessManagerFactory(new RelayNamFactory);
     QDeclarativeContext *ctx = view.rootContext();
     ctx->setContextProperty(QLatin1String("config"), &config);
     ctx->setContextProperty(QLatin1String("platform"), &platform);
     ctx->setContextProperty(QLatin1String("audioCache"), &audio);
+    ctx->setContextProperty(QLatin1String("recorder"), &recorder);
+    ctx->setContextProperty(QLatin1String("uploader"), &uploader);
     view.setSource(QUrl(QLatin1String("qrc:/qml/main.qml")));
 #ifdef Q_OS_SYMBIAN
     view.showFullScreen();

@@ -9,6 +9,9 @@ Item {
     property bool mine: false
     property bool current: app.voiceId === msgId
     property bool loading: app.voiceLoadingId === msgId
+    property bool sending: false   // ours, not on the relay yet: nothing to play from there
+    property bool failed: false
+    property real progress: 0
 
     width: 230
     height: 48
@@ -21,6 +24,7 @@ Item {
         smooth: true
         anchors { left: parent.left; verticalCenter: parent.verticalCenter }
         color: root.mine ? "#0A8A6E" : app.green
+        opacity: root.sending ? 0.5 : 1
 
         Image {
             anchors.centerIn: parent
@@ -37,6 +41,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             anchors.margins: -6
+            enabled: !root.sending
             onClicked: app.toggleVoice(root.msgId)
         }
     }
@@ -56,15 +61,18 @@ Item {
             height: parent.height
             radius: 2
             color: root.mine ? "white" : app.green
-            width: root.current && app.voiceDuration > 0
+            width: root.sending ? parent.width * root.progress
+                 : root.current && app.voiceDuration > 0
                    ? parent.width * Math.min(1, app.voicePosition / app.voiceDuration) : 0
         }
     }
 
     Text {
         anchors { left: track.left; top: track.bottom; topMargin: 6 }
-        text: root.current ? Util.duration(app.voicePosition) + " / " + Util.duration(app.voiceDuration)
-                           : (root.loading ? "Loading..." : "Voice message")
+        text: root.failed ? "Not sent - tap to retry"
+            : root.sending ? "Sending..."
+            : root.current ? Util.duration(app.voicePosition) + " / " + Util.duration(app.voiceDuration)
+            : (root.loading ? "Loading..." : "Voice message")
         color: root.mine ? "#DDEFEA" : platformStyle.colorNormalMid
         font.family: platformStyle.fontFamilyRegular
         font.pixelSize: platformStyle.fontSizeSmall

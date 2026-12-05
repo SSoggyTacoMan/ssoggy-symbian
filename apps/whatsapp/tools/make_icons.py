@@ -73,4 +73,25 @@ d.rounded_rectangle([2 * S, 4 * S, 22 * S, 20 * S], radius=2 * S, outline=g, wid
 d.polygon([(4 * S, 18 * S), (10 * S, 11 * S), (14 * S, 15 * S), (17 * S, 12 * S), (20 * S, 18 * S)], fill=g)
 d.ellipse([15 * S, 6.5 * S, 18.5 * S, 10 * S], fill=g)
 save(im, "photo.png", 24, 24)
+
+im, d = canvas(24, 24)  # microphone, on the green circle when the message box is empty
+d.rounded_rectangle([8.5 * S, 2 * S, 15.5 * S, 15 * S], radius=3.5 * S, fill=WHITE)
+d.arc([5 * S, 6 * S, 19 * S, 18.5 * S], 0, 180, fill=WHITE, width=int(1.8 * S))
+d.line([(12 * S, 18.5 * S), (12 * S, 22 * S)], fill=WHITE, width=int(1.8 * S))
+d.line([(8.5 * S, 22 * S), (15.5 * S, 22 * S)], fill=WHITE, width=int(1.8 * S))
+save(im, "mic.png", 24, 24)
+
+im, d = canvas(24, 24)  # attach a photo: picture frame with a plus
+L = (225, 232, 235, 255)
+d.rounded_rectangle([2 * S, 5 * S, 19 * S, 19 * S], radius=2 * S, outline=L, width=int(1.6 * S))
+d.polygon([(4 * S, 17 * S), (9 * S, 11 * S), (12 * S, 14 * S), (14.5 * S, 12 * S), (17 * S, 17 * S)], fill=L)
+d.ellipse([16 * S, 1 * S, 24 * S - 1, 9 * S], fill=(37, 211, 102, 255))
+d.line([(20 * S, 2.8 * S), (20 * S, 7.2 * S)], fill=WHITE, width=int(1.4 * S))
+d.line([(17.8 * S, 5 * S), (22.2 * S, 5 * S)], fill=WHITE, width=int(1.4 * S))
+save(im, "attach.png", 24, 24)
+
+im, d = canvas(20, 20)  # cancel / close
+d.line([(4 * S, 4 * S), (16 * S, 16 * S)], fill=L, width=int(2 * S))
+d.line([(16 * S, 4 * S), (4 * S, 16 * S)], fill=L, width=int(2 * S))
+save(im, "close.png", 20, 20)
 print("icons ->", OUT)

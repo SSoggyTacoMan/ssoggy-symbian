@@ -14,6 +14,7 @@ Item {
     signal retry
 
     property bool mine: model.me
+    property bool local: model.msgId.indexOf("local-") === 0  // ours, still uploading or failed
     property string type: model.type
     property bool sticker: type === "sticker"
     property bool hasText: (type === "text" || type === "other" || type === "image") && model.body !== ""
@@ -174,8 +175,9 @@ Item {
         id: imageComp
         Item {
             width: 220
-            height: img.status === Image.Ready && img.sourceSize.width > 0
-                    ? Math.min(300, Math.round(220 * img.sourceSize.height / img.sourceSize.width)) : 160
+            // implicit size = the decoded image (sourceSize only echoes what we asked for when we set it)
+            height: img.status === Image.Ready && img.implicitWidth > 0
+                    ? Math.min(300, Math.round(220 * img.implicitHeight / img.implicitWidth)) : 160
             Rectangle {
                 anchors.fill: parent
                 color: Qt.rgba(0, 0, 0, 0.25)
@@ -190,11 +192,20 @@ Item {
                 fillMode: Image.PreserveAspectCrop
                 clip: true
                 smooth: true
-                source: app.mediaUrl(model.msgId, 320)
+                // our own photo shows from the phone at once (decoded small); others from the relay
+                sourceSize.width: model.localPath !== "" ? 320 : 0
+                source: model.localPath !== "" ? model.localPath : app.mediaUrl(model.msgId, 320)
+            }
+            Rectangle {  // upload progress
+                visible: row.local && model.ack === "pending"
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                height: 4
+                color: Qt.rgba(0, 0, 0, 0.4)
+                Rectangle { height: parent.height; width: parent.width * model.progress; color: app.green }
             }
             MouseArea {
                 anchors.fill: parent
-                onClicked: row.openImage(model.msgId)
+                onClicked: row.mine && model.ack === "failed" ? row.retry() : row.openImage(model.msgId)
                 onPressAndHold: row.longPressed()
             }
         }
@@ -217,6 +228,9 @@ Item {
         VoiceNote {
             msgId: model.msgId
             mine: row.mine
+            sending: row.local
+            failed: model.ack === "failed"
+            progress: model.progress
         }
     }
 }

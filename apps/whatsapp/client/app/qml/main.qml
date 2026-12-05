@@ -14,6 +14,10 @@ PageStackWindow {
 
     // WhatsApp green only for outgoing bubbles, unread badges and the send button (PLAN section 4)
     property color green: "#25D366"
+    // When anything last went out, across all chats: the relay wants 3 s between sends per key and
+    // counts every refusal as a strike, so the chat pages pace themselves instead of being refused.
+    property real lastSendAt: 0
+    property int sendSpacingMs: 3200
     property color outgoing: "#005C4B"
 
     property string accountState: "unknown"   // ready | linking | connecting | unlinked
@@ -66,6 +70,10 @@ PageStackWindow {
             xhr.send();
         }
         return xhr;
+    }
+
+    function avatarUrl(chatId, size) {
+        return config.relayUrl + "/avatar/" + encodeURIComponent(chatId) + "?s=" + (size <= 48 ? 48 : 96);
     }
 
     function mediaUrl(msgId, w) {

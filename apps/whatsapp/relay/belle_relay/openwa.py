@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -31,17 +31,49 @@ def _p(s: str) -> str:
     return quote(s, safe="")
 
 
+PICTURE_HOSTS = (".whatsapp.net", ".fbcdn.net")  # where WhatsApp serves profile pictures
+PICTURE_MAX = 1_500_000
+STORED_PAGE = 100
+
+
+def stored_to_message(s: dict) -> dict:
+    """A row of OpenWA's message store -> the shape of a live history/webhook message."""
+    direction = s.get("direction") or ""
+    from_me = direction == "outgoing"
+    out = {
+        "id": s.get("waMessageId") or s.get("id"),
+        "chatId": s.get("chatId"),
+        "from": s.get("from") or "",
+        "to": s.get("to") or "",
+        "fromMe": from_me,
+        "author": s.get("author") or "",
+        "body": s.get("body") or "",
+        "type": s.get("type") or "text",
+        "timestamp": s.get("timestamp") or 0,
+    }
+    if not from_me and s.get("chatName"):
+        out["contact"] = {"pushName": s["chatName"]}
+    if s.get("mediaMimetype"):
+        out["media"] = {"mimetype": s["mediaMimetype"]}
+    return out
+
+
 class OpenWA:
-    def __init__(self, base_url: str, key: str, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(self, base_url: str, key: str, transport: httpx.AsyncBaseTransport | None = None,
+                 picture_transport: httpx.AsyncBaseTransport | None = None):
         self.http = httpx.AsyncClient(
             base_url=base_url,
             headers={"X-API-Key": key},
             timeout=httpx.Timeout(60.0, connect=5.0),
             transport=transport,
         )
+        # Profile pictures come from WhatsApp's CDN, not from OpenWA: a separate client with no key.
+        self.pictures = httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), transport=picture_transport,
+                                          follow_redirects=False)
 
     async def close(self) -> None:
         await self.http.aclose()
+        await self.pictures.aclose()
 
     async def _req(self, method: str, path: str, **kw: Any) -> httpx.Response:
         try:
@@ -98,10 +130,65 @@ class OpenWA:
         return await self._json("GET", f"/sessions/{_p(sid)}/chats", params={"limit": limit})
 
     async def history(self, sid: str, chat: str, limit: int) -> list[dict]:
+        """Oldest first. Live from WhatsApp where the engine can (whatsapp-web.js); the Baileys engine
+        can't fetch on demand (501), so there it's OpenWA's store: what was synced at link time and since."""
         params: dict[str, Any] = {"limit": limit}
         if limit > 100:
             params["deep"] = "true"
-        return await self._json("GET", f"/sessions/{_p(sid)}/messages/{_p(chat)}/history", params=params)
+        try:
+            return await self._json("GET", f"/sessions/{_p(sid)}/messages/{_p(chat)}/history", params=params)
+        except OpenWAError as e:
+            if e.status != 501:
+                raise
+        rows: list[dict] = []
+        while len(rows) < limit:
+            page = await self._json("GET", f"/sessions/{_p(sid)}/messages", params={
+                "chatId": chat, "limit": min(STORED_PAGE, limit - len(rows)), "offset": len(rows),
+                "orderBy": "timestamp", "inlineMedia": "false"})
+            got = (page or {}).get("messages") or []
+            rows += got
+            if len(got) < STORED_PAGE:
+                break
+        return [stored_to_message(s) for s in reversed(rows)]  # the store answers newest first
+
+    async def picture(self, sid: str, chat: str) -> bytes | None:
+        """The chat's profile picture, or None when it has none / hides it."""
+        path = (f"/sessions/{_p(sid)}/groups/{_p(chat)}/picture" if chat.endswith("@g.us")
+                else f"/sessions/{_p(sid)}/contacts/{_p(chat)}/profile-picture")
+        try:
+            url = ((await self._json("GET", path)) or {}).get("url") or ""
+        except OpenWAError as e:
+            if e.status in (400, 403, 404, 409):
+                return None
+            raise
+        u = urlsplit(url)
+        host = (u.hostname or "").lower()
+        if u.scheme != "https" or not host.endswith(PICTURE_HOSTS):
+            return None  # only ever fetch from WhatsApp's own image servers
+        try:
+            r = await self.pictures.get(url)
+        except httpx.HTTPError as e:
+            raise OpenWAError(503, f"picture: {type(e).__name__}") from e
+        if r.status_code != 200 or len(r.content) > PICTURE_MAX:
+            return None
+        return r.content
+
+    async def send_voice(self, sid: str, chat: str, ogg: bytes, idem: str) -> dict:
+        return await self._json(
+            "POST",
+            f"/sessions/{_p(sid)}/messages/send-audio",
+            json={"chatId": chat, "base64": base64.b64encode(ogg).decode(), "mimetype": "audio/ogg; codecs=opus",
+                  "ptt": True},
+            headers={"Idempotency-Key": idem},
+        )
+
+    async def send_image(self, sid: str, chat: str, jpeg: bytes, caption: str, idem: str) -> dict:
+        body: dict[str, Any] = {"chatId": chat, "base64": base64.b64encode(jpeg).decode(), "mimetype": "image/jpeg",
+                                "filename": "photo.jpg"}
+        if caption:
+            body["caption"] = caption
+        return await self._json("POST", f"/sessions/{_p(sid)}/messages/send-image", json=body,
+                                headers={"Idempotency-Key": idem})
 
     async def send_text(self, sid: str, chat: str, text: str, idem: str) -> dict:
         return await self._json(

@@ -5,6 +5,7 @@ import com.nokia.symbian 1.1
 Page {
     id: page
     property string msgId: ""
+    property string localPath: ""  // our own photo, still on the phone: no need to download it back
     orientationLock: PageOrientation.Automatic
 
     tools: ToolBarLayout {
@@ -42,7 +43,9 @@ Page {
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 smooth: true
-                source: app.mediaUrl(page.msgId, 640)
+                // a camera photo is 8+ MP: decode only what the screen can show
+                sourceSize.width: page.localPath !== "" ? 1024 : 0
+                source: page.localPath !== "" ? page.localPath : app.mediaUrl(page.msgId, 640)
                 transformOrigin: Item.Center
             }
 

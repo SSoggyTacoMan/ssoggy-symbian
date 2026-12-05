@@ -24,6 +24,8 @@ class FakeState:
         self.calls: list[str] = []
         self.qr_png = b"\x89PNG\r\n\x1a\nfake-qr"
         self.fail_send = False
+        self.live_history = True   # False: behave like the Baileys engine (no on-demand history, 501)
+        self.pictures: dict[str, str] = {}   # chat id -> picture URL
 
 
 def build(state: FakeState) -> FastAPI:
@@ -107,10 +109,44 @@ def build(state: FakeState) -> FastAPI:
     async def history(sid: str, chat: str, limit: int = 50, deep: bool = False, x_api_key: str = Header("")):
         auth(x_api_key)
         sess(sid)
+        if not state.live_history:
+            raise HTTPException(501, "Operation not supported by the active engine: getChatHistory")
         if limit > 100 and not deep:
             raise HTTPException(400, "limit > 100 needs deep")
         items = state.history.get((sid, chat), [])
         return items[-limit:]
+
+    @app.get("/api/sessions/{sid}/messages")
+    async def stored(sid: str, chatId: str = "", limit: int = 50, offset: int = 0, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        items = list(reversed(state.history.get((sid, chatId), [])))[offset:offset + limit]  # newest first
+        return {"messages": [{
+            "id": f"row-{m['id']}", "waMessageId": m["id"], "chatId": chatId, "from": m.get("from"), "to": m.get("to"),
+            "author": m.get("author") or "", "chatName": (m.get("contact") or {}).get("pushName") or "",
+            "body": m.get("body") or "", "type": m.get("type"), "timestamp": m.get("timestamp"),
+            "direction": "outgoing" if m.get("fromMe") else "incoming",
+            **({"mediaMimetype": m["media"]["mimetype"]} if m.get("media") else {}),
+        } for m in items], "total": len(state.history.get((sid, chatId), []))}
+
+    @app.get("/api/sessions/{sid}/contacts/{cid}/profile-picture")
+    @app.get("/api/sessions/{sid}/groups/{cid}/picture")
+    async def picture(sid: str, cid: str, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        if cid not in state.pictures:
+            raise HTTPException(404, "no picture")
+        return {"url": state.pictures[cid]}
+
+    @app.post("/api/sessions/{sid}/messages/send-audio")
+    @app.post("/api/sessions/{sid}/messages/send-image")
+    async def send_media(sid: str, request: Request, x_api_key: str = Header(""), idempotency_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        body = await request.json()
+        mid = f"true_{body['chatId']}_OUT{next(_ids)}"
+        state.sent.append({**body, "idem": idempotency_key, "id": mid, "path": request.url.path.rsplit("/", 1)[1]})
+        return {"messageId": mid, "timestamp": int(time.time())}
 
     @app.post("/api/sessions/{sid}/messages/send-text")
     async def send_text(sid: str, request: Request, x_api_key: str = Header(""), idempotency_key: str = Header("")):

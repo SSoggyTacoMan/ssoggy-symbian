@@ -39,7 +39,7 @@ Page {
     function toRow(m) {
         return { msgId: m.id, clientId: m.client_id || "", me: !!m.me, type: m.type, body: m.body || "",
                  ts: m.ts, ack: m.ack || "", author: m.author || "", quoted: m.quoted || "",
-                 day: Util.dayKey(m.ts) };
+                 day: Util.dayKey(m.ts), localPath: m.localPath || "", progress: 0 };
     }
 
     function indexOf(msgId, clientId) {
@@ -62,6 +62,8 @@ Page {
             var old = msgs.get(i);
             if (row.ack === "" || (old.ack === "read" && row.ack !== "failed"))
                 row.ack = old.ack;
+            if (row.localPath === "")
+                row.localPath = old.localPath;  // our own photo stays on screen without a reload flash
             msgs.set(i, row);
             return;
         }
@@ -146,7 +148,30 @@ Page {
         composer.text = "";
         Store.saveDraft(chatId, "");
         unreadMarker = -1;
-        post(cid, text);
+        submit({ cid: cid, text: text });
+    }
+
+    // One path for everything that goes out. While the relay has said "wait", new messages join the
+    // queue instead of being refused again: every refusal is a strike, and three strikes pause sending
+    // for 15 minutes.
+    function submit(item) {
+        var wait = app.lastSendAt + app.sendSpacingMs - new Date().getTime();
+        if (countdown.running || retryQueue.length > 0) {
+            retryQueue = retryQueue.concat([item]);  // variant arrays are copies: reassign
+        } else if (wait > 0) {
+            retryQueue = retryQueue.concat([item]);
+            startCountdown(Math.ceil(wait / 1000), "");
+        } else {
+            dispatch(item);
+        }
+    }
+
+    function dispatch(item) {
+        app.lastSendAt = new Date().getTime();
+        if (item.kind)
+            upload(item.kind, item.path, item.cid, item.text);
+        else
+            post(item.cid, item.text);
     }
 
     function post(cid, text) {
@@ -156,12 +181,12 @@ Page {
                 slowDown = "";
                 upsert(data, false);
             } else if (status === 429 && data) {
-                // the relay decides when; wait it out and resend the same message (same client_id)
-                retryQueue = retryQueue.concat([{ cid: cid, text: text }]);  // variant arrays are copies: reassign
-                startCountdown(data.retry_after || 5, data.reason === "cooldown");
+                // the relay decides when; wait it out and resend the same message (same client_id), first in line
+                retryQueue = [{ cid: cid, text: text }].concat(retryQueue);  // variant arrays are copies: reassign
+                startCountdown(data.retry_after || 5, data.reason === "cooldown" ? "cooldown" : "slow");
             } else if (status === 0) {
-                retryQueue = retryQueue.concat([{ cid: cid, text: text }]);  // variant arrays are copies: reassign
-                startCountdown(5, false);
+                retryQueue = [{ cid: cid, text: text }].concat(retryQueue);
+                startCountdown(5, "offline");
             } else if (i >= 0) {
                 msgs.setProperty(i, "ack", "failed");
                 app.statusMessage(Util.friendlyError(status, data));
@@ -170,9 +195,14 @@ Page {
     }
 
     property variant retryQueue: []
-    function startCountdown(seconds, cooldown) {
-        retryIn = Math.max(retryIn, seconds);
-        slowDown = cooldown ? "Too many messages, pausing" : "Slow down";
+    // why: "cooldown" (relay paused this key), "slow" (relay refused), "offline", "" (our own pacing)
+    function startCountdown(seconds, why) {
+        retryIn = Math.max(retryIn, Math.ceil(seconds));
+        var text = why === "cooldown" ? "Too many messages, pausing"
+                 : why === "slow" ? "Slow down"
+                 : why === "offline" ? "No connection" : "Queued";
+        if (slowDown === "" || why !== "")
+            slowDown = text;
         countdown.start();
     }
 
@@ -188,11 +218,11 @@ Page {
                 var q = page.retryQueue;
                 page.retryQueue = [];
                 if (q.length > 0) {
-                    page.post(q[0].cid, q[0].text);  // one at a time; the rest wait for the next slot
+                    page.dispatch(q[0]);  // one at a time; the rest wait for the next slot
                     for (var i = 1; i < q.length; i++)
                         page.retryQueue = page.retryQueue.concat([q[i]]);
                     if (q.length > 1)
-                        page.startCountdown(4, false);
+                        page.startCountdown(app.sendSpacingMs / 1000, "");
                 }
             }
         }
@@ -201,7 +231,85 @@ Page {
     function retry(i) {
         var r = msgs.get(i);
         msgs.setProperty(i, "ack", "pending");
-        post(r.clientId, r.body);
+        if (r.localPath !== "" && (r.type === "audio" || r.type === "image"))
+            submit({ cid: r.clientId, kind: r.type === "audio" ? "voice" : "photo", path: r.localPath, text: r.body });
+        else
+            submit({ cid: r.clientId, text: r.body });
+    }
+
+    // ------------------------------------------------------------ voice notes and photos
+    function startRecording() {
+        app.stopVoice();
+        if (!recorder.start())
+            return;
+        Store.saveDraft(chatId, composer.text);
+    }
+
+    function sendRecording() {
+        var path = recorder.stop();
+        if (path !== "")
+            sendMedia("voice", path, "");
+    }
+
+    function sendPicked(path, caption) {
+        sendMedia("photo", path, caption);
+    }
+
+    function sendMedia(kind, path, caption) {
+        var cid = Util.clientId();
+        var now = Math.round(new Date().getTime() / 1000);
+        upsert({ id: "local-" + cid, client_id: cid, me: true, type: kind === "voice" ? "audio" : "image",
+                 body: caption, ts: now, ack: "pending", localPath: path }, true);
+        unreadMarker = -1;
+        submit({ cid: cid, kind: kind, path: path, text: caption });
+    }
+
+    function upload(kind, path, cid, caption) {
+        var why = uploader.send(kind, path, chatId, cid, caption);
+        if (why !== "") {
+            var i = indexOf("local-" + cid, cid);
+            if (i >= 0)
+                msgs.setProperty(i, "ack", "failed");
+            app.statusMessage(why);
+        }
+    }
+
+    Connections {
+        target: uploader
+        onProgress: {
+            var i = page.indexOf("local-" + clientId, clientId);
+            if (i >= 0)
+                msgs.setProperty(i, "progress", total > 0 ? sent / total : 0);
+        }
+        onFinished: {
+            var i = page.indexOf("local-" + clientId, clientId);
+            if (i < 0)
+                return;  // not this chat's
+            var data = null;
+            try { data = JSON.parse(body); } catch (e) { data = null; }
+            if ((status === 202 || status === 200) && data) {
+                page.slowDown = "";
+                data.localPath = msgs.get(i).localPath;
+                page.upsert(data, false);
+                return;
+            }
+            if (status === 429 && data) {
+                // same as text: wait it out, then send the same upload again (same client_id)
+                var r = msgs.get(i);
+                page.retryQueue = [{ cid: clientId, kind: r.type === "audio" ? "voice" : "photo",
+                                     path: r.localPath, text: r.body }].concat(page.retryQueue);
+                page.startCountdown(data.retry_after || 5, data.reason === "cooldown" ? "cooldown" : "slow");
+                return;
+            }
+            msgs.setProperty(i, "ack", "failed");
+            app.statusMessage(status === 0 ? "No connection. Tap the message to try again."
+                                           : Util.friendlyError(status, data));
+        }
+    }
+
+    Connections {
+        target: recorder
+        onFailed: app.statusMessage(reason)
     }
 
     // ------------------------------------------------------------ live events
@@ -246,6 +354,8 @@ Page {
             app.markRead(chatId);
         } else if (status === PageStatus.Deactivating) {
             app.stopVoice();
+            if (recorder.recording)
+                recorder.cancel();
             Store.saveDraft(chatId, composer.text);
         }
     }
@@ -342,7 +452,7 @@ Page {
                 page.menuIndex = index;
                 messageMenu.open();
             }
-            onOpenImage: pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), { msgId: msgId })
+            onOpenImage: pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), { msgId: msgId, localPath: model.localPath })
             onRetry: page.retry(index)
         }
         onContentYChanged: if (page.loaded && atYBeginning && moving) page.loadOlder()
@@ -369,34 +479,100 @@ Page {
         height: Math.max(60, composer.height + 2 * platformStyle.paddingMedium)
         color: Qt.rgba(0, 0, 0, 0.25)
 
+        Item {  // attach a photo
+            id: attachButton
+            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+            width: 46
+            height: 48
+            visible: !recorder.recording
+            Image { anchors.centerIn: parent; source: "../images/attach.png" }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                    var picker = pageStack.push(Qt.resolvedUrl("PhotoPickerPage.qml"), { chatId: page.chatId, chatName: page.chatName });
+                    picker.picked.connect(page.sendPicked);  // the picker is gone by the next time
+                }
+            }
+        }
+
         TextArea {
             id: composer
             anchors {
-                left: parent.left; leftMargin: platformStyle.paddingMedium
+                left: attachButton.right
                 right: sendButton.left; rightMargin: platformStyle.paddingMedium
                 verticalCenter: parent.verticalCenter
             }
             height: Math.min(Math.max(implicitHeight, 46), 130)
             placeholderText: "Message"
+            visible: !recorder.recording
             onTextChanged: draftTimer.restart()
+        }
+
+        Item {  // recording: cancel, red dot, running time
+            id: recordingRow
+            anchors { left: parent.left; right: sendButton.left; top: parent.top; bottom: parent.bottom }
+            visible: recorder.recording
+
+            Item {
+                id: cancelRec
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                width: 52
+                height: 48
+                Image { anchors.centerIn: parent; source: "../images/close.png" }
+                MouseArea { anchors.fill: parent; onClicked: recorder.cancel() }
+            }
+            Rectangle {
+                id: recDot
+                anchors { left: cancelRec.right; leftMargin: platformStyle.paddingMedium; verticalCenter: parent.verticalCenter }
+                width: 12
+                height: 12
+                radius: 6
+                smooth: true
+                color: "#E54848"
+                SequentialAnimation on opacity {
+                    running: recorder.recording
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 0.2; duration: 600 }
+                    NumberAnimation { to: 1; duration: 600 }
+                }
+            }
+            Text {
+                anchors { left: recDot.right; leftMargin: platformStyle.paddingMedium; verticalCenter: parent.verticalCenter }
+                text: Util.duration(recorder.duration) + "   Recording"
+                color: platformStyle.colorNormalLight
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeMedium
+            }
         }
 
         Rectangle {
             id: sendButton
-            property bool ready: composer.text.replace(/\s+/g, "") !== ""
+            property bool hasText: composer.text.replace(/\s+/g, "") !== ""
+            // Empty box: the button records a voice note. While recording: it stops and sends.
+            property string mode: recorder.recording ? "stop" : (hasText ? "send" : "mic")
             anchors { right: parent.right; rightMargin: platformStyle.paddingMedium; verticalCenter: parent.verticalCenter }
             width: 48
             height: 48
             radius: 24
             smooth: true
             color: app.green
-            opacity: ready ? 1 : 0.45
-            Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: 2; source: "../images/send.png" }
+            Image {
+                anchors.centerIn: parent
+                anchors.horizontalCenterOffset: sendButton.mode === "mic" ? 0 : 2
+                source: sendButton.mode === "mic" ? "../images/mic.png" : "../images/send.png"
+            }
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -6
-                enabled: sendButton.ready
-                onClicked: page.send()
+                enabled: app.accountState === "ready" || sendButton.mode === "send"
+                onClicked: {
+                    if (sendButton.mode === "send")
+                        page.send();
+                    else if (sendButton.mode === "stop")
+                        page.sendRecording();
+                    else
+                        page.startRecording();
+                }
             }
         }
     }

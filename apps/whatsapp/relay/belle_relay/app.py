@@ -28,6 +28,10 @@ log = logging.getLogger("belle.relay")
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PHONE_RE = re.compile(r"^[0-9]{6,15}$")
 MAX_TEXT = 4096
+MAX_VOICE_UPLOAD = 2_000_000   # ~5 min of AMR, ~2 min of AAC from the phone recorder
+MAX_PHOTO_UPLOAD = 8_000_000
+MAX_CAPTION = 1024
+AVATAR_TTL = 24 * 3600
 MEDIA_CACHE = "private, max-age=604800"
 
 STATE_OF = {
@@ -457,16 +461,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         more = len(rows) == limit or not c["history_full"]
         return {"messages": [convert.message_out(r) for r in reversed(rows)], "more": bool(rows) and more}
 
-    @app.post("/messages", status_code=202)
-    async def send(request: Request, u=Depends(user)):
+    async def limited_send(u, chat: str, cid: str, kind: str, body: str, call, keep: bytes | None = None):
+        """Everything that goes out to WhatsApp passes here: existing chats only, linked accounts only,
+        one send at a time per key, idempotent per client_id, and the per-key rate limits."""
         uid = u["id"]
-        try:
-            body = await request.json()
-        except json.JSONDecodeError:
-            raise err(400, "bad json")
-        chat, text, cid = body.get("chat", ""), body.get("text", ""), body.get("client_id", "")
-        if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
-            raise err(400, f"text must be 1-{MAX_TEXT} characters")
         if not isinstance(cid, str) or not CLIENT_ID_RE.match(cid):
             raise err(400, "client_id required")
         own_chat(uid, chat)  # only chats that already exist: no messaging new numbers
@@ -493,15 +491,17 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                 raise err(429, "slow down", retry_after=d.retry_after, reason=d.reason)
             db.x("INSERT INTO sends (user_id, ts) VALUES (?,?)", (uid, now))
             try:
-                res = await wa.send_text(u["session_id"], chat, text, f"belle-{uid}-{cid}")
+                res = await call(f"belle-{uid}-{cid}")
             except OpenWAError as e:
                 log.warning("send failed: %s", e)
                 raise err(502, "WhatsApp did not accept the message, try again")
             row = {
                 "id": res["messageId"], "chat_id": chat, "from_me": 1, "author": "", "author_name": "",
-                "type": "text", "body": text, "ts": int(res.get("timestamp") or now), "ack": "pending",
+                "type": kind, "body": body, "ts": int(res.get("timestamp") or now), "ack": "pending",
                 "mime": "", "quoted": "",
             }
+            if keep is not None:  # our own copy, so it shows and plays without a round trip to WhatsApp
+                media.cache_path(settings.media_dir, uid, row["id"], ".raw").write_bytes(keep)
             upsert_message(uid, row, cid)
         touch_chat(uid, chat, "individual", row, False)
         m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, row["id"]))
@@ -509,6 +509,102 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         emit(uid, "msg", out)
         chat_event(uid, chat)
         return out
+
+    async def read_upload(request: Request, limit: int) -> bytes:
+        size = int(request.headers.get("content-length") or 0)
+        if size > limit:
+            raise err(413, "too large")
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > limit:
+                raise err(413, "too large")
+        if not data:
+            raise err(400, "empty upload")
+        return bytes(data)
+
+    @app.post("/messages", status_code=202)
+    async def send(request: Request, u=Depends(user)):
+        try:
+            body = await request.json()
+        except json.JSONDecodeError:
+            raise err(400, "bad json")
+        chat, text, cid = body.get("chat", ""), body.get("text", ""), body.get("client_id", "")
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
+            raise err(400, f"text must be 1-{MAX_TEXT} characters")
+        return await limited_send(u, chat, cid, "text", text,
+                                  lambda idem: wa.send_text(u["session_id"], chat, text, idem))
+
+    @app.post("/messages/voice", status_code=202)
+    async def send_voice(request: Request, chat: str, client_id: str, u=Depends(user)):
+        """Body: the phone's recording (AMR, AAC or WAV). Sent as a WhatsApp voice note."""
+        if not CLIENT_ID_RE.match(client_id):
+            raise err(400, "client_id required")
+        own_chat(u["id"], chat)
+        raw = await read_upload(request, MAX_VOICE_UPLOAD)
+        src = settings.media_dir / str(u["id"]) / f"up-{client_id}.rec"
+        dst = src.with_suffix(".ogg")
+        src.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            src.write_bytes(raw)
+            await media.to_voice_note(src, dst)
+            ogg = dst.read_bytes()
+        except RuntimeError as e:
+            log.warning("%s", e)
+            raise err(415, "unsupported recording")
+        finally:
+            src.unlink(missing_ok=True)
+            dst.unlink(missing_ok=True)
+        return await limited_send(u, chat, client_id, "audio", "",
+                                  lambda idem: wa.send_voice(u["session_id"], chat, ogg, idem), keep=ogg)
+
+    @app.post("/messages/photo", status_code=202)
+    async def send_photo(request: Request, chat: str, client_id: str, caption: str = "", u=Depends(user)):
+        """Body: a JPEG/PNG from the phone. Shrunk to 1600 px and stripped of EXIF before it goes out."""
+        if not CLIENT_ID_RE.match(client_id):
+            raise err(400, "client_id required")
+        own_chat(u["id"], chat)
+        if len(caption) > MAX_CAPTION:
+            raise err(400, "caption too long")
+        raw = await read_upload(request, MAX_PHOTO_UPLOAD)
+        try:
+            jpeg = await asyncio.to_thread(media.photo_for_send, raw)
+        except Exception as e:
+            log.warning("photo convert failed: %s", e)
+            raise err(415, "unsupported image")
+        return await limited_send(u, chat, client_id, "image", caption,
+                                  lambda idem: wa.send_image(u["session_id"], chat, jpeg, caption, idem), keep=jpeg)
+
+    @app.get("/avatar/{chat}")
+    async def avatar(chat: str, s: int = Query(48, ge=16, le=200), u=Depends(user)):
+        own_chat(u["id"], chat)
+        size = next((a for a in media.AVATAR_SIZES if s <= a), media.AVATAR_SIZES[-1])
+        out = media.cache_path(settings.media_dir, u["id"], "avatar:" + chat, f".{size}.png")
+        none = out.with_suffix(".none")
+        fresh = lambda p: p.exists() and time.time() - p.stat().st_mtime < AVATAR_TTL  # noqa: E731
+        if fresh(none):
+            raise err(404, "no picture")
+        if not fresh(out):
+            if not u["session_id"] or u["state"] != "ready":
+                raise err(404, "no picture")
+            try:
+                raw = await wa.picture(u["session_id"], chat)
+            except OpenWAError:
+                if out.exists():  # stale beats nothing while WhatsApp is unreachable
+                    return FileResponse(out, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+                raise err(503, "gateway unavailable")
+            if not raw:
+                none.touch()
+                out.unlink(missing_ok=True)
+                raise err(404, "no picture")
+            try:
+                out.write_bytes(await asyncio.to_thread(media.avatar, raw, size))
+            except Exception as e:
+                log.warning("avatar convert failed: %s", e)
+                none.touch()
+                raise err(404, "no picture")
+            none.unlink(missing_ok=True)
+        return FileResponse(out, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
     @app.delete("/messages/{mid}")
     async def delete_for_me(mid: str, u=Depends(user)):
