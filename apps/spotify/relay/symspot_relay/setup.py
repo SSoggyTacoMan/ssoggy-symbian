@@ -383,6 +383,7 @@ PAGE = r"""<!doctype html>
        background: #8883; font-size: .9rem; }
   .done .n { background: var(--accent); color: #fff; }
   .done .n::after { content: "✓"; } .done .n span { display: none; }
+  [hidden] { display: none !important; }  /* .btn/.row set display, which would beat it */
   button, .btn { font: inherit; padding: .45rem .9rem; border-radius: 999px; border: 1px solid #8886;
        background: transparent; color: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
   .primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
