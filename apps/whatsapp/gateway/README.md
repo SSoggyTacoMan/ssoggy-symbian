@@ -24,13 +24,17 @@ If `openwa` keeps restarting, run `docker compose logs openwa`. OpenWA refuses t
 
 To listen on one LAN address only, set `RELAY_BIND=192.168.1.10` in `.env`.
 
-## 2. Give each friend a key
+## 2. Give each friend an invite code
 
 ```bash
-docker compose exec relay python -m belle_relay.admin issue anna
+docker compose exec relay python -m belle_relay.admin invite anna
 ```
 
-The key (`bc_...`) is printed once. Give it to Anna in person or over a channel you trust. Never put it in a URL or a group chat. Other admin commands:
+This prints a 9-digit code that works once and expires after 7 days. Give it to Anna in person. She types it on Belle Chat's first screen; the app swaps it for her personal key, which never leaves the phone. Running `invite` again for someone who already exists sets up a new phone for them, and their old key stops working.
+
+Wrong codes are capped at 5 per IP per 10 minutes and 30 per hour in total, so guessing one is hopeless.
+
+`issue anna` still prints a long key (`bc_...`) for typing under *Use another server, or a key*. Other admin commands:
 
 ```bash
 docker compose exec relay python -m belle_relay.admin list            # users, link state, sends today
@@ -51,7 +55,7 @@ On the phone, open the browser at `http://<server address>:8080/dl` and tap *Ins
 
 ## 4. Link on the phone
 
-Open Belle Chat, type the server address (`192.168.1.10:8080`) and the key, tap *Test connection*, then *Continue*. The app shows a QR code, or a pairing code under *Phone number*. On the modern phone that holds the WhatsApp account: Settings → Linked devices → Link a device, then scan, or choose *Link with phone number instead* and type the code.
+Open Belle Chat and type the invite code, then tap *Join*. The app's built-in server is `belle.ssoggy.com` (`BELLE_DEFAULT_SERVER` in `client/app/src/version.h`); for your own home server open *Use another server, or a key* and type its address with the port (`192.168.1.10:8080`). The app then shows a QR code, or a pairing code under *Phone number*. On the modern phone that holds the WhatsApp account: Settings → Linked devices → Link a device, then scan, or choose *Link with phone number instead* and type the code.
 
 Linking is each person's own decision about their own number. Read the ban-risk warning in the main README first.
 

@@ -71,7 +71,11 @@ CREATE TABLE IF NOT EXISTS sends (user_id INTEGER NOT NULL, ts REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS sends_user ON sends (user_id, ts);
 CREATE TABLE IF NOT EXISTS strikes (user_id INTEGER NOT NULL, ts INTEGER NOT NULL, reason TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS invites (code_hash TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL);
 """
+
+INVITE_TTL = 7 * 86400
+INVITE_DIGITS = 9  # digits only: the N8's portrait keypad types them fastest
 
 
 def hash_key(key: str) -> str:
@@ -110,6 +114,35 @@ class DB:
             (name, hash_key(key), secrets.token_hex(32), int(time.time())),
         )
         return key
+
+    # -- invites: a short one-time code the admin hands out instead of the long key ---------
+    def invite(self, name: str) -> str:
+        """For a new name, or an existing user who needs their phone set up again (lost key)."""
+        code = "".join(secrets.choice("0123456789") for _ in range(INVITE_DIGITS))
+        self.x("DELETE FROM invites WHERE name=?", (name,))  # only the newest code works
+        self.x("INSERT INTO invites (code_hash, name, expires) VALUES (?,?,?)",
+               (hash_key(code), name, int(time.time()) + INVITE_TTL))
+        return code
+
+    def redeem(self, code: str) -> tuple[str, str] | None:
+        """One-time: returns (name, key) and deletes the invite. An existing user gets a fresh key
+        (the old one stops working); their WhatsApp link stays."""
+        code = "".join(ch for ch in code if ch.isdigit())
+        if len(code) != INVITE_DIGITS:
+            return None
+        with self.lock:
+            inv = self.one("SELECT * FROM invites WHERE code_hash=? AND expires>?", (hash_key(code), int(time.time())))
+            if not inv:
+                return None
+            self.x("DELETE FROM invites WHERE code_hash=?", (inv["code_hash"],))
+            u = self.user_by_name(inv["name"])
+            if u is None:
+                return inv["name"], self.issue(inv["name"])
+            if u["revoked"]:
+                return None
+            key = "bc_" + secrets.token_urlsafe(24)
+            self.x("UPDATE users SET key_hash=? WHERE id=?", (hash_key(key), u["id"]))
+            return u["name"], key
 
     def user_by_key(self, key: str) -> sqlite3.Row | None:
         if not key:

@@ -91,7 +91,7 @@ class Config(QObject):
 
     def __init__(self, configured: bool):
         super().__init__()
-        self._address = f"127.0.0.1:{PORT}" if configured else ""
+        self._address = f"127.0.0.1:{PORT}"  # the phone's built-in server; here the local relay
         self._key = "set" if configured else ""
         self._notify = True
         self._vibrate = True
@@ -103,7 +103,8 @@ class Config(QObject):
     address = Property(str, lambda s: s._address, notify=changed)
     configured = Property(bool, lambda s: bool(s._relay() and s._key), notify=changed)
     keyHint = Property(str, lambda s: "...abcd" if s._key else "", notify=changed)
-    version = Property(str, lambda s: "1.0.0-harness", constant=True)
+    version = Property(str, lambda s: "1.1.0-harness", constant=True)
+    defaultServer = Property(str, lambda s: f"127.0.0.1:{PORT}", constant=True)
     certHint = Property(str, lambda s: "", notify=changed)
 
     @Slot(result=str)
@@ -133,15 +134,22 @@ class Config(QObject):
         a = a.strip()
         if not a:
             return ""
-        if not a.startswith("http"):
-            a = "http://" + a
-        return a.rstrip("/")
+        a = a.rstrip("/")
+        if not a.startswith(("http://", "https://")):  # same rule as Config::normalize in relay.cpp
+            port = re.search(r":(\d+)$", a)
+            if not port:
+                a = f"https://{a}:9445"
+            else:
+                a = ("https://" if port.group(1) in ("443", "9445") else "http://") + a
+        return a
 
     @Slot(str, str)
     def save(self, address, key):
         self._address = address.strip()
         if key.strip():
             self._key = key.strip()
+            if self._key.startswith("bc_"):
+                STATE["key"] = self._key  # what the C++ network layer would now send
         self.changed.emit()
 
     @Slot(str, str)
@@ -377,7 +385,7 @@ def add_key(app, key):
     threads and deadlock on the GIL, so here the relay side adds the header to keyless requests instead."""
     async def wrapped(scope, receive, send):
         if scope["type"] == "http" and not any(k == b"x-api-key" for k, _ in scope["headers"]):
-            scope = dict(scope, headers=list(scope["headers"]) + [(b"x-api-key", key.encode())])
+            scope = dict(scope, headers=list(scope["headers"]) + [(b"x-api-key", (STATE["key"] or key).encode())])
         await app(scope, receive, send)
     return wrapped
 
@@ -612,12 +620,15 @@ class Harness:
             self.at(6900, lambda: self.pjs("requestCode()"))
             self.at(8500, lambda: self.shot("03-link-code"))
             end = 8800
-        else:  # welcome
+        else:  # welcome: type the invite code, Join, straight on to the QR code
+            code = self.relay.db.invite("harness")
             self.at(1200, lambda: self.shot("01-welcome"))
-            self.at(1300, lambda: self.pjs(f"address.text = '127.0.0.1:{PORT}'; key.text = '{self.relay.key}'"))
-            self.at(1400, lambda: self.pjs("test()"))
-            self.at(2600, lambda: self.shot("02-tested"))
-            end = 2800
+            self.at(1300, lambda: self.pjs("invite.text = '000 000 000'; join()"))
+            self.at(2000, lambda: self.shot("02-wrong-code"))
+            self.at(2200, lambda: self.pjs(f"invite.text = '{code[:3]} {code[3:6]} {code[6:]}'; join()"))
+            self.at(2700, lambda: self.shot("03-joined"))
+            self.at(8800, lambda: self.shot("04-link-qr"))
+            end = 9000
         for ms, fn in self.steps:
             QTimer.singleShot(ms, self._safe(fn))
         QTimer.singleShot(end, self.app.quit)

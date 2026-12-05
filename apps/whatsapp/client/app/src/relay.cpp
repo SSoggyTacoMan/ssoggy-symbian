@@ -49,7 +49,7 @@ Config::Config(QObject *parent)
     : QObject(parent)
 {
     QSettings s;
-    m_address = s.value("relay/address").toString();
+    m_address = s.value("relay/address", QString::fromLatin1(BELLE_DEFAULT_SERVER)).toString();
     m_key = s.value("relay/key").toString();
     m_notifications = s.value("ui/notifications", true).toBool();
     m_vibrate = s.value("ui/vibrate", true).toBool();
@@ -65,10 +65,20 @@ QString Config::normalize(const QString &address) const
     QString a = address.trimmed();
     if (a.isEmpty())
         return QString();
-    if (!a.startsWith(QLatin1String("http://")) && !a.startsWith(QLatin1String("https://")))
-        a.prepend(QLatin1String("http://"));
     while (a.endsWith(QLatin1Char('/')))
         a.chop(1);
+    if (!a.startsWith(QLatin1String("http://")) && !a.startsWith(QLatin1String("https://"))) {
+        // No scheme: pick it from the port. None given means the internet relay behind TLS;
+        // a LAN relay is typed with its port (192.168.1.10:8080) and speaks plain http.
+        const QUrl probe(QLatin1String("http://") + a);
+        const int port = probe.port(-1);
+        if (port == -1 && !probe.host().isEmpty())
+            a = QLatin1String("https://") + a + QLatin1Char(':') + QString::number(BELLE_TLS_PORT);
+        else if (port == 443 || port == BELLE_TLS_PORT)
+            a.prepend(QLatin1String("https://"));
+        else
+            a.prepend(QLatin1String("http://"));
+    }
     QUrl u(a);
     if (!u.isValid() || u.host().isEmpty())
         return QString();
@@ -82,6 +92,7 @@ QString Config::keyHint() const { return m_key.isEmpty() ? QString() : QString::
 bool Config::notifications() const { return m_notifications; }
 bool Config::vibrate() const { return m_vibrate; }
 QString Config::version() const { return QString::fromLatin1(BELLE_VERSION); }
+QString Config::defaultServer() const { return QString::fromLatin1(BELLE_DEFAULT_SERVER); }
 
 QString Config::certHint() const
 {

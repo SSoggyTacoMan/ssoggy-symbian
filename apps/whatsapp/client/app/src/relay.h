@@ -22,6 +22,7 @@ class Config : public QObject
     Q_PROPERTY(bool vibrate READ vibrate WRITE setVibrate NOTIFY changed)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString certHint READ certHint NOTIFY changed)
+    Q_PROPERTY(QString defaultServer READ defaultServer CONSTANT)
 
 public:
     explicit Config(QObject *parent = 0);
@@ -35,12 +36,14 @@ public:
     bool vibrate() const;
     void setVibrate(bool on);
     QString version() const;
+    QString defaultServer() const;
     // Short form of the pinned server certificate ("" for plain http or not yet seen).
     QString certHint() const;
     // The certificate seen during the last test of a candidate address (setPending).
     Q_INVOKABLE QString pendingCertHint() const;
 
-    // "192.168.1.10:8080" -> "http://192.168.1.10:8080"; empty when unusable.
+    // "192.168.1.10:8080" -> "http://192.168.1.10:8080"; "belle.ssoggy.com" -> "https://belle.ssoggy.com:9445"
+    // (no port: the TLS proxy port; port 443/9445: https); empty when unusable.
     Q_INVOKABLE QString normalize(const QString &address) const;
     // Empty key keeps the stored one.
     Q_INVOKABLE void save(const QString &address, const QString &key);

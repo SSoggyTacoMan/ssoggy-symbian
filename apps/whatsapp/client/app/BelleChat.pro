@@ -1,7 +1,7 @@
 # Belle Chat: unofficial chat client for Symbian^3 / Belle that talks to a self-hosted relay.
 TEMPLATE = app
 TARGET = BelleChat
-VERSION = 1.0.0
+VERSION = 1.1.0
 QT += declarative network
 # Qt Mobility 1.2 is in Belle's firmware: QtMultimediaKit records voice notes.
 CONFIG += mobility

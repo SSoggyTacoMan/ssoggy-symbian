@@ -1,6 +1,8 @@
 """Admin CLI. Run on the server:  docker compose exec relay python -m belle_relay.admin <command>
 
-  issue <name>     create a key for a friend (printed once, store it nowhere else)
+  invite <name>    one-time 9-digit code for a friend's phone (easiest: they type it in the app);
+                   for an existing name it sets their phone up again with a fresh key
+  issue <name>     create a long key instead (printed once, store it nowhere else)
   revoke <name>    cut the key off at once (open long-polls included)
   list             users, link state, sends today, strikes in the last hour
   strikes [name]   recent rate-limit refusals
@@ -37,7 +39,17 @@ def main(argv: list[str]) -> int:
             raise SystemExit(f"no user named {args[0]!r}")
         return u
 
-    if cmd == "issue":
+    if cmd == "invite":
+        if not args:
+            raise SystemExit("usage: invite <name>")
+        u = db.user_by_name(args[0])
+        if u and u["revoked"]:
+            raise SystemExit(f"{args[0]!r} is revoked; pick another name")
+        code = db.invite(args[0])
+        again = " (their old key stops working once it is used)" if u else ""
+        print(f"Invite for {args[0]}{again}, valid 7 days, works once:\n\n  {code[:3]} {code[3:6]} {code[6:]}\n\n"
+              "Give it to them in person. In Belle Chat they type it on the first screen.\n")
+    elif cmd == "issue":
         if not args:
             raise SystemExit("usage: issue <name>")
         if db.user_by_name(args[0]):

@@ -32,6 +32,8 @@ MAX_VOICE_UPLOAD = 2_000_000   # ~5 min of AMR, ~2 min of AAC from the phone rec
 MAX_PHOTO_UPLOAD = 8_000_000
 MAX_CAPTION = 1024
 AVATAR_TTL = 24 * 3600
+REDEEM_FAILS_PER_IP = 5         # wrong invite codes per IP per 10 minutes
+REDEEM_FAILS_GLOBAL = 30        # wrong codes per hour from everyone: with 10^9 codes, guessing stays hopeless
 MEDIA_CACHE = "private, max-age=604800"
 
 STATE_OF = {
@@ -246,6 +248,33 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             raise err(401, "invalid key")
         return u
 
+    # -- invites ---------------------------------------------------------
+    redeem_fails: list[tuple[float, str]] = []
+
+    @app.post("/invite")
+    async def redeem_invite(request: Request):
+        """The phone swaps a one-time code for its key. Brute force is capped per IP and in total."""
+        now = time.time()
+        redeem_fails[:] = [(t, ip) for t, ip in redeem_fails if t > now - 3600]
+        # behind the cloud nginx the relay only listens on 127.0.0.1, so its X-Real-IP is trustworthy;
+        # elsewhere a spoofed header only dodges the per-IP cap, never the global one
+        ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+        if (len(redeem_fails) >= REDEEM_FAILS_GLOBAL
+                or sum(1 for t, i in redeem_fails if i == ip and t > now - 600) >= REDEEM_FAILS_PER_IP):
+            raise err(429, "too many tries, wait a while", retry_after=600)
+        try:
+            body = await request.json()
+        except ValueError:
+            raise err(400, "bad request")
+        got = db.redeem(str(body.get("code", ""))[:32]) if isinstance(body, dict) else None
+        if not got:
+            redeem_fails.append((now, ip))
+            log.warning("invite: wrong or used code from %s", ip)
+            raise err(403, "That code is wrong, used or expired. Ask for a new one.")
+        name, key = got
+        log.info("invite redeemed for %s", name)
+        return {"name": name, "key": key}
+
     # -- public ----------------------------------------------------------
     @app.get("/health")
     async def health():
@@ -258,7 +287,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         return (
             "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width'>"
             "<title>Belle Chat</title></head><body style='font-family:sans-serif'>"
-            f"<h2>Belle Chat</h2><p>Unofficial client. Ask the person running this server for your key.</p>{link}"
+            f"<h2>Belle Chat</h2><p>Unofficial client. Install it, open it and type the invite code you were given.</p>{link}"
             "</body></html>"
         )
 
