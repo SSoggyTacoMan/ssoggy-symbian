@@ -1,8 +1,9 @@
 // First run: find the computer running the Symspot relay and pair with it.
 //
 // Pairing: the phone asks the relay for a code, shows it, and waits while
-// you approve the same code on the computer's setup page. The relay then
-// hands this phone a token it sends with every request.
+// you enter it on the relay's setup site (any computer, for a relay with a
+// public site) or approve it on the setup page of the relay computer. The
+// relay then hands this phone a token it sends with every request.
 //
 // Over HTTPS the relay's certificate is its own (self-signed). The phone
 // shows its fingerprint while pairing, so you can compare it with the setup
@@ -23,6 +24,7 @@ Page {
     property string target: ""    // relay being paired with
     property string pairId: ""
     property string code: ""
+    property string link: ""         // the relay's public setup site, if it has one
     property string error: ""
     property bool busy: false
     property string fingerprint: ""  // relay's certificate (HTTPS), pinned on approval
@@ -39,7 +41,7 @@ Page {
         var typed = address.replace(/^\s+|\s+$/g, "");
         var base = relay.normalize(typed);
         if (base === "") {
-            error = "That doesn't look like an address. Try 203.0.113.10 or 192.168.1.20.";
+            error = "That doesn't look like an address. Try symspot.example.com or 192.168.1.20.";
             return;
         }
         // A LAN address typed without a port may be a relay that has no
@@ -104,6 +106,7 @@ Page {
                 }
                 pairId = pair.id;
                 code = pair.code;
+                link = pair.link || "";
                 mode = "pairing";
                 poller.start();
             }));
@@ -307,7 +310,7 @@ Page {
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: "No relay found nearby. For a relay on a server, type its address below."
+                text: "No relay found nearby. For a relay on a server, type its address below, such as symspot.example.com."
             }
 
             BusyIndicator {
@@ -326,7 +329,7 @@ Page {
             TextField {
                 id: address
                 width: parent.width
-                placeholderText: "203.0.113.10"
+                placeholderText: "symspot.example.com"
                 text: relay.base
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
             }
@@ -355,26 +358,50 @@ Page {
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeLarge
             font.bold: true
-            text: "Approve this phone on your computer"
+            text: "Pair on a computer"
         }
 
+        Column {
+            width: parent.width
+            spacing: 4
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                color: platformStyle.colorNormalMid
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: page.link !== "" ? "On any computer, go to" : "On the relay computer, open"
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WrapAnywhere
+                color: platformStyle.colorNormalLight
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeLarge
+                font.bold: true
+                text: page.link !== "" ? page.link.replace(/^https?:[\/]{2}/, "") : "127.0.0.1:8800/setup"
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                color: platformStyle.colorNormalMid
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: page.link !== "" ? "and type this code:" : "and approve this code:"
+            }
+        }
+
+        // "KQ7M-4HXT": nine characters, so smaller than a 4-digit code was.
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             color: "#1db954"
             font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: 64
+            font.pixelSize: page.code.length > 6 ? 44 : 64
             font.bold: true
-            font.letterSpacing: 8
+            font.letterSpacing: page.code.length > 6 ? 2 : 8
             text: page.code
-        }
-
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            color: platformStyle.colorNormalMid
-            font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: platformStyle.fontSizeSmall
-            text: "1  Open the relay’s setup page\n2  Check the code (and key) match\n3  Tap Approve"
-            lineHeight: 1.3
         }
 
         // The relay's key, to compare with the setup page (HTTPS only).
@@ -407,7 +434,9 @@ Page {
                     color: platformStyle.colorNormalMid
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeSmall
-                    text: "The setup page should show this key. If not, cancel."
+                    text: page.link !== ""
+                          ? "The site shows a key too. Only type the code if they match."
+                          : "The setup page should show this key. If not, cancel."
                 }
                 Text {
                     width: parent.width

@@ -33,6 +33,11 @@ class Config:
     # Overridable so tests can point the relay at a fake Spotify.
     accounts_base: str = "https://accounts.spotify.com"
     api_base: str = "https://api.spotify.com/v1"
+    # The public setup site, e.g. "https://symspot.example.com" ("" = none).
+    # nginx (with a real certificate) forwards it to `public_port`, which the
+    # relay opens on 127.0.0.1 only. See deploy/README.md.
+    public_url: str = ""
+    public_port: int = 8802
     # Covers on disk are trimmed to this size (oldest first).
     image_cache_bytes: int = 200 * 1024 * 1024
 
@@ -61,4 +66,6 @@ class Config:
             librespot=env("SYMSPOT_LIBRESPOT", base.librespot),
             ffmpeg=env("SYMSPOT_FFMPEG", base.ffmpeg),
             discovery_port=int(env("SYMSPOT_DISCOVERY_PORT", base.discovery_port)),
+            public_url=env("SYMSPOT_PUBLIC_URL", base.public_url).rstrip("/"),
+            public_port=int(env("SYMSPOT_PUBLIC_PORT", base.public_port)),
         )

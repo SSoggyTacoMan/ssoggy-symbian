@@ -3,11 +3,14 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
 import "../js/util.js" as Util
+import "../js/relay.js" as Relay
 
 Page {
     id: page
     property Item store
     property bool showMiniPlayer: true
+    property string siteLink: page.store.setup.link ? page.store.setup.link : ""
+    property bool codeBusy: false
     signal unpairRequested()
     signal exitRequested()
 
@@ -17,7 +20,7 @@ Page {
         switch (status) {
         case "ready": return "Ready to play on this phone.";
         case "starting": return "Starting…";
-        case "needs_login": return "Needs signing in on the computer's setup page.";
+        case "needs_login": return "Needs approving on the setup page (step 3).";
         case "logging_in": return "Waiting for sign-in in the computer's browser…";
         case "missing": return "librespot isn't installed on the computer.";
         case "error": return "Stopped with an error. See the setup page.";
@@ -25,10 +28,29 @@ Page {
         }
     }
 
+    // A one-time code that signs a computer's browser in to the relay's
+    // setup site: this phone is already trusted, so it can vouch for it.
+    function signInComputer() {
+        codeBusy = true;
+        Relay.request("POST", Relay.url("/v1/browser-code"), {}, Relay.checked(function (err, body) {
+            codeBusy = false;
+            if (err || !body || !body.code) {
+                page.store.toast(err && err.code === "no_public_site"
+                                 ? "This relay has no setup site. Use http://127.0.0.1:8800/setup on its computer."
+                                 : "Couldn't get a code from the relay. Try again.");
+                return;
+            }
+            codeDialog.message = "Go to " + body.link.replace(/^https?:[\/]{2}/, "")
+                    + " and type this code:\n\n" + body.code
+                    + "\n\nIt works once, for ten minutes.";
+            codeDialog.open();
+        }));
+    }
+
     function saveAddress() {
         var base = relay.normalize(address.text);
         if (base === "") {
-            store.toast("That doesn't look like an address. Try 203.0.113.10 or 192.168.1.20.");
+            store.toast("That doesn't look like an address. Try symspot.example.com or 192.168.1.20.");
             return;
         }
         relay.base = base;
@@ -113,7 +135,7 @@ Page {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 text: page.store.base
-                placeholderText: "203.0.113.10 or 192.168.1.20"
+                placeholderText: "symspot.example.com or 192.168.1.20"
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
             }
 
@@ -143,7 +165,18 @@ Page {
                 wrapMode: Text.WordWrap
                 text: page.store.signedIn
                       ? "Signed in" + (page.store.setup.account ? " as " + page.store.setup.account : "") + "."
-                      : "Not signed in. Open http://127.0.0.1:8800/setup on the computer."
+                      : (page.siteLink !== ""
+                         ? "Not signed in. Finish setting up on a computer: tap below."
+                         : "Not signed in. Open http://127.0.0.1:8800/setup on the computer.")
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                visible: page.siteLink !== ""
+                enabled: !page.codeBusy
+                text: page.codeBusy ? "Getting a code…" : "Sign in on a computer"
+                onClicked: page.signInComputer()
             }
 
             Label {
@@ -242,9 +275,15 @@ Page {
     QueryDialog {
         id: unpairDialog
         titleText: "Unpair this phone?"
-        message: "You'll need to pair it again on the computer's setup page to use Symspot."
+        message: "You'll need to pair it again to use Symspot."
         acceptButtonText: "Unpair"
         rejectButtonText: "Cancel"
         onAccepted: page.unpairRequested()
+    }
+
+    QueryDialog {
+        id: codeDialog
+        titleText: "Sign in on a computer"
+        acceptButtonText: "Done"
     }
 }

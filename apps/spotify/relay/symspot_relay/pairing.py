@@ -14,6 +14,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 
+from .owner import new_code
 from .store import JsonStore
 
 REQUEST_TTL = 600.0
@@ -93,12 +94,20 @@ class Pairing:
         name = "".join(ch for ch in name if ch.isprintable())[:40].strip() or "Phone"
         req = PairRequest(
             id=secrets.token_urlsafe(16),
-            code=f"{secrets.randbelow(10000):04d}",
+            # Long enough that it can't be guessed on the public setup site.
+            code=new_code(),
             name=name,
             source=source,
         )
         self.requests[req.id] = req
         return req
+
+    def find_by_code(self, code: str) -> PairRequest | None:
+        found = None
+        for r in self.pending():
+            if code and secrets.compare_digest(r.code, code):
+                found = r
+        return found
 
     def pending(self) -> list[PairRequest]:
         self._expire()

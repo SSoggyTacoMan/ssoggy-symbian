@@ -18,7 +18,7 @@ from aiohttp import web
 
 from . import tls
 from .api import SERVICES_KEY
-from .app import create_app
+from .app import create_app, create_public_app
 from .config import Config
 
 # Interfaces that are never the home WLAN/LAN: VPN tunnels, VM and container
@@ -85,11 +85,24 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=config.port)
     parser.add_argument("--tls-port", type=int, default=config.tls_port, help="HTTPS port (0: off)")
     parser.add_argument("--name", default=config.device_name, help="Spotify Connect name for the phone")
+    parser.add_argument(
+        "--public-url", default=config.public_url,
+        help="public setup site, e.g. https://symspot.example.com (served on 127.0.0.1:--public-port behind nginx)",
+    )
+    parser.add_argument("--public-port", type=int, default=config.public_port)
+    parser.add_argument(
+        "--reset-owner", action="store_true",
+        help="sign every browser out of the public setup site and print a new claim link",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     config = dataclasses.replace(
-        config, host=args.host, port=args.port, tls_port=args.tls_port, device_name=args.name
+        config, host=args.host, port=args.port, tls_port=args.tls_port, device_name=args.name,
+        public_url=args.public_url.rstrip("/"), public_port=args.public_port,
     )
+    if args.reset_owner:
+        reset_owner(config)
+        return
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -104,12 +117,27 @@ async def serve(config: Config) -> None:
     services = app[SERVICES_KEY]
     runner = web.AppRunner(app)
     await runner.setup()
+    runners = [runner]
     try:
         await web.TCPSite(runner, config.host, config.port).start()
         if services.tls_files:
             ctx = tls.server_context(*services.tls_files)
             await web.TCPSite(runner, config.host, config.tls_port, ssl_context=ctx).start()
+        if config.public_url:
+            public = web.AppRunner(create_public_app(services))
+            await public.setup()
+            runners.append(public)
+            # Loopback only: nginx in front adds the real certificate.
+            await web.TCPSite(public, "127.0.0.1", config.public_port).start()
         print_banner(config, services.tls_fingerprint)
+        if config.public_url:
+            token = services.owner.claim_token()
+            if token:
+                print(
+                    "  Open this once to make the setup site yours:\n"
+                    f"    {config.public_url}/claim/{token}\n",
+                    flush=True,
+                )
 
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
@@ -117,7 +145,22 @@ async def serve(config: Config) -> None:
             loop.add_signal_handler(sig, stop.set)
         await stop.wait()
     finally:
-        await runner.cleanup()
+        for r in reversed(runners):
+            await r.cleanup()
+
+
+def reset_owner(config: Config) -> None:
+    from .owner import Owner
+    from .store import JsonStore
+
+    owner = Owner(JsonStore(config.config_dir / "owner.json"), config.config_dir / "claim.txt")
+    token = owner.reset()
+    base = config.public_url or "https://<your setup site>"
+    print(
+        "Every browser is signed out of the setup site.\n"
+        "Restart the relay if it is running, then open this once:\n"
+        f"  {base}/claim/{token}"
+    )
 
 
 def print_banner(config: Config, fingerprint: str) -> None:
@@ -132,6 +175,8 @@ def print_banner(config: Config, fingerprint: str) -> None:
     lines += [f"                         or {phone.format(a)}" for a in addrs[1:3]]
     if fingerprint:
         lines.append(f"  Relay key (phone shows it): {tls.short_fingerprint(fingerprint)}")
+    if config.public_url:
+        lines.append(f"  Setup site (any computer):  {config.public_url}")
     print("\n".join(lines) + "\n", flush=True)
 
 

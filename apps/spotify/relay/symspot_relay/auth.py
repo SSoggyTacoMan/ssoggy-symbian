@@ -31,6 +31,8 @@ SCOPES = (
     "user-follow-read",
     "playlist-read-private",
     "playlist-read-collaborative",
+    # Lets the phone player (librespot) sign in with this same login.
+    "streaming",
 )
 
 _CLIENT_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -63,7 +65,8 @@ class SpotifyAuth:
         self._session_getter = session_getter
         self.settings = JsonStore(config.config_dir / "settings.json")
         self.tokens = JsonStore(config.config_dir / "token.json")
-        self._pending: dict[str, tuple[str, float]] = {}
+        # state -> (PKCE verifier, expiry, redirect URI used)
+        self._pending: dict[str, tuple[str, float, str]] = {}
         self._lock = asyncio.Lock()
         self._access: tuple[str, float] | None = None
         self.account_name: str | None = self.settings.load().get("account_name")
@@ -102,7 +105,11 @@ class SpotifyAuth:
         self.settings.update(account_name=name)
 
     # --- browser sign-in -----------------------------------------------------
-    def authorize_url(self) -> str:
+    def has_scope(self, scope: str) -> bool:
+        return scope in self.tokens.load().get("scope", "").split()
+
+    def authorize_url(self, redirect_uri: str | None = None) -> str:
+        redirect_uri = redirect_uri or self.config.redirect_uri
         client_id = self.client_id
         if not client_id:
             raise AuthError("no_client_id")
@@ -110,12 +117,12 @@ class SpotifyAuth:
         self._pending = {k: v for k, v in self._pending.items() if v[1] > now}
         verifier, challenge = pkce_pair()
         state = secrets.token_urlsafe(24)
-        self._pending[state] = (verifier, now + _PENDING_TTL)
+        self._pending[state] = (verifier, now + _PENDING_TTL, redirect_uri)
         query = urlencode(
             {
                 "client_id": client_id,
                 "response_type": "code",
-                "redirect_uri": self.config.redirect_uri,
+                "redirect_uri": redirect_uri,
                 "code_challenge_method": "S256",
                 "code_challenge": challenge,
                 "state": state,
@@ -132,7 +139,7 @@ class SpotifyAuth:
             {
                 "grant_type": "authorization_code",
                 "code": code,
-                "redirect_uri": self.config.redirect_uri,
+                "redirect_uri": pending[2],
                 "client_id": self.client_id or "",
                 "code_verifier": pending[0],
             }

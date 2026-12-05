@@ -7,13 +7,14 @@ Rectangle {
 
     property variant setup: store ? store.setup : ({})
     property string phoneStatus: store ? store.phone.status : ""
+    property string link: setup && setup.link ? setup.link : ""
     property string step: {
         if (!store || !store.connected) return "";
         if (!setup.client_id) return "Add your Spotify app’s Client ID.";
         if (!setup.signed_in) return "Sign in to Spotify.";
         if (phoneStatus === "missing") return "Install librespot so this phone can play music (see the README).";
         if (phoneStatus === "needs_login" || phoneStatus === "error")
-            return "Sign in the phone player so music can play on this phone.";
+            return "Approve playback (step 3) so music can play on this phone.";
         return "";
     }
 
@@ -48,7 +49,10 @@ Rectangle {
             color: platformStyle.colorNormalLight
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
-            text: notice.step + "\nOpen http://127.0.0.1:8800/setup on the relay’s computer (or through your SSH tunnel to the server)."
+            text: notice.step + (notice.link !== ""
+                    ? "\nGo to " + notice.link.replace(/^https?:[\/]{2}/, "")
+                      + " on a computer. New computer? Settings → Sign in on a computer gives it a code."
+                    : "\nOpen http://127.0.0.1:8800/setup on the relay’s computer.")
         }
     }
 }

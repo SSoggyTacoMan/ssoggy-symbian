@@ -10,6 +10,9 @@ User=ubuntu
 WorkingDirectory=/home/ubuntu/symspot/relay
 Environment=SYMSPOT_LIBRESPOT=/home/ubuntu/.cargo/bin/librespot
 Environment=PYTHONUNBUFFERED=1
+# The public setup site (see nginx-symspot.conf). Better in an override:
+# sudo systemctl edit symspot-relay
+#Environment=SYMSPOT_PUBLIC_URL=https://symspot.example.com
 ExecStart=/home/ubuntu/symspot/.venv/bin/python -m symspot_relay
 Restart=on-failure
 RestartSec=5

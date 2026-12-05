@@ -21,6 +21,7 @@ from . import API_VERSION, __version__
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, StreamClosed
 from .commands import CommandError
 from .images import clamp_size, is_allowed_image_url, resize_to_jpeg
+from .owner import show_code
 from .setup import is_local
 from .webapi import ApiError
 
@@ -120,6 +121,7 @@ class PhoneApi:
         r = app.router
         r.add_get("/v1/health", self.health)
         r.add_post("/v1/pair", self.pair_request)
+        r.add_post("/v1/browser-code", self.browser_code)
         r.add_get("/v1/pair/{id}", self.pair_status)
         r.add_get("/v1/state", self.state)
         r.add_post("/v1/cmd", self.command)
@@ -166,10 +168,24 @@ class PhoneApi:
             body = {}
         name = str(body.get("name", "")) if isinstance(body, dict) else ""
         req = self.s.pairing.request(name, request.remote or "")
-        return web.json_response({"id": req.id, "code": req.code})
+        # `link`: where to type the code (the public setup site), if there is one.
+        return web.json_response(
+            {"id": req.id, "code": show_code(req.code), "link": self.s.config.public_url}
+        )
 
     async def pair_status(self, request: web.Request) -> web.Response:
-        return web.json_response(self.s.pairing.status(request.match_info["id"]))
+        status = self.s.pairing.status(request.match_info["id"])
+        if "code" in status:
+            status["code"] = show_code(status["code"])
+        return web.json_response(status)
+
+    async def browser_code(self, request: web.Request) -> web.Response:
+        """A paired phone signs a computer's browser in to the public setup site."""
+        if not self.s.config.public_url:
+            return web.json_response(
+                {"error": "no_public_site", "message": "This relay has no public setup site."}, status=404)
+        code = self.s.owner.browser_code()
+        return web.json_response({"code": show_code(code), "link": self.s.config.public_url})
 
     # --- state & commands --------------------------------------------------
     def _setup_info(self) -> dict[str, Any]:
@@ -179,6 +195,8 @@ class PhoneApi:
             "signed_in": auth.signed_in,
             "account": auth.account_name or "",
             "device_name": self.s.config.device_name,
+            # Where to finish setting up from any computer ("" = only on the relay computer).
+            "link": self.s.config.public_url,
         }
 
     async def state(self, request: web.Request) -> web.Response:

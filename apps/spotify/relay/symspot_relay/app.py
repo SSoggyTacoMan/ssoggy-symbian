@@ -17,6 +17,7 @@ from .config import Config
 from .discovery import start_discovery
 from .images import MAX_SOURCE_BYTES, ImageCache
 from .librespot import Librespot
+from .owner import Owner
 from .pairing import Pairing
 from .setup import SetupRoutes
 from .state import PlayerSync, StateHub
@@ -25,7 +26,7 @@ from .webapi import WebApi
 
 Fetcher = Callable[[str], Awaitable[bytes]]
 
-__all__ = ["create_app", "SERVICES_KEY", "Services", "UpstreamError"]
+__all__ = ["SERVICES_KEY", "Services", "UpstreamError", "create_app", "create_public_app"]
 
 
 @dataclass
@@ -41,6 +42,7 @@ class Services:
     librespot: Librespot = field(init=False)
     commands: Commands = field(init=False)
     pairing: Pairing = field(init=False)
+    owner: Owner = field(init=False)
     images: ImageCache = field(init=False)
     # The HTTPS certificate's files and SHA-1 fingerprint (empty without TLS).
     tls_files: tuple[Path, Path] | None = field(init=False, default=None)
@@ -62,6 +64,7 @@ class Services:
         )
         self.commands = Commands(self.api, self.hub, self.sync, self.librespot)
         self.pairing = Pairing(JsonStore(c.config_dir / "phones.json"))
+        self.owner = Owner(JsonStore(c.config_dir / "owner.json"), c.config_dir / "claim.txt")
         self.images = ImageCache(c.cache_dir / "img", c.image_cache_bytes)
         if self.fetch is None:
             self.fetch = self._fetch_image
@@ -124,4 +127,17 @@ def create_app(
     SetupRoutes(services).add_to(app)
     if config.qml_dir.is_dir():
         app.router.add_static("/qml/", config.qml_dir, follow_symlinks=False)
+    return app
+
+
+def create_public_app(services: Services) -> web.Application:
+    """The public setup site: only the setup page, for the owner's browser.
+
+    Served on 127.0.0.1:`public_port` behind nginx, which adds the real
+    certificate. It has none of the phone API, so nothing else is exposed
+    there. It shares the relay's services (and its lifecycle).
+    """
+    app = web.Application()
+    app[SERVICES_KEY] = services
+    SetupRoutes(services, public=True).add_to(app)
     return app

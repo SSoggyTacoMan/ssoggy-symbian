@@ -41,7 +41,9 @@ Sign-in follows [Spotifast](https://github.com/crmne/spotifast): you register yo
 
 3. **Install the app**: get the newest `.sis` with `tools/fetch-sis.sh` (needs the GitHub CLI), or download the `symspot-sis` artifact from the latest **build-sis** run on the Actions tab. Copy it to the phone and open it. The phone asks you to confirm an untrusted app once.
 
-4. **Pair**: open Symspot on the phone. It finds the relay on your WLAN (or type the address). It shows a 4-digit code; approve the same code on the setup page.
+4. **Pair**: open Symspot on the phone. It finds the relay on your WLAN (or type the address). It shows a code such as `KQ7M-4HXT`; approve the same code on the setup page.
+
+   On a server, the relay can have a **setup site** instead (`https://symspot.example.com`, behind nginx with a real certificate): you set everything up from any computer's browser and pair by typing the phone's code there, with no SSH tunnel. See [relay/deploy/README.md](relay/deploy/README.md).
 
 That's it. To play on the phone, open **Menu → Devices** and choose *this phone*, or just start something when no other device is active.
 

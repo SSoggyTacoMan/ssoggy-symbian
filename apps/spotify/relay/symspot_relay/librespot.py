@@ -127,6 +127,51 @@ class Librespot:
             raise RuntimeError(self.detail)
         return self.login_url
 
+    async def login_with_token(self, token: str, timeout: float = 25.0) -> bool:
+        """Sign the player in with an access token from the relay's own Spotify
+        sign-in (scope "streaming"), so there is nothing more to approve.
+
+        True once librespot has saved reusable credentials. False if Spotify
+        wouldn't take the token; the caller then falls back to begin_login().
+        """
+        if not self.config.librespot:
+            return False
+        if self.has_credentials:
+            return True
+        await self._set_status("logging_in", "using your Spotify sign-in")
+        await self._kill(self._proc)
+        self.system_cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        proc = await asyncio.create_subprocess_exec(
+            self.config.librespot,
+            "--access-token", token,
+            "--system-cache", str(self.system_cache),
+            "--name", self.config.device_name,
+            "--backend", "pipe",
+            "--device", os.devnull,
+            "--disable-discovery",
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+        async def read_log() -> None:
+            assert proc.stderr is not None
+            while raw := await proc.stderr.readline():
+                self.log_tail.append(raw.decode(errors="replace").rstrip())
+
+        reader = asyncio.create_task(read_log())
+        deadline = time.monotonic() + timeout
+        while proc.returncode is None and not self.has_credentials and time.monotonic() < deadline:
+            await asyncio.sleep(0.25)
+        if self.has_credentials:
+            await asyncio.sleep(0.5)  # let it finish writing the file
+        await self._kill(proc)
+        await asyncio.gather(reader, return_exceptions=True)
+        ok = self.has_credentials
+        await self._set_status("starting" if ok else "needs_login", "")
+        self._wake.set()
+        return ok
+
     def forget(self) -> None:
         """Sign the phone's player out (delete librespot's cached credentials)."""
         with contextlib.suppress(FileNotFoundError):
