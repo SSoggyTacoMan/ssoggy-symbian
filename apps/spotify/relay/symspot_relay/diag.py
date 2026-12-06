@@ -159,3 +159,22 @@ class RateLimit:
             return False
         self.times.append(now)
         return True
+
+
+class RateLimits:
+    """One RateLimit per sender (a paired account, or an unpaired LAN
+    address), so one noisy sender can't use up everyone's budget."""
+
+    MAX_SENDERS = 256
+
+    def __init__(self, **kwargs) -> None:
+        self.kwargs = kwargs
+        self.buckets: dict[str, RateLimit] = {}
+
+    def allow(self, sender: str) -> bool:
+        bucket = self.buckets.get(sender)
+        if bucket is None:
+            if len(self.buckets) >= self.MAX_SENDERS:
+                self.buckets.pop(next(iter(self.buckets)))  # the oldest sender
+            bucket = self.buckets[sender] = RateLimit(**self.kwargs)
+        return bucket.allow()

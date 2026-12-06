@@ -127,7 +127,7 @@ def _error(exc: ApiError) -> web.Response:
 class PhoneApi:
     def __init__(self, services) -> None:
         self.s = services
-        self.diag_limit = diag.RateLimit()
+        self.diag_limit = diag.RateLimits()
 
     def add_to(self, app: web.Application) -> None:
         r = app.router
@@ -454,12 +454,13 @@ class PhoneApi:
 
     # --- phone test reports (phone/TESTING.md) --------------------------------
     async def diag_report(self, request: web.Request) -> web.Response:
-        paired = self.s.pairing.check(token_of(request)) is not None
-        if not paired and not diag.is_lan_address(request.remote or ""):
+        account_id = self.s.pairing.check(token_of(request))
+        if account_id is None and not diag.is_lan_address(request.remote or ""):
             return web.json_response(
                 {"error": "unpaired", "message": "Pair this phone first, or send from the home WLAN."}, status=401
             )
-        if not self.diag_limit.allow():
+        sender = f"account:{account_id}" if account_id is not None else f"lan:{request.remote}"
+        if not self.diag_limit.allow(sender):
             return web.json_response({"error": "rate_limited", "message": "Too many reports; wait a few minutes."}, status=429)
         if request.content_length is not None and request.content_length > diag.MAX_REPORT_BYTES:
             raise web.HTTPRequestEntityTooLarge(max_size=diag.MAX_REPORT_BYTES, actual_size=request.content_length)

@@ -172,10 +172,27 @@ async def test_reports_are_rate_limited(client, services):
         handler = getattr(route.handler, "__self__", None)
         if handler is not None and hasattr(handler, "diag_limit"):
             limit = handler.diag_limit
-    limit.count = 2
+    limit.kwargs = {"count": 2}
     assert (await client.post("/v1/diag", json={"n": 1})).status == 200
     assert (await client.post("/v1/diag", json={"n": 2})).status == 200
     assert (await client.post("/v1/diag", json={"n": 3})).status == 429
+
+
+async def test_a_paired_phone_has_its_own_report_budget(client, auth_headers):
+    for route in client.app.router.routes():
+        handler = getattr(route.handler, "__self__", None)
+        if handler is not None and hasattr(handler, "diag_limit"):
+            handler.diag_limit.kwargs = {"count": 1}
+    assert (await client.post("/v1/diag", json={"n": 1})).status == 200
+    assert (await client.post("/v1/diag", json={"n": 2})).status == 429  # unpaired LAN sender used its budget
+    assert (await client.post("/v1/diag", json={"n": 3}, headers=auth_headers)).status == 200
+
+
+def test_rate_limits_forget_the_oldest_sender():
+    limits = diag.RateLimits(count=1)
+    limits.MAX_SENDERS = 2
+    assert limits.allow("a") and limits.allow("b") and limits.allow("c")
+    assert "a" not in limits.buckets and limits.allow("a")
 
 
 def test_rate_limit_window_slides():
