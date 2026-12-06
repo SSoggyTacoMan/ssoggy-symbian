@@ -47,7 +47,7 @@ docker compose exec relay python -m belle_relay.admin strikes         # recent r
 
 ## 3. Put the app where phones can get it
 
-Download `Symchat-sis` from the latest successful [build-sis run](../../../actions/workflows/build-sis.yml), unzip it, then:
+Download `Symchat.sis` from the latest [release](../../../releases/latest) (every build of `main` makes one; branch builds leave a `Symchat-sis` artifact on their [build-sis run](../../../actions/workflows/build-sis.yml)), then:
 
 ```bash
 docker compose cp Symchat.sis relay:/data/dl/Symchat.sis

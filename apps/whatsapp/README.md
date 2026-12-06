@@ -38,7 +38,7 @@ Server setup, keys and installing the app: [gateway/README.md](gateway/README.md
 
 ## Building the phone app
 
-GitHub Actions builds the `.sis` on a Windows runner with the Qt SDK 1.2.1 Symbian toolchain (Belle target, Qt 4.7.4). The SDK is downloaded from the Internet Archive during the build, checked against published checksums, and **never stored in this repository**. See [`.github/workflows/build-sis.yml`](.github/workflows/build-sis.yml).
+Every push to `main` that touches the app builds `Symchat.sis` and publishes it as a [GitHub release](../../releases/latest). GitHub Actions builds it on a Windows runner with the Qt SDK 1.2.1 Symbian toolchain (Belle target, Qt 4.7.4). The SDK is downloaded from the Internet Archive during the build, checked against published checksums, and **never stored in this repository**. See [`.github/workflows/build-sis.yml`](.github/workflows/build-sis.yml).
 
 ## Checking the UI without a phone
 

@@ -53,3 +53,51 @@ jobs:
           name: BelleProbe-sis
           path: C:\build\probe\*.sis
           if-no-files-found: error
+
+  # Every build of main becomes a GitHub release with the installable .sis attached.
+  # Branch builds stop at the artifact above.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: sis-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Symchat .sis
+        uses: actions/download-artifact@v4
+        with:
+          name: Symchat-sis
+          path: dist
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^VERSION *= *//p' client/app/Symchat.pro | tr -d '[:space:]')
+          [ -n "$version" ] || { echo "no VERSION in client/app/Symchat.pro"; exit 1; }
+          tag="v${version}-build${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already released (re-run): nothing to do"
+            exit 0
+          fi
+          ls -l dist/*.sis
+          cat > notes.md <<NOTES
+          Symchat ${version}, build ${GITHUB_RUN_NUMBER} from \`${GITHUB_SHA::7}\`.
+
+          **Install:** download \`Symchat.sis\` on the phone (or copy it over) and open it. The phone must allow
+          self-signed apps: Settings > Application manager > Installation settings > Software installation: *All*.
+          Installing over an older Symchat / Belle Chat keeps your key and chats.
+
+          Unofficial client, not affiliated with WhatsApp or Meta. Linking it can get a number restricted or banned.
+          NOTES
+          gh release create "$tag" dist/*.sis \
+            --target "$GITHUB_SHA" \
+            --title "Symchat ${version} (build ${GITHUB_RUN_NUMBER})" \
+            --notes-file notes.md \
+            --latest
