@@ -11,9 +11,12 @@ you to read.
 from __future__ import annotations
 
 import array
+import collections
+import ipaddress
 import json
 import logging
 import math
+import re
 import secrets
 import sys
 import time
@@ -103,7 +106,8 @@ def save_report(directory: Path, report: dict[str, Any], remote: str) -> Path:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     path = directory / f"{stamp}-{secrets.token_hex(2)}.json"
     body = {"received": int(time.time()), "from": remote, "report": report}
-    path.write_text(json.dumps(body, indent=2, sort_keys=True, ensure_ascii=False))
+    # Compact and unescaped, so the file is no bigger than what was sent.
+    path.write_text(json.dumps(body, sort_keys=True, ensure_ascii=False), encoding="utf-8")
     old = sorted(directory.glob("*.json"))[:-KEEP_REPORTS]
     for stale in old:
         stale.unlink(missing_ok=True)
@@ -124,4 +128,34 @@ def summary(report: dict[str, Any]) -> str:
         for run in audio[-3:]:
             if isinstance(run, dict):
                 parts.append(f"{run.get('fmt')}:{run.get('played_s', '?')}s/{run.get('stalls', '?')} stalls")
-    return " ".join(str(p) for p in parts)[:300]
+    # The values come from the network: keep the log line one printable line.
+    return re.sub(r"[^\x20-\x7e]", "?", " ".join(str(p) for p in parts))[:300]
+
+
+# Reports from a phone that isn't paired yet are accepted only from the LAN
+# (that phone may be reporting *why* it can't pair), and not too often.
+REPORTS_PER_WINDOW = 20
+WINDOW_SECONDS = 600
+
+
+def is_lan_address(remote: str) -> bool:
+    try:
+        address = ipaddress.ip_address(remote)
+    except ValueError:
+        return False
+    return address.is_private or address.is_loopback or address.is_link_local
+
+
+class RateLimit:
+    def __init__(self, count: int = REPORTS_PER_WINDOW, window: float = WINDOW_SECONDS, clock=time.monotonic) -> None:
+        self.count, self.window, self.clock = count, window, clock
+        self.times: collections.deque[float] = collections.deque()
+
+    def allow(self) -> bool:
+        now = self.clock()
+        while self.times and now - self.times[0] > self.window:
+            self.times.popleft()
+        if len(self.times) >= self.count:
+            return False
+        self.times.append(now)
+        return True

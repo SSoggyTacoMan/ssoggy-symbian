@@ -148,3 +148,39 @@ def test_old_reports_are_trimmed(tmp_path):
     for i in range(diag.KEEP_REPORTS + 5):
         diag.save_report(tmp_path, {"n": i}, "phone")
     assert len(list(tmp_path.glob("*.json"))) == diag.KEEP_REPORTS
+
+
+def test_summary_is_one_printable_line():
+    line = diag.summary({"app": "1\r\nFAKE LOG \x1b[31m", "qt": "4.7"})
+    assert "\n" not in line and "\x1b" not in line and "\r" not in line
+
+
+async def test_deeply_nested_report_is_refused(client):
+    raw = b"{\"a\":" + b"[" * 20000 + b"]" * 20000 + b"}"
+    assert (await client.post("/v1/diag", data=raw)).status == 400
+
+
+def test_unpaired_reports_only_from_the_lan():
+    assert diag.is_lan_address("192.168.1.20") and diag.is_lan_address("127.0.0.1")
+    assert diag.is_lan_address("fe80::1")
+    assert not diag.is_lan_address("8.8.8.8") and not diag.is_lan_address("")
+
+
+async def test_reports_are_rate_limited(client, services):
+    limit = None
+    for route in client.app.router.routes():
+        handler = getattr(route.handler, "__self__", None)
+        if handler is not None and hasattr(handler, "diag_limit"):
+            limit = handler.diag_limit
+    limit.count = 2
+    assert (await client.post("/v1/diag", json={"n": 1})).status == 200
+    assert (await client.post("/v1/diag", json={"n": 2})).status == 200
+    assert (await client.post("/v1/diag", json={"n": 3})).status == 429
+
+
+def test_rate_limit_window_slides():
+    now = [0.0]
+    limit = diag.RateLimit(count=1, window=10, clock=lambda: now[0])
+    assert limit.allow() and not limit.allow()
+    now[0] = 11
+    assert limit.allow()

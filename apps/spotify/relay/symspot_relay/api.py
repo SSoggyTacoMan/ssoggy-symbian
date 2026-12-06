@@ -127,6 +127,7 @@ def _error(exc: ApiError) -> web.Response:
 class PhoneApi:
     def __init__(self, services) -> None:
         self.s = services
+        self.diag_limit = diag.RateLimit()
 
     def add_to(self, app: web.Application) -> None:
         r = app.router
@@ -453,6 +454,13 @@ class PhoneApi:
 
     # --- phone test reports (phone/TESTING.md) --------------------------------
     async def diag_report(self, request: web.Request) -> web.Response:
+        paired = self.s.pairing.check(token_of(request)) is not None
+        if not paired and not diag.is_lan_address(request.remote or ""):
+            return web.json_response(
+                {"error": "unpaired", "message": "Pair this phone first, or send from the home WLAN."}, status=401
+            )
+        if not self.diag_limit.allow():
+            return web.json_response({"error": "rate_limited", "message": "Too many reports; wait a few minutes."}, status=429)
         if request.content_length is not None and request.content_length > diag.MAX_REPORT_BYTES:
             raise web.HTTPRequestEntityTooLarge(max_size=diag.MAX_REPORT_BYTES, actual_size=request.content_length)
         raw = await request.content.read(diag.MAX_REPORT_BYTES + 1)
@@ -460,7 +468,7 @@ class PhoneApi:
             raise web.HTTPRequestEntityTooLarge(max_size=diag.MAX_REPORT_BYTES, actual_size=len(raw))
         try:
             report = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             raise web.HTTPBadRequest(text="not JSON") from None
         if not isinstance(report, dict):
             raise web.HTTPBadRequest(text="a JSON object, please")
