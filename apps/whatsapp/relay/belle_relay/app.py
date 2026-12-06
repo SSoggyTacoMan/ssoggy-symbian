@@ -545,7 +545,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             return {"ok": False}
         now = time.monotonic()
         last_chat, last_state, last_t = typing_sent.get(u["id"], ("", "", -1e9))
-        if ((state != "paused" and now - last_t < TYPING_MIN_GAP)
+        # "paused" may skip the 1 s gap only to clear a start we just sent in this chat; any other
+        # paused (another chat, a repeat) is throttled like the rest, so alternating can't flood
+        clears_start = state == "paused" and last_chat == chat and last_state in ("typing", "recording")
+        if ((not clears_start and now - last_t < TYPING_MIN_GAP)
                 or (last_chat == chat and last_state == state and now - last_t < TYPING_GAP)):
             return {"ok": True, "skipped": True}
         typing_sent[u["id"]] = (chat, state, now)

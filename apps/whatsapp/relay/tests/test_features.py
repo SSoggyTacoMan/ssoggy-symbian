@@ -225,6 +225,25 @@ async def test_typing_goes_out_throttled(env):
     assert not env.db.q("SELECT * FROM sends")  # not a message: no send budget used
 
 
+async def test_alternating_paused_is_throttled(env):
+    a = env.user("ann")
+    await a.link()
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "typing"})).json() == {"ok": True}
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "paused"})).json() == {"ok": True}  # clears at once
+    for chat in (GROUP, ALICE, GROUP, ALICE):  # paused that clears nothing we just started: 1 s gap applies
+        assert (await a.post(f"/chats/{chat}/typing", json={"state": "paused"})).json().get("skipped")
+    await settle()
+    assert env.fake.chat_states == [(a.sid, ALICE, "typing"), (a.sid, ALICE, "paused")]
+
+
+async def test_account_being_cleaned_up_keeps_its_seat(env):
+    reopen(env, signup="open", max_users=1)
+    got = (await env.http.post("/signup")).json()
+    env.db.x("UPDATE users SET revoked=2 WHERE name=?", (got["name"],))  # cleanup in progress
+    r = await env.http.post("/signup", headers={"X-Real-IP": "8.8.8.8"})
+    assert r.status_code == 403 and r.json()["signup"] == "full"
+
+
 async def test_old_webhooks_get_the_new_events(env, monkeypatch):
     a = env.user("ann")
     await a.link()

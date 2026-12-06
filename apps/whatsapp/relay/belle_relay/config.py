@@ -47,7 +47,7 @@ def load() -> Settings:
         hook_base=os.environ.get("RELAY_HOOK_BASE", "http://relay:8080").rstrip("/"),
         data_dir=Path(os.environ.get("RELAY_DATA", "/data")),
         tls=os.environ.get("RELAY_TLS", "0") == "1",
-        trust_proxy=os.environ.get("RELAY_TRUST_PROXY", os.environ.get("RELAY_TLS", "0")) == "1",
+        trust_proxy=(os.environ.get("RELAY_TRUST_PROXY") or os.environ.get("RELAY_TLS", "0")) == "1",
         poll_timeout=float(os.environ.get("RELAY_POLL_TIMEOUT", "25")),
         signup="open" if os.environ.get("RELAY_SIGNUP", "invite").strip().lower() == "open" else "invite",
         max_users=int(os.environ.get("RELAY_MAX_USERS", "25")),

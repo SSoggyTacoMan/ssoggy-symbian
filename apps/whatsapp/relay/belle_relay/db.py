@@ -142,7 +142,8 @@ class DB:
                     return name, self.issue(name, open_signup=True, signup_ip=ip)
 
     def active_users(self) -> int:
-        return self.one("SELECT COUNT(*) AS n FROM users WHERE revoked=0")["n"]
+        # revoked=2: being cleaned up, may still be restored, so it keeps its seat until cleanup ends
+        return self.one("SELECT COUNT(*) AS n FROM users WHERE revoked IN (0,2)")["n"]
 
     def recent_signups(self, since: int) -> int:
         return self.one("SELECT COUNT(*) AS n FROM users WHERE open_signup=1 AND created>?", (since,))["n"]

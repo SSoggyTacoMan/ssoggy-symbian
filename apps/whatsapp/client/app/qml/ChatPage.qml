@@ -15,6 +15,7 @@ Page {
     property int unreadAtOpen: 0
     property string selectedMessageId: ""
     property bool newerMissing: false      // opened at a search hit: newer messages not loaded yet
+    property int loadGen: 0                // bumped by load(): answers for a replaced window are dropped
 
     property bool loaded: false
     property bool loadingOlder: false
@@ -115,7 +116,11 @@ Page {
         var selected = selectedMessageId;
         if (selected !== "")
             path += "&around=" + encodeURIComponent(selected);
+        var gen = ++loadGen;
+        loadingOlder = false;  // any older page still on its way belongs to the window being replaced
         app.request("GET", path, null, function (status, data) {
+            if (gen !== page.loadGen)
+                return;
             if (status === 404 && selected !== "") {
                 selectedMessageId = "";  // the hit went away since the search
                 load();
@@ -124,6 +129,8 @@ Page {
             loaded = true;
             if (status !== 200 || !data) {
                 errorLabel.text = Util.friendlyError(status, data);
+                if (msgs.count > 0)
+                    app.statusMessage(errorLabel.text);  // the list stays, so say it in a banner
                 return;
             }
             msgs.clear();
@@ -131,6 +138,8 @@ Page {
                 msgs.append(toRow(data.messages[i]));
             more = data.more;
             newerMissing = selected !== "" && !!data.newer_more;
+            if (selected === "")
+                unreadAtOpen = 0;
             if (selected !== "") {
                 keepIndex = indexOf(selected);
                 scrollTimer.restart();
@@ -144,9 +153,7 @@ Page {
 
     // Leave the search hit for the newest page, as if the chat had been opened normally.
     function showLatest() {
-        selectedMessageId = "";
-        newerMissing = false;
-        unreadAtOpen = 0;
+        selectedMessageId = "";  // newerMissing stays (button and all) until the newest page is in
         load();
     }
 
@@ -154,9 +161,12 @@ Page {
         if (loadingOlder || !more || msgs.count === 0)
             return;
         loadingOlder = true;
+        var gen = loadGen;
         var first = msgs.get(0).msgId;
         app.request("GET", "/messages?chat=" + encodeURIComponent(chatId) + "&limit=30&before=" + encodeURIComponent(first), null,
                     function (status, data) {
+            if (gen !== page.loadGen)
+                return;  // the window was replaced meanwhile: these rows don't belong above it
             loadingOlder = false;
             if (status !== 200 || !data)
                 return;

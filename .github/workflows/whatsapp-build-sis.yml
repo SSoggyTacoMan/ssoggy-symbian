@@ -96,8 +96,16 @@ jobs:
 
           Unofficial client, not affiliated with WhatsApp or Meta. Linking it can get a number restricted or banned.
           NOTES
+          # runs can finish out of order: only a build newer than the current latest becomes "latest"
+          current=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+          current_build=${current##*-build}
+          latest=true
+          if [[ "$current_build" =~ ^[0-9]+$ ]] && [ "$current_build" -gt "$GITHUB_RUN_NUMBER" ]; then
+            latest=false
+            echo "build ${current_build} is newer: publishing ${tag} without marking it latest"
+          fi
           gh release create "$tag" dist/*.sis \
             --target "$GITHUB_SHA" \
             --title "Symchat ${version} (build ${GITHUB_RUN_NUMBER})" \
             --notes-file notes.md \
-            --latest
+            --latest="$latest"

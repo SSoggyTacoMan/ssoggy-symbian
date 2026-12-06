@@ -25,7 +25,8 @@ symbian {
     MMP_RULES += "SYSTEMINCLUDE /epoc32/include/platform/mw"
     LIBS += -lavkon -laknskins -lcone -lws32 -leikcore -lhwrmvibraclient
 
-    vendorinfo = "%{\"Symchat\"}" ":\"Symchat\""
+    # localized vendor shows "Symchat"; the unique vendor must stay "Belle Chat" or installed copies refuse the upgrade
+    vendorinfo = "%{\"Symchat\"}" ":\"Belle Chat\""
     # Qt Quick Components for Symbian 1.1 (in Belle firmware; the installer says so if missing)
     componentsdep = "(0x200346DE), 1, 1, 0, {\"Qt Quick components for Symbian\"}"
     app_deployment.pkg_prerules += vendorinfo componentsdep
