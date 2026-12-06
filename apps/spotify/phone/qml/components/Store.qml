@@ -285,6 +285,15 @@ Item {
             if (pcm.status === "error" && pcm.errorString)
                 store.toast(pcm.errorString);
         }
+        // A call or an alarm took the sound: pause, so the song waits for
+        // you instead of playing on unheard. Play (or the headset button)
+        // goes on afterwards.
+        onInterrupted: {
+            if (store.phoneIsPlayer && store.playing) {
+                store.command("pause");
+                store.toast("Paused for a call or alarm.");
+            }
+        }
     }
 
     // --- volume keys ----------------------------------------------------------
@@ -317,6 +326,16 @@ Item {
     }
 
     onVolumeChanged: if (!volumeTimer.running) shownVolume = volume
+
+    // The on-screen volume bar: one command when you let go.
+    function setVolume(pct) {
+        if (!device)
+            return;
+        volumeTimer.stop();
+        volumeDelta = 0;
+        shownVolume = Math.max(0, Math.min(100, Math.round(pct)));
+        command("volume", {pct: shownVolume});
+    }
 
     Connections {
         target: mediaKeys

@@ -274,5 +274,19 @@ Page {
     TrackMenu {
         id: trackMenu
         store: page.store
+        // Your own playlists can lose songs from here.
+        playlistId: page.kind === "playlist" && page.head && page.head.mine ? Util.idFromUri(page.uri) : ""
+        playlistName: page.name
+        onRemoved: {
+            for (var i = feed.model.count - 1; i >= 0; --i) {
+                if (feed.model.get(i).uri === uri)
+                    feed.model.remove(i);
+            }
+            feed.total = Math.max(0, feed.total - 1);
+        }
+        onPlaylistChanged: {
+            if (page.kind === "playlist" && changedId === Util.idFromUri(page.uri))
+                feed.refresh();
+        }
     }
 }

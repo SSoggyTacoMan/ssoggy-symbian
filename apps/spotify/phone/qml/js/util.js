@@ -65,6 +65,7 @@ function errorText(code, message) {
     case "network": return "Can't reach the relay. Check the connection and try again.";
     case "cert_changed": return "The relay's certificate changed. Unpair and pair again if you expected that.";
     case "not_allowed": return "Spotify doesn't allow that here.";
+    case "needs_new_sign_in": return "To edit playlists, sign in with Spotify again on the setup site.";
     default: return message || "Something went wrong. Try again.";
     }
 }

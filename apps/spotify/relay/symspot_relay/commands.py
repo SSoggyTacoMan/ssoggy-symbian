@@ -193,6 +193,70 @@ class Commands:
         return {"saved": on}
 
 
+    # --- playlists -----------------------------------------------------------
+    async def op_playlist_add(self, args: dict[str, Any]) -> dict[str, Any]:
+        playlist = _playlist_id(args.get("playlist"))
+        uris = _song_uris(args)
+        await self._editing(self.api.playlist_add(playlist, uris))
+        return {"playlist": playlist, "added": len(uris)}
+
+    async def op_playlist_remove(self, args: dict[str, Any]) -> dict[str, Any]:
+        playlist = _playlist_id(args.get("playlist"))
+        uris = _song_uris(args)
+        await self._editing(self.api.playlist_remove(playlist, uris))
+        return {"playlist": playlist, "removed": len(uris)}
+
+    async def op_playlist_create(self, args: dict[str, Any]) -> dict[str, Any]:
+        """A new (private) playlist, with a first song if `uri` is given."""
+        name = str(args.get("name") or "").strip()[:100]
+        if not name:
+            raise CommandError("bad_args", "a playlist needs a name")
+        uris = _song_uris(args) if (args.get("uri") or args.get("uris")) else []
+        created = await self._editing(self.api.create_playlist(name, public=bool(args.get("public"))))
+        if uris and created.get("id"):
+            await self._editing(self.api.playlist_add(created["id"], uris))
+            created["count"] = len(uris)
+        return {"playlist": created}
+
+    async def _editing(self, call):
+        """Run a playlist change. A sign-in from before Symspot could edit
+        playlists lacks the permission: say so plainly."""
+        try:
+            return await call
+        except ApiError as exc:
+            if exc.status in (401, 403) and any(
+                s.startswith("playlist-modify") for s in self.api.auth.missing_scopes()
+            ):
+                raise CommandError(
+                    "needs_new_sign_in",
+                    "To edit playlists, sign in with Spotify again on the setup site.",
+                ) from None
+            raise
+
+
+PLAYLIST_ID = re.compile(r"^[0-9A-Za-z]{22}$")
+
+
+def _playlist_id(value: Any) -> str:
+    text = str(value or "")
+    if text.startswith("spotify:playlist:"):
+        text = text.rsplit(":", 1)[-1]
+    if not PLAYLIST_ID.match(text):
+        raise CommandError("bad_args", "not a playlist")
+    return text
+
+
+def _song_uris(args: dict[str, Any]) -> list[str]:
+    uris = args.get("uris") or ([args["uri"]] if args.get("uri") else [])
+    if not isinstance(uris, list) or not uris or len(uris) > 100:
+        raise CommandError("bad_args", "uris")
+    for u in uris:
+        _check_uri(u)
+        if not (u.startswith("spotify:track:") or u.startswith("spotify:episode:")):
+            raise CommandError("bad_args", "only songs and episodes go in a playlist")
+    return uris
+
+
 def _check_uri(uri: Any) -> None:
     if not isinstance(uri, str) or len(uri) > 120 or not URI.match(uri):
         raise CommandError("bad_args", f"not a Spotify URI: {uri!r}"[:120])

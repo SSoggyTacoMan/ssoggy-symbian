@@ -31,6 +31,9 @@ SCOPES = (
     "user-follow-read",
     "playlist-read-private",
     "playlist-read-collaborative",
+    # Adding and removing songs, and making playlists, from the phone.
+    "playlist-modify-public",
+    "playlist-modify-private",
     # Lets the phone player (librespot) sign in with this same login.
     "streaming",
 )
@@ -77,8 +80,23 @@ class SpotifyAuth:
 
     # --- Client ID -------------------------------------------------------
     @property
-    def client_id(self) -> str | None:
+    def own_client_id(self) -> str | None:
+        """The Spotify app this account registered itself, if any."""
         return self.settings.load().get("client_id")
+
+    @property
+    def shared_client_id(self) -> str | None:
+        """The relay owner's app (SYMSPOT_CLIENT_ID), if it set a valid one."""
+        value = self.config.shared_client_id
+        return value if is_valid_client_id(value) else None
+
+    @property
+    def client_id(self) -> str | None:
+        return self.own_client_id or self.shared_client_id
+
+    @property
+    def uses_shared_app(self) -> bool:
+        return not self.own_client_id and self.shared_client_id is not None
 
     def set_client_id(self, value: str) -> None:
         value = value.strip().lower()
@@ -88,6 +106,14 @@ class SpotifyAuth:
             # A new app invalidates the old tokens.
             self.sign_out()
         self.settings.update(client_id=value)
+
+    def use_shared_app(self) -> None:
+        """Forget this account's own app and use the relay owner's again."""
+        if self.shared_client_id is None:
+            raise AuthError("no_shared_app", "this relay has no shared Spotify app")
+        if self.own_client_id and self.own_client_id != self.shared_client_id:
+            self.sign_out()
+        self.settings.update(client_id=None)
 
     # --- state -----------------------------------------------------------
     @property
@@ -107,6 +133,14 @@ class SpotifyAuth:
     # --- browser sign-in -----------------------------------------------------
     def has_scope(self, scope: str) -> bool:
         return scope in self.tokens.load().get("scope", "").split()
+
+    def missing_scopes(self) -> list[str]:
+        """Permissions Symspot asks for now that this sign-in didn't give
+        (it predates them): signing in again adds them."""
+        if not self.signed_in:
+            return []
+        granted = set(self.tokens.load().get("scope", "").split())
+        return [s for s in SCOPES if s not in granted]
 
     def authorize_url(self, redirect_uri: str | None = None) -> str:
         redirect_uri = redirect_uri or self.config.redirect_uri

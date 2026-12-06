@@ -64,6 +64,17 @@ Page {
             iconSource: Qt.resolvedUrl("../images/queue.png")
             onClicked: page.store.navigate("Queue", {})
         }
+        // This song: add to a playlist, queue, album, artist.
+        ToolButton {
+            iconSource: "toolbar-menu"
+            enabled: page.track !== null
+            onClicked: trackMenu.show(page.track)
+        }
+    }
+
+    TrackMenu {
+        id: trackMenu
+        store: page.store
     }
 
     // Soft dark backdrop
@@ -127,7 +138,8 @@ Page {
         Item {
             id: artBox
             width: parent.width
-            height: Math.min(width, 290)
+            // What's left after the text, bar, controls and volume.
+            height: Math.max(150, Math.min(width, 290, page.height - 310))
             clip: false
 
             Cover {
@@ -307,6 +319,63 @@ Page {
                         : page.store.repeat === "context" ? "../images/repeat_on.png"
                         : "../images/repeat.png"
                 onClicked: page.cycleRepeat()
+            }
+        }
+
+        // Volume of whatever device is playing; the side keys do the same.
+        Item {
+            width: parent.width
+            height: 36
+            visible: page.store.device !== null && page.store.volume >= 0
+
+            Image {
+                id: volLow
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../images/volume_low.png"
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -10
+                    onClicked: page.store.stepVolume(-10)
+                }
+            }
+
+            Slider {
+                id: volSlider
+                anchors.left: volLow.right
+                anchors.right: volHigh.left
+                anchors.verticalCenter: parent.verticalCenter
+                minimumValue: 0
+                maximumValue: 100
+                stepSize: 1
+                valueIndicatorVisible: true
+                valueIndicatorText: Math.round(value) + "%"
+                onPressedChanged: {
+                    if (!pressed)
+                        page.store.setVolume(value);
+                }
+                Component.onCompleted: value = Math.max(0, page.store.shownVolume)
+            }
+
+            Image {
+                id: volHigh
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../images/volume_high.png"
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -10
+                    onClicked: page.store.stepVolume(10)
+                }
+            }
+
+            // Follow the relay and the side keys, except while you drag.
+            Connections {
+                target: page.store
+                onShownVolumeChanged: {
+                    if (!volSlider.pressed)
+                        volSlider.value = Math.max(0, page.store.shownVolume);
+                }
             }
         }
 

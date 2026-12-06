@@ -8,6 +8,7 @@ dependencies = [
     "aiohttp>=3.10",
     "pillow>=10.4",
     "cryptography>=42",
+    "segno>=1.6",
 ]
 
 [project.optional-dependencies]

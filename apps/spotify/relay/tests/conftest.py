@@ -84,6 +84,13 @@ class FakeSpotify:
         return await self.route(request.method, path, request.query)
 
     async def route(self, method: str, path: str, q) -> web.Response:
+        if method == "POST" and path == "/me/playlists":
+            new_id = "n" * 22
+            return web.json_response(
+                {"id": new_id, "uri": f"spotify:playlist:{new_id}", "name": "New", "owner": {"id": ME},
+                 "items": {"total": 0}, "images": []},
+                status=201,
+            )
         if method != "GET":
             return web.Response(status=204)
         if path == "/me":

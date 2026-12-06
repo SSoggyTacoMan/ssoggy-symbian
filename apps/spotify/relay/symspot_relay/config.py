@@ -40,6 +40,11 @@ class Config:
     public_port: int = 8802
     # Accounts people may make on the public setup site (each runs a player).
     max_accounts: int = 10
+    # The relay owner's own Spotify app, used by every account that hasn't
+    # registered one of its own: then setting up is just "Sign in with
+    # Spotify". Spotify lets five people use one app in Development Mode
+    # (each added under User Management in the app's dashboard).
+    shared_client_id: str = ""
     # Covers on disk are trimmed to this size (oldest first).
     image_cache_bytes: int = 200 * 1024 * 1024
 
@@ -71,4 +76,5 @@ class Config:
             public_url=env("SYMSPOT_PUBLIC_URL", base.public_url).rstrip("/"),
             public_port=int(env("SYMSPOT_PUBLIC_PORT", base.public_port)),
             max_accounts=int(env("SYMSPOT_MAX_ACCOUNTS", base.max_accounts)),
+            shared_client_id=env("SYMSPOT_CLIENT_ID", base.shared_client_id).strip().lower(),
         )

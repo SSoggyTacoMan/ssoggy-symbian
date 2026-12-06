@@ -307,6 +307,22 @@ class WebApi:
     async def set_saved(self, uris: list[str], saved: bool) -> None:
         await self.request("PUT" if saved else "DELETE", "/me/library", {"uris": ",".join(uris[:40])})
 
+    # --- playlists you own (scopes playlist-modify-public/-private) ----------
+    async def playlist_add(self, playlist_id: str, uris: list[str]) -> None:
+        await self.request("POST", f"/playlists/{playlist_id}/items", body={"uris": uris[:100]})
+
+    async def playlist_remove(self, playlist_id: str, uris: list[str]) -> None:
+        # Feb 2026: the body's list is "items" (it was "tracks"). Removes
+        # every copy of each song in the playlist.
+        await self.request(
+            "DELETE", f"/playlists/{playlist_id}/items", body={"items": [{"uri": u} for u in uris[:100]]}
+        )
+
+    async def create_playlist(self, name: str, public: bool = False) -> dict[str, Any]:
+        # Feb 2026: POST /me/playlists replaced /users/{id}/playlists.
+        body = await self.request("POST", "/me/playlists", body={"name": name, "public": public}) or {}
+        return shapes.playlist(body, await self.my_id()) or {}
+
 
 def _recent_contexts(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Recently played tracks folded into the albums/playlists they came from."""

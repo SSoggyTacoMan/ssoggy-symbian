@@ -332,5 +332,7 @@ void PcmPlayer::onAudioState(QAudio::State state)
         m_device = 0;
         m_started = false;
         setStatus(QLatin1String("buffering"));
+        if (m_wanted && !m_paused)
+            emit interrupted();
     }
 }
