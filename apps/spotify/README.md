@@ -55,6 +55,10 @@ That's it. To play on the phone, open **Menu → Devices** and choose *this phon
 
 The package is self-signed with Symspot's own certificate ([`phone/signing/symspot.cer`](phone/signing/symspot.cer), valid 2010–2049); Reborn CFW allows self-signed apps. Builds from pull requests made in forks can't see the signing key, so they're signed with Qt's old test certificate (expired 2019) instead: install those only for testing.
 
+## Testing on the phone
+
+The app has a **Phone test** page (Settings → Phone test) that checks HTTPS, plays a test tone in each sound format and counts dropouts, counts key presses, and sends the results to the relay. [phone/TESTING.md](phone/TESTING.md) walks through the first test.
+
 ## Development
 
 ```sh

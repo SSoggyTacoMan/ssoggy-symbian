@@ -13,6 +13,8 @@ Status (2026-12-04): M0–M3 built together, ahead of the first phone test. The 
 phone app (C++ shell plus the full Belle QML UI) builds into a signed `.sis` on CI. Nothing
 has run on a real N8 yet: the first full phone test decides D4 (PCM vs MP3) and what M4 fixes.
 The M1 local-file player is not built yet.
+The first phone test is scripted in [phone/TESTING.md](phone/TESTING.md), with a Phone test page in
+the app and a test tone on the relay, so it doesn't depend on Spotify.
 
 ---
 

@@ -8,6 +8,7 @@ URLs QML hands to Image/audio elements, which can't set headers.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import secrets
@@ -17,9 +18,9 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__, qr
+from . import API_VERSION, __version__, diag, qr
 from .accounts import show_code
-from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, StreamClosed
+from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClosed
 from .commands import CommandError
 from .images import clamp_size, is_allowed_image_url, resize_to_jpeg
 from .setup import is_local
@@ -28,7 +29,13 @@ from .webapi import ApiError
 log = logging.getLogger(__name__)
 
 SPOTIFY_ID = re.compile(r"^[0-9A-Za-z]{22}$")
-PUBLIC = {"/v1/health", "/v1/pair"}
+# /v1/diag is open so a phone that can't pair yet can still report why.
+PUBLIC = {"/v1/health", "/v1/pair", "/v1/diag"}
+# ffmpeg settings for the encoded stream formats (PCM needs none).
+ENCODINGS = {
+    "mp3": ("audio/mpeg", ["-c:a", "libmp3lame", "-b:a", "160k", "-f", "mp3"]),
+    "aac": ("audio/aac", ["-c:a", "aac", "-b:a", "96k", "-f", "adts"]),
+}
 TTL = {
     "home": 60,
     "playlists": 120,
@@ -150,6 +157,7 @@ class PhoneApi:
         r.add_get("/v1/saved", self.saved)
         r.add_get("/v1/img", self.image)
         r.add_get("/v1/stream", self.stream)
+        r.add_post("/v1/diag", self.diag_report)
         r.add_post("/internal/event", self.librespot_event)
 
     # --- public ----------------------------------------------------------
@@ -163,6 +171,8 @@ class PhoneApi:
                 "time_ms": int(time.time() * 1000),
                 "paired": self.s.pairing.check(token_of(request)) is not None,
                 "tls_port": self.s.config.tls_port or None,
+                # What this connection negotiated, for the phone test (S6).
+                "tls": _tls_of(request),
             }
         )
 
@@ -357,32 +367,46 @@ class PhoneApi:
 
     # --- live audio --------------------------------------------------------
     async def stream(self, request: web.Request) -> web.StreamResponse:
+        """The phone's live audio. `test=tone` streams the phone test's tone
+        (`minutes=`, default 30) instead of Spotify, so audio can be tested
+        before or without a Spotify sign-in."""
         fmt = request.query.get("fmt", "pcm")
-        if fmt not in ("pcm", "mp3"):
-            raise web.HTTPBadRequest(text="fmt is pcm or mp3")
-        if fmt == "mp3" and not self.s.config.ffmpeg:
-            raise web.HTTPServiceUnavailable(text="MP3 needs ffmpeg on the relay")
-        audio = request[ACCOUNT_KEY].audio
-        client = audio.connect()
+        if fmt != "pcm" and fmt not in ENCODINGS:
+            raise web.HTTPBadRequest(text="fmt is pcm, mp3 or aac")
+        if fmt != "pcm" and not self.s.config.ffmpeg:
+            raise web.HTTPServiceUnavailable(text=f"{fmt.upper()} needs ffmpeg on the relay")
+        tone = None
+        if request.query.get("test") == "tone":
+            audio = AudioHub()
+            client = audio.connect()
+            tone = asyncio.create_task(
+                diag.feed_tone(audio, 60 * diag.tone_minutes(request.query.get("minutes"))),
+                name="test-tone",
+            )
+        else:
+            audio = request[ACCOUNT_KEY].audio
+            client = audio.connect()
         resp = web.StreamResponse(
             headers={
-                "Content-Type": "audio/mpeg" if fmt == "mp3" else "application/octet-stream",
+                "Content-Type": ENCODINGS[fmt][0] if fmt != "pcm" else "application/octet-stream",
                 "Cache-Control": "no-store",
                 "X-Symspot-Epoch": str(client.epoch),
                 "X-Symspot-Format": f"s16le;{SAMPLE_RATE};{CHANNELS}",
             }
         )
         resp.enable_chunked_encoding()
-        await resp.prepare(request)
         try:
+            await resp.prepare(request)
             if fmt == "pcm":
                 await self._send_pcm(client, resp)
             else:
-                await self._send_mp3(client, resp)
+                await self._send_encoded(client, resp, ENCODINGS[fmt][1])
         except (StreamClosed, ConnectionResetError, asyncio.CancelledError):
             pass
         finally:
             audio.disconnect(client)
+            if tone is not None:
+                tone.cancel()
         return resp
 
     async def _send_pcm(self, client, resp: web.StreamResponse) -> None:
@@ -393,11 +417,11 @@ class PhoneApi:
                 data += await client.get()
             await resp.write(data)
 
-    async def _send_mp3(self, client, resp: web.StreamResponse) -> None:
+    async def _send_encoded(self, client, resp: web.StreamResponse, codec: list[str]) -> None:
         proc = await asyncio.create_subprocess_exec(
             self.s.config.ffmpeg, "-hide_banner", "-loglevel", "error",
             "-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", str(CHANNELS), "-i", "pipe:0",
-            "-c:a", "libmp3lame", "-b:a", "160k", "-f", "mp3", "pipe:1",
+            *codec, "pipe:1",
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -427,6 +451,24 @@ class PhoneApi:
                 proc.kill()
             await proc.wait()
 
+    # --- phone test reports (phone/TESTING.md) --------------------------------
+    async def diag_report(self, request: web.Request) -> web.Response:
+        if request.content_length is not None and request.content_length > diag.MAX_REPORT_BYTES:
+            raise web.HTTPRequestEntityTooLarge(max_size=diag.MAX_REPORT_BYTES, actual_size=request.content_length)
+        raw = await request.content.read(diag.MAX_REPORT_BYTES + 1)
+        if len(raw) > diag.MAX_REPORT_BYTES:
+            raise web.HTTPRequestEntityTooLarge(max_size=diag.MAX_REPORT_BYTES, actual_size=len(raw))
+        try:
+            report = json.loads(raw)
+        except ValueError:
+            raise web.HTTPBadRequest(text="not JSON") from None
+        if not isinstance(report, dict):
+            raise web.HTTPBadRequest(text="a JSON object, please")
+        path = diag.save_report(self.s.config.config_dir / "diag", report, request.remote or "")
+        log.info("phone test report from %s: %s", request.remote, diag.summary(report))
+        print(f"Phone test report saved: {path}", flush=True)
+        return web.json_response({"ok": True, "saved": path.name})
+
     # --- librespot events (hook.py) ----------------------------------------
     async def librespot_event(self, request: web.Request) -> web.Response:
         # Each account's librespot has its own key: it says whose event this is.
@@ -444,3 +486,14 @@ class PhoneApi:
         if isinstance(event, dict):
             await player.on_event(event)
         return web.Response(status=204)
+
+
+def _tls_of(request: web.Request) -> dict[str, Any] | None:
+    """The TLS version and cipher suite of this request's connection, or None
+    over plain HTTP."""
+    transport = request.transport
+    ssl_object = transport.get_extra_info("ssl_object") if transport else None
+    if ssl_object is None:
+        return None
+    cipher = ssl_object.cipher()
+    return {"protocol": ssl_object.version(), "cipher": cipher[0] if cipher else None}

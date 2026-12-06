@@ -49,6 +49,8 @@ Item {
     property string playFormat: mp3Allowed ? audioFormat : "pcm"
     property string audioStatus: playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: playFormat === "mp3" ? 0 : pcm.bufferedMs
+    // The phone test (PhoneTestPage) owns the speaker while it runs.
+    property bool soundTest: false
 
     // Space the mini player takes at the bottom of every page (set by main.qml).
     property int barSpace: 0
@@ -205,6 +207,8 @@ Item {
     }
 
     function syncAudio() {
+        if (soundTest)
+            return;
         if (!phoneIsPlayer || !paired) {
             stopAudio();
             return;
