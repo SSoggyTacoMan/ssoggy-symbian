@@ -9,6 +9,7 @@ Page {
     property bool menuUnread: false
     property bool menuMuted: false
     property bool refreshing: false
+    property bool needsLink: app.accountState === "unlinked" || app.accountState === "linking"
 
     // Search and filters. With neither, the list shows app.chats itself (live, no copying);
     // otherwise `view` holds the matching rows and is rebuilt when the chats change.
@@ -264,7 +265,7 @@ Page {
             text: "The WhatsApp gateway on the server isn't answering."
         }
         Banner {
-            visible: app.online && !app.gatewayDown && (app.accountState === "unlinked" || app.accountState === "linking")
+            visible: app.online && !app.gatewayDown && page.needsLink
             kind: "error"
             text: "Your WhatsApp account isn't linked. Tap to link it."
             onClicked: app.showLink()
@@ -310,14 +311,16 @@ Page {
         visible: list.count === 0 && !page.searchingServer
         icon: page.query !== "" ? "search"
             : page.filter === "unread" ? "done"
-            : app.accountState === "ready" ? "chat" : "wait"
+            : page.needsLink || app.accountState === "ready" ? "chat" : "wait"
         title: page.query !== "" ? "Nothing found"
              : page.filter === "unread" ? "All caught up"
              : page.filter === "groups" ? "No groups yet"
+             : page.needsLink ? "Link your WhatsApp account"
              : app.accountState === "ready" ? "No chats yet" : "Getting your chats..."
-        hint: page.query !== "" ? "No chat names or messages match \"" + page.query + "\". Messages are searched in chats you've opened on this phone."
+        hint: page.query !== "" ? "No chat names or messages match \"" + page.query + "\". Messages are searched in chats you've opened on this phone or that have received new messages."
             : page.filter === "unread" ? "You've read everything."
             : page.filter === "groups" ? "Group chats you're in show up here."
+            : page.needsLink ? "Open Settings and tap Link account."
             : app.accountState === "ready" ? "New messages will show up here." : "This can take a moment the first time."
     }
 

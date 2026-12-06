@@ -41,6 +41,9 @@ def load() -> Settings:
     key = os.environ.get("OPENWA_KEY") or os.environ.get("API_MASTER_KEY", "")
     if not key:
         raise SystemExit("OPENWA_KEY (or API_MASTER_KEY) must be set")
+    signup = (os.environ.get("RELAY_SIGNUP") or "open").strip().lower()
+    if signup not in ("open", "invite"):
+        raise SystemExit("RELAY_SIGNUP must be 'open' or 'invite'")
     return Settings(
         openwa_url=os.environ.get("OPENWA_URL", "http://openwa:2785/api").rstrip("/"),
         openwa_key=key,
@@ -49,6 +52,6 @@ def load() -> Settings:
         tls=os.environ.get("RELAY_TLS", "0") == "1",
         trust_proxy=(os.environ.get("RELAY_TRUST_PROXY") or os.environ.get("RELAY_TLS", "0")) == "1",
         poll_timeout=float(os.environ.get("RELAY_POLL_TIMEOUT", "25")),
-        signup="invite" if (os.environ.get("RELAY_SIGNUP") or "open").strip().lower() == "invite" else "open",
+        signup=signup,
         max_users=int(os.environ.get("RELAY_MAX_USERS", "25")),
     )

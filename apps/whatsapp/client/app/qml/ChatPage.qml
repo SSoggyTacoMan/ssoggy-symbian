@@ -16,10 +16,11 @@ Page {
     property string selectedMessageId: ""
     property bool newerMissing: false      // opened at a search hit: newer messages not loaded yet
     property int newBelow: 0               // messages that came in while scrolled up
-    // Near the newest message. contentHeight is only an estimate with bubbles of mixed heights, so ask which
-    // bubble sits just above the bottom edge instead.
+    // contentHeight is estimated with mixed bubble heights; use the final delegate's actual bottom.
+    property Item lastMessage: null
     property bool atBottom: list.atYEnd || msgs.count === 0
-                            || list.indexAt(list.width / 2, list.contentY + list.height - 60) >= msgs.count - 1
+                            || (lastMessage !== null && lastMessage.isLast
+                                && Math.abs(lastMessage.y + lastMessage.height - (list.contentY + list.height)) <= 60)
     onAtBottomChanged: if (atBottom) newBelow = 0
     property int loadGen: 0                // bumped by load(): answers for a replaced window are dropped
 
@@ -651,6 +652,11 @@ Page {
             }
         }
         delegate: MessageDelegate {
+            id: message
+            property bool isLast: index === msgs.count - 1
+            onIsLastChanged: if (isLast) page.lastMessage = message
+            Component.onCompleted: if (isLast) page.lastMessage = message
+
             isGroup: page.isGroup
             showUnreadBar: index === page.unreadMarker
             unreadCount: page.unreadAtOpen

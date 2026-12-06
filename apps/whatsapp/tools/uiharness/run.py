@@ -700,10 +700,14 @@ class Harness:
             self.at(5600, self.relay.adopt_signup)
             self.at(5700, self.relay.link)
             self.at(5800, lambda: self.js("app.refreshMe(null)"))
-            self.at(7000, lambda: self.shot("03-linked"))  # once the tick has popped in
-            self.at(6650, lambda: self.check(self.js("app.pageStack.currentPage.done === true") is True,
-                                             "link should be complete before opening settings"))
-            self.at(6700, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            def capture_linked_and_open_settings():
+                link_page = self.root().findChild(QObject, "linkPage")
+                self.check(link_page is not None and self.js("done && qrCard.shown", link_page) is True,
+                           "the linked tick should still have the QR beneath it")
+                self.shot("03-linked")  # PageStack.push hides LinkPage immediately
+                self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))")
+
+            self.at(6700, capture_linked_and_open_settings)
             self.at(8500, lambda: self.js("app.pageStack.pop()"))
             self.at(10800, lambda: self.shot("04-chats"))
             self.at(11000, lambda: self.check(self.js("app.pageStack.currentPage.objectName === 'chatListPage' && app.chats.count > 0") is True,

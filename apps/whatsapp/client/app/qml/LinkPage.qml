@@ -91,7 +91,7 @@ Page {
                 if (state === "ready")
                     page.finish();
             });
-            if (app.accountState === "linking" && qr.status !== Image.Ready)
+            if (app.accountState === "linking" && !qrCard.shown)
                 page.qrTick++;  // first QR not there yet: try again
         }
     }
@@ -128,34 +128,57 @@ Page {
                 spacing: platformStyle.paddingLarge
 
                 Rectangle {  // the code on a white card (QR needs a light quiet zone); dark while it's being made
+                    id: qrCard
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 264
                     height: 264
                     radius: 16
                     smooth: true
-                    color: qr.shown ? "white" : "#1F2C34"
+                    // Load into the hidden image. Keep the last ready code through refreshes and the success tick.
+                    property int readySlot: -1
+                    property string firstSource: ""
+                    property string secondSource: ""
+                    property bool shown: readySlot >= 0 && (app.accountState === "linking" || page.done)
+                    property string nextSource: app.accountState === "linking" && !page.done
+                                                ? config.relayUrl + "/link/qr.png?n=" + page.qrTick : ""
+                    onNextSourceChanged: {
+                        if (nextSource === "")
+                            return;
+                        if (readySlot === 0)
+                            secondSource = nextSource;
+                        else
+                            firstSource = nextSource;
+                    }
+
+                    color: shown ? "white" : "#1F2C34"
                     Behavior on color { ColorAnimation { duration: 250 } }
 
-                    Image {
-                        id: qr
-                        anchors.centerIn: parent
-                        width: 240
-                        height: 240
-                        smooth: false
-                        cache: false
-                        fillMode: Image.PreserveAspectFit
-                        visible: opacity > 0
-                        // stays up under the "Linked!" tick rather than falling back to the spinner
-                        property bool shown: status === Image.Ready && (app.accountState === "linking" || page.done)
-                        opacity: shown ? 1 : 0
+                    Item {
+                        anchors.fill: parent
+                        opacity: qrCard.shown ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 300 } }
-                        source: app.accountState === "linking" || page.done ? config.relayUrl + "/link/qr.png?n=" + page.qrTick : ""
+
+                        Repeater {
+                            model: 2
+                            Image {
+                                anchors.centerIn: parent
+                                width: 240
+                                height: 240
+                                smooth: false
+                                cache: false
+                                fillMode: Image.PreserveAspectFit
+                                visible: index === qrCard.readySlot
+                                source: index === 0 ? qrCard.firstSource : qrCard.secondSource
+                                onStatusChanged: if (status === Image.Ready && !page.done && app.accountState === "linking")
+                                    qrCard.readySlot = index
+                            }
+                        }
                     }
                     Column {
                         anchors.centerIn: parent
                         width: parent.width - 40
                         spacing: platformStyle.paddingLarge
-                        visible: qr.opacity === 0 && !page.done
+                        visible: !qrCard.shown && !page.done
                         BusyIndicator {
                             anchors.horizontalCenter: parent.horizontalCenter
                             running: parent.visible
