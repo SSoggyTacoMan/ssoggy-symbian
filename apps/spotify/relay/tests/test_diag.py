@@ -8,11 +8,14 @@ import dataclasses
 import json
 import ssl
 import struct
+from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
+from aiohttp.test_utils import make_mocked_request
 
 from symspot_relay import diag, tls
+from symspot_relay.api import ACCOUNT_KEY, PhoneApi
 from symspot_relay.app import create_app
 from symspot_relay.audio import BYTES_PER_SECOND, AudioHub, StreamClosed
 
@@ -48,13 +51,48 @@ async def test_feed_tone_ends_the_stream_when_done():
         now[0] += seconds
 
     hub = AudioHub(clock=lambda: now[0], sleep=sleep)
-    client = hub.connect()
-    await diag.feed_tone(hub, 1)  # nobody reads, so it only waits on the queue
-    received = 0
-    with pytest.raises(StreamClosed):
-        while True:
-            received += len(await client.get())
-    assert received == BYTES_PER_SECOND
+    clients = [hub.connect(), hub.connect()]
+    await diag.feed_tone(hub, 2)
+    assert not hub.clients
+    for client in clients:
+        received = bytearray()
+        with pytest.raises(StreamClosed):
+            async with asyncio.timeout(1):
+                while True:
+                    received.extend(await client.get())
+        assert received == diag.tone_second(0) + diag.tone_second(1)
+
+
+async def test_tone_stream_cleans_up_if_response_cannot_start(services, monkeypatch):
+    started = asyncio.Event()
+    producer = None
+    request = make_mocked_request("GET", "/v1/stream?test=tone&minutes=3")
+    account = services.main
+    request[ACCOUNT_KEY] = account
+
+    async def feed_tone(hub, seconds):
+        nonlocal producer
+        producer = (asyncio.current_task(), hub, seconds, len(hub.clients))
+        started.set()
+        await asyncio.Future()
+
+    async def fail_prepare(response, request):
+        await started.wait()
+        raise ConnectionResetError
+
+    monkeypatch.setattr(diag, "feed_tone", feed_tone)
+    monkeypatch.setattr(web.StreamResponse, "prepare", fail_prepare)
+    async with asyncio.timeout(2):
+        await PhoneApi(services).stream(request)
+        assert producer is not None
+        task, hub, seconds, clients_at_start = producer
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.shield(task)
+    assert seconds == 180
+    assert clients_at_start == 1
+    assert hub is not account.audio
+    assert not hub.clients
+    assert not account.audio.clients
 
 
 async def test_tone_stream_needs_pairing(client):
@@ -79,15 +117,19 @@ async def test_aac_needs_ffmpeg(client, services, token):
     assert "AAC needs ffmpeg" in await resp.text()
 
 
-@pytest.mark.parametrize(("fmt", "check"), [("mp3", lambda b: b[:3] == b"ID3" or b[0] == 0xFF),
-                                           ("aac", lambda b: b[0] == 0xFF and b[1] & 0xF6 == 0xF0)])
-async def test_encoded_tone_streams(client, services, token, fmt, check):
+@pytest.mark.parametrize("fmt,content_type", [("mp3", "audio/mpeg"), ("aac", "audio/aac")])
+async def test_encoded_tone_streams(client, services, token, fmt, content_type):
     if not services.config.ffmpeg:
         pytest.skip("no ffmpeg here")
     resp = await client.get("/v1/stream", params={"fmt": fmt, "test": "tone", "minutes": "1", "t": token})
     assert resp.status == 200
+    assert resp.content_type == content_type
+    assert resp.headers["Cache-Control"] == "no-store"
     data = await asyncio.wait_for(resp.content.readexactly(4096), 10)
-    assert check(data), data[:8]
+    if fmt == "mp3":
+        assert data.startswith(b"ID3") or data[0] == 0xFF, data[:8]
+    else:
+        assert data[0] == 0xFF and data[1] & 0xF6 == 0xF0, data[:8]
     resp.close()
 
 
@@ -116,6 +158,7 @@ async def test_health_reports_negotiated_tls(tmp_path, config):
         ctx.verify_mode = ssl.CERT_NONE
         ctx.maximum_version = ssl.TLSVersion.TLSv1_2
         reader, writer = await asyncio.open_connection("127.0.0.1", port, ssl=ctx)
+        cipher = writer.get_extra_info("ssl_object").cipher()[0]
         writer.write(b"GET /v1/health HTTP/1.0\r\nHost: x\r\n\r\n")
         await writer.drain()
         raw = await reader.read()
@@ -124,7 +167,7 @@ async def test_health_reports_negotiated_tls(tmp_path, config):
         await runner.cleanup()
     health = json.loads(raw.split(b"\r\n\r\n", 1)[1])
     assert health["tls"]["protocol"] == "TLSv1.2"
-    assert health["tls"]["cipher"]
+    assert health["tls"]["cipher"] == cipher
 
 
 async def test_report_is_saved_without_pairing(client, config):
@@ -140,19 +183,61 @@ async def test_report_is_saved_without_pairing(client, config):
 async def test_report_must_be_a_small_json_object(client):
     assert (await client.post("/v1/diag", data=b"not json")).status == 400
     assert (await client.post("/v1/diag", json=[1, 2])).status == 400
-    big = {"x": "a" * (diag.MAX_REPORT_BYTES + 1)}
-    assert (await client.post("/v1/diag", json=big)).status == 413
+
+
+@pytest.mark.parametrize("extra,status", [(0, 200), (1, 413)], ids=["at-limit", "over-limit"])
+async def test_report_size_boundary(client, config, extra, status):
+    body = '{"notes":"café"}'.encode()
+    body += b" " * (diag.MAX_REPORT_BYTES - len(body) + extra)
+    resp = await client.post("/v1/diag", data=body, headers={"Content-Type": "application/json"})
+    assert resp.status == status
+    directory = config.config_dir / "diag"
+    if extra:
+        assert not list(directory.glob("*.json"))
+    else:
+        saved = (await resp.json())["saved"]
+        assert json.loads((directory / saved).read_text(encoding="utf-8"))["report"] == {"notes": "café"}
+
+
+def report_request(remote, headers=None, body=b'{"notes":"phone test"}'):
+    payload = AsyncMock()
+    payload.read.return_value = body
+    return make_mocked_request("POST", "/v1/diag", headers=headers, payload=payload).clone(remote=remote)
+
+
+async def test_report_size_limit_without_content_length(services, config):
+    request = report_request("192.168.1.20", body=b" " * (diag.MAX_REPORT_BYTES + 1))
+    assert request.content_length is None
+    with pytest.raises(web.HTTPRequestEntityTooLarge):
+        await PhoneApi(services).diag_report(request)
+    assert not list((config.config_dir / "diag").glob("*.json"))
 
 
 def test_old_reports_are_trimmed(tmp_path):
-    for i in range(diag.KEEP_REPORTS + 5):
-        diag.save_report(tmp_path, {"n": i}, "phone")
-    assert len(list(tmp_path.glob("*.json"))) == diag.KEEP_REPORTS
+    existing = [tmp_path / f"20000101-000000-{i:04x}.json" for i in range(diag.KEEP_REPORTS + 2)]
+    for path in reversed(existing):
+        path.write_text("{}", encoding="utf-8")
+    other_file = tmp_path / "notes.txt"
+    other_file.touch()
+    new_report = diag.save_report(tmp_path, {"n": 1}, "phone")
+    assert set(tmp_path.glob("*.json")) == {*existing[3:], new_report}
+    assert other_file.exists()
 
 
 def test_summary_is_one_printable_line():
     line = diag.summary({"app": "1\r\nFAKE LOG \x1b[31m", "qt": "4.7"})
     assert "\n" not in line and "\x1b" not in line and "\r" not in line
+
+
+def test_summary_uses_recent_runs_and_handles_incomplete_results():
+    report = {"tls": {"error": "unavailable"}, "audio": [
+        {"fmt": "old", "played_s": 1800, "stalls": 0},
+        None,
+        {"fmt": "aac", "played_s": 12},
+        {"fmt": "pcm", "played_s": 0, "stalls": 0},
+    ]}
+    assert diag.summary(report) == "tls=unavailable aac:12s/? stalls pcm:0s/0 stalls"
+    assert len(diag.summary({"app": "x" * 1000})) == 300
 
 
 async def test_deeply_nested_report_is_refused(client):
@@ -203,12 +288,26 @@ def test_rate_limit_window_slides():
     assert limit.allow()
 
 
-async def test_unpaired_senders_share_one_overall_budget(client, auth_headers):
-    for route in client.app.router.routes():
-        handler = getattr(route.handler, "__self__", None)
-        if handler is not None and hasattr(handler, "diag_unpaired"):
-            handler.diag_unpaired.count = 1
-    assert (await client.post("/v1/diag", json={"n": 1})).status == 200
-    assert (await client.post("/v1/diag", json={"n": 2})).status == 429
-    # A paired phone isn't held back by unpaired traffic.
-    assert (await client.post("/v1/diag", json={"n": 3}, headers=auth_headers)).status == 200
+async def test_unpaired_senders_share_one_overall_budget(services, auth_headers):
+    api = PhoneApi(services)
+    api.diag_unpaired = diag.RateLimit(count=1)
+    assert (await api.diag_report(report_request("192.168.1.20"))).status == 200
+    blocked = await api.diag_report(report_request("192.168.1.21"))
+    assert blocked.status == 429
+    assert json.loads(blocked.body)["error"] == "rate_limited"
+    assert (await api.diag_report(report_request("192.168.1.21", auth_headers))).status == 200
+
+
+async def test_report_from_outside_lan_requires_valid_pairing(services, config, auth_headers):
+    api = PhoneApi(services)
+    remote = "8.8.8.8"  # Simulated peer address; no network traffic goes to it.
+    denied = await api.diag_report(report_request(remote, {"X-Symspot-Token": "invalid"}))
+    assert denied.status == 401
+    assert json.loads(denied.body)["error"] == "unpaired"
+    directory = config.config_dir / "diag"
+    assert not list(directory.glob("*.json"))
+
+    accepted = await api.diag_report(report_request(remote, auth_headers))
+    assert accepted.status == 200
+    saved = json.loads(accepted.body)["saved"]
+    assert json.loads((directory / saved).read_text(encoding="utf-8"))["from"] == remote
