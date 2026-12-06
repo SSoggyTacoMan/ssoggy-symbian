@@ -2,6 +2,7 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
 import "js/Store.js" as Store
+import "js/Emoji.js" as Emoji
 
 Page {
     id: page
@@ -31,6 +32,15 @@ Page {
     property string slowDown: ""
     property int retryIn: 0
     property int menuIndex: -1
+    property real menuNow: 0               // when the menu opened: edit/unsend have time limits
+    property int reactIndex: -1            // the reaction picker is open for this message
+    property real reactY: -1               // top of that message on the page: the picker sits just above it
+    // replying to, or editing, one message: a bar above the message box says which
+    property string replyId: ""
+    property string replyWho: ""
+    property string replyText: ""
+    property string editId: ""
+    property string draftBeforeEdit: ""
     property string typingText: ""         // theirs: "typing", "Bob is typing", "recording audio"
     property real typingSentAt: 0          // ours: when we last told WhatsApp we're typing
     property bool restoringDraft: false     // the composer is being filled by us, not typed in
@@ -57,9 +67,16 @@ Page {
 
     // ------------------------------------------------------------ model helpers
     function toRow(m) {
+        var mine = "";
+        var reactions = m.reactions || [];
+        for (var i = 0; i < reactions.length; i++)
+            if (reactions[i].me)
+                mine = reactions[i].e;
         return { msgId: m.id, clientId: m.client_id || "", me: !!m.me, type: m.type, body: m.body || "",
                  ts: m.ts, ack: m.ack || "", author: m.author || "", quoted: m.quoted || "",
-                 day: Util.dayKey(m.ts), localPath: m.localPath || "", progress: 0, fresh: false };
+                 day: Util.dayKey(m.ts), localPath: m.localPath || "", progress: 0, fresh: false,
+                 edited: !!m.edited, reactions: reactions.length > 0 ? JSON.stringify(reactions) : "",
+                 myReaction: mine, replyTo: m.replyTo || "" };
     }
 
     function indexOf(msgId, clientId) {
@@ -84,7 +101,10 @@ Page {
                 row.ack = old.ack;
             if (row.localPath === "")
                 row.localPath = old.localPath;  // our own photo stays on screen without a reload flash
+            var pinned = atBottom;
             msgs.set(i, row);
+            if (pinned)
+                scrollToEnd();  // a reaction or "deleted" can make the newest bubble taller
             return;
         }
         var stick = nearBottom();
@@ -197,15 +217,126 @@ Page {
         var text = composer.text;
         if (text.replace(/\s+/g, "") === "")
             return;
+        if (editId !== "") {
+            saveEdit(editId, text);
+            return;
+        }
         var cid = Util.clientId();
         var now = Math.round(new Date().getTime() / 1000);
-        upsert({ id: "local-" + cid, client_id: cid, me: true, type: "text", body: text, ts: now, ack: "pending" }, true);
+        upsert({ id: "local-" + cid, client_id: cid, me: true, type: "text", body: text, ts: now, ack: "pending",
+                 quoted: replyId !== "" ? replyText : "", replyTo: replyId }, true);
+        var replyTo = replyId;
+        closeContext();
         composer.text = "";
         Store.saveDraft(chatId, "");
         unreadMarker = -1;
         typingSentAt = 0;  // the message itself ends our "typing..." in WhatsApp
         pausedTimer.stop();
-        submit({ cid: cid, text: text });
+        submit({ cid: cid, text: text, replyTo: replyTo });
+    }
+
+    // ------------------------------------------------------------ reply, edit, react, forward, unsend
+    function startReply(i) {
+        var r = msgs.get(i);
+        if (editId !== "")
+            closeContext();
+        replyId = r.msgId;
+        replyWho = r.me ? "You" : (r.author !== "" ? r.author : chatName);
+        replyText = Util.messagePreview(r.type, r.body);
+        composer.forceActiveFocus();
+    }
+
+    function startEdit(i) {
+        var r = msgs.get(i);
+        replyId = "";
+        if (editId === "")
+            draftBeforeEdit = composer.text;
+        editId = r.msgId;
+        replyWho = "Edit message";
+        replyText = r.body;
+        restoringDraft = true;  // filling the box ourselves is not typing
+        composer.text = r.body;
+        restoringDraft = false;
+        composer.forceActiveFocus();
+    }
+
+    function closeContext() {
+        if (editId !== "") {
+            editId = "";
+            restoringDraft = true;
+            composer.text = draftBeforeEdit;
+            restoringDraft = false;
+        }
+        replyId = "";
+    }
+
+    function saveEdit(mid, text) {
+        var i = indexOf(mid, "");
+        closeContext();
+        if (i < 0)
+            return;
+        var before = msgs.get(i).body;
+        var wasEdited = msgs.get(i).edited;
+        if (text === before)
+            return;
+        msgs.setProperty(i, "body", text);  // shows at once; put back if WhatsApp says no
+        msgs.setProperty(i, "edited", true);
+        app.request("POST", "/messages/" + encodeURIComponent(mid) + "/edit", { text: text }, function (status, data) {
+            var j = page.indexOf(mid, "");
+            if (status === 200 && data) {
+                page.upsert(data, false);
+            } else {
+                if (j >= 0) {
+                    msgs.setProperty(j, "body", before);
+                    msgs.setProperty(j, "edited", wasEdited);
+                }
+                app.statusMessage(page.actionError("Not edited", status, data));
+            }
+        });
+    }
+
+    function react(i, emoji) {
+        var r = msgs.get(i);
+        var mid = r.msgId;
+        if (r.myReaction !== "" && Emoji.same(r.myReaction, emoji))
+            emoji = "";  // the same one again takes it away, as in WhatsApp
+        var before = r.reactions;
+        var list = Util.withMyReaction(before !== "" ? JSON.parse(before) : [], r.myReaction, emoji);
+        msgs.setProperty(i, "reactions", list.length > 0 ? JSON.stringify(list) : "");
+        msgs.setProperty(i, "myReaction", emoji);
+        app.request("POST", "/messages/" + encodeURIComponent(mid) + "/react", { emoji: emoji }, function (status, data) {
+            if (status === 200 && data) {
+                page.upsert(data, false);
+                return;
+            }
+            var j = page.indexOf(mid, "");
+            if (j >= 0) {
+                msgs.setProperty(j, "reactions", before);
+                msgs.setProperty(j, "myReaction", r.myReaction);
+            }
+            app.statusMessage(page.actionError("Reaction not sent", status, data));
+        });
+    }
+
+    function deleteForEveryone(i) {
+        var mid = msgs.get(i).msgId;
+        app.request("DELETE", "/messages/" + encodeURIComponent(mid) + "?everyone=true", null, function (status, data) {
+            if (status === 200 && data)
+                page.upsert(data, false);
+            else
+                app.statusMessage(page.actionError("Not deleted", status, data));
+        });
+    }
+
+    function forward(i) {
+        var r = msgs.get(i);
+        pageStack.push(Qt.resolvedUrl("ForwardPage.qml"), { msgId: r.msgId, preview: Util.messagePreview(r.type, r.body) });
+    }
+
+    function actionError(what, status, data) {
+        if (status === 429 && data)
+            return what + ": too much at once. Try again in " + (data.retry_after || 5) + " s.";
+        return what + ": " + Util.friendlyError(status, data);
     }
 
     // One path for everything that goes out. While the relay has said "wait", new messages join the
@@ -228,21 +359,24 @@ Page {
         if (item.kind)
             upload(item.kind, item.path, item.cid, item.text);
         else
-            post(item.cid, item.text);
+            post(item.cid, item.text, item.replyTo || "");
     }
 
-    function post(cid, text) {
-        app.request("POST", "/messages", { chat: chatId, text: text, client_id: cid }, function (status, data) {
+    function post(cid, text, replyTo) {
+        var body = { chat: chatId, text: text, client_id: cid };
+        if (replyTo !== "")
+            body.reply_to = replyTo;
+        app.request("POST", "/messages", body, function (status, data) {
             var i = indexOf("local-" + cid, cid);
             if ((status === 202 || status === 200) && data) {
                 slowDown = "";
                 upsert(data, false);
             } else if (status === 429 && data) {
                 // the relay decides when; wait it out and resend the same message (same client_id), first in line
-                retryQueue = [{ cid: cid, text: text }].concat(retryQueue);  // variant arrays are copies: reassign
+                retryQueue = [{ cid: cid, text: text, replyTo: replyTo }].concat(retryQueue);  // variant arrays are copies: reassign
                 startCountdown(data.retry_after || 5, data.reason === "cooldown" ? "cooldown" : "slow");
             } else if (status === 0) {
-                retryQueue = [{ cid: cid, text: text }].concat(retryQueue);
+                retryQueue = [{ cid: cid, text: text, replyTo: replyTo }].concat(retryQueue);
                 startCountdown(5, "offline");
             } else if (i >= 0) {
                 msgs.setProperty(i, "ack", "failed");
@@ -291,7 +425,7 @@ Page {
         if (r.localPath !== "" && (r.type === "audio" || r.type === "image"))
             submit({ cid: r.clientId, kind: r.type === "audio" ? "voice" : "photo", path: r.localPath, text: r.body });
         else
-            submit({ cid: r.clientId, text: r.body });
+            submit({ cid: r.clientId, text: r.body, replyTo: r.replyTo });
     }
 
     // ------------------------------------------------------------ voice notes and photos
@@ -460,6 +594,7 @@ Page {
             if (recorder.recording)
                 recorder.cancel();
             stopTyping();
+            closeContext();  // an edit in progress isn't a draft: the draft from before it comes back
             Store.saveDraft(chatId, composer.text);
         }
     }
@@ -538,7 +673,7 @@ Page {
     Rectangle {  // opened at a search hit: the newest messages are a tap away
         id: latestBar
         z: 2
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: composerBar.top; bottomMargin: 10 }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: contextBar.top; bottomMargin: 10 }
         visible: page.newerMissing
         width: latestText.paintedWidth + 36
         height: 40
@@ -562,7 +697,7 @@ Page {
         z: 2
         width: 46
         height: 46
-        anchors { right: parent.right; rightMargin: 12; bottom: composerBar.top; bottomMargin: 12 }
+        anchors { right: parent.right; rightMargin: 12; bottom: contextBar.top; bottomMargin: 12 }
         property bool shown: !page.atBottom && !page.newerMissing && msgs.count > 0
         opacity: shown ? 1 : 0
         visible: opacity > 0
@@ -614,8 +749,9 @@ Page {
 
     ListView {
         id: list
-        anchors { left: parent.left; right: parent.right; top: offlineBanner.bottom; bottom: composerBar.top }
+        anchors { left: parent.left; right: parent.right; top: offlineBanner.bottom; bottom: contextBar.top }
         clip: true
+        flickableDirection: Flickable.VerticalFlick  // sideways drags belong to the bubbles (swipe to reply)
         model: msgs
         cacheBuffer: 600
         spacing: 0
@@ -661,8 +797,16 @@ Page {
             showUnreadBar: index === page.unreadMarker
             unreadCount: page.unreadAtOpen
             onLongPressed: {
+                page.reactY = mapToItem(page, 0, 0).y + (showUnreadBar ? 30 : 0);
+                page.menuIndex = -1;  // re-reads the row even when it's the same one as last time
                 page.menuIndex = index;
+                page.menuNow = new Date().getTime() / 1000;
                 messageMenu.open();
+            }
+            onReply: page.startReply(index)
+            onReactionsTapped: {
+                page.reactY = mapToItem(page, 0, 0).y + (showUnreadBar ? 30 : 0);
+                page.reactIndex = index;
             }
             onOpenImage: pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), { msgId: msgId, localPath: model.localPath })
             onRetry: page.retry(index)
@@ -683,6 +827,63 @@ Page {
         anchors.centerIn: list
         visible: text !== "" && msgs.count === 0
         color: platformStyle.colorNormalMid
+    }
+
+    Rectangle {  // "Replying to Mila" / "Edit message", with what it's about and a close button
+        id: contextBar
+        property bool shown: page.replyId !== "" || page.editId !== ""
+        property bool stick: false  // at the newest message when it opened: stay there as it grows
+        onShownChanged: {
+            stick = page.atBottom;
+            if (stick)
+                stickTimer.restart();
+        }
+        Timer { id: stickTimer; interval: 170; onTriggered: page.scrollToEnd() }
+        anchors { left: parent.left; right: parent.right; bottom: composerBar.top }
+        height: shown ? 58 : 0
+        clip: true
+        color: Qt.rgba(0, 0, 0, 0.25)
+        Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+
+        Rectangle {
+            anchors { fill: parent; leftMargin: 8; rightMargin: 8; topMargin: 6; bottomMargin: 0 }
+            radius: 8
+            smooth: true
+            color: Qt.rgba(1, 1, 1, 0.08)
+            Rectangle { width: 4; height: parent.height; radius: 2; color: app.green }
+            Column {
+                anchors {
+                    left: parent.left; leftMargin: 14; right: contextClose.left
+                    verticalCenter: parent.verticalCenter
+                }
+                spacing: 2
+                Text {
+                    width: parent.width
+                    text: page.editId !== "" ? "Edit message" : "Replying to " + page.replyWho
+                    elide: Text.ElideRight
+                    color: app.green
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    font.bold: true
+                }
+                Text {
+                    width: parent.width
+                    text: page.replyText
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    color: platformStyle.colorNormalMid
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeSmall
+                }
+            }
+            Item {
+                id: contextClose
+                anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+                width: 44
+                Image { anchors.centerIn: parent; source: "../images/close.png" }
+                MouseArea { anchors.fill: parent; onClicked: page.closeContext() }
+            }
+        }
     }
 
     Rectangle {
@@ -816,7 +1017,32 @@ Page {
 
     ContextMenu {
         id: messageMenu
+        // what the menu is about; "sent" = it has a WhatsApp id (not still on its way out)
+        property variant r: page.menuIndex >= 0 && page.menuIndex < msgs.count ? msgs.get(page.menuIndex) : null
+        property bool sent: r !== null && r.msgId.indexOf("local-") !== 0
+        property bool live: sent && r.type !== "other"   // not deleted, not an unsupported kind
         MenuLayout {
+            MenuItem {
+                text: "Reply"
+                visible: messageMenu.live
+                onClicked: page.startReply(page.menuIndex)
+            }
+            MenuItem {
+                text: "React"
+                visible: messageMenu.live
+                onClicked: page.reactIndex = page.menuIndex
+            }
+            MenuItem {
+                text: "Forward"
+                visible: messageMenu.live
+                onClicked: page.forward(page.menuIndex)
+            }
+            MenuItem {
+                text: "Edit"
+                visible: messageMenu.sent && messageMenu.r.me && messageMenu.r.type === "text"
+                         && page.menuNow - messageMenu.r.ts < 15 * 60
+                onClicked: page.startEdit(page.menuIndex)
+            }
             MenuItem {
                 text: "Copy text"
                 visible: page.menuIndex >= 0 && page.menuIndex < msgs.count && msgs.get(page.menuIndex).body !== ""
@@ -828,6 +1054,11 @@ Page {
                 onClicked: page.retry(page.menuIndex)
             }
             MenuItem {
+                text: "Delete for everyone"
+                visible: messageMenu.live && messageMenu.r.me && page.menuNow - messageMenu.r.ts < 2 * 86400
+                onClicked: unsendDialog.open()
+            }
+            MenuItem {
                 text: "Delete for me"
                 onClicked: {
                     var r = msgs.get(page.menuIndex);
@@ -836,6 +1067,126 @@ Page {
                     msgs.remove(page.menuIndex);
                 }
             }
+        }
+    }
+
+    QueryDialog {
+        id: unsendDialog
+        titleText: "Delete for everyone?"
+        message: "It disappears for everyone in this chat. This can't be undone."
+        acceptButtonText: "Delete"
+        rejectButtonText: "Cancel"
+        onAccepted: page.deleteForEveryone(page.menuIndex)
+    }
+
+    Item {  // the reaction picker: WhatsApp's six and "+" for all the others; tap outside to close
+        id: reactPicker
+        anchors.fill: parent
+        z: 5
+        property bool shown: page.reactIndex >= 0 && page.reactIndex < msgs.count
+        property string current: shown ? msgs.get(page.reactIndex).myReaction : ""
+        property bool full: false  // the grid of every emoji the app carries
+        onShownChanged: if (!shown) full = false
+        opacity: shown ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 140 } }
+
+        function pick(e) {
+            var i = page.reactIndex;
+            page.reactIndex = -1;
+            page.reactY = -1;
+            page.react(i, e);
+        }
+
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.45) }
+        MouseArea { anchors.fill: parent; onClicked: { page.reactIndex = -1; page.reactY = -1; } }
+
+        Rectangle {
+            id: quickBar
+            visible: !reactPicker.full
+            anchors.horizontalCenter: parent.horizontalCenter
+            // above the message when we know where it is, else just above the message box
+            y: page.reactY >= 0 ? Math.max(header.height + 8, Math.min(page.reactY - height - 6, contextBar.y - height - 8))
+                                : contextBar.y - height - 16
+            width: quickRow.width + 16
+            height: 58
+            radius: 29
+            smooth: true
+            color: "#233138"
+            scale: reactPicker.shown ? 1 : 0.7
+            Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+            MouseArea { anchors.fill: parent }  // a tap between the emoji doesn't close it
+            Row {
+                id: quickRow
+                anchors.centerIn: parent
+                spacing: 2
+                Repeater {
+                    model: Emoji.BUNDLED.slice(0, Emoji.QUICK)
+                    EmojiButton {
+                        emoji: modelData[0]
+                        source: "../emoji/" + modelData[1] + ".png"
+                        selected: reactPicker.current !== "" && Emoji.same(reactPicker.current, modelData[0])
+                        onPicked: reactPicker.pick(emoji)
+                    }
+                }
+                Item {  // more
+                    width: 42
+                    height: 42
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 32
+                        height: 32
+                        radius: 16
+                        smooth: true
+                        color: Qt.rgba(1, 1, 1, moreMouse.pressed ? 0.3 : 0.16)
+                        Text {
+                            anchors.centerIn: parent
+                            anchors.verticalCenterOffset: -1
+                            text: "+"
+                            color: "white"
+                            font.family: platformStyle.fontFamilyRegular
+                            font.pixelSize: 24
+                        }
+                    }
+                    MouseArea { id: moreMouse; anchors.fill: parent; onClicked: reactPicker.full = true }
+                }
+            }
+        }
+
+        Rectangle {  // every emoji, in a grid that slides up from the bottom
+            id: fullPanel
+            anchors { left: parent.left; right: parent.right }
+            height: Math.min(330, parent.height - header.height - 20)
+            y: reactPicker.full ? parent.height - height : parent.height
+            Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
+            color: "#1F2C34"
+            MouseArea { anchors.fill: parent }
+            Text {
+                id: fullTitle
+                anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; top: parent.top; topMargin: 10 }
+                text: "React with"
+                color: platformStyle.colorNormalMid
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+            }
+            GridView {
+                id: grid
+                anchors { left: parent.left; right: parent.right; top: fullTitle.bottom; topMargin: 6; bottom: parent.bottom }
+                anchors.leftMargin: (parent.width - Math.floor(parent.width / 50) * 50) / 2
+                clip: true
+                cellWidth: 50
+                cellHeight: 50
+                model: reactPicker.full ? Emoji.BUNDLED : []
+                delegate: EmojiButton {
+                    width: 50
+                    height: 50
+                    emoji: modelData[0]
+                    source: "../emoji/" + modelData[1] + ".png"
+                    selected: reactPicker.current !== "" && Emoji.same(reactPicker.current, modelData[0])
+                    onPicked: reactPicker.pick(emoji)
+                }
+            }
+            ScrollDecorator { flickableItem: grid }
         }
     }
 

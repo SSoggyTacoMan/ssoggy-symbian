@@ -29,6 +29,7 @@ class FakeState:
         self.presence_subs: list[tuple[str, str]] = []
         self.chat_states: list[tuple[str, str, str]] = []
         self.unread: list[tuple[str, str]] = []
+        self.actions: list[dict] = []   # react / edit / delete calls
 
 
 def build(state: FakeState) -> FastAPI:
@@ -202,6 +203,26 @@ def build(state: FakeState) -> FastAPI:
         mid = f"true_{body['chatId']}_OUT{next(_ids)}"
         state.sent.append({**body, "idem": idempotency_key, "id": mid})
         return {"messageId": mid, "timestamp": int(time.time())}
+
+    @app.post("/api/sessions/{sid}/messages/forward")
+    async def forward(sid: str, request: Request, x_api_key: str = Header(""), idempotency_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        body = await request.json()
+        mid = f"true_{body['toChatId']}_OUT{next(_ids)}"
+        state.sent.append({**body, "idem": idempotency_key, "id": mid, "path": "forward"})
+        return {"messageId": mid, "timestamp": int(time.time())}
+
+    @app.post("/api/sessions/{sid}/messages/react")
+    @app.post("/api/sessions/{sid}/messages/edit")
+    @app.post("/api/sessions/{sid}/messages/delete")
+    async def message_action(sid: str, request: Request, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        if state.fail_send:
+            raise HTTPException(500, "engine error")
+        state.actions.append({**(await request.json()), "path": request.url.path.rsplit("/", 1)[1]})
+        return {"success": True}
 
     @app.post("/api/sessions/{sid}/chats/read")
     async def read(sid: str, request: Request, x_api_key: str = Header("")):
