@@ -118,6 +118,11 @@ class DB:
             cur = self.conn.execute(sql, tuple(args))
             return cur.lastrowid or cur.rowcount
 
+    def changed(self, sql: str, args: Iterable[Any] = ()) -> int:
+        """Rows an UPDATE/DELETE touched (x() returns lastrowid first, which an UPDATE leaves stale)."""
+        with self.lock:
+            return self.conn.execute(sql, tuple(args)).rowcount
+
     # -- users -----------------------------------------------------------
     def issue(self, name: str, open_signup: bool = False) -> str:
         key = "bc_" + secrets.token_urlsafe(24)

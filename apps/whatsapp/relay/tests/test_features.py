@@ -77,6 +77,27 @@ async def test_stale_open_signups_are_removed(env):
     assert (await invited.get("/me")).status_code == 200
 
 
+
+async def test_forged_real_ip_is_ignored_without_a_proxy(env):
+    reopen(env, signup="open", trust_proxy=False)  # home server: phones reach the relay directly
+    for ip in ("1.1.1.1", "2.2.2.2", "3.3.3.3"):
+        assert (await env.http.post("/signup", headers={"X-Real-IP": ip})).status_code == 200
+    r = await env.http.post("/signup", headers={"X-Real-IP": "4.4.4.4"})
+    assert r.status_code == 429  # all four came from the same peer, whatever the header says
+
+
+async def test_signup_linked_at_the_last_moment_is_kept(env):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    env.fake.sessions[u.sid]["status"] = "ready"  # scanned, but our webhook hasn't arrived yet
+    env.db.x("UPDATE users SET created=created-90000")
+    await env.app.state.drop_stale_signups(int(time.time()))
+    assert u.sid in env.fake.sessions and not any(c.startswith("logout") for c in env.fake.calls)
+    assert (await u.get("/me")).status_code == 200
+
 # -- typing --------------------------------------------------------------------------------------
 
 async def test_opening_a_chat_subscribes_to_its_typing(env):

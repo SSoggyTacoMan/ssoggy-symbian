@@ -82,7 +82,7 @@ def err(status: int, msg: str, **extra: Any) -> HTTPException:
 
 def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = None) -> FastAPI:
     db = db or DB(settings.db_path)
-    settings.app_sis.parent.mkdir(parents=True, exist_ok=True)  # docker compose cp BelleChat.sis relay:/data/dl/
+    settings.app_sis.parent.mkdir(parents=True, exist_ok=True)  # docker compose cp Symchat.sis relay:/data/dl/
     wa = wa or OpenWA(settings.openwa_url, settings.openwa_key)
     hub = Hub()
     send_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -114,14 +114,31 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         spawn(wa.start(sid), f"start for user {uid}")
 
     async def drop_stale_signups(now: int) -> None:
+        def still_stale(uid: int) -> bool:
+            r = db.user(uid)
+            return bool(r) and not r["ever_ready"] and not r["revoked"] and r["state"] != "ready"
+
         for u in db.stale_signups(now - STALE_SIGNUP):
-            if u["session_id"]:
+            # cut the key off first, and only while it is still unlinked: someone who scans the QR code
+            # right now keeps their account; after this the phone can't start a new link meanwhile
+            if not db.changed("""UPDATE users SET revoked=1 WHERE id=? AND open_signup=1 AND ever_ready=0
+                           AND revoked=0 AND state!='ready'""", (u["id"],)):
+                continue
+            sid = u["session_id"]
+            if sid:
+                try:
+                    st = STATE_OF.get((await wa.session(sid)).get("status", ""), "")
+                except OpenWAError:
+                    st = ""
+                if st == "ready":  # linked at the last moment: keep it
+                    db.x("UPDATE users SET revoked=0 WHERE id=?", (u["id"],))
+                    continue
                 for call in (wa.logout, wa.delete_session):
                     try:
-                        await call(u["session_id"])
+                        await call(sid)
                     except OpenWAError as e:
                         log.info("stale sign-up %s: %s", u["name"], e)
-            db.x("UPDATE users SET revoked=1, session_id=NULL WHERE id=?", (u["id"],))
+            db.x("UPDATE users SET session_id=NULL WHERE id=?", (u["id"],))
             db.x("DELETE FROM chats WHERE user_id=?", (u["id"],))
             db.x("DELETE FROM messages WHERE user_id=?", (u["id"],))
             log.info("removed open sign-up %s: never linked", u["name"])
@@ -139,7 +156,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         yield
         task.cancel()
 
-    app = FastAPI(title="Belle Chat relay", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="Symchat relay", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.db, app.state.wa, app.state.hub = db, wa, hub
     app.state.drop_stale_signups = drop_stale_signups  # housekeeping step, callable from tests
 
@@ -162,9 +179,12 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             db.x("UPDATE users SET ever_ready=1 WHERE id=?", (uid,))
 
     def client_ip(request: Request) -> str:
-        # behind the cloud nginx the relay only listens on 127.0.0.1, so its X-Real-IP is trustworthy;
-        # elsewhere a spoofed header only dodges the per-IP cap, never the global one
-        return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+        # X-Real-IP only counts behind our own nginx (RELAY_TRUST_PROXY, on with RELAY_TLS=1), where the
+        # relay is bound to 127.0.0.1 and nobody else can send it. Anywhere else a phone could forge it.
+        peer = request.client.host if request.client else "?"
+        if settings.trust_proxy:
+            return request.headers.get("x-real-ip") or peer
+        return peer
 
     async def ensure_session(u) -> str:
         sid = u["session_id"]
@@ -345,11 +365,11 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     @app.get("/dl", response_class=HTMLResponse)
     async def dl_page():
         have = settings.app_sis.exists()
-        link = '<p><a href="/dl/app.sis">Install Belle Chat</a></p>' if have else "<p>No build uploaded yet.</p>"
+        link = '<p><a href="/dl/app.sis">Install Symchat</a></p>' if have else "<p>No build uploaded yet.</p>"
         return (
             "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width'>"
-            "<title>Belle Chat</title></head><body style='font-family:sans-serif'>"
-            f"<h2>Belle Chat</h2><p>Unofficial client. Install it, open it and type the invite code you were given.</p>{link}"
+            "<title>Symchat</title></head><body style='font-family:sans-serif'>"
+            f"<h2>Symchat</h2><p>Unofficial WhatsApp client for Symbian. Install it, open it and type the invite code you were given.</p>{link}"
             "</body></html>"
         )
 
@@ -357,7 +377,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     async def dl_sis():
         if not settings.app_sis.exists():
             raise err(404, "not found")
-        return FileResponse(settings.app_sis, media_type="application/vnd.symbian.install", filename="BelleChat.sis")
+        return FileResponse(settings.app_sis, media_type="application/vnd.symbian.install", filename="Symchat.sis")
 
     # -- account & linking -------------------------------------------------
     @app.get("/me")
