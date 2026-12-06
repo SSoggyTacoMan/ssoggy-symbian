@@ -16,6 +16,10 @@ class Settings:
     data_dir: Path
     tls: bool
     poll_timeout: float = 25.0
+    # "invite": phones join with a code from `admin invite` (default). "open": a fresh install joins by
+    # itself and goes straight to the QR code; capped by max_users and per-IP / per-hour limits.
+    signup: str = "invite"
+    max_users: int = 25
 
     @property
     def db_path(self) -> Path:
@@ -41,4 +45,6 @@ def load() -> Settings:
         data_dir=Path(os.environ.get("RELAY_DATA", "/data")),
         tls=os.environ.get("RELAY_TLS", "0") == "1",
         poll_timeout=float(os.environ.get("RELAY_POLL_TIMEOUT", "25")),
+        signup="open" if os.environ.get("RELAY_SIGNUP", "invite").strip().lower() == "open" else "invite",
+        max_users=int(os.environ.get("RELAY_MAX_USERS", "25")),
     )

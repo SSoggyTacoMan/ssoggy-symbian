@@ -21,6 +21,9 @@ Page {
     property string slowDown: ""
     property int retryIn: 0
     property int menuIndex: -1
+    property string typingText: ""         // theirs: "typing", "Bob is typing", "recording audio"
+    property real typingSentAt: 0          // ours: when we last told WhatsApp we're typing
+    property bool restoringDraft: false     // the composer is being filled by us, not typed in
 
     ListModel { id: msgs }
 
@@ -39,7 +42,7 @@ Page {
     function toRow(m) {
         return { msgId: m.id, clientId: m.client_id || "", me: !!m.me, type: m.type, body: m.body || "",
                  ts: m.ts, ack: m.ack || "", author: m.author || "", quoted: m.quoted || "",
-                 day: Util.dayKey(m.ts), localPath: m.localPath || "", progress: 0 };
+                 day: Util.dayKey(m.ts), localPath: m.localPath || "", progress: 0, fresh: false };
     }
 
     function indexOf(msgId, clientId) {
@@ -68,6 +71,7 @@ Page {
             return;
         }
         var stick = nearBottom();
+        row.fresh = true;  // slides in (the first page and older pages appear without animation)
         // keep chronological order (events can arrive slightly out of order)
         var pos = msgs.count;
         while (pos > 0 && msgs.get(pos - 1).ts > row.ts)
@@ -148,6 +152,8 @@ Page {
         composer.text = "";
         Store.saveDraft(chatId, "");
         unreadMarker = -1;
+        typingSentAt = 0;  // the message itself ends our "typing..." in WhatsApp
+        pausedTimer.stop();
         submit({ cid: cid, text: text });
     }
 
@@ -243,6 +249,35 @@ Page {
         if (!recorder.start())
             return;
         Store.saveDraft(chatId, composer.text);
+        app.sendTyping(chatId, "recording");
+        typingSentAt = new Date().getTime();
+        pausedTimer.stop();
+    }
+
+    // ------------------------------------------------------------ our typing indicator
+    function composerEdited() {
+        if (restoringDraft || composer.text === "")
+            return;  // restoring a draft or clearing after send is not typing
+        var now = new Date().getTime();
+        if (now - typingSentAt > 4000) {
+            app.sendTyping(chatId, "typing");
+            typingSentAt = now;
+        }
+        pausedTimer.restart();
+    }
+
+    function stopTyping() {
+        pausedTimer.stop();
+        if (typingSentAt > 0) {
+            app.sendTyping(chatId, "paused");
+            typingSentAt = 0;
+        }
+    }
+
+    Timer {  // stopped typing for a few seconds without sending: clear the indicator
+        id: pausedTimer
+        interval: 5000
+        onTriggered: page.stopTyping()
     }
 
     function sendRecording() {
@@ -319,6 +354,8 @@ Page {
             if (m.chat !== page.chatId)
                 return;
             page.upsert(m, false);
+            if (!m.me)
+                page.typingText = "";
             if (!m.me && platform.active && page.status === PageStatus.Active)
                 readTimer.restart();
         }
@@ -329,6 +366,13 @@ Page {
             if (i >= 0)
                 msgs.setProperty(i, "ack", a.ack);
         }
+        onTypingEvent: {
+            if (t.chat !== page.chatId)
+                return;
+            page.typingText = app.typingText(t, page.isGroup);
+            if (page.typingText !== "")
+                typingTimeout.restart();
+        }
         onDeleteEvent: {
             if (d.chat !== page.chatId)
                 return;
@@ -336,6 +380,12 @@ Page {
             if (i >= 0)
                 msgs.remove(i);
         }
+    }
+
+    Timer {  // WhatsApp doesn't always say "paused": stop showing it after a while
+        id: typingTimeout
+        interval: 6000
+        onTriggered: page.typingText = ""
     }
 
     Timer {
@@ -348,7 +398,9 @@ Page {
         if (status === PageStatus.Activating) {
             app.openChat = chatId;
             if (!loaded) {
+                restoringDraft = true;
                 composer.text = Store.draft(chatId);
+                restoringDraft = false;
                 load();
             }
             app.markRead(chatId);
@@ -356,6 +408,7 @@ Page {
             app.stopVoice();
             if (recorder.recording)
                 recorder.cancel();
+            stopTyping();
             Store.saveDraft(chatId, composer.text);
         }
     }
@@ -374,18 +427,44 @@ Page {
             initials: page.initials
             size: 38
         }
-        Text {
+        Column {  // name, and under it "typing..." with bouncing dots while they type
             anchors {
                 left: avatar.right; leftMargin: platformStyle.paddingMedium
                 right: parent.right; rightMargin: platformStyle.paddingLarge
                 verticalCenter: parent.verticalCenter
             }
-            text: page.chatName
-            elide: Text.ElideRight
-            color: platformStyle.colorNormalLight
-            font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: platformStyle.fontSizeLarge
-            font.bold: true
+            Text {
+                width: parent.width
+                text: page.chatName
+                elide: Text.ElideRight
+                color: platformStyle.colorNormalLight
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeLarge
+                font.bold: true
+            }
+            Item {
+                width: parent.width
+                height: page.typingText !== "" ? typingLabel.paintedHeight : 0
+                clip: true
+                Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+                Row {
+                    spacing: 5
+                    opacity: page.typingText !== "" ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                    Text {
+                        id: typingLabel
+                        text: page.typingText
+                        color: app.green
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: platformStyle.fontSizeSmall
+                    }
+                    TypingDots {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: 2
+                        visible: page.typingText !== ""
+                    }
+                }
+            }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.12) }
     }
@@ -505,7 +584,17 @@ Page {
             height: Math.min(Math.max(implicitHeight, 46), 130)
             placeholderText: "Message"
             visible: !recorder.recording
-            onTextChanged: draftTimer.restart()
+            onTextChanged: {
+                // "Enter sends" (Settings): a typed line break sends instead, on the keypad or a hardware keyboard
+                if (app.enterSendsPref && !page.restoringDraft && text.charAt(text.length - 1) === "\n") {
+                    text = text.substring(0, text.length - 1);
+                    if (text.replace(/\s+/g, "") !== "")
+                        page.send();
+                    return;
+                }
+                draftTimer.restart();
+                page.composerEdited();
+            }
         }
 
         Item {  // recording: cancel, red dot, running time
@@ -519,7 +608,7 @@ Page {
                 width: 52
                 height: 48
                 Image { anchors.centerIn: parent; source: "../images/close.png" }
-                MouseArea { anchors.fill: parent; onClicked: recorder.cancel() }
+                MouseArea { anchors.fill: parent; onClicked: { recorder.cancel(); page.stopTyping(); } }
             }
             Rectangle {
                 id: recDot
@@ -555,13 +644,29 @@ Page {
             height: 48
             radius: 24
             smooth: true
-            color: app.green
+            color: recorder.recording ? "#E54848" : app.green
+            Behavior on color { ColorAnimation { duration: 150 } }
+            scale: sendMouse.pressed ? 0.88 : 1
+            Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
+            Image {  // mic and send cross-fade and turn as the box fills or empties
+                anchors.centerIn: parent
+                source: "../images/mic.png"
+                opacity: sendButton.mode === "mic" ? 1 : 0
+                rotation: sendButton.mode === "mic" ? 0 : -90
+                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Behavior on rotation { NumberAnimation { duration: 180 } }
+            }
             Image {
                 anchors.centerIn: parent
-                anchors.horizontalCenterOffset: sendButton.mode === "mic" ? 0 : 2
-                source: sendButton.mode === "mic" ? "../images/mic.png" : "../images/send.png"
+                anchors.horizontalCenterOffset: 2
+                source: "../images/send.png"
+                opacity: sendButton.mode === "mic" ? 0 : 1
+                rotation: sendButton.mode === "mic" ? 90 : 0
+                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Behavior on rotation { NumberAnimation { duration: 180 } }
             }
             MouseArea {
+                id: sendMouse
                 anchors.fill: parent
                 anchors.margins: -6
                 enabled: app.accountState === "ready" || sendButton.mode === "send"

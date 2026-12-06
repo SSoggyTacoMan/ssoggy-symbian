@@ -47,6 +47,8 @@ services:
       - RELAY_HOOK_BASE=http://relay:8080
       - RELAY_DATA=/data
       - RELAY_TLS=${RELAY_TLS:-0}
+      - RELAY_SIGNUP=${RELAY_SIGNUP:-invite}
+      - RELAY_MAX_USERS=${RELAY_MAX_USERS:-25}
       - TZ=${TZ:-Europe/Amsterdam}
     volumes: [relay-data:/data]
     read_only: true

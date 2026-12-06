@@ -2,8 +2,10 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
 
-// First run: type the invite code -> Join. The app redeems it with the built-in server, keeps the key,
-// trusts that server's certificate from then on and goes straight to the QR code for linking.
+// First run. The app asks the built-in server how phones join:
+//  - open server (RELAY_SIGNUP=open): it signs up by itself and goes straight to the QR code, nothing to type;
+//  - invite-only: type the invite code -> Join, then the QR code.
+// Either way it keeps the key and trusts that server's certificate from then on.
 // Self-hosters open "Use another server" for an address and/or a long key.
 Page {
     id: page
@@ -13,6 +15,9 @@ Page {
     property bool ok: false
     property bool fromSettings: false
     property bool advanced: fromSettings || (config.address !== "" && config.address !== config.defaultServer)
+    // "": still asking the server; "open" | "invite" | "unreachable"
+    property string signupMode: fromSettings ? "invite" : ""
+    property bool autoJoining: !advanced && (signupMode === "" || (signupMode === "open" && (busy || ok)))
 
     tools: ToolBarLayout {
         ToolButton {
@@ -46,14 +51,57 @@ Page {
             if (status !== 200 || !data || !data.ok) {
                 fail(status === 0 ? "Can't reach the server. Check your internet connection and try again."
                                   : "That isn't a Belle Chat server (" + status + ").");
+                if (page.signupMode === "")
+                    page.signupMode = "unreachable";
                 return;
             }
-            next(base);
+            next(base, data);
+        }, base);
+    }
+
+    // First screen: find out how this server lets phones in, and join by itself when it can.
+    function probe() {
+        signupMode = "";
+        reach(function (base, health) {
+            if (health.signup === "open") {
+                signupMode = "open";
+                signup(base);
+            } else {
+                busy = false;
+                signupMode = "invite";
+            }
+        });
+    }
+
+    function signup(base) {
+        busy = true;
+        app.request("POST", "/signup", {}, function (status, data) {
+            if (status === 200 && data && data.key) {
+                config.save(serverText(), data.key);  // also keeps the certificate seen just now
+                busy = false;
+                ok = true;
+                result = "You're in. Now link WhatsApp...";
+                startTimer.start();
+            } else {
+                // full, or turned invite-only meanwhile: the code field takes over
+                page.signupMode = "invite";
+                fail(status === 429 ? "Too many new phones on this server right now. Try again later, or use an invite code."
+                     : data && data.error ? data.error : Util.friendlyError(status, data));
+            }
         }, base);
     }
 
     function join() {
         var code = invite.text.replace(/[^0-9]/g, "");
+        if (code.length === 0 && page.advanced) {  // another server: join it without a code if it's open
+            reach(function (base, health) {
+                if (health.signup === "open")
+                    signup(base);
+                else
+                    fail("This server is invite-only. Type the invite code.");
+            });
+            return;
+        }
         if (code.length !== 9) {
             fail("The invite code has 9 digits.");
             return;
@@ -91,6 +139,8 @@ Page {
         });
     }
 
+    onStatusChanged: if (status === PageStatus.Activating && signupMode === "") probe()
+
     Timer {  // a moment to read "Welcome", then on to the QR code (or the chats when already linked)
         id: startTimer
         interval: 700
@@ -127,14 +177,53 @@ Page {
                 }
             }
 
+            Column {  // joining by itself: nothing to type
+                width: parent.width
+                spacing: platformStyle.paddingLarge
+                visible: page.autoJoining
+
+                Item { width: 1; height: 30 }
+                BusyIndicator {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 64
+                    height: 64
+                    running: parent.visible && !page.ok
+                    visible: running
+                }
+                Label {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: page.ok ? page.result : "Setting up Belle Chat..."
+                    color: page.ok ? app.green : platformStyle.colorNormalLight
+                }
+            }
+
+            Column {  // the server could not be reached on the first try
+                width: parent.width
+                spacing: platformStyle.paddingLarge
+                visible: page.signupMode === "unreachable" && !page.advanced
+
+                Label { width: parent.width; wrapMode: Text.WordWrap; color: "#FF8A80"; text: page.result }
+                Button {
+                    width: parent.width
+                    text: page.busy ? "Trying..." : "Try again"
+                    enabled: !page.busy
+                    onClicked: page.probe()
+                }
+            }
+
             Label {
                 width: parent.width
+                visible: page.signupMode === "invite" || page.advanced
                 wrapMode: Text.WordWrap
-                text: "Type the invite code you were given. Then scan the code that appears with WhatsApp on your main phone, and you're in."
+                text: page.advanced ? "Type an invite code, or leave it empty if the server lets anyone join. Then scan the code that appears with WhatsApp on your main phone."
+                                    : "Type the invite code you were given. Then scan the code that appears with WhatsApp on your main phone, and you're in."
             }
 
             TextField {
                 id: invite
+                visible: page.signupMode === "invite" || page.advanced
                 width: parent.width
                 placeholderText: "123 456 789"
                 font.pixelSize: platformStyle.fontSizeLarge + 4
@@ -144,6 +233,7 @@ Page {
             }
 
             Button {
+                visible: invite.visible
                 width: parent.width
                 text: page.busy ? "Joining..." : "Join"
                 enabled: !page.busy && !page.ok
@@ -152,14 +242,14 @@ Page {
 
             Label {
                 width: parent.width
-                visible: page.result !== ""
+                visible: page.result !== "" && invite.visible
                 wrapMode: Text.WordWrap
                 text: page.result
                 color: page.ok ? app.green : "#FF8A80"
             }
 
             Label {  // plain text + tap area: rich-text links ignore `color` and come out dark blue
-                visible: !page.advanced
+                visible: !page.advanced && !(page.autoJoining && page.ok)
                 text: "Use another server, or a key"
                 color: platformStyle.colorNormalLink
                 font.pixelSize: platformStyle.fontSizeSmall

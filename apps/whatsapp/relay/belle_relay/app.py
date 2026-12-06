@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
-from . import __version__, convert, limits, media
+from . import __version__, convert, limits, media, openwa
 from .config import Settings
 from .db import DB
 from .openwa import OpenWA, OpenWAError
@@ -35,6 +35,13 @@ AVATAR_TTL = 24 * 3600
 REDEEM_FAILS_PER_IP = 5         # wrong invite codes per IP per 10 minutes
 REDEEM_FAILS_GLOBAL = 30        # wrong codes per hour from everyone: with 10^9 codes, guessing stays hopeless
 MEDIA_CACHE = "private, max-age=604800"
+SIGNUPS_PER_IP = 3              # open sign-up: new phones per IP per day
+SIGNUPS_PER_HOUR = 10           # ...and from everyone per hour
+STALE_SIGNUP = 24 * 3600        # an open sign-up that never linked is removed after a day
+PRESENCE_RENEW = 60             # re-subscribe a chat's typing updates at most once a minute
+TYPING_GAP = 4.0                # the same typing state for the same chat at most every 4 s
+TYPING_MIN_GAP = 1.0            # any typing state at most once a second per user
+MAX_SEARCH = 64
 
 STATE_OF = {
     "ready": "ready",
@@ -82,27 +89,49 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     last_code_request: dict[int, float] = {}
     started_at: dict[int, float] = {}
     background: set[asyncio.Task] = set()
+    hooks_checked: set[int] = set()
+    presence_subs: dict[tuple[int, str], float] = {}
+    typing_sent: dict[int, tuple[str, str, float]] = {}
+    signups: list[tuple[float, str]] = []
+
+    def spawn(coro, what: str) -> None:
+        """Fire and forget, with the error logged: for gateway calls the phone shouldn't wait on."""
+        async def run() -> None:
+            try:
+                await coro
+            except OpenWAError as e:
+                log.info("%s: %s", what, e)
+
+        t = asyncio.create_task(run())
+        background.add(t)
+        t.add_done_callback(background.discard)
 
     def spawn_start(uid: int, sid: str) -> None:
         """Starting a browser engine takes a while; never hold the phone's request open for it."""
         if time.monotonic() - started_at.get(uid, -1e9) < 120:
             return
         started_at[uid] = time.monotonic()
+        spawn(wa.start(sid), f"start for user {uid}")
 
-        async def run() -> None:
-            try:
-                await wa.start(sid)
-            except OpenWAError as e:
-                log.warning("start failed for user %s: %s", uid, e)
-
-        t = asyncio.create_task(run())
-        background.add(t)
-        t.add_done_callback(background.discard)
+    async def drop_stale_signups(now: int) -> None:
+        for u in db.stale_signups(now - STALE_SIGNUP):
+            if u["session_id"]:
+                for call in (wa.logout, wa.delete_session):
+                    try:
+                        await call(u["session_id"])
+                    except OpenWAError as e:
+                        log.info("stale sign-up %s: %s", u["name"], e)
+            db.x("UPDATE users SET revoked=1, session_id=NULL WHERE id=?", (u["id"],))
+            db.x("DELETE FROM chats WHERE user_id=?", (u["id"],))
+            db.x("DELETE FROM messages WHERE user_id=?", (u["id"],))
+            log.info("removed open sign-up %s: never linked", u["name"])
 
     async def housekeeping() -> None:
         while True:
             await asyncio.sleep(3600)
-            db.prune(int(time.time()))
+            now = int(time.time())
+            db.prune(now)
+            await drop_stale_signups(now)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -112,6 +141,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
 
     app = FastAPI(title="Belle Chat relay", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.db, app.state.wa, app.state.hub = db, wa, hub
+    app.state.drop_stale_signups = drop_stale_signups  # housekeeping step, callable from tests
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException):
@@ -128,6 +158,13 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         if u and u["state"] != state:
             db.x("UPDATE users SET state=? WHERE id=?", (state, uid))
             emit(uid, "session", {"state": state})
+        if u and state == "ready" and not u["ever_ready"]:
+            db.x("UPDATE users SET ever_ready=1 WHERE id=?", (uid,))
+
+    def client_ip(request: Request) -> str:
+        # behind the cloud nginx the relay only listens on 127.0.0.1, so its X-Real-IP is trustworthy;
+        # elsewhere a spoofed header only dodges the per-IP cap, never the global one
+        return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
 
     async def ensure_session(u) -> str:
         sid = u["session_id"]
@@ -142,11 +179,19 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             safe = re.sub(r"[^a-zA-Z0-9-]", "-", u["name"])[:40]
             sid = await wa.create_session(f"belle-{u['id']}-{safe}")
             db.x("UPDATE users SET session_id=? WHERE id=?", (sid, u["id"]))
-        url = f"{settings.hook_base}/hook/{u['id']}"
-        hooks = await wa.webhooks(sid)
-        if not any(h.get("url") == url for h in hooks):
-            await wa.add_webhook(sid, url, u["hook_secret"])
+        await ensure_hook(u["id"], sid, u["hook_secret"])
         return sid
+
+    async def ensure_hook(uid: int, sid: str, secret: str) -> None:
+        """Our webhook on the session, subscribed to every event we handle. Hooks made by an older
+        relay lack the newer events (presence.update): those get the current list."""
+        url = f"{settings.hook_base}/hook/{uid}"
+        hooks = [h for h in await wa.webhooks(sid) if h.get("url") == url]
+        if not hooks:
+            await wa.add_webhook(sid, url, secret)
+        elif hooks[0].get("id") and not set(openwa.HOOK_EVENTS) <= set(hooks[0].get("events") or []):
+            await wa.update_webhook_events(sid, str(hooks[0]["id"]))
+        hooks_checked.add(uid)
 
     async def refresh_state(u) -> str:
         if not u["session_id"]:
@@ -256,9 +301,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         """The phone swaps a one-time code for its key. Brute force is capped per IP and in total."""
         now = time.time()
         redeem_fails[:] = [(t, ip) for t, ip in redeem_fails if t > now - 3600]
-        # behind the cloud nginx the relay only listens on 127.0.0.1, so its X-Real-IP is trustworthy;
-        # elsewhere a spoofed header only dodges the per-IP cap, never the global one
-        ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+        ip = client_ip(request)
         if (len(redeem_fails) >= REDEEM_FAILS_GLOBAL
                 or sum(1 for t, i in redeem_fails if i == ip and t > now - 600) >= REDEEM_FAILS_PER_IP):
             raise err(429, "too many tries, wait a while", retry_after=600)
@@ -275,10 +318,29 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         log.info("invite redeemed for %s", name)
         return {"name": name, "key": key}
 
+    @app.post("/signup")
+    async def signup(request: Request):
+        """Open servers only (RELAY_SIGNUP=open): a fresh install gets its own key with no code, so the
+        first thing the phone shows is the QR code. Capped per IP, per hour and in total."""
+        if settings.signup != "open":
+            raise err(403, "This server is invite-only. Ask for an invite code.", signup="invite")
+        now = time.time()
+        signups[:] = [(t, ip) for t, ip in signups if t > now - 86400]
+        ip = client_ip(request)
+        if (sum(1 for _, i in signups if i == ip) >= SIGNUPS_PER_IP
+                or db.recent_signups(int(now) - 3600) >= SIGNUPS_PER_HOUR):
+            raise err(429, "Too many new phones right now, try again later.", retry_after=3600)
+        if db.active_users() >= settings.max_users:
+            raise err(403, "This server is full. Ask its owner for an invite code.", signup="full")
+        name, key = db.signup()
+        signups.append((now, ip))
+        log.info("open sign-up: %s from %s", name, ip)
+        return {"name": name, "key": key}
+
     # -- public ----------------------------------------------------------
     @app.get("/health")
     async def health():
-        return {"ok": True, "version": __version__, "tls": settings.tls}
+        return {"ok": True, "version": __version__, "tls": settings.tls, "signup": settings.signup}
 
     @app.get("/dl", response_class=HTMLResponse)
     async def dl_page():
@@ -306,6 +368,9 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         except OpenWAError as e:  # gateway down must not break the phone
             log.warning("gateway check failed: %s", e)
             state, gateway = db.user(u["id"])["state"], "down"
+        if state == "ready" and u["id"] not in hooks_checked and u["session_id"]:
+            hooks_checked.add(u["id"])  # once per relay start: bring hooks from an older relay up to date
+            spawn(ensure_hook(u["id"], u["session_id"], u["hook_secret"]), "webhook check")
         return {"name": u["name"], "state": state, "gateway": gateway, "last_seq": db.last_seq(u["id"])}
 
     @app.post("/link/start")
@@ -393,7 +458,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                              ts=MAX(ts, excluded.ts),
                              snippet=CASE WHEN excluded.ts>=ts AND excluded.snippet!='' THEN excluded.snippet ELSE snippet END,
                              snippet_type=CASE WHEN excluded.ts>=ts THEN excluded.snippet_type ELSE snippet_type END,
-                             unread=excluded.unread,
+                             unread=MAX(excluded.unread, 0),
                              hidden=CASE WHEN excluded.ts>hidden AND hidden>0 THEN 0 ELSE hidden END""",
                         (uid, c["id"], c.get("name") or "", c.get("kind"), int(c.get("timestamp") or 0),
                          snippet[:200], convert.phone_type(lt), int(c.get("unreadCount") or 0),
@@ -407,13 +472,44 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     @app.post("/chats/{chat}/read")
     async def chat_read(chat: str, u=Depends(user)):
         own_chat(u["id"], chat)
-        db.x("UPDATE chats SET unread=0 WHERE user_id=? AND id=?", (u["id"], chat))
+        db.x("UPDATE chats SET unread=0, marked_unread=0 WHERE user_id=? AND id=?", (u["id"], chat))
         if u["state"] == "ready":
             try:
                 await wa.mark_read(u["session_id"], chat)
             except OpenWAError as e:
                 log.info("mark_read: %s", e)
         chat_event(u["id"], chat)
+        return {"ok": True}
+
+    @app.post("/chats/{chat}/unread")
+    async def chat_unread(chat: str, u=Depends(user)):
+        """Mark as unread: the dot stays until the chat is opened again, here and in WhatsApp."""
+        own_chat(u["id"], chat)
+        db.x("UPDATE chats SET marked_unread=1 WHERE user_id=? AND id=?", (u["id"], chat))
+        if u["state"] == "ready":
+            spawn(wa.mark_unread(u["session_id"], chat), "mark_unread")
+        chat_event(u["id"], chat)
+        return {"ok": True}
+
+    @app.post("/chats/{chat}/typing")
+    async def chat_typing(chat: str, request: Request, u=Depends(user)):
+        """Our own "typing..." / "recording audio..." in the chat, or `paused` to clear it. Not a message,
+        so it doesn't count against the send limits, but it is throttled so a keyboard can't flood WhatsApp."""
+        own_chat(u["id"], chat)
+        try:
+            state = str((await request.json()).get("state", ""))
+        except (json.JSONDecodeError, AttributeError):
+            state = ""
+        if state not in openwa.CHAT_STATES:
+            raise err(400, "state must be typing, recording or paused")
+        if u["state"] != "ready":
+            return {"ok": False}
+        now = time.monotonic()
+        last_chat, last_state, last_t = typing_sent.get(u["id"], ("", "", -1e9))
+        if now - last_t < TYPING_MIN_GAP or (last_chat == chat and last_state == state and now - last_t < TYPING_GAP):
+            return {"ok": True, "skipped": True}
+        typing_sent[u["id"]] = (chat, state, now)
+        spawn(wa.send_chat_state(u["session_id"], chat, state), "chat state")
         return {"ok": True}
 
     @app.post("/chats/{chat}/mute")
@@ -464,6 +560,11 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
 
         if not c["fetched"]:
             await pull(50)
+        if not before and u["state"] == "ready":  # chat opened: follow its typing indicator
+            key = (uid, chat)
+            if time.monotonic() - presence_subs.get(key, -1e9) > PRESENCE_RENEW:
+                presence_subs[key] = time.monotonic()
+                spawn(wa.subscribe_presence(u["session_id"], chat), "presence subscribe")
 
         def query():
             if before:
@@ -489,6 +590,31 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             c = own_chat(uid, chat)
         more = len(rows) == limit or not c["history_full"]
         return {"messages": [convert.message_out(r) for r in reversed(rows)], "more": bool(rows) and more}
+
+    @app.get("/search")
+    async def search(q: str = "", u=Depends(user)):
+        """Chats by name, and messages by text among those the relay has cached (chats opened before)."""
+        q = q.strip()[:MAX_SEARCH]
+        if not q:
+            return {"chats": [], "messages": []}
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        uid = u["id"]
+        chats_ = db.q(
+            """SELECT * FROM chats WHERE user_id=? AND hidden=0 AND (name LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')
+               ORDER BY ts DESC LIMIT 20""", (uid, like, like))
+        rows = db.q(
+            """SELECT m.*, c.name AS chat_name, c.kind AS chat_kind FROM messages m
+                 JOIN chats c ON c.user_id=m.user_id AND c.id=m.chat_id
+               WHERE m.user_id=? AND m.deleted=0 AND m.type IN ('text', 'image') AND m.body LIKE ? ESCAPE '\\'
+               ORDER BY m.ts DESC LIMIT 30""", (uid, like))
+        hits = []
+        for r in rows:
+            out = convert.message_out(r)
+            out["chat_name"] = r["chat_name"] or convert.number_of(r["chat_id"])
+            out["chat_initials"] = convert.initials(out["chat_name"])
+            out["group"] = r["chat_kind"] == "group"
+            hits.append(out)
+        return {"chats": [convert.chat_out(c) for c in chats_], "messages": hits}
 
     async def limited_send(u, chat: str, cid: str, kind: str, body: str, call, keep: bytes | None = None):
         """Everything that goes out to WhatsApp passes here: existing chats only, linked accounts only,
@@ -759,11 +885,32 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             if m and m["type"] in ("text", "image"):
                 db.x("UPDATE messages SET body=? WHERE user_id=? AND id=?", ((data.get("body") or "")[:8000], uid, mid))
                 emit(uid, "msg", convert.message_out(db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))))
+        elif event == "presence.update":
+            typing_event(uid, data)
         elif event == "session.status":
             set_state(uid, STATE_OF.get(data.get("status", ""), "unlinked"))
         elif event == "session.authenticated":
             set_state(uid, "ready")
         elif event == "session.disconnected":
             set_state(uid, "connecting")
+
+    def typing_event(uid: int, data: dict) -> None:
+        """presence.update -> a short-lived `typing` event: {chat, state: typing|recording|"", who}."""
+        chat = data.get("chatId") or ""
+        if not chat or not db.one("SELECT 1 FROM chats WHERE user_id=? AND id=?", (uid, chat)):
+            return
+        active = [p for p in data.get("participants") or [] if isinstance(p, dict)
+                  and p.get("state") in ("composing", "recording")]
+        if not active:
+            emit(uid, "typing", {"chat": chat, "state": "", "who": ""})
+            return
+        p = active[0]
+        who = ""
+        if chat.endswith("@g.us"):
+            pid = str(p.get("id") or "")
+            r = db.one("""SELECT author_name FROM messages WHERE user_id=? AND chat_id=? AND author=? AND author_name!=''
+                          ORDER BY ts DESC LIMIT 1""", (uid, chat, pid))
+            who = (r["author_name"] if r else convert.number_of(pid)).split(" ")[0]
+        emit(uid, "typing", {"chat": chat, "state": "recording" if p["state"] == "recording" else "typing", "who": who})
 
     return app

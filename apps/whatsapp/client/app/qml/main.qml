@@ -41,6 +41,13 @@ PageStackWindow {
     signal ackEvent(variant a)
     signal deleteEvent(variant d)
     signal statusMessage(string text)
+    signal chatsUpdated               // anything in the chat list changed (filtered views rebuild)
+    signal typingEvent(variant t)     // {chat, state: typing|recording|"", who}
+
+    // phone-only preferences (Store.js), read once and kept here so pages can bind to them
+    property bool sendTypingPref: Store.flag("typing", true)
+    property bool enterSendsPref: Store.flag("enterSends", false)
+    property int typingActive: 0
 
     ListModel { id: chatModel }
     property alias chats: chatModel
@@ -121,9 +128,17 @@ PageStackWindow {
                 for (var i = 0; i < data.chats.length; i++)
                     upsertChat(data.chats[i]);
                 saveChats();
+                chatsUpdated();
             }
             if (done) done(status);
         });
+    }
+
+    function typingText(t, isGroup) {
+        if (!t || t.state === "")
+            return "";
+        var what = t.state === "recording" ? "recording audio" : "typing";
+        return t.who !== "" && isGroup ? t.who + " is " + what : what;
     }
 
     function saveChats() {
@@ -165,25 +180,68 @@ PageStackWindow {
     function upsertChat(c) {
         var row = { chatId: c.id, name: c.name, initials: c.initials || "#", group: !!c.group,
                     snippet: c.snippet || "", snippetMe: !!c.snippet_me, snippetType: c.snippet_type || "text",
-                    ts: c.ts || 0, unread: c.unread || 0, muted: !!c.muted };
+                    ts: c.ts || 0, unread: c.unread || 0, muted: !!c.muted, typing: "", typingUntil: 0 };
         var at = chatIndex(c.id);
-        if (at >= 0)
+        if (at >= 0) {
+            var old = chatModel.get(at);
+            if (old.typingUntil > new Date().getTime() && !(c.snippet_me === false && row.ts > old.ts)) {
+                row.typing = old.typing;  // still typing (a message from them ends it)
+                row.typingUntil = old.typingUntil;
+            }
+            if ((at === 0 || chatModel.get(at - 1).ts >= row.ts)
+                    && (at + 1 >= chatModel.count || chatModel.get(at + 1).ts <= row.ts)) {
+                chatModel.set(at, row);  // same place: update in place, no remove/insert flicker
+                chatsUpdated();
+                return;
+            }
             chatModel.remove(at);
+        }
         var pos = 0;
         while (pos < chatModel.count && chatModel.get(pos).ts > row.ts)
             pos++;
         chatModel.insert(pos, row);
+        chatsUpdated();
     }
 
     function setChatField(id, field, value) {
         var i = chatIndex(id);
-        if (i >= 0)
+        if (i >= 0) {
             chatModel.setProperty(i, field, value);
+            chatsUpdated();
+        }
+    }
+
+    function removeChat(id) {
+        var i = chatIndex(id);
+        if (i >= 0) {
+            chatModel.remove(i);
+            chatsUpdated();
+        }
     }
 
     function markRead(id) {
         setChatField(id, "unread", 0);
         request("POST", "/chats/" + encodeURIComponent(id) + "/read", {}, null);
+    }
+
+    function markUnread(id) {
+        var i = chatIndex(id);
+        if (i >= 0 && chatModel.get(i).unread === 0)
+            setChatField(id, "unread", 1);
+        request("POST", "/chats/" + encodeURIComponent(id) + "/unread", {}, null);
+    }
+
+    // Our own "typing..." in a chat: typing | recording | paused. The relay throttles it too.
+    function sendTyping(id, state) {
+        if (!sendTypingPref || accountState !== "ready")
+            return;
+        request("POST", "/chats/" + encodeURIComponent(id) + "/typing", { state: state }, null);
+    }
+
+    function setPref(name, on) {
+        Store.setFlag(name, on);
+        if (name === "typing") sendTypingPref = on;
+        if (name === "enterSends") enterSendsPref = on;
     }
 
     // ---------------------------------------------------------------- live events (long-poll)
@@ -235,6 +293,25 @@ PageStackWindow {
         }));
     }
 
+    Timer {  // typing indicators fade out by themselves when WhatsApp never says "paused"
+        interval: 1000
+        repeat: true
+        running: app.typingActive > 0
+        onTriggered: {
+            var now = new Date().getTime(), left = 0;
+            for (var i = 0; i < chatModel.count; i++) {
+                var c = chatModel.get(i);
+                if (c.typing === "")
+                    continue;
+                if (c.typingUntil <= now)
+                    chatModel.setProperty(i, "typing", "");
+                else
+                    left++;
+            }
+            app.typingActive = left;
+        }
+    }
+
     Timer {  // a long-poll that hangs past the relay's 25 s answer time is dead: start a new one
         id: pollWatchdog
         interval: 40000
@@ -254,6 +331,8 @@ PageStackWindow {
     function handleEvent(e) {
         var d = e.data;
         if (e.kind === "msg") {
+            if (!d.me)
+                setChatField(d.chat, "typing", "");  // their message ends their typing
             messageEvent(d);
             if (d["new"] && !d.me)
                 maybeNotify(d);
@@ -267,10 +346,18 @@ PageStackWindow {
             upsertChat(d);
             saveChats();
         } else if (e.kind === "chat_hidden") {
-            var i = chatIndex(d.id);
-            if (i >= 0)
-                chatModel.remove(i);
+            removeChat(d.id);
             saveChats();
+        } else if (e.kind === "typing") {
+            var at = chatIndex(d.chat);
+            if (at >= 0) {
+                var text = typingText(d, chatModel.get(at).group);
+                chatModel.setProperty(at, "typing", text);
+                chatModel.setProperty(at, "typingUntil", text === "" ? 0 : new Date().getTime() + 6000);
+                if (text !== "")
+                    typingActive++;
+            }
+            typingEvent(d);
         } else if (e.kind === "session") {
             var was = accountState;
             accountState = d.state;

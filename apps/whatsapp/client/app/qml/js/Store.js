@@ -50,6 +50,13 @@ function setJson(k, obj) {
 function draft(chat) { return get("draft:" + chat, ""); }
 function saveDraft(chat, text) { set("draft:" + chat, text); }
 
+// on/off preferences that live only on the phone (typing indicator, Enter sends)
+function flag(name, fallback) {
+    var v = get("pref:" + name, "");
+    return v === "" ? fallback : v === "1";
+}
+function setFlag(name, on) { set("pref:" + name, on ? "1" : "0"); }
+
 function clearAll() {
     db().transaction(function (tx) { tx.executeSql("DELETE FROM kv"); });
 }

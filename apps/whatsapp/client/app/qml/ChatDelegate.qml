@@ -52,8 +52,16 @@ ListItem {
         }
 
         Rectangle {
+            id: badge
+            property int value: model.unread
             visible: model.unread > 0
             anchors.verticalCenter: parent.verticalCenter
+            onValueChanged: if (value > 0) pop.restart()
+            SequentialAnimation {  // a new message gives the badge a small bounce
+                id: pop
+                NumberAnimation { target: badge; property: "scale"; to: 1.35; duration: 120; easing.type: Easing.OutQuad }
+                NumberAnimation { target: badge; property: "scale"; to: 1; duration: 220; easing.type: Easing.OutBack }
+            }
             height: 22
             width: Math.max(22, count.paintedWidth + 12)
             radius: 11
@@ -72,18 +80,23 @@ ListItem {
         }
     }
 
-    Text {
+    Text {  // last message, or "typing..." in green while they type
+        id: snippet
+        property bool typing: model.typing !== undefined && model.typing !== ""
         anchors {
             left: name.left
             right: badges.left; rightMargin: platformStyle.paddingMedium
             bottom: root.paddingItem.bottom
         }
-        text: Util.snippetText({ snippet: model.snippet, snippet_me: model.snippetMe })
+        text: typing ? model.typing + "..." : Util.snippetText({ snippet: model.snippet, snippet_me: model.snippetMe })
         elide: Text.ElideRight
         maximumLineCount: 1
         textFormat: Text.PlainText
-        color: platformStyle.colorNormalMid
+        color: typing ? app.green : platformStyle.colorNormalMid
         font.family: platformStyle.fontFamilyRegular
         font.pixelSize: platformStyle.fontSizeMedium
+        font.italic: typing
+        onTypingChanged: fade.restart()
+        NumberAnimation { id: fade; target: snippet; property: "opacity"; from: 0.2; to: 1; duration: 250 }
     }
 }

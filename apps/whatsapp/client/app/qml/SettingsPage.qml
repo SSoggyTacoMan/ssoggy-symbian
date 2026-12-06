@@ -79,6 +79,39 @@ Page {
                 }
             }
 
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Chats" } }
+
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: typingSwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Show others when I'm typing"
+                }
+                Switch {
+                    id: typingSwitch
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    Component.onCompleted: checked = app.sendTypingPref
+                    onCheckedChanged: if (app.sendTypingPref !== checked) app.setPref("typing", checked)
+                }
+            }
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: enterSwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Enter key sends the message"
+                }
+                Switch {
+                    id: enterSwitch
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    Component.onCompleted: checked = app.enterSendsPref
+                    onCheckedChanged: if (app.enterSendsPref !== checked) app.setPref("enterSends", checked)
+                }
+            }
+
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Account" } }
 
             ListItem {

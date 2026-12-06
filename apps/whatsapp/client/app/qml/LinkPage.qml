@@ -12,6 +12,25 @@ Page {
     property string error: ""
     property string code: ""
     property bool codeBusy: false
+    property bool done: false
+
+    // Linked: a moment of green tick, then on to the chats.
+    function finish() {
+        if (done)
+            return;
+        done = true;
+        app.accountState = "ready";
+        if (config.vibrate)
+            platform.vibrate(80);
+        doneTimer.start();
+    }
+
+    Timer { id: doneTimer; interval: 1300; onTriggered: app.linked() }
+
+    Connections {
+        target: app
+        onAccountStateChanged: if (app.accountState === "ready" && page.status === PageStatus.Active) page.finish()
+    }
 
     tools: ToolBarLayout {
         ToolButton {
@@ -32,9 +51,10 @@ Page {
         error = "";
         app.request("POST", "/link/start", {}, function (status, data) {
             if (status === 200 && data) {
-                app.accountState = data.state;
                 if (data.state === "ready")
-                    app.linked();
+                    page.finish();
+                else
+                    app.accountState = data.state;
             } else {
                 error = Util.friendlyError(status, data);
             }
@@ -50,7 +70,7 @@ Page {
             if (status === 200 && data && data.code) {
                 code = data.code;
             } else if (status === 200 && data && data.state === "ready") {
-                app.linked();
+                page.finish();
             } else {
                 error = Util.friendlyError(status, data);
             }
@@ -60,13 +80,13 @@ Page {
     onStatusChanged: if (status === PageStatus.Activating) begin()
 
     Timer {  // watch for the link to complete; QR codes rotate about every 20 s
-        running: page.status === PageStatus.Active && platform.active
+        running: page.status === PageStatus.Active && platform.active && !page.done
         interval: 3000
         repeat: true
         onTriggered: {
             app.refreshMe(function (state) {
                 if (state === "ready")
-                    app.linked();
+                    page.finish();
             });
             if (app.accountState === "linking" && qr.status !== Image.Ready)
                 page.qrTick++;  // first QR not there yet: try again
@@ -111,12 +131,14 @@ Page {
                         smooth: false
                         cache: false
                         fillMode: Image.PreserveAspectFit
-                        visible: status === Image.Ready && app.accountState === "linking"
+                        visible: opacity > 0
+                        opacity: status === Image.Ready && app.accountState === "linking" ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 300 } }
                         source: app.accountState === "linking" ? config.relayUrl + "/link/qr.png?n=" + page.qrTick : ""
                     }
                     BusyIndicator {
                         anchors.centerIn: parent
-                        running: !qr.visible
+                        running: qr.opacity === 0
                         visible: running
                         width: 64
                         height: 64
@@ -139,6 +161,14 @@ Page {
                     horizontalAlignment: Text.AlignHCenter
                     color: "#FF8A80"
                     text: page.error
+                }
+                Label {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
+                    color: platformStyle.colorNormalMid
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    text: "Unofficial client: linking it can get a number restricted. Only link a number you're willing to risk."
                 }
             }
         }
@@ -189,6 +219,45 @@ Page {
                     color: "#FF8A80"
                     text: page.error
                 }
+            }
+        }
+    }
+
+    Rectangle {  // "Linked!": a green tick pops in over everything
+        anchors.fill: parent
+        color: Qt.rgba(0, 0, 0, 0.82)
+        opacity: page.done ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 200 } }
+        MouseArea { anchors.fill: parent }  // nothing underneath reacts meanwhile
+
+        Column {
+            anchors.centerIn: parent
+            spacing: platformStyle.paddingLarge
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 110
+                height: 110
+                radius: 55
+                smooth: true
+                color: app.green
+                scale: page.done ? 1 : 0.3
+                Behavior on scale { NumberAnimation { duration: 450; easing.type: Easing.OutBack } }
+                Item {  // a tick from two bars (the phone's font may not have the glyph)
+                    anchors.centerIn: parent
+                    width: 56
+                    height: 56
+                    Rectangle { x: 6; y: 30; width: 22; height: 9; radius: 4; smooth: true; color: "white"; rotation: 45 }
+                    Rectangle { x: 17; y: 22; width: 40; height: 9; radius: 4; smooth: true; color: "white"; rotation: -50 }
+                }
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Linked!"
+                color: "white"
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeLarge + 6
+                font.bold: true
             }
         }
     }

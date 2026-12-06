@@ -27,10 +27,10 @@ All parts are written and tested off-device; the first test on a real phone is n
 
 | Part | State |
 |---|---|
-| Gateway + relay (Docker) | done, 43 automated tests; not yet run against a real WhatsApp account |
+| Gateway + relay (Docker) | done, 70+ automated tests; not yet run against a real WhatsApp account |
 | Phone app (`BelleChat.sis`) | builds in CI; UI checked on the desktop harness; device test pending |
 
-The phone app does: chats and groups, text, photos (viewer with zoom), stickers, voice notes (played on the phone, converted on the server), delivery and read ticks, unread counts, notifications and vibration while in the background, drafts, linking by QR code or phone number. It does not send media, make calls or show statuses.
+The phone app does: chats and groups with profile pictures, search (chat names and cached messages), All / Unread / Groups filters, mark as unread, "typing..." and "recording audio..." both ways, text, photos both ways (viewer with zoom), stickers, voice notes both ways (recorded on the phone, converted on the server), delivery and read ticks, unread counts, notifications and vibration while in the background, drafts, linking by QR code or phone number. With `RELAY_SIGNUP=open` on the server a fresh install needs no code: it opens on the QR code. It does not make calls or show statuses.
 
 Server setup, keys and installing the app: [gateway/README.md](gateway/README.md). Design and milestones: [docs/PLAN.md](docs/PLAN.md).
 

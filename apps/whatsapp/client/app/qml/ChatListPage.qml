@@ -5,13 +5,36 @@ Page {
     id: page
     objectName: "chatListPage"
     orientationLock: PageOrientation.LockPortrait
-    property int menuIndex: -1
+    property string menuChatId: ""
+    property bool menuUnread: false
+    property bool menuMuted: false
     property bool refreshing: false
+
+    // Search and filters. With neither, the list shows app.chats itself (live, no copying);
+    // otherwise `view` holds the matching rows and is rebuilt when the chats change.
+    property bool searchOpen: false
+    property string query: ""
+    property string filter: "all"          // all | unread | groups
+    property bool filtered: query !== "" || filter !== "all"
+    property bool searchingServer: false
+    property variant messageHits: []
+    property variant searchXhr: null
+
+    ListModel { id: view }
 
     tools: ToolBarLayout {
         ToolButton {
             iconSource: "toolbar-back"
-            onClicked: platform.minimize()  // keeps running so new messages still notify; Exit is in the menu
+            onClicked: {
+                if (page.searchOpen)
+                    page.closeSearch();
+                else
+                    platform.minimize();  // keeps running so new messages still notify; Exit is in the menu
+            }
+        }
+        ToolButton {
+            iconSource: "toolbar-search"
+            onClicked: page.searchOpen ? page.closeSearch() : page.openSearch()
         }
         ToolButton {
             iconSource: "toolbar-refresh"
@@ -30,14 +53,107 @@ Page {
         app.startPolling();
     }
 
-    function openChat(i) {
-        var c = app.chats.get(i);
+    function openChat(chatId, row) {
+        var i = app.chatIndex(chatId);
+        var c = i >= 0 ? app.chats.get(i) : row;
         pageStack.push(Qt.resolvedUrl("ChatPage.qml"), {
             chatId: c.chatId, chatName: c.name, initials: c.initials, isGroup: c.group,
             unreadAtOpen: c.unread, muted: c.muted
         });
     }
 
+    function chatById(id) {
+        var i = app.chatIndex(id);
+        return i >= 0 ? app.chats.get(i) : null;
+    }
+
+    // ------------------------------------------------------------ search & filters
+    function openSearch() {
+        searchOpen = true;
+        searchField.text = "";
+        searchField.forceActiveFocus();
+    }
+
+    function closeSearch() {
+        searchOpen = false;
+        searchField.text = "";
+        searchField.closeSoftwareInputPanel();
+        list.forceActiveFocus();
+    }
+
+    function matches(c, q) {
+        if (filter === "unread" && c.unread === 0)
+            return false;
+        if (filter === "groups" && !c.group)
+            return false;
+        if (q === "")
+            return true;
+        return c.name.toLowerCase().indexOf(q) >= 0 || c.chatId.split("@")[0].indexOf(q) >= 0;
+    }
+
+    function row(c, section) {
+        return { chatId: c.chatId, name: c.name, initials: c.initials, group: c.group, snippet: c.snippet,
+                 snippetMe: c.snippetMe, snippetType: c.snippetType, ts: c.ts, unread: c.unread, muted: c.muted,
+                 typing: c.typing, typingUntil: c.typingUntil, section: section, msgId: "" };
+    }
+
+    function rebuild() {
+        view.clear();
+        if (!filtered)
+            return;
+        var q = query.toLowerCase();
+        for (var i = 0; i < app.chats.count; i++) {
+            var c = app.chats.get(i);
+            if (matches(c, q))
+                view.append(row(c, q !== "" ? "Chats" : ""));
+        }
+        var hits = messageHits;
+        for (var j = 0; j < hits.length; j++) {
+            var m = hits[j];
+            view.append({ chatId: m.chat, name: m.chat_name, initials: m.chat_initials || "#", group: !!m.group,
+                          snippet: (m.author ? m.author + ": " : "") + m.body, snippetMe: !!m.me,
+                          snippetType: m.type, ts: m.ts, unread: 0, muted: false, typing: "", typingUntil: 0,
+                          section: "Messages", msgId: m.id });
+        }
+    }
+
+    // Messages are searched on the server (it keeps what was loaded before); chats right here.
+    function searchServer() {
+        if (searchXhr)
+            searchXhr.abort();
+        if (query.length < 2) {
+            messageHits = [];
+            searchingServer = false;
+            rebuild();
+            return;
+        }
+        searchingServer = true;
+        var asked = query;
+        searchXhr = app.request("GET", "/search?q=" + encodeURIComponent(query), null, function (status, data) {
+            if (asked !== page.query)
+                return;  // typed on meanwhile
+            page.searchingServer = false;
+            page.messageHits = status === 200 && data ? data.messages : [];
+            page.rebuild();
+        });
+    }
+
+    onQueryChanged: {
+        messageHits = [];
+        rebuild();
+        searchTimer.restart();
+    }
+    onFilterChanged: rebuild()
+
+    Timer { id: searchTimer; interval: 400; onTriggered: page.searchServer() }
+    Timer { id: rebuildTimer; interval: 150; onTriggered: page.rebuild() }
+
+    Connections {
+        target: app
+        onChatsUpdated: if (page.filtered) rebuildTimer.restart()
+    }
+
+    // ------------------------------------------------------------ header
     Rectangle {
         id: header
         anchors { left: parent.left; right: parent.right; top: parent.top }
@@ -56,7 +172,7 @@ Page {
             anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
             width: 28
             height: 28
-            running: page.refreshing
+            running: page.refreshing || page.searchingServer
             visible: running
         }
         Rectangle {
@@ -67,9 +183,65 @@ Page {
         }
     }
 
+    Item {  // search field, slides open under the header
+        id: searchBar
+        anchors { left: parent.left; right: parent.right; top: header.bottom }
+        height: page.searchOpen ? 60 : 0
+        clip: true
+        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
+
+        TextField {
+            id: searchField
+            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingMedium }
+            placeholderText: "Search chats and messages"
+            inputMethodHints: Qt.ImhNoPredictiveText
+            opacity: page.searchOpen ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            onTextChanged: page.query = text.replace(/^\s+|\s+$/g, "")
+        }
+    }
+
+    Row {  // filter chips: All · Unread · Groups
+        id: chips
+        anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; top: searchBar.bottom }
+        height: 46
+        spacing: platformStyle.paddingMedium
+
+        Repeater {
+            model: [{ key: "all", label: "All" }, { key: "unread", label: "Unread" }, { key: "groups", label: "Groups" }]
+            Rectangle {
+                property bool on: page.filter === modelData.key
+                anchors.verticalCenter: parent.verticalCenter
+                height: 32
+                width: chipText.paintedWidth + 28
+                radius: 16
+                smooth: true
+                color: on ? Qt.rgba(0.145, 0.827, 0.4, 0.25) : Qt.rgba(1, 1, 1, 0.08)
+                Behavior on color { ColorAnimation { duration: 150 } }
+                scale: chipMouse.pressed ? 0.94 : 1
+                Behavior on scale { NumberAnimation { duration: 80 } }
+                Text {
+                    id: chipText
+                    anchors.centerIn: parent
+                    text: modelData.label
+                    color: parent.on ? app.green : platformStyle.colorNormalLight
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeMedium
+                    font.bold: parent.on
+                }
+                MouseArea {
+                    id: chipMouse
+                    anchors.fill: parent
+                    anchors.margins: -6
+                    onClicked: page.filter = modelData.key
+                }
+            }
+        }
+    }
+
     Column {
         id: banners
-        anchors { left: parent.left; right: parent.right; top: header.bottom }
+        anchors { left: parent.left; right: parent.right; top: chips.bottom }
 
         Banner {
             visible: app.keyRejected
@@ -105,12 +277,22 @@ Page {
         id: list
         anchors { left: parent.left; right: parent.right; top: banners.bottom; bottom: parent.bottom }
         clip: true
-        model: app.chats
+        model: page.filtered ? view : app.chats
         cacheBuffer: 400
+        section.property: page.query !== "" ? "section" : ""
+        section.delegate: ListHeading {
+            width: list.width
+            ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: section }
+        }
         delegate: ChatDelegate {
-            onClicked: page.openChat(index)
+            onClicked: page.openChat(model.chatId, model)
             onPressAndHold: {
-                page.menuIndex = index;
+                var c = page.chatById(model.chatId);
+                if (!c)
+                    return;
+                page.menuChatId = c.chatId;
+                page.menuUnread = c.unread > 0;
+                page.menuMuted = c.muted;
                 chatMenu.open();
             }
         }
@@ -121,27 +303,35 @@ Page {
     Label {
         anchors.centerIn: list
         width: list.width - 2 * platformStyle.paddingLarge
-        visible: app.chats.count === 0
+        visible: list.count === 0 && !page.searchingServer
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         color: platformStyle.colorNormalMid
-        text: app.accountState === "ready" ? "No chats yet. New messages will show up here." : "Waiting for your account..."
+        text: page.query !== "" ? "Nothing found for \"" + page.query + "\"."
+            : page.filter === "unread" ? "No unread chats. All caught up!"
+            : page.filter === "groups" ? "No groups."
+            : app.accountState === "ready" ? "No chats yet. New messages will show up here." : "Waiting for your account..."
     }
 
     ContextMenu {
         id: chatMenu
         MenuLayout {
             MenuItem {
-                text: "Mark as read"
-                onClicked: app.markRead(app.chats.get(page.menuIndex).chatId)
+                text: page.menuUnread ? "Mark as read" : "Mark as unread"
+                onClicked: {
+                    if (page.menuUnread)
+                        app.markRead(page.menuChatId);
+                    else
+                        app.markUnread(page.menuChatId);
+                    app.saveChats();
+                }
             }
             MenuItem {
-                text: page.menuIndex >= 0 && page.menuIndex < app.chats.count && app.chats.get(page.menuIndex).muted ? "Unmute notifications" : "Mute notifications"
+                text: page.menuMuted ? "Unmute notifications" : "Mute notifications"
                 onClicked: {
-                    var c = app.chats.get(page.menuIndex);
-                    var muted = !c.muted;
-                    app.setChatField(c.chatId, "muted", muted);
-                    app.request("POST", "/chats/" + encodeURIComponent(c.chatId) + "/mute", { muted: muted }, null);
+                    var muted = !page.menuMuted;
+                    app.setChatField(page.menuChatId, "muted", muted);
+                    app.request("POST", "/chats/" + encodeURIComponent(page.menuChatId) + "/mute", { muted: muted }, null);
                 }
             }
             MenuItem {
@@ -158,9 +348,8 @@ Page {
         acceptButtonText: "Hide"
         rejectButtonText: "Cancel"
         onAccepted: {
-            var c = app.chats.get(page.menuIndex);
-            app.request("DELETE", "/chats/" + encodeURIComponent(c.chatId), null, null);
-            app.chats.remove(page.menuIndex);
+            app.request("DELETE", "/chats/" + encodeURIComponent(page.menuChatId), null, null);
+            app.removeChat(page.menuChatId);
             app.saveChats();
         }
     }
@@ -168,6 +357,7 @@ Page {
     Menu {
         id: mainMenu
         MenuLayout {
+            MenuItem { text: "Search"; onClicked: page.openSearch() }
             MenuItem { text: "Settings"; onClicked: pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) }
             MenuItem { text: "Link account"; onClicked: app.showLink() }
             MenuItem { text: "Exit"; onClicked: Qt.quit() }
