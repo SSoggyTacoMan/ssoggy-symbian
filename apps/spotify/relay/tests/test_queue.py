@@ -1,5 +1,7 @@
 """Tapping a song on the phone's Queue page jumps to it."""
 
+import asyncio
+
 import pytest
 
 from .conftest import sp_track
@@ -57,3 +59,32 @@ async def test_only_looks_a_little_way_ahead(client, auth_headers, signed_in, sp
 async def test_bad_uri(client, auth_headers, signed_in, spotify, uri):
     status, _ = await skip_to(client, auth_headers, uri, 0)
     assert status == 400
+
+
+async def test_overlapping_jumps_read_the_queue_after_the_first_finishes(signed_in, monkeypatch):
+    commands = signed_in.commands
+    upcoming = [{"uri": song(i)} for i in (1, 2, 3)]
+    skipping = asyncio.Event()
+    release = asyncio.Event()
+    queue_reads = []
+
+    async def queue():
+        queue_reads.append([item["uri"] for item in upcoming])
+        return {"items": upcoming[:]}
+
+    async def request(method, path):
+        assert (method, path) == ("POST", "/me/player/next")
+        if not skipping.is_set():
+            skipping.set()
+            await release.wait()
+        upcoming.pop(0)
+
+    monkeypatch.setattr(commands.api, "queue", queue)
+    monkeypatch.setattr(commands.api, "request", request)
+    first = asyncio.create_task(commands.op_skip_to({"uri": song(2), "index": 1}))
+    await skipping.wait()
+    second = asyncio.create_task(commands.op_skip_to({"uri": song(3), "index": 2}))
+    await asyncio.sleep(0)
+    release.set()
+    assert await asyncio.gather(first, second) == [{"skipped": 2}, {"skipped": 1}]
+    assert queue_reads == [[song(1), song(2), song(3)], [song(3)]]

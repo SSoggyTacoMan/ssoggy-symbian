@@ -282,37 +282,62 @@ class SetupRoutes:
         a = self._guard(request)
         if "error" in request.query:
             return _message_page("Sign-in cancelled", f"Spotify said: {request.query['error']}.")
+        library_id = None
         try:
             await a.auth.finish(request.query.get("code", ""), request.query.get("state", ""))
-            await a.api.me()
+            a.api._me = None
+            a.cache.clear()
+            library_id = await a.api.my_id()
         except AuthError as exc:
             return _message_page("Sign-in failed", str(exc))
         except Exception:  # the profile fetch is nice to have
             log.warning("could not read the Spotify profile", exc_info=True)
         a.sync.nudge()
-        self._start_player_sign_in(a)
+        self._start_player_sign_in(a, library_id)
         raise web.HTTPFound("/setup")
 
-    def _start_player_sign_in(self, a) -> None:
+    def _start_player_sign_in(self, a, library_id: str | None) -> None:
         """Right after "Sign in with Spotify", sign the phone player in with
         that same login (it includes "streaming"), so there's no second
         approval. If Spotify won't take it, the page offers "Approve
         playback" as before."""
         lib = a.librespot
-        if lib.has_credentials or lib.status not in ("needs_login", "error", "off"):
+        replace = bool(lib.has_credentials and library_id and lib.credential_username != library_id)
+        if lib.status == "logging_in":
+            return
+        if not replace and (lib.has_credentials or lib.status not in ("needs_login", "error", "off")):
             return
         if not (a.config.librespot and a.auth.has_scope("streaming")):
             return
 
         async def run() -> None:
             try:
-                await lib.login_with_token(await a.auth.access_token())
+                await self._try_player_token(a, replace=replace)
             except Exception:
-                log.warning("signing the player in with the Spotify login failed", exc_info=True)
+                log.warning("could not reset playback after automatic sign-in failed", exc_info=True)
 
         task = asyncio.create_task(run(), name=f"player-sign-in-{a.id}")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    async def _try_player_token(self, a, *, replace: bool = False) -> bool:
+        lib = a.librespot
+        if lib.status == "logging_in":
+            return False
+        if lib.has_credentials and not replace:
+            return True
+        try:
+            token = await a.auth.access_token()
+        except Exception:
+            log.warning("could not get a Spotify token for playback", exc_info=True)
+            if lib.status != "logging_in":
+                await lib.token_login_failed()
+            return False
+        try:
+            return await lib.login_with_token(token, replace=replace)
+        except Exception:
+            log.warning("signing the player in with the Spotify login failed", exc_info=True)
+            return False
 
     async def signout(self, request: web.Request) -> web.Response:
         a = self._post(request)
@@ -327,11 +352,8 @@ class SetupRoutes:
         # First try the Spotify sign-in we already have: then there's nothing
         # more to approve.
         if a.auth.signed_in and a.auth.has_scope("streaming"):
-            try:
-                if await lib.login_with_token(await a.auth.access_token()):
-                    return web.json_response({"ok": True, "done": True})
-            except AuthError:
-                pass
+            if await self._try_player_token(a):
+                return web.json_response({"ok": True, "done": True})
         busy = self.ctx.signing_in_player()
         if busy is not None and busy is not a:
             return web.json_response(

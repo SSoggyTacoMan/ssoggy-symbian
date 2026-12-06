@@ -5,6 +5,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../js/relay.js" as Relay
+import "../js/util.js" as Util
 
 Item {
     id: picker
@@ -49,9 +50,8 @@ Item {
         });
     }
 
-    function addTo(id, name) {
-        var song = songName;
-        Relay.command("playlist_add", {playlist: id, uri: uri}, function (err) {
+    function addTo(id, name, songUri, song) {
+        Relay.command("playlist_add", {playlist: id, uri: songUri}, function (err) {
             if (err)
                 return;   // relay.js has shown why
             picker.store.toast("Added" + (song ? " “" + song + "”" : "") + " to " + name);
@@ -63,12 +63,28 @@ Item {
         var title = name.replace(/^\s+|\s+$/g, "");
         if (title === "")
             return;
-        Relay.command("playlist_create", {name: title, uri: uri}, function (err, body) {
+        var songUri = uri;
+        var song = songName;
+        Relay.command("playlist_create", {name: title, uri: songUri}, function (err, body) {
             if (err)
                 return;
-            picker.store.toast("Made the playlist “" + title + "”");
-            if (body && body.playlist && body.playlist.id)
+            if (body && body.playlist && body.playlist.id) {
                 picker.changed(body.playlist.id);
+                if (body.add_error) {
+                    retryDialog.playlistId = body.playlist.id;
+                    retryDialog.playlistName = title;
+                    retryDialog.songUri = songUri;
+                    retryDialog.song = song;
+                    var code = body.add_error.code;
+                    retryDialog.message = "Made the playlist “" + title + "”. "
+                        + ((code === "network" || code === "spotify_error")
+                           ? "Couldn't confirm the song was added. Check the playlist before retrying."
+                           : Util.errorText(code, body.add_error.message));
+                    retryDialog.open();
+                    return;
+                }
+            }
+            picker.store.toast("Made the playlist “" + title + "”");
         });
     }
 
@@ -93,9 +109,21 @@ Item {
                 nameField.text = picker.songName;
                 nameDialog.open();
             } else {
-                picker.addTo(row.id, row.name);
+                picker.addTo(row.id, row.name, picker.uri, picker.songName);
             }
         }
+    }
+
+    QueryDialog {
+        id: retryDialog
+        property string playlistId: ""
+        property string playlistName: ""
+        property string songUri: ""
+        property string song: ""
+        titleText: "Retry adding the song?"
+        acceptButtonText: "Retry"
+        rejectButtonText: "Cancel"
+        onAccepted: picker.addTo(playlistId, playlistName, songUri, song)
     }
 
     CommonDialog {

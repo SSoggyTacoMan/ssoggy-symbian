@@ -1,8 +1,12 @@
 """Editing playlists from the phone: add, remove, and make new ones."""
 
+from unittest.mock import Mock
+
 import pytest
+from aiohttp import ClientConnectionError
 
 from symspot_relay.auth import SCOPES
+from symspot_relay.webapi import ApiError
 
 SONG = "spotify:track:" + "1" * 22
 MINE = "p" * 22
@@ -83,3 +87,41 @@ def test_missing_scopes(signed_in):
     assert signed_in.auth.missing_scopes() == []
     signed_in.auth.tokens.save({})
     assert signed_in.auth.missing_scopes() == []  # not signed in: nothing to add
+
+
+async def test_failed_first_add_returns_created_playlist_and_clears_cache(
+    client, auth_headers, signed_in, spotify,
+):
+    await client.get("/v1/playlists", headers=auth_headers)
+    created = "n" * 22
+    add_path = f"/playlists/{created}/items"
+    spotify.fail_next[f"POST {add_path}"] = (503, {})
+    status, body = await cmd(client, auth_headers, op="playlist_create", name="New", uri=SONG)
+    assert status == 200 and body["ok"]
+    assert body["playlist"]["id"] == created and body["add_error"]["code"] == "spotify_error"
+    await client.get("/v1/playlists", headers=auth_headers)
+    assert sum(c[:2] == ("GET", "/me/playlists") for c in spotify.calls) == 2
+    assert sum(c[:2] == ("POST", add_path) for c in spotify.calls) == 1
+
+    status, body = await cmd(client, auth_headers, op="playlist_add", playlist=created, uri=SONG)
+    assert status == 200 and body["added"] == 1
+    assert sum(c[:2] == ("POST", "/me/playlists") for c in spotify.calls) == 1
+    assert sum(c[:2] == ("POST", add_path) for c in spotify.calls) == 2
+
+
+@pytest.mark.parametrize("failure", [503, 429])
+async def test_playlist_create_only_retries_rate_limit(client, auth_headers, signed_in, spotify, failure):
+    spotify.fail_next["POST /me/playlists"] = (failure, {})
+    status, _ = await cmd(client, auth_headers, op="playlist_create", name="New")
+    assert status == (200 if failure == 429 else 400)
+    assert sum(c[:2] == ("POST", "/me/playlists") for c in spotify.calls) == (2 if failure == 429 else 1)
+
+
+async def test_playlist_add_does_not_retry_lost_response(signed_in, monkeypatch):
+    session = Mock()
+    session.request.side_effect = ClientConnectionError("response lost")
+    await signed_in.auth.access_token()
+    monkeypatch.setattr(signed_in.api, "_session_getter", lambda: session)
+    with pytest.raises(ApiError, match="network"):
+        await signed_in.api.playlist_add(MINE, [SONG])
+    session.request.assert_called_once()

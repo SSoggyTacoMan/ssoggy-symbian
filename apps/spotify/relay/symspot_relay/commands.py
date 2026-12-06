@@ -8,6 +8,7 @@ a skip or seek also flushes the audio pipeline right away.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any
@@ -39,6 +40,7 @@ class Commands:
         self.hub = hub
         self.sync = sync
         self.player = player
+        self._skip_to_lock = asyncio.Lock()
 
     @property
     def phone_is_player(self) -> bool:
@@ -135,17 +137,18 @@ class Commands:
         uri = args.get("uri", "")
         _check_uri(uri)
         hint = _int(args.get("index", 0), 0, MAX_SKIP - 1)
-        queue = await self.api.queue()
-        upcoming = queue["items"][:MAX_SKIP]
-        spots = [i for i, t in enumerate(upcoming) if t.get("uri") == uri]
-        if not spots:
-            raise CommandError("not_in_queue", "That song isn't coming up any more.")
-        steps = min(spots, key=lambda i: abs(i - hint)) + 1
-        self._flush("skip")
-        await self.hub.update(track=upcoming[steps - 1], playing=True, pos_ms=0, at_ms=now_ms())
-        for _ in range(steps):
-            await self.api.request("POST", "/me/player/next")
-        return {"skipped": steps}
+        async with self._skip_to_lock:
+            queue = await self.api.queue()
+            upcoming = queue["items"][:MAX_SKIP]
+            spots = [i for i, t in enumerate(upcoming) if t.get("uri") == uri]
+            if not spots:
+                raise CommandError("not_in_queue", "That song isn't coming up any more.")
+            steps = min(spots, key=lambda i: abs(i - hint)) + 1
+            self._flush("skip")
+            await self.hub.update(track=upcoming[steps - 1], playing=True, pos_ms=0, at_ms=now_ms())
+            for _ in range(steps):
+                await self.api.request("POST", "/me/player/next")
+            return {"skipped": steps}
 
     async def op_prev(self, args: dict[str, Any]) -> None:
         # Like every music player: past 3 s, "previous" restarts the song.
@@ -239,7 +242,11 @@ class Commands:
         uris = _song_uris(args) if (args.get("uri") or args.get("uris")) else []
         created = await self._editing(self.api.create_playlist(name, public=bool(args.get("public"))))
         if uris and created.get("id"):
-            await self._editing(self.api.playlist_add(created["id"], uris))
+            try:
+                await self._editing(self.api.playlist_add(created["id"], uris))
+            except (ApiError, CommandError) as exc:
+                code = exc.code if isinstance(exc, CommandError) else _reason(exc)
+                return {"playlist": created, "add_error": {"code": code, "message": exc.message}}
             created["count"] = len(uris)
         return {"playlist": created}
 

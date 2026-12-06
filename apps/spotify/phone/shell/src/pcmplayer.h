@@ -95,6 +95,7 @@ private:
     QString m_error;
     bool m_wanted;
     bool m_paused;
+    bool m_interrupted; // wait for the relay to acknowledge the pause
     bool m_started;      // enough audio arrived to start (or resume after an underrun)
     int m_streamEpoch;
     int m_failures;
