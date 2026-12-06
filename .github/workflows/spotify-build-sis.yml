@@ -18,14 +18,14 @@ jobs:
     outputs:
       signer: ${{ steps.build.outputs.signer }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The runner context isn't available in job-level env, so set it here.
       # Outside the checkout and without spaces, which the Symbian tools need.
       - name: Set toolchain location
         run: Add-Content $env:GITHUB_ENV "SYMBIAN_ROOT=$env:RUNNER_WORKSPACE\symbian"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -35,7 +35,7 @@ jobs:
 
       - name: Restore Symbian toolchain
         id: toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.workspace }}\symbian
           key: symbian-${{ runner.os }}-${{ hashFiles('phone/toolchain/manifest.json', 'phone/toolchain/install.py') }}
@@ -73,7 +73,7 @@ jobs:
           if ($key) { Remove-Item $key -Force }
           exit $rc
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: symspot-sis
           path: |
@@ -99,7 +99,7 @@ jobs:
         run: |
           echo "::error::This build was signed with Qt's test certificate. Set the SYMSPOT_SIGN_KEY secret and re-run."
           exit 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: phone/shell/project.json
           sparse-checkout-cone-mode: false
@@ -112,7 +112,7 @@ jobs:
             ver=$(jq -r '.version | map(tostring) | join(".")' phone/shell/project.json)
             echo "tag=v$ver-b$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: symspot-sis
           path: dist
