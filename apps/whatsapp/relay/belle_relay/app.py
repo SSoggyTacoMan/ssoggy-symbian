@@ -377,11 +377,13 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     @app.get("/dl", response_class=HTMLResponse)
     async def dl_page():
         have = settings.app_sis.exists()
+        how = ("scan the code it shows with WhatsApp on your main phone" if settings.signup == "open"
+               else "type the invite code you were given")
         link = '<p><a href="/dl/app.sis">Install Symchat</a></p>' if have else "<p>No build uploaded yet.</p>"
         return (
             "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width'>"
             "<title>Symchat</title></head><body style='font-family:sans-serif'>"
-            f"<h2>Symchat</h2><p>Unofficial WhatsApp client for Symbian. Install it, open it and type the invite code you were given.</p>{link}"
+            f"<h2>Symchat</h2><p>Unofficial WhatsApp client for Symbian. Install it, open it and {how}.</p>{link}"
             "</body></html>"
         )
 

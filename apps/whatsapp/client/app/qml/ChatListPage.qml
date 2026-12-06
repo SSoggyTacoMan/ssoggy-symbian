@@ -303,17 +303,22 @@ Page {
 
     ScrollDecorator { flickableItem: list }
 
-    Label {
+    EmptyState {
         anchors.centerIn: list
-        width: list.width - 2 * platformStyle.paddingLarge
+        anchors.verticalCenterOffset: -30
+        width: list.width - 4 * platformStyle.paddingLarge
         visible: list.count === 0 && !page.searchingServer
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.WordWrap
-        color: platformStyle.colorNormalMid
-        text: page.query !== "" ? "Nothing found for \"" + page.query + "\"."
-            : page.filter === "unread" ? "No unread chats. All caught up!"
-            : page.filter === "groups" ? "No groups."
-            : app.accountState === "ready" ? "No chats yet. New messages will show up here." : "Waiting for your account..."
+        icon: page.query !== "" ? "search"
+            : page.filter === "unread" ? "done"
+            : app.accountState === "ready" ? "chat" : "wait"
+        title: page.query !== "" ? "Nothing found"
+             : page.filter === "unread" ? "All caught up"
+             : page.filter === "groups" ? "No groups yet"
+             : app.accountState === "ready" ? "No chats yet" : "Getting your chats..."
+        hint: page.query !== "" ? "No chat names or messages match \"" + page.query + "\". Messages are searched in chats you've opened on this phone."
+            : page.filter === "unread" ? "You've read everything."
+            : page.filter === "groups" ? "Group chats you're in show up here."
+            : app.accountState === "ready" ? "New messages will show up here." : "This can take a moment the first time."
     }
 
     ContextMenu {

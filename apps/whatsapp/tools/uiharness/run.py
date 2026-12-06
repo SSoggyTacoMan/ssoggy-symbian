@@ -654,6 +654,7 @@ class Harness:
             self.at(30900, lambda: self.pjs("filter = 'all'; openChat(" + json.dumps(MILA) + ", null)"))
             self.at(31900, lambda: self.relay.typing(MILA, "recording"))
             self.at(32500, lambda: self.shot("21-typing-in-chat"))
+            self.at(32550, lambda: self.check(self.pjs("atBottom") is True, "at the newest message the jump button should be hidden"))
             self.at(32700, lambda: self.pjs("composer.text = 'Hel'"))
             self.at(33400, lambda: self.check(any(s[2] == "typing" for s in self.relay.fake.chat_states),
                                               f"no typing sent to WhatsApp: {self.relay.fake.chat_states}"))
@@ -673,7 +674,19 @@ class Harness:
             self.at(37300, lambda: self.shot("22-search-hit-opened"))
             self.at(37400, lambda: self.check(self.pjs("selectedMessageId !== '' && indexOf(selectedMessageId) >= 0") is True,
                                               "the search hit's chat did not open at that message"))
-            end = 37600
+            # scrolled up when a message arrives: the jump button counts it
+            self.at(37600, lambda: self.js("app.pageStack.pop()"))
+            self.at(38000, lambda: self.pjs("closeSearch(); openChat(" + json.dumps(MILA) + ", null)"))
+            self.at(39000, lambda: self.pjs("list.positionViewAtBeginning()"))
+            self.at(39400, lambda: self.relay.incoming(MILA, "Are you still up?"))
+            self.at(40400, lambda: self.shot("23-jump-to-latest"))
+            self.at(40500, lambda: self.check(self.pjs("newBelow") == 1, "the jump button should count 1 new message"))
+            # a search that finds nothing
+            self.at(40600, lambda: self.js("app.pageStack.pop()"))
+            self.at(41000, lambda: self.pjs("openSearch(); searchField.text = 'zebra crossing'"))
+            self.at(42200, lambda: self.shot("24-search-nothing-found"))
+            self.at(42300, lambda: self.pjs("closeSearch()"))
+            end = 42500
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
@@ -687,7 +700,7 @@ class Harness:
             self.at(5600, self.relay.adopt_signup)
             self.at(5700, self.relay.link)
             self.at(5800, lambda: self.js("app.refreshMe(null)"))
-            self.at(6600, lambda: self.shot("03-linked"))  # once the tick has popped in
+            self.at(7000, lambda: self.shot("03-linked"))  # once the tick has popped in
             self.at(6650, lambda: self.check(self.js("app.pageStack.currentPage.done === true") is True,
                                              "link should be complete before opening settings"))
             self.at(6700, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))

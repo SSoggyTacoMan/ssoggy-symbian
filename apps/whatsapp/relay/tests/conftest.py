@@ -34,6 +34,7 @@ class Env:
         self.settings = Settings(
             openwa_url="http://openwa/api", openwa_key=fake_openwa.KEY, hook_base="http://relay:8080",
             data_dir=tmp_path, tls=False, poll_timeout=1.5, trust_proxy=True,  # as behind the cloud nginx
+            signup="invite",  # most tests predate open sign-up; those for it switch with reopen()
         )
         self.db = DB(tmp_path / "relay.db")
         self.app = create_app(self.settings, wa=self.wa, db=self.db)

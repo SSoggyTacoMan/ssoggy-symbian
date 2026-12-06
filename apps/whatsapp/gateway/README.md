@@ -24,17 +24,19 @@ If `openwa` keeps restarting, run `docker compose logs openwa`. OpenWA refuses t
 
 To listen on one LAN address only, set `RELAY_BIND=192.168.1.10` in `.env`.
 
-## 2. Give each friend an invite code
+## 2. Let phones in
+
+Nothing to do: a freshly installed app joins by itself and opens straight on the QR code. Anyone who has the app and can reach your server can link a number on it, so it is capped: `RELAY_MAX_USERS` phones in total (default 25), 3 new phones per IP per day, 10 per hour overall, and a sign-up that never links is removed after a day.
+
+**Private server instead:** set `RELAY_SIGNUP=invite` in `.env` and `docker compose up -d`. Phones then need an invite code:
 
 ```bash
 docker compose exec relay python -m belle_relay.admin invite anna
 ```
 
-This prints a 9-digit code that works once and expires after 7 days. Give it to Anna in person. She types it on Symchat's first screen; the app swaps it for her personal key, which never leaves the phone. Running `invite` again for someone who already exists sets up a new phone for them, and their old key stops working.
+This prints a 9-digit code that works once and expires after 7 days. Give it to Anna in person. She types it on Symchat's first screen; the app swaps it for her personal key, which never leaves the phone. Running `invite` again for someone who already exists sets up a new phone for them, and their old key stops working. Invite codes also work on an open server (Settings > Server and key), for example to move an existing account to a new phone.
 
 Wrong codes are capped at 5 per IP per 10 minutes and 30 per hour in total, so guessing one is hopeless.
-
-**Or skip codes entirely:** set `RELAY_SIGNUP=open` in `.env` and `docker compose up -d`. A freshly installed app then joins by itself and opens straight on the QR code; nothing to type. Anyone who has the app and can reach your server can then link a number on it, so it is capped: `RELAY_MAX_USERS` phones in total (default 25), 3 new phones per IP per day, 10 per hour overall, and a sign-up that never links is removed after a day. Invite codes keep working alongside.
 
 `issue anna` still prints a long key (`bc_...`) for typing under *Use another server, or a key*. Other admin commands:
 
@@ -57,7 +59,7 @@ On the phone, open the browser at `http://<server address>:8080/dl` and tap *Ins
 
 ## 4. Link on the phone
 
-Open Symchat. On an open server (`RELAY_SIGNUP=open`) it goes straight to the QR code; otherwise type the invite code and tap *Join*. The app's built-in server is `belle.ssoggy.com` (`BELLE_DEFAULT_SERVER` in `client/app/src/version.h`); for your own home server open *Use another server, or a key* and type its address with the port (`192.168.1.10:8080`). The app then shows a QR code, or a pairing code under *Phone number*. On the modern phone that holds the WhatsApp account: Settings → Linked devices → Link a device, then scan, or choose *Link with phone number instead* and type the code.
+Open Symchat. It goes straight to the QR code (on a private `RELAY_SIGNUP=invite` server, type the invite code and tap *Join* first). The app's built-in server is `belle.ssoggy.com` (`BELLE_DEFAULT_SERVER` in `client/app/src/version.h`); for your own home server open *Use another server, or a key* and type its address with the port (`192.168.1.10:8080`). The app then shows a QR code, or a pairing code under *Phone number*. On the modern phone that holds the WhatsApp account: Settings → Linked devices → Link a device, then scan, or choose *Link with phone number instead* and type the code.
 
 Linking is each person's own decision about their own number. Read the ban-risk warning in the main README first.
 
