@@ -98,6 +98,29 @@ async def test_signup_linked_at_the_last_moment_is_kept(env):
     assert u.sid in env.fake.sessions and not any(c.startswith("logout") for c in env.fake.calls)
     assert (await u.get("/me")).status_code == 200
 
+
+async def test_admin_revoke_during_pruning_sticks(env):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    env.fake.sessions[u.sid]["status"] = "ready"  # pruning will find it linked and back off...
+    env.db.x("UPDATE users SET created=created-90000")
+    real = env.wa.session
+
+    async def admin_revokes_meanwhile(sid):
+        env.db.x("UPDATE users SET revoked=1 WHERE id=?", (u.id,))  # ...but the admin ran `revoke` just now
+        return await real(sid)
+
+    env.wa.session = admin_revokes_meanwhile
+    try:
+        await env.app.state.drop_stale_signups(int(time.time()))
+    finally:
+        env.wa.session = real
+    assert env.db.user(u.id)["revoked"] == 1
+    assert (await u.get("/me")).status_code == 401
+
 # -- typing --------------------------------------------------------------------------------------
 
 async def test_opening_a_chat_subscribes_to_its_typing(env):

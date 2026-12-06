@@ -114,14 +114,11 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         spawn(wa.start(sid), f"start for user {uid}")
 
     async def drop_stale_signups(now: int) -> None:
-        def still_stale(uid: int) -> bool:
-            r = db.user(uid)
-            return bool(r) and not r["ever_ready"] and not r["revoked"] and r["state"] != "ready"
-
         for u in db.stale_signups(now - STALE_SIGNUP):
             # cut the key off first, and only while it is still unlinked: someone who scans the QR code
-            # right now keeps their account; after this the phone can't start a new link meanwhile
-            if not db.changed("""UPDATE users SET revoked=1 WHERE id=? AND open_signup=1 AND ever_ready=0
+            # right now keeps their account; after this the phone can't start a new link meanwhile.
+            # revoked=2 marks it as ours, so undoing it never undoes an admin's `revoke` (which sets 1).
+            if not db.changed("""UPDATE users SET revoked=2 WHERE id=? AND open_signup=1 AND ever_ready=0
                            AND revoked=0 AND state!='ready'""", (u["id"],)):
                 continue
             sid = u["session_id"]
@@ -131,14 +128,14 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                 except OpenWAError:
                     st = ""
                 if st == "ready":  # linked at the last moment: keep it
-                    db.x("UPDATE users SET revoked=0 WHERE id=?", (u["id"],))
+                    db.x("UPDATE users SET revoked=0 WHERE id=? AND revoked=2", (u["id"],))
                     continue
                 for call in (wa.logout, wa.delete_session):
                     try:
                         await call(sid)
                     except OpenWAError as e:
                         log.info("stale sign-up %s: %s", u["name"], e)
-            db.x("UPDATE users SET session_id=NULL WHERE id=?", (u["id"],))
+            db.x("UPDATE users SET revoked=1, session_id=NULL WHERE id=?", (u["id"],))
             db.x("DELETE FROM chats WHERE user_id=?", (u["id"],))
             db.x("DELETE FROM messages WHERE user_id=?", (u["id"],))
             log.info("removed open sign-up %s: never linked", u["name"])
