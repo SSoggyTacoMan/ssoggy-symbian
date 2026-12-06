@@ -1,10 +1,14 @@
 # First phone test
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:99bc60a3121c91f6a6780ce36c2453925364a7c533e89f23570b0b994487c4c0 -->
+
 One sitting with the N8 should answer every open M0 question in [PLAN.md](../PLAN.md):
 
 - Does the `.sis` install and start?
 - Can the phone speak HTTPS to the relay (S6, which decides D8)?
-- Which sound format plays for 30 minutes without dropouts, and how fast does a skip come through (S1, which decides D4)?
+- Which sound format plays for 30 minutes without dropouts, and how quickly does the test tone restart (S1, which decides D4)?
 - Do the volume and headset keys reach the app (S3)?
 
 The app has a **Phone test** page for this (Settings → Phone test). It doesn't need Spotify: the relay streams a test tone instead. At the end the page sends its results to the relay, which saves them on the computer.
@@ -25,7 +29,7 @@ Allow about **1½ hours**, most of it leaving the tone playing. Keep the phone o
    cd relay && uv run --python 3.13 python -m symspot_relay
    ```
 
-3. Get the newest `.sis`. Only builds newer than v0.3.0-b20 have the Phone test page:
+3. Open a second terminal at the repository root. Get the newest `.sis`. Only builds newer than v0.3.0-b20 have the Phone test page:
 
    ```bash
    tools/fetch-sis.sh
@@ -75,6 +79,8 @@ Do these runs in order, choosing the format first and then pressing **30 minutes
 | b | **MP3** | Same three skips. **Listen hard around 2:15**: that's where the known Belle bug cuts MP3 streams off. |
 | c | **AAC** | A **3 minutes** run is enough unless MP3 failed; then do 30 minutes. |
 
+The **Skip** button restarts the tone stream. The reported time is the stream restart time.
+
 For run a, unplug the charger and note the battery bars at the start and the end. That's the only battery measurement we need for now.
 
 Optionally, during run a, walk to the far end of the house to see what a weak WLAN signal does, then come back. Say so in the notes, so those dropouts aren't counted against the format.
@@ -94,12 +100,14 @@ Type your notes (firmware, Reborn version, SSL patch, battery bars, anything you
 
 ## Optional: real Spotify
 
-If there's time, finish setting up on the setup page (your Spotify app, sign in, approve the phone player). Then play something on **N8** for 10 minutes with the format the tone test liked best. Note anything that differs from the tone test.
+If there's time, finish setting up on the setup page (your Spotify app, sign in, approve the phone player). Then play something on **N8** for 10 minutes with the format the tone test liked best. Note anything that differs from the tone test. To compare Spotify skip latency, test each format that passed the 30-minute tone run with the same tracks and network. Measure from pressing **Next** until you hear the new track, and repeat three times per format.
 
 ## Afterwards
 
 Tell Claude the report is in. It can read `~/.config/symspot/diag/` itself. The results decide:
 
-- **D4 (sound format):** the format with no dropouts over 30 minutes and the fastest skips becomes the default. PCM is preferred on the home WLAN if it passes.
+- **D4 (sound format):** Choose among formats that played for 30 minutes without dropouts. If you measured Spotify skip latency, compare those times. With only the tone test, compare stream restart times. PCM is preferred on the home WLAN if it passes.
 - **D8 (relay location):** if HTTPS passed with TLS 1.2, the relay can move to a server later. Otherwise it stays on the home WLAN.
 - **M4:** every failed step turns into a fix.
+
+<!-- /coderabbit-ai-generated:v1 -->

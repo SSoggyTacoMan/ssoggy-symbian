@@ -467,9 +467,12 @@ class PhoneApi:
             return web.json_response({"error": "rate_limited", "message": "Too many reports; wait a few minutes."}, status=429)
         if request.content_length is not None and request.content_length > diag.MAX_REPORT_BYTES:
             raise web.HTTPRequestEntityTooLarge(max_size=diag.MAX_REPORT_BYTES, actual_size=request.content_length)
-        raw = await request.content.read(diag.MAX_REPORT_BYTES + 1)
-        if len(raw) > diag.MAX_REPORT_BYTES:
-            raise web.HTTPRequestEntityTooLarge(max_size=diag.MAX_REPORT_BYTES, actual_size=len(raw))
+        raw = bytearray()
+        async for chunk in request.content.iter_chunked(diag.MAX_REPORT_BYTES + 1):
+            size = len(raw) + len(chunk)
+            if size > diag.MAX_REPORT_BYTES:
+                raise web.HTTPRequestEntityTooLarge(max_size=diag.MAX_REPORT_BYTES, actual_size=size)
+            raw.extend(chunk)
         try:
             report = json.loads(raw)
         except (ValueError, RecursionError):

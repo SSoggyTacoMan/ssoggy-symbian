@@ -6,9 +6,10 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import os
 import ssl
 import struct
-from unittest.mock import AsyncMock
+from unittest.mock import Mock
 
 import pytest
 from aiohttp import web
@@ -199,14 +200,33 @@ async def test_report_size_boundary(client, config, extra, status):
         assert json.loads((directory / saved).read_text(encoding="utf-8"))["report"] == {"notes": "café"}
 
 
-def report_request(remote, headers=None, body=b'{"notes":"phone test"}'):
-    payload = AsyncMock()
-    payload.read.return_value = body
+async def test_report_with_lone_surrogates_and_unicode_is_saved(client, config):
+    report = {"notes": "café\ud800"}
+    resp = await client.post("/v1/diag", json=report)
+    assert resp.status == 200
+    saved = (await resp.json())["saved"]
+    assert json.loads((config.config_dir / "diag" / saved).read_text(encoding="utf-8"))["report"] == report
+
+
+def report_request(remote, headers=None, chunks=(b'{"notes":"phone test"}',)):
+    async def stream_chunks(_size):
+        for chunk in chunks:
+            yield chunk
+
+    payload = Mock(iter_chunked=stream_chunks)
     return make_mocked_request("POST", "/v1/diag", headers=headers, payload=payload).clone(remote=remote)
 
 
+async def test_report_reads_through_eof(services, config):
+    request = report_request("192.168.1.20", chunks=(b'{"notes":"caf\xc3', b'\xa9"}'))
+    resp = await PhoneApi(services).diag_report(request)
+    assert resp.status == 200
+    saved = json.loads(resp.body)["saved"]
+    assert json.loads((config.config_dir / "diag" / saved).read_text(encoding="utf-8"))["report"] == {"notes": "café"}
+
+
 async def test_report_size_limit_without_content_length(services, config):
-    request = report_request("192.168.1.20", body=b" " * (diag.MAX_REPORT_BYTES + 1))
+    request = report_request("192.168.1.20", chunks=(b" " * diag.MAX_REPORT_BYTES, b" "))
     assert request.content_length is None
     with pytest.raises(web.HTTPRequestEntityTooLarge):
         await PhoneApi(services).diag_report(request)
@@ -215,13 +235,24 @@ async def test_report_size_limit_without_content_length(services, config):
 
 def test_old_reports_are_trimmed(tmp_path):
     existing = [tmp_path / f"20000101-000000-{i:04x}.json" for i in range(diag.KEEP_REPORTS + 2)]
-    for path in reversed(existing):
+    for i, path in enumerate(existing):
         path.write_text("{}", encoding="utf-8")
+        # The previous random suffix doesn't encode receipt order.
+        os.utime(path, (100 - i, 100 - i))
     other_file = tmp_path / "notes.txt"
     other_file.touch()
     new_report = diag.save_report(tmp_path, {"n": 1}, "phone")
-    assert set(tmp_path.glob("*.json")) == {*existing[3:], new_report}
+    assert set(tmp_path.glob("*.json")) == {*existing[:-3], new_report}
     assert other_file.exists()
+
+
+def test_retention_uses_receipt_order_after_clock_rollback(tmp_path, monkeypatch):
+    monkeypatch.setattr(diag, "KEEP_REPORTS", 2)
+    stamps = iter(("20260101-000000", "20260101-000000", "20250101-000000", "20240101-000000"))
+    monkeypatch.setattr(diag.time, "strftime", lambda _format: next(stamps))
+    paths = [diag.save_report(tmp_path, {"n": i}, "phone") for i in range(4)]
+    assert set(tmp_path.glob("*.json")) == set(paths[-2:])
+    assert json.loads(paths[-1].read_text(encoding="utf-8"))["report"] == {"n": 3}
 
 
 def test_summary_is_one_printable_line():

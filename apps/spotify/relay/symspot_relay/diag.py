@@ -17,7 +17,6 @@ import json
 import logging
 import math
 import re
-import secrets
 import sys
 import time
 from pathlib import Path
@@ -98,17 +97,26 @@ def tone_minutes(value: str | None) -> int:
 # --- phone reports -------------------------------------------------------------
 MAX_REPORT_BYTES = 64 * 1024
 KEEP_REPORTS = 50
+_RECEIPT_NUMBER = re.compile(r"-r(\d+)\.json$")
 
 
 def save_report(directory: Path, report: dict[str, Any], remote: str) -> Path:
     """Save a phone's test report as JSON; keep only the newest KEEP_REPORTS."""
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Store receipt order in the filename so it survives relay restarts and
+    # clock changes. Older reports have no sequence; use their file times.
+    def receipt_order(path: Path) -> tuple[int, int, str]:
+        match = _RECEIPT_NUMBER.search(path.name)
+        return (1, int(match[1]), path.name) if match else (0, path.stat().st_mtime_ns, path.name)
+
+    existing = sorted(directory.glob("*.json"), key=receipt_order)
+    latest = _RECEIPT_NUMBER.search(existing[-1].name) if existing else None
+    number = int(latest[1]) + 1 if latest else 1
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    path = directory / f"{stamp}-{secrets.token_hex(2)}.json"
+    path = directory / f"{stamp}-r{number}.json"
     body = {"received": int(time.time()), "from": remote, "report": report}
-    # Compact and unescaped, so the file is no bigger than what was sent.
-    path.write_text(json.dumps(body, sort_keys=True, ensure_ascii=False), encoding="utf-8")
-    old = sorted(directory.glob("*.json"))[:-KEEP_REPORTS]
+    path.write_text(json.dumps(body, sort_keys=True), encoding="utf-8")
+    old = existing[:max(0, len(existing) + 1 - KEEP_REPORTS)]
     for stale in old:
         stale.unlink(missing_ok=True)
     return path

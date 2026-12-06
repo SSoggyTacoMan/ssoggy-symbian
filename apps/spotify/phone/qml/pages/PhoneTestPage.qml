@@ -30,6 +30,8 @@ Page {
     property int playedS: 0
     property real startedAt: 0
     property int stalls: 0
+    property int priorUnderruns: 0
+    property real lastProgressAt: 0
     property string lastStatus: "stopped"
     property real skipAt: 0
     property string skipsJson: "[]"
@@ -188,9 +190,12 @@ Page {
         minutes = newMinutes;
         playedS = 0;
         stalls = 0;
+        priorUnderruns = 0;
+        skipAt = 0;
         skipsJson = "[]";
         eventsJson = "[]";
         startedAt = now();
+        lastProgressAt = startedAt;
         lastStatus = "stopped";
         running = true;
         if (fmt !== "pcm")
@@ -203,23 +208,31 @@ Page {
         if (!running)
             return;
         note("end: " + reason);
-        stopStream();
-        running = false;
-        store.soundTest = false;
+        var underruns = fmt === "pcm" ? priorUnderruns + pcm.underruns : null;
+        var targetBufferMs = fmt === "pcm" ? pcm.targetBufferMs : null;
+        releaseSound();
         var runs = JSON.parse(runsJson);
         runs.push({
             fmt: fmt, minutes: minutes, end: reason, played_s: playedS,
             wall_s: Math.round((now() - startedAt) / 1000), stalls: stalls,
-            underruns: fmt === "pcm" ? pcm.underruns : null,
-            buffer_target_ms: fmt === "pcm" ? pcm.targetBufferMs : null,
+            underruns: underruns, buffer_target_ms: targetBufferMs,
             skips_ms: JSON.parse(skipsJson), events: JSON.parse(eventsJson)
         });
         runsJson = JSON.stringify(runs);
     }
 
+    function releaseSound() {
+        running = false;
+        stopStream();
+        store.soundTest = false;
+        store.syncAudio();
+    }
+
     function skip() {
         skipAt = now();
         note("skip");
+        if (fmt === "pcm")
+            priorUnderruns += pcm.underruns;
         stopStream();
         startStream();
     }
@@ -228,6 +241,8 @@ Page {
         if (!running)
             return;
         var s = audioStatus;
+        if (s === "playing")
+            lastProgressAt = now();
         if (s === "playing" && skipAt > 0) {
             var skips = JSON.parse(skipsJson);
             skips.push(now() - skipAt);
@@ -248,13 +263,16 @@ Page {
         repeat: true
         running: page.running
         onTriggered: {
-            if (page.audioStatus === "playing")
+            if (page.audioStatus === "playing") {
                 page.playedS += 1;
+                page.lastProgressAt = page.now();
+            }
             if (page.playedS >= page.minutes * 60)
                 page.finishSound("finished");
-            // A stream that never starts: give up after two minutes.
-            else if (page.playedS === 0 && page.now() - page.startedAt > 120000)
-                page.finishSound("never started (" + page.audioStatus + ")");
+            // Allow the player to recover, but bound the wait for playback.
+            else if (page.now() - page.lastProgressAt >= 120000)
+                page.finishSound((page.playedS === 0 ? "never started (" : "no playback for 2 minutes (")
+                                 + page.audioStatus + ")");
         }
     }
 
@@ -312,10 +330,8 @@ Page {
     }
 
     Component.onDestruction: {
-        if (running) {
-            stopStream();
-            store.soundTest = false;
-        }
+        if (running)
+            releaseSound();
     }
 
     tools: ToolBarLayout {
@@ -460,7 +476,7 @@ Page {
                 text: page.fmt.toUpperCase() + ": " + page.audioStatus
                       + " · " + Util.formatTime(page.playedS * 1000) + " of " + page.minutes + ":00"
                       + "\nDropouts: " + page.stalls
-                      + (page.fmt === "pcm" ? " · underruns " + pcm.underruns + " · buffer " + pcm.bufferedMs + " ms" : "")
+                      + (page.fmt === "pcm" ? " · underruns " + (page.priorUnderruns + pcm.underruns) + " · buffer " + pcm.bufferedMs + " ms" : "")
                       + (JSON.parse(page.skipsJson).length ? "\nSkips heard after: " + JSON.parse(page.skipsJson).join(", ") + " ms" : "")
             }
 
