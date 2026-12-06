@@ -20,6 +20,7 @@
     <file>qml/ChatDelegate.qml</file>
     <file>qml/ChatListPage.qml</file>
     <file>qml/ChatPage.qml</file>
+    <file>qml/EmptyState.qml</file>
     <file>qml/ImageViewerPage.qml</file>
     <file>qml/LinkPage.qml</file>
     <file>qml/MessageDelegate.qml</file>

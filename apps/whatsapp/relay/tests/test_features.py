@@ -5,6 +5,7 @@ import dataclasses
 import time
 
 import httpx
+import pytest
 
 from belle_relay.app import create_app
 from belle_relay.db import DB
@@ -334,3 +335,30 @@ async def test_new_endpoints_are_isolated(env):
     seq = (await b.get("/me")).json()["last_seq"]
     await a.hook("presence.update", {"chatId": ALICE, "participants": [{"id": ALICE, "state": "composing"}]})
     assert (await b.get("/events", params={"since": seq})).json()["events"] == []
+
+
+def test_open_signup_is_the_default(monkeypatch):
+    from belle_relay import config
+    monkeypatch.setenv("OPENWA_KEY", "k")
+    for value, want in ((None, "open"), ("", "open"), (" Open ", "open"), ("invite", "invite"), (" Invite ", "invite")):
+        if value is None:
+            monkeypatch.delenv("RELAY_SIGNUP", raising=False)
+        else:
+            monkeypatch.setenv("RELAY_SIGNUP", value)
+        assert config.load().signup == want, value
+
+
+@pytest.mark.parametrize("value", ["invte", "   "])
+def test_invalid_signup_mode_fails_at_startup(monkeypatch, value):
+    from belle_relay import config
+    monkeypatch.setenv("OPENWA_KEY", "k")
+    monkeypatch.setenv("RELAY_SIGNUP", value)
+    with pytest.raises(SystemExit, match="RELAY_SIGNUP"):
+        config.load()
+
+
+async def test_download_page_matches_the_signup_mode(env):
+    assert "invite code" in (await env.http.get("/dl")).text   # conftest runs an invite server
+    reopen(env, signup="open")
+    page = (await env.http.get("/dl")).text
+    assert "scan the code" in page and "invite" not in page

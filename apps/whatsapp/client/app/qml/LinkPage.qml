@@ -91,7 +91,7 @@ Page {
                 if (state === "ready")
                     page.finish();
             });
-            if (app.accountState === "linking" && qr.status !== Image.Ready)
+            if (app.accountState === "linking" && !qrCard.shown)
                 page.qrTick++;  // first QR not there yet: try again
         }
     }
@@ -116,47 +116,125 @@ Page {
 
         Item {
             id: qrTab
+            Flickable {
+                anchors.fill: parent
+                contentHeight: qrColumn.height + 2 * platformStyle.paddingLarge
+                flickableDirection: Flickable.VerticalFlick
+                clip: true
+
             Column {
+                id: qrColumn
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: platformStyle.paddingLarge }
                 spacing: platformStyle.paddingLarge
 
-                Rectangle {  // QR codes need a white quiet zone whatever the theme
+                Rectangle {  // the code on a white card (QR needs a light quiet zone); dark while it's being made
+                    id: qrCard
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 300
-                    height: 300
-                    color: "white"
+                    width: 264
+                    height: 264
+                    radius: 16
+                    smooth: true
+                    // Load into the hidden image. Keep the last ready code through refreshes and the success tick.
+                    property int readySlot: -1
+                    property string firstSource: ""
+                    property string secondSource: ""
+                    property bool shown: readySlot >= 0 && (app.accountState === "linking" || page.done)
+                    property string nextSource: app.accountState === "linking" && !page.done
+                                                ? config.relayUrl + "/link/qr.png?n=" + page.qrTick : ""
+                    onNextSourceChanged: {
+                        if (nextSource === "")
+                            return;
+                        if (readySlot === 0)
+                            secondSource = nextSource;
+                        else
+                            firstSource = nextSource;
+                    }
 
-                    Image {
-                        id: qr
-                        anchors.centerIn: parent
-                        width: 280
-                        height: 280
-                        smooth: false
-                        cache: false
-                        fillMode: Image.PreserveAspectFit
-                        visible: opacity > 0
-                        opacity: status === Image.Ready && app.accountState === "linking" ? 1 : 0
+                    color: shown ? "white" : "#1F2C34"
+                    Behavior on color { ColorAnimation { duration: 250 } }
+
+                    Item {
+                        anchors.fill: parent
+                        opacity: qrCard.shown ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 300 } }
-                        source: app.accountState === "linking" ? config.relayUrl + "/link/qr.png?n=" + page.qrTick : ""
+
+                        Repeater {
+                            model: 2
+                            Image {
+                                anchors.centerIn: parent
+                                width: 240
+                                height: 240
+                                smooth: false
+                                cache: false
+                                fillMode: Image.PreserveAspectFit
+                                visible: index === qrCard.readySlot
+                                source: index === 0 ? qrCard.firstSource : qrCard.secondSource
+                                onStatusChanged: if (status === Image.Ready && !page.done && app.accountState === "linking")
+                                    qrCard.readySlot = index
+                            }
+                        }
                     }
-                    BusyIndicator {
+                    Column {
                         anchors.centerIn: parent
-                        running: qr.opacity === 0
-                        visible: running
-                        width: 64
-                        height: 64
-                        platformInverted: true
+                        width: parent.width - 40
+                        spacing: platformStyle.paddingLarge
+                        visible: !qrCard.shown && !page.done
+                        BusyIndicator {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            running: parent.visible
+                            width: 56
+                            height: 56
+                        }
+                        Text {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            text: app.accountState === "linking" ? "Making your code..." : "Starting WhatsApp on the server. This can take half a minute."
+                            color: platformStyle.colorNormalMid
+                            font.family: platformStyle.fontFamilyRegular
+                            font.pixelSize: platformStyle.fontSizeSmall
+                        }
                     }
                 }
 
-                Label {
+                Column {  // what to do on the other phone, one step per line
                     width: parent.width
-                    wrapMode: Text.WordWrap
-                    horizontalAlignment: Text.AlignHCenter
-                    text: app.accountState === "linking"
-                          ? "On your other phone open WhatsApp > Settings > Linked devices > Link a device, and scan this code."
-                          : (app.accountState === "ready" ? "Linked!" : "Starting WhatsApp on the server... this can take half a minute.")
+                    spacing: platformStyle.paddingMedium
+                    Repeater {
+                        model: ["Open WhatsApp on your main phone",
+                                "Go to Settings > Linked devices",
+                                "Tap Link a device and point it at this code"]
+                        Row {
+                            width: parent.width
+                            spacing: platformStyle.paddingMedium
+                            Rectangle {
+                                width: 26
+                                height: 26
+                                radius: 13
+                                smooth: true
+                                color: app.green
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: index + 1
+                                    color: "white"
+                                    font.family: platformStyle.fontFamilyRegular
+                                    font.pixelSize: 14
+                                    font.bold: true
+                                }
+                            }
+                            Text {
+                                width: parent.width - 26 - platformStyle.paddingMedium
+                                anchors.verticalCenter: parent.verticalCenter
+                                wrapMode: Text.WordWrap
+                                text: modelData
+                                color: platformStyle.colorNormalLight
+                                font.family: platformStyle.fontFamilyRegular
+                                font.pixelSize: platformStyle.fontSizeMedium
+                            }
+                        }
+                    }
                 }
+
                 Label {
                     width: parent.width
                     visible: page.error !== ""
@@ -171,8 +249,10 @@ Page {
                     horizontalAlignment: Text.AlignHCenter
                     color: platformStyle.colorNormalMid
                     font.pixelSize: platformStyle.fontSizeSmall
-                    text: "Unofficial client: linking it can get a number restricted. Only link a number you're willing to risk."
+                    text: "The code refreshes by itself. No camera? Use Phone number above.\n"
+                          + "Unofficial client: linking it can get a number restricted. Only link a number you're willing to risk."
                 }
+            }
             }
         }
 

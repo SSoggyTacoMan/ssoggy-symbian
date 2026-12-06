@@ -48,7 +48,7 @@ services:
       - RELAY_DATA=/data
       - RELAY_TLS=${RELAY_TLS:-0}
       - RELAY_TRUST_PROXY=${RELAY_TRUST_PROXY:-}   # empty: follows RELAY_TLS
-      - RELAY_SIGNUP=${RELAY_SIGNUP:-invite}
+      - RELAY_SIGNUP=${RELAY_SIGNUP:-open}
       - RELAY_MAX_USERS=${RELAY_MAX_USERS:-25}
       - TZ=${TZ:-Europe/Amsterdam}
     volumes: [relay-data:/data]

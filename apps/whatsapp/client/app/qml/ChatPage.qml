@@ -15,6 +15,13 @@ Page {
     property int unreadAtOpen: 0
     property string selectedMessageId: ""
     property bool newerMissing: false      // opened at a search hit: newer messages not loaded yet
+    property int newBelow: 0               // messages that came in while scrolled up
+    // contentHeight is estimated with mixed bubble heights; use the final delegate's actual bottom.
+    property Item lastMessage: null
+    property bool atBottom: list.atYEnd || msgs.count === 0
+                            || (lastMessage !== null && lastMessage.isLast
+                                && Math.abs(lastMessage.y + lastMessage.height - (list.contentY + list.height)) <= 60)
+    onAtBottomChanged: if (atBottom) newBelow = 0
     property int loadGen: 0                // bumped by load(): answers for a replaced window are dropped
 
     property bool loaded: false
@@ -89,6 +96,8 @@ Page {
         msgs.insert(pos, row);
         if (scroll || stick)
             scrollToEnd();
+        else if (!row.me)
+            newBelow++;  // shows on the jump-to-latest button
     }
 
     // Positioning straight after a model change runs while the new bubbles are still sizing themselves,
@@ -548,6 +557,61 @@ Page {
         MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: page.showLatest() }
     }
 
+    Item {  // scrolled up: a round button back to the newest message, with how many came in meanwhile
+        id: jumpButton
+        z: 2
+        width: 46
+        height: 46
+        anchors { right: parent.right; rightMargin: 12; bottom: composerBar.top; bottomMargin: 12 }
+        property bool shown: !page.atBottom && !page.newerMissing && msgs.count > 0
+        opacity: shown ? 1 : 0
+        visible: opacity > 0
+        scale: shown ? 1 : 0.6
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 23
+            smooth: true
+            color: "#2A2F32"
+            border.color: Qt.rgba(1, 1, 1, 0.15)
+            scale: jumpMouse.pressed ? 0.9 : 1
+            Item {  // a down chevron from two bars
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: 2
+                width: 20
+                height: 12
+                Rectangle { x: 0; y: 2; width: 13; height: 3; radius: 1; smooth: true; color: "white"; rotation: 40 }
+                Rectangle { x: 8; y: 2; width: 13; height: 3; radius: 1; smooth: true; color: "white"; rotation: -40 }
+            }
+        }
+        Rectangle {  // new-message count
+            visible: page.newBelow > 0
+            anchors { right: parent.right; top: parent.top; rightMargin: -4; topMargin: -4 }
+            height: 20
+            width: Math.max(20, newCount.paintedWidth + 10)
+            radius: 10
+            smooth: true
+            color: app.green
+            Text {
+                id: newCount
+                anchors.centerIn: parent
+                text: page.newBelow > 99 ? "99+" : page.newBelow
+                color: "white"
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: 12
+                font.bold: true
+            }
+        }
+        MouseArea {
+            id: jumpMouse
+            anchors.fill: parent
+            anchors.margins: -8
+            onClicked: { page.newBelow = 0; page.scrollToEnd(); }
+        }
+    }
+
     ListView {
         id: list
         anchors { left: parent.left; right: parent.right; top: offlineBanner.bottom; bottom: composerBar.top }
@@ -588,6 +652,11 @@ Page {
             }
         }
         delegate: MessageDelegate {
+            id: message
+            property bool isLast: index === msgs.count - 1
+            onIsLastChanged: if (isLast) page.lastMessage = message
+            Component.onCompleted: if (isLast) page.lastMessage = message
+
             isGroup: page.isGroup
             showUnreadBar: index === page.unreadMarker
             unreadCount: page.unreadAtOpen

@@ -161,21 +161,39 @@ Page {
             width: parent.width - 2 * platformStyle.paddingLarge
             spacing: platformStyle.paddingLarge
 
-            Row {
-                spacing: platformStyle.paddingLarge
+            Column {  // centred app icon and name; the icon breathes while the app sets itself up
+                width: parent.width
+                spacing: platformStyle.paddingSmall
+                Item { width: 1; height: page.autoJoining ? 40 : 8 }
                 Image {
+                    id: appIcon
+                    anchors.horizontalCenter: parent.horizontalCenter
                     source: "../icons/symchat.svg"
-                    width: 56
-                    height: 56
-                    sourceSize.width: 56
-                    sourceSize.height: 56
+                    width: 88
+                    height: 88
+                    sourceSize.width: 88
+                    sourceSize.height: 88
                     smooth: true
+                    SequentialAnimation on scale {
+                        running: page.autoJoining && !page.ok && page.status === PageStatus.Active
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 1.08; duration: 700; easing.type: Easing.InOutQuad }
+                        NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutQuad }
+                    }
                 }
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    Label { text: "Symchat"; font.pixelSize: platformStyle.fontSizeLarge + 6; font.bold: true }
-                    Label { text: "Unofficial WhatsApp client"; color: platformStyle.colorNormalMid; font.pixelSize: platformStyle.fontSizeSmall }
+                Label {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Symchat"
+                    font.pixelSize: platformStyle.fontSizeLarge + 8
+                    font.bold: true
                 }
+                Label {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Unofficial WhatsApp client"
+                    color: platformStyle.colorNormalMid
+                    font.pixelSize: platformStyle.fontSizeSmall
+                }
+                Item { width: 1; height: platformStyle.paddingMedium }
             }
 
             Column {  // joining by itself: nothing to type
@@ -183,11 +201,10 @@ Page {
                 spacing: platformStyle.paddingLarge
                 visible: page.autoJoining
 
-                Item { width: 1; height: 30 }
                 BusyIndicator {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 64
-                    height: 64
+                    width: 48
+                    height: 48
                     running: parent.visible && !page.ok
                     visible: running
                 }
@@ -195,7 +212,7 @@ Page {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: page.ok ? page.result : "Setting up Symchat..."
+                    text: page.ok ? page.result : "Getting things ready..."
                     color: page.ok ? app.green : platformStyle.colorNormalLight
                 }
             }

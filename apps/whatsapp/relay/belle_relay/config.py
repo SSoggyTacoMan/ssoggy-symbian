@@ -16,9 +16,9 @@ class Settings:
     data_dir: Path
     tls: bool
     poll_timeout: float = 25.0
-    # "invite": phones join with a code from `admin invite` (default). "open": a fresh install joins by
-    # itself and goes straight to the QR code; capped by max_users and per-IP / per-hour limits.
-    signup: str = "invite"
+    # "open" (default): a fresh install joins by itself and goes straight to the QR code; capped by
+    # max_users and per-IP / per-hour limits. "invite": a private server, phones need a code from `admin invite`.
+    signup: str = "open"
     # Honour nginx's X-Real-IP for the per-IP caps. Only safe when the relay is reachable from that proxy
     # alone (RELAY_BIND=127.0.0.1); defaults to on with RELAY_TLS=1, the cloud set-up.
     trust_proxy: bool = False
@@ -41,6 +41,9 @@ def load() -> Settings:
     key = os.environ.get("OPENWA_KEY") or os.environ.get("API_MASTER_KEY", "")
     if not key:
         raise SystemExit("OPENWA_KEY (or API_MASTER_KEY) must be set")
+    signup = (os.environ.get("RELAY_SIGNUP") or "open").strip().lower()
+    if signup not in ("open", "invite"):
+        raise SystemExit("RELAY_SIGNUP must be 'open' or 'invite'")
     return Settings(
         openwa_url=os.environ.get("OPENWA_URL", "http://openwa:2785/api").rstrip("/"),
         openwa_key=key,
@@ -49,6 +52,6 @@ def load() -> Settings:
         tls=os.environ.get("RELAY_TLS", "0") == "1",
         trust_proxy=(os.environ.get("RELAY_TRUST_PROXY") or os.environ.get("RELAY_TLS", "0")) == "1",
         poll_timeout=float(os.environ.get("RELAY_POLL_TIMEOUT", "25")),
-        signup="open" if os.environ.get("RELAY_SIGNUP", "invite").strip().lower() == "open" else "invite",
+        signup=signup,
         max_users=int(os.environ.get("RELAY_MAX_USERS", "25")),
     )
