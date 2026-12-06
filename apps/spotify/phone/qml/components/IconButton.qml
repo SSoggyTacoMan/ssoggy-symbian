@@ -1,5 +1,6 @@
 // A borderless image button with a press effect and a finger-sized target.
 import QtQuick 1.1
+import "../js/haptic.js" as Haptic
 
 Item {
     id: root
@@ -26,6 +27,9 @@ Item {
         anchors.fill: parent
         anchors.margins: -4
         enabled: root.enabled
-        onClicked: root.clicked()
+        onClicked: {
+            Haptic.play("tap");
+            root.clicked();
+        }
     }
 }

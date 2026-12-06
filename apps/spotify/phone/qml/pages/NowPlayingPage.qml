@@ -5,6 +5,7 @@ import com.nokia.symbian 1.1
 import "../components"
 import "../js/util.js" as Util
 import "../js/relay.js" as Relay
+import "../js/haptic.js" as Haptic
 
 Page {
     id: page
@@ -134,24 +135,66 @@ Page {
                   : "Playing on " + page.store.device.name
         }
 
-        // Cover; swipe it sideways to change song
+        // Cover carousel: swipe left for the next song, right for the one
+        // before. The neighbouring covers slide in with your finger; once
+        // you let go past the line the new cover settles in the middle and
+        // stays there until the relay reports the new song.
         Item {
             id: artBox
             width: parent.width
             // What's left after the text, bar, controls and volume.
             height: Math.max(150, Math.min(width, 290, page.height - 310))
-            clip: false
+
+            property real step: height + 28        // centre to centre
+            property real offset: 0
+            property bool snapping: false
+            property string skipFrom: ""
+            // Spotify restarts the song if "previous" comes more than 3 s in.
+            property bool restarts: page.store.positionMs > 3000
+            property variant prevTrack: restarts ? null : page.store.lastTrack
+            property variant nextTrack: page.store.upNext
+
+            Behavior on offset {
+                enabled: !swipe.pressed && !artBox.snapping
+                NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+            }
+
+            function settle() {
+                snapping = true;
+                offset = 0;
+                snapping = false;
+            }
+
+            Cover {
+                width: parent.height
+                height: parent.height
+                x: (artBox.width - width) / 2 + artBox.offset - artBox.step
+                visible: artBox.offset > 0 && artBox.prevTrack !== null
+                store: page.store
+                url: artBox.prevTrack ? artBox.prevTrack.img : ""
+                size: 300
+            }
 
             Cover {
                 id: art
                 width: parent.height
                 height: parent.height
-                x: (parent.width - width) / 2
+                x: (artBox.width - width) / 2 + artBox.offset
+                // Shrinks a little as it leaves, like Belle's photo viewer.
+                scale: 1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08)
                 store: page.store
                 url: page.track ? page.track.img : ""
                 size: 300
+            }
 
-                Behavior on x { enabled: !swipe.pressed; NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
+            Cover {
+                width: parent.height
+                height: parent.height
+                x: (artBox.width - width) / 2 + artBox.offset + artBox.step
+                visible: artBox.offset < 0
+                store: page.store
+                url: artBox.nextTrack ? artBox.nextTrack.img : ""
+                size: 300
             }
 
             MouseArea {
@@ -159,16 +202,45 @@ Page {
                 anchors.fill: parent
                 property int startX: 0
                 onPressed: startX = mouse.x
-                onPositionChanged: art.x = (artBox.width - art.width) / 2 + (mouse.x - startX) * 0.8
+                onPositionChanged: {
+                    var dx = mouse.x - startX;
+                    // Resist towards a side with nothing to show.
+                    if (dx > 0 && artBox.prevTrack === null)
+                        dx = dx / 3;
+                    artBox.offset = dx;
+                }
                 onReleased: {
                     var dx = mouse.x - startX;
-                    art.x = (artBox.width - art.width) / 2;
-                    if (dx < -80)
-                        page.store.command("next");
-                    else if (dx > 80)
-                        page.store.command("prev");
+                    if (dx < -70 || dx > 70)
+                        Haptic.play("confirm");
+                    if (dx < -70) {
+                        artBox.skipFrom = page.store.trackUri;
+                        artBox.offset = -artBox.step;
+                        page.store.skip(1);
+                    } else if (dx > 70) {
+                        if (artBox.prevTrack !== null) {
+                            artBox.skipFrom = page.store.trackUri;
+                            artBox.offset = artBox.step;
+                        } else {
+                            artBox.offset = 0;   // a restart: the same cover
+                        }
+                        page.store.skip(-1);
+                    } else {
+                        artBox.offset = 0;
+                    }
                 }
-                onCanceled: art.x = (artBox.width - art.width) / 2
+                onCanceled: artBox.offset = 0
+            }
+
+            Connections {
+                target: page.store
+                // The new song arrived: it is the cover now in the middle.
+                onTrackUriChanged: if (artBox.offset !== 0 && !swipe.pressed) artBox.settle()
+                // The skip didn't happen (refused, or timed out): slide back.
+                onSkipDirChanged: {
+                    if (page.store.skipDir === 0 && !swipe.pressed && page.store.trackUri === artBox.skipFrom)
+                        artBox.offset = 0;
+                }
             }
         }
 
@@ -273,7 +345,7 @@ Page {
                 anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
                 source: "../images/prev.png"
-                onClicked: page.store.command("prev")
+                onClicked: page.store.skip(-1)
             }
 
             Item {
@@ -309,7 +381,7 @@ Page {
                 anchors.leftMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
                 source: "../images/next.png"
-                onClicked: page.store.command("next")
+                onClicked: page.store.skip(1)
             }
 
             IconButton {

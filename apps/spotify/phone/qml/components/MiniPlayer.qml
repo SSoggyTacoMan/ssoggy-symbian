@@ -2,6 +2,7 @@
 // a thin progress line. Tap opens Now Playing; swipe sideways to skip.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "../js/haptic.js" as Haptic
 
 Rectangle {
     id: bar
@@ -15,6 +16,32 @@ Rectangle {
     property bool waiting: store.phoneIsPlayer && store.playing
                            && (store.audioStatus === "connecting" || store.audioStatus === "buffering")
     property bool elsewhere: store.device !== null && !store.phoneIsPlayer
+
+    // Sideways movement of the song info while you swipe or skip.
+    property real slide: 0
+    property bool snapping: false
+    property string skipFrom: ""
+    Behavior on slide {
+        enabled: !swipeArea.pressed && !bar.snapping
+        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
+
+    Connections {
+        target: bar.store
+        // The new song: slide it in from the side the old one left by.
+        onTrackUriChanged: {
+            if (bar.slide !== 0 && !swipeArea.pressed) {
+                bar.snapping = true;
+                bar.slide = bar.slide < 0 ? 60 : -60;
+                bar.snapping = false;
+                bar.slide = 0;
+            }
+        }
+        onSkipDirChanged: {
+            if (bar.store.skipDir === 0 && !swipeArea.pressed && bar.store.trackUri === bar.skipFrom)
+                bar.slide = 0;
+        }
+    }
 
     Rectangle {
         anchors.top: parent.top
@@ -33,8 +60,9 @@ Rectangle {
     Item {
         id: content
         anchors.fill: parent
-        anchors.leftMargin: 8
-        anchors.rightMargin: 4
+        anchors.leftMargin: 8 + bar.slide
+        anchors.rightMargin: 4 - bar.slide
+        opacity: 1 - Math.min(0.8, Math.abs(bar.slide) / 160)
 
         Cover {
             id: cover
@@ -110,27 +138,36 @@ Rectangle {
 
     // Tap: open Now Playing. Swipe left/right: next/previous song.
     MouseArea {
+        id: swipeArea
         anchors.fill: parent
         anchors.rightMargin: button.width + 4
         property int startX: 0
         property bool swiped: false
         onPressed: { startX = mouse.x; swiped = false; }
-        onPositionChanged: {
-            var dx = mouse.x - startX;
-            content.anchors.leftMargin = 8 + Math.max(-60, Math.min(60, dx / 2));
-        }
+        onPositionChanged: bar.slide = Math.max(-90, Math.min(90, (mouse.x - startX) / 1.5))
         onReleased: {
             var dx = mouse.x - startX;
-            content.anchors.leftMargin = 8;
-            if (dx < -70) {
+            if (dx > 70 && bar.store.positionMs > 3000) {
+                swiped = true;            // "previous" restarts this song
+                bar.slide = 0;
+                Haptic.play("confirm");
+                bar.store.skip(-1);
+            } else if (dx < -70 || dx > 70) {
                 swiped = true;
-                store.command("next");
-            } else if (dx > 70) {
-                swiped = true;
-                store.command("prev");
+                bar.skipFrom = bar.store.trackUri;
+                bar.slide = dx < 0 ? -140 : 140;   // off it goes, faded
+                Haptic.play("confirm");
+                bar.store.skip(dx < 0 ? 1 : -1);
+            } else {
+                bar.slide = 0;
             }
         }
-        onCanceled: content.anchors.leftMargin = 8
-        onClicked: if (!swiped) bar.clicked()
+        onCanceled: bar.slide = 0
+        onClicked: {
+            if (!swiped) {
+                Haptic.play("tap");
+                bar.clicked();
+            }
+        }
     }
 }

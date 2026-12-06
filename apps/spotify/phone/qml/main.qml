@@ -7,6 +7,7 @@ import com.nokia.extras 1.1
 import "components"
 import "pages"
 import "js/relay.js" as Relay
+import "js/haptic.js" as Haptic
 
 PageStackWindow {
     id: window
@@ -128,6 +129,12 @@ PageStackWindow {
     VolumeOverlay {
         anchors.centerIn: parent
         store: store
+    }
+
+    // Belle touch feedback, if this phone has Qt Mobility's feedback module.
+    Loader {
+        source: "components/Haptic.qml"
+        onLoaded: Haptic.attach(item)
     }
 
     InfoBanner {
