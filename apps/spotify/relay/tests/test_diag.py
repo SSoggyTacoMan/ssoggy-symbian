@@ -201,3 +201,14 @@ def test_rate_limit_window_slides():
     assert limit.allow() and not limit.allow()
     now[0] = 11
     assert limit.allow()
+
+
+async def test_unpaired_senders_share_one_overall_budget(client, auth_headers):
+    for route in client.app.router.routes():
+        handler = getattr(route.handler, "__self__", None)
+        if handler is not None and hasattr(handler, "diag_unpaired"):
+            handler.diag_unpaired.count = 1
+    assert (await client.post("/v1/diag", json={"n": 1})).status == 200
+    assert (await client.post("/v1/diag", json={"n": 2})).status == 429
+    # A paired phone isn't held back by unpaired traffic.
+    assert (await client.post("/v1/diag", json={"n": 3}, headers=auth_headers)).status == 200

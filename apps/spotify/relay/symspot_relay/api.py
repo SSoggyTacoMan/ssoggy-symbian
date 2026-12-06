@@ -128,6 +128,9 @@ class PhoneApi:
     def __init__(self, services) -> None:
         self.s = services
         self.diag_limit = diag.RateLimits()
+        # All unpaired senders together, so new addresses can't get around
+        # the per-sender limit (disk use is capped anyway: KEEP_REPORTS).
+        self.diag_unpaired = diag.RateLimit(count=diag.REPORTS_PER_WINDOW)
 
     def add_to(self, app: web.Application) -> None:
         r = app.router
@@ -460,7 +463,7 @@ class PhoneApi:
                 {"error": "unpaired", "message": "Pair this phone first, or send from the home WLAN."}, status=401
             )
         sender = f"account:{account_id}" if account_id is not None else f"lan:{request.remote}"
-        if not self.diag_limit.allow(sender):
+        if (account_id is None and not self.diag_unpaired.allow()) or not self.diag_limit.allow(sender):
             return web.json_response({"error": "rate_limited", "message": "Too many reports; wait a few minutes."}, status=429)
         if request.content_length is not None and request.content_length > diag.MAX_REPORT_BYTES:
             raise web.HTTPRequestEntityTooLarge(max_size=diag.MAX_REPORT_BYTES, actual_size=request.content_length)
