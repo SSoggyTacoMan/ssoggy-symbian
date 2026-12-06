@@ -151,12 +151,10 @@ class Services:
         return removed
 
     async def remove_unused(self, max_age: float) -> None:
-        """Drop abandoned sign-ups: accounts that never signed in to Spotify
-        nor saved a Spotify app of their own."""
+        """Drop accounts that never even saved a Client ID (abandoned sign-ups)."""
         for account_id, info in self.accounts.all().items():
             account = self.live.get(account_id)
-            if (account_id != MAIN and account is not None and not account.auth.own_client_id
-                    and not account.auth.signed_in
+            if (account_id != MAIN and account is not None and not account.auth.client_id
                     and time.time() - info.get("created", 0) > max_age):
                 log.info("removing unused account %s", account_id)
                 await self.delete_account(account_id)

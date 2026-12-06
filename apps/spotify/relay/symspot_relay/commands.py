@@ -20,6 +20,8 @@ log = logging.getLogger(__name__)
 
 URI = re.compile(r"^spotify:(track|album|playlist|artist|episode|show|user:[^:]+:collection|collection):?[0-9A-Za-z]*$")
 REPEAT_MODES = ("off", "context", "track")
+# Skips one queue tap may make (the phone lists the next 50).
+MAX_SKIP = 20
 
 
 class CommandError(Exception):
@@ -121,6 +123,29 @@ class Commands:
         self._flush("next")
         await self.hub.update(pos_ms=0, at_ms=now_ms())
         await self.api.request("POST", "/me/player/next")
+
+    async def op_skip_to(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Jump to a song in the queue (tapped on the phone's Queue page).
+
+        Spotify has no "play this queue entry", so skip forward until it's
+        current. The queue may have moved since the phone listed it: look the
+        song up again, nearest to where the phone saw it (`index`), and only
+        among the next few, so a stale tap can't run through a whole album.
+        """
+        uri = args.get("uri", "")
+        _check_uri(uri)
+        hint = _int(args.get("index", 0), 0, MAX_SKIP - 1)
+        queue = await self.api.queue()
+        upcoming = queue["items"][:MAX_SKIP]
+        spots = [i for i, t in enumerate(upcoming) if t.get("uri") == uri]
+        if not spots:
+            raise CommandError("not_in_queue", "That song isn't coming up any more.")
+        steps = min(spots, key=lambda i: abs(i - hint)) + 1
+        self._flush("skip")
+        await self.hub.update(track=upcoming[steps - 1], playing=True, pos_ms=0, at_ms=now_ms())
+        for _ in range(steps):
+            await self.api.request("POST", "/me/player/next")
+        return {"skipped": steps}
 
     async def op_prev(self, args: dict[str, Any]) -> None:
         # Like every music player: past 3 s, "previous" restarts the song.

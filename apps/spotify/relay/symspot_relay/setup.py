@@ -88,7 +88,6 @@ class SetupRoutes:
         r.add_get("/setup", self.page)
         r.add_get("/setup/status", self.status)
         r.add_post("/setup/client-id", self.client_id)
-        r.add_post("/setup/client-id/shared", self.use_shared_app)
         r.add_get("/setup/signin", self.signin)
         r.add_get("/login", self.login_callback)
         r.add_post("/setup/signout", self.signout)
@@ -145,11 +144,7 @@ class SetupRoutes:
         return {
             "owner": True,
             "public": self.public,
-            "client_id": a.auth.own_client_id or "",
-            # The relay owner's Spotify app: then there's no app to register.
-            "shared_app": a.auth.uses_shared_app,
-            "shared_available": a.auth.shared_client_id is not None,
-            "has_app": bool(a.auth.client_id),
+            "client_id": a.auth.client_id or "",
             # Signed in before Symspot asked for these (playlist editing):
             # signing in again adds them.
             "missing_scopes": a.auth.missing_scopes(),
@@ -273,16 +268,6 @@ class SetupRoutes:
             a.auth.set_client_id(str(body.get("client_id", "")))
         except AuthError as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
-        return web.json_response({"ok": True})
-
-    async def use_shared_app(self, request: web.Request) -> web.Response:
-        a = self._post(request)
-        try:
-            a.auth.use_shared_app()
-        except AuthError as exc:
-            return web.json_response({"ok": False, "error": str(exc)}, status=400)
-        a.api._me = None
-        a.sync.nudge()
         return web.json_response({"ok": True})
 
     async def signin(self, request: web.Request) -> web.Response:
@@ -486,6 +471,8 @@ PAGE = r"""<!doctype html>
   another phone). New here? That makes your account and pairs the phone in one go.</p>
   <div class="row"><input id="lockcode" class="codein" placeholder="ABCD-EFGH" autocomplete="off" spellcheck="false">
   <button class="primary" onclick="enterCode('lockcode')">Continue</button></div>
+  <p id="linkwarn" class="warn" hidden>This code came from a link. Only continue if <b>your own phone</b> shows
+  this code right now. If someone sent you the link, don't: it would make their phone the owner of what you set up here.</p>
   <p id="lockkey" class="muted" hidden>The phone also shows a key. Only go on if it reads <b class="fp"></b>:
   if not, something is between the phone and this site.</p>
   <p id="lockfull" class="warn" hidden>This relay has no room for new accounts right now. You can still sign in to an account you have.</p>
@@ -515,15 +502,8 @@ PAGE = r"""<!doctype html>
   <div class="row"><input id="cid" placeholder="32-character Client ID" autocomplete="off" spellcheck="false">
   <button class="primary" onclick="saveClientId()">Save</button></div>
   <p class="muted">Spotify requires Premium on the account that creates the app.</p>
-  <p id="cidback" hidden><a href="#" onclick="useShared();return false">Use this relay's Spotify app instead</a></p>
   </div>
   <p id="s1done" hidden>Client ID <code id="cidshow"></code> · <a href="#" onclick="editCid();return false">change</a></p>
-  <div id="s1shared" hidden>
-  <p>Nothing to do: you use <b>this relay's Spotify app</b>.</p>
-  <p class="muted">Spotify lets five people use one app. If signing in says you aren't allowed, ask whoever runs
-  this relay to add your Spotify email under <b>User Management</b> in their app, or
-  <a href="#" onclick="editCid();return false">register your own app</a> (about two minutes).</p>
-  </div>
 </section>
 
 <section id="s2"><h2><span class="n"><span>2</span></span> Sign in with Spotify</h2>
@@ -561,17 +541,16 @@ PAGE = r"""<!doctype html>
 const CSRF = {{CSRF}};
 const PUBLIC = {{PUBLIC}};
 let editingCid = false;
-// symspot.example.com/c/CODE (the phone's link or QR code) fills the code in.
-// It still waits for the button: a link mustn't pair a phone by itself.
+// symspot.example.com/c/CODE (the phone's link or QR code) fills the code in
+// on the "Get started" box only, with a warning, and still waits for the
+// button. Never in "Pair another phone": a link someone sends you must not
+// be one click away from adding their phone to your account.
 const linkCode = (new URLSearchParams(location.search).get("code") || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 if (linkCode) {
   const shown = linkCode.length === 8 ? linkCode.slice(0, 4) + "-" + linkCode.slice(4) : linkCode;
-  for (const id of ["lockcode", "paircode"]) document.getElementById(id).value = shown;
+  document.getElementById("lockcode").value = shown;
+  document.getElementById("linkwarn").hidden = false;
   history.replaceState(null, "", "/setup");
-}
-async function useShared() {
-  const j = await post("/setup/client-id/shared");
-  if (!j.ok) alert(j.error || "That didn't work."); else editingCid = false;
 }
 async function enterCode(id) {
   const box = document.getElementById(id);
@@ -579,6 +558,7 @@ async function enterCode(id) {
   const msg = document.getElementById("pairmsg");
   if (j.ok) {
     for (const other of ["lockcode", "paircode"]) document.getElementById(other).value = "";
+    document.getElementById("linkwarn").hidden = true;
     if (j.kind === "paired") msg.textContent = "Paired " + j.name + ". It connects in a moment.";
     if (j.kind === "created") document.getElementById("welcome").hidden = false;
   } else {
@@ -649,23 +629,21 @@ async function refresh() {
     "Your phone is paired. To add another one, type its code in “Pair another phone” above.";
   const step = (id, done) => document.getElementById(id).classList.toggle("done", !!done);
   const reauth = s.signed_in && s.missing_scopes.length > 0;
-  step("s1", s.has_app); step("s2", s.signed_in && !reauth);
+  step("s1", s.client_id); step("s2", s.signed_in && !reauth);
   step("s3", s.playback.status === "ready"); step("s4", s.phones.length > 0);
-  document.getElementById("s1body").hidden = s.has_app && !editingCid;
+  document.getElementById("s1body").hidden = !!s.client_id && !editingCid;
   document.getElementById("s1done").hidden = !s.client_id || editingCid;
-  document.getElementById("s1shared").hidden = !s.shared_app || editingCid;
-  document.getElementById("cidback").hidden = !s.shared_available;
   document.getElementById("cidshow").textContent = s.client_id;
-  document.getElementById("signin").hidden = (s.signed_in && !reauth) || !s.has_app;
+  document.getElementById("signin").hidden = (s.signed_in && !reauth) || !s.client_id;
   document.getElementById("signin").textContent = reauth ? "Sign in again" : "Sign in with Spotify";
   document.getElementById("signout").hidden = !s.signed_in;
   document.getElementById("s2text").textContent = reauth
     ? "Signed in" + (s.account ? " as " + s.account : "") + ". Sign in once more to let Symspot add songs to your playlists."
     : s.signed_in
     ? "Signed in" + (s.account ? " as " + s.account : "") + "."
-    : (s.has_app ? "Lets Symspot show your library and control playback, and sets up playback on the phone too."
+    : (s.client_id ? "Lets Symspot show your library and control playback, and sets up playback on the phone too."
                  : "Save a Client ID first.");
-  const left = !s.has_app ? "Next: register Symspot with Spotify (step 1)."
+  const left = !s.client_id ? "Next: register Symspot with Spotify (step 1)."
     : !s.signed_in ? "Next: sign in with Spotify (step 2). That's the last thing to do."
     : ["needs_login", "error"].includes(s.playback.status) ? "Next: approve playback (step 3)."
     : s.playback.status === "ready" && s.phones.length ? "All set. Open Symspot on your phone and play something."

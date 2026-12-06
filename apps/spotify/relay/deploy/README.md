@@ -14,22 +14,16 @@ People set it up from any computer's browser on its **setup site**, such as
 `https://symspot.example.com` (nginx in front of the relay gives it a real
 certificate). **Anyone with a Symspot phone can make an account there:** the
 code the phone shows, typed on the site, makes the account and pairs the
-phone. Each account is separate (its own Spotify sign-in, player and
+phone. Each account is separate (its own Spotify app, sign-in, player and
 phones), and a browser only ever sees its own. Later computers sign in with a
 code from a paired phone.
 
-With a **shared Spotify app** (`SYMSPOT_CLIENT_ID`, below) setting up is
-just: open the app, open the link it shows (or scan its QR code with another
-phone), press **Sign in with Spotify**. The phone player signs in with that
-same login, so there's nothing else to approve.
-
 Each account runs its own player (librespot, about 20 MB of memory while
 it plays), so the relay takes at most 10 accounts (`SYMSPOT_MAX_ACCOUNTS`),
-at most 3 new ones per address a day, and removes accounts that never signed
-in to Spotify after a day. Spotify lets **five** people use one developer app
-(Development Mode, since February 2026), so the shared app covers you and
-four friends; anyone else registers their own app on the site (it explains
-how, about two minutes).
+at most 3 new ones per address a day, and removes accounts that never saved
+a Client ID after a day. As in Spotifast, every account registers its own
+Spotify developer app (the site explains how): the relay has no app of its
+own that strangers could use up, and Spotify lets only five people use one.
 Streaming Spotify for other people from your server may not sit well with
 Spotify's terms: share the site with friends, not the whole internet.
 
@@ -73,32 +67,24 @@ journalctl -u symspot-relay -f      # its log
    sudo certbot --nginx -d symspot.example.com --redirect
    ```
 
-3. The shared Spotify app (once, with your Premium account): in the
-   [developer dashboard](https://developer.spotify.com/dashboard) click
-   **Create app**, tick **Web API**, and add the redirect URI
-   `https://symspot.example.com/login`. Copy its **Client ID**. For each
-   friend, add their name and Spotify email under the app's **User
-   Management** (up to four besides you).
-
-4. Tell the relay its address and the app, and restart it:
+3. Tell the relay its address, and restart it:
 
    ```sh
    sudo systemctl edit symspot-relay
    #   [Service]
    #   Environment=SYMSPOT_PUBLIC_URL=https://symspot.example.com
-   #   Environment=SYMSPOT_CLIENT_ID=<the Client ID>
    #   Environment=SYMSPOT_MAX_ACCOUNTS=10
    sudo systemctl restart symspot-relay
    ```
 
-   Leave `SYMSPOT_CLIENT_ID` out and everyone registers their own app.
-
-5. Each person: open Symspot on the phone. A build whose built-in relay is
+4. Each person: open Symspot on the phone. A build whose built-in relay is
    this site (`phone/qml/js/config.js`) connects by itself; otherwise type
    `symspot.example.com`. The phone shows a link such as
    `symspot.example.com/c/KQ7M4HXT` and its QR code: open it on a computer
-   or another phone, press **Continue** (that makes the account), then
-   **Sign in with Spotify**. That's all.
+   or another phone and press **Continue** (that makes the account; only do
+   it for a code your own phone shows). Then, on the site: register a
+   Spotify app with redirect URI `https://symspot.example.com/login` and
+   **Sign in with Spotify**. The phone player signs in with that same login.
 
    If the phone player can't use that login, the site shows **Approve
    playback**: Spotify then sends the browser to a

@@ -470,8 +470,8 @@ Page {
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: "First time? That makes your account; then press Sign in with Spotify there and you're done. "
-                      + "Already have an account? Sign in there first, then enter the code."
+                text: "First time? That makes your account, and the site walks you through connecting Spotify "
+                      + "(about five minutes). Already have an account? Sign in there first, then enter the code."
             }
 
             // The relay's key, to compare with the setup page (HTTPS only).

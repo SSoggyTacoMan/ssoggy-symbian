@@ -80,23 +80,8 @@ class SpotifyAuth:
 
     # --- Client ID -------------------------------------------------------
     @property
-    def own_client_id(self) -> str | None:
-        """The Spotify app this account registered itself, if any."""
-        return self.settings.load().get("client_id")
-
-    @property
-    def shared_client_id(self) -> str | None:
-        """The relay owner's app (SYMSPOT_CLIENT_ID), if it set a valid one."""
-        value = self.config.shared_client_id
-        return value if is_valid_client_id(value) else None
-
-    @property
     def client_id(self) -> str | None:
-        return self.own_client_id or self.shared_client_id
-
-    @property
-    def uses_shared_app(self) -> bool:
-        return not self.own_client_id and self.shared_client_id is not None
+        return self.settings.load().get("client_id")
 
     def set_client_id(self, value: str) -> None:
         value = value.strip().lower()
@@ -106,14 +91,6 @@ class SpotifyAuth:
             # A new app invalidates the old tokens.
             self.sign_out()
         self.settings.update(client_id=value)
-
-    def use_shared_app(self) -> None:
-        """Forget this account's own app and use the relay owner's again."""
-        if self.shared_client_id is None:
-            raise AuthError("no_shared_app", "this relay has no shared Spotify app")
-        if self.own_client_id and self.own_client_id != self.shared_client_id:
-            self.sign_out()
-        self.settings.update(client_id=None)
 
     # --- state -----------------------------------------------------------
     @property
