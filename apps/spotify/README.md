@@ -16,9 +16,11 @@ Sign-in follows [Spotifast](https://github.com/crmne/spotifast): you register yo
 - **Home**: recently played, your playlists, top artists and saved albums.
 - **Search** as you type: songs, artists, albums, playlists, with "See all" lists.
 - **Library**: Liked Songs, saved albums, followed artists, your playlists.
-- **Now Playing**: big cover (swipe it to skip), like, seek bar, shuffle, repeat, queue.
-- **Play anywhere**: on the phone itself (streamed from your computer over WLAN), or control any other Spotify device.
-- Volume keys and headset buttons work; a mini player sits above the toolbar on every screen.
+- **Playlists**: hold a song → *Add to playlist…* (or make a new one); in your own playlists, *Remove from this playlist*.
+- **Now Playing**: big cover (swipe it to skip), like, seek bar, shuffle, repeat, volume bar, and a menu for the song.
+- **Queue**: what's next; tap a song to jump to it, hold it for its menu. (Spotify lets apps add to the queue, but not remove or reorder.)
+- **Play anywhere** (Spotify Connect): on the phone itself (streamed from the relay), or control any other Spotify device.
+- Volume keys and headset buttons work, a call or alarm pauses the music, and a mini player sits above the toolbar on every screen.
 
 ## Requirements
 
@@ -27,6 +29,10 @@ Sign-in follows [Spotifast](https://github.com/crmne/spotifast): you register yo
 - A computer on the same WLAN to run the relay (macOS or Linux), with [uv](https://docs.astral.sh/uv/), and `librespot` (`brew install librespot`) for playback on the phone. `ffmpeg` is only needed for the MP3 sound option.
 
 ## Getting started
+
+**With a relay on a server** (the usual way): install the `.sis` (step 3 below) and open Symspot. It connects to its built-in relay by itself (`phone/qml/js/config.js`) and shows a link and a QR code. Open that on a computer or another phone and press **Continue**. The site then walks you through registering your own Spotify app (as in Spotifast) and **Sign in with Spotify**, which also sets up playback on the phone. Setting up the server is in [relay/deploy/README.md](relay/deploy/README.md).
+
+**With a relay on your own computer** (home WLAN only):
 
 1. **Start the relay** on your computer:
 

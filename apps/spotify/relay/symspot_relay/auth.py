@@ -31,6 +31,9 @@ SCOPES = (
     "user-follow-read",
     "playlist-read-private",
     "playlist-read-collaborative",
+    # Adding and removing songs, and making playlists, from the phone.
+    "playlist-modify-public",
+    "playlist-modify-private",
     # Lets the phone player (librespot) sign in with this same login.
     "streaming",
 )
@@ -107,6 +110,14 @@ class SpotifyAuth:
     # --- browser sign-in -----------------------------------------------------
     def has_scope(self, scope: str) -> bool:
         return scope in self.tokens.load().get("scope", "").split()
+
+    def missing_scopes(self) -> list[str]:
+        """Permissions Symspot asks for now that this sign-in didn't give
+        (it predates them): signing in again adds them."""
+        if not self.signed_in:
+            return []
+        granted = set(self.tokens.load().get("scope", "").split())
+        return [s for s in SCOPES if s not in granted]
 
     def authorize_url(self, redirect_uri: str | None = None) -> str:
         redirect_uri = redirect_uri or self.config.redirect_uri

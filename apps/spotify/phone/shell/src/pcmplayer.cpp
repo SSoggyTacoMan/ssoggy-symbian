@@ -23,7 +23,8 @@ const int kPumpMs = 20;
 
 PcmPlayer::PcmPlayer(QNetworkAccessManager *nam, QObject *parent)
     : QObject(parent), m_nam(nam), m_reply(0), m_output(0), m_device(0), m_readPos(0),
-      m_status(QLatin1String("stopped")), m_wanted(false), m_paused(false), m_started(false),
+      m_status(QLatin1String("stopped")), m_wanted(false), m_paused(false),
+      m_interrupted(false), m_started(false),
       m_streamEpoch(-1), m_failures(0), m_lastBufferedMs(0),
       m_floorMs(kDefaultStartMs), m_startMs(kDefaultStartMs), m_underruns(0)
 {
@@ -86,6 +87,7 @@ void PcmPlayer::stop()
 {
     bool was = m_wanted;
     m_wanted = false;
+    m_interrupted = false;
     m_retryTimer.stop();
     m_pumpTimer.stop();
     dropReply();
@@ -108,6 +110,8 @@ void PcmPlayer::stop()
 
 void PcmPlayer::setPaused(bool paused)
 {
+    if (paused)
+        m_interrupted = false;
     if (paused == m_paused)
         return;
     m_paused = paused;
@@ -147,7 +151,7 @@ void PcmPlayer::connectStream()
     connect(m_reply, SIGNAL(metaDataChanged()), this, SLOT(onMetaData()));
     connect(m_reply, SIGNAL(readyRead()), this, SLOT(onReadyRead()));
     connect(m_reply, SIGNAL(finished()), this, SLOT(onFinished()));
-    if (!m_started)
+    if (!m_started && !m_interrupted)
         setStatus(QLatin1String("connecting"));
 }
 
@@ -256,7 +260,11 @@ bool PcmPlayer::ensureOutput()
         m_output->setBufferSize(kOutputBufferBytes);
         connect(m_output, SIGNAL(stateChanged(QAudio::State)), this, SLOT(onAudioState(QAudio::State)));
     }
-    m_device = m_output->start();
+    QIODevice *device = m_output->start();
+    // start() can emit stateChanged before returning.
+    if (m_interrupted)
+        return false;
+    m_device = device;
     if (!m_device) {
         setStatus(QLatin1String("error"), QLatin1String("The phone's audio output didn't start."));
         return false;
@@ -276,7 +284,7 @@ void PcmPlayer::flush()
         m_output->stop();
         m_device = 0;
     }
-    if (m_wanted)
+    if (m_wanted && !m_paused && !m_interrupted)
         setStatus(QLatin1String("buffering"));
 }
 
@@ -284,22 +292,27 @@ void PcmPlayer::pump()
 {
     if (!m_wanted)
         return;
+    if (m_paused || m_interrupted)
+        goto report;
     if (!m_started) {
         if (available() < qint64(m_startMs) * kBytesPerSecond / 1000)
             goto report;
         if (!ensureOutput())
             return;
         m_started = true;
-        setStatus(m_paused ? QLatin1String("paused") : QLatin1String("playing"));
+        setStatus(QLatin1String("playing"));
     }
-    if (!m_paused && m_device) {
+    if (!m_paused && !m_interrupted && m_device) {
         int period = qMax(m_output->periodSize(), 4096);
-        while (m_output->bytesFree() >= period && available() >= period) {
+        while (m_device && !m_paused && !m_interrupted
+               && m_output->bytesFree() >= period && available() >= period) {
             qint64 written = m_device->write(m_buffer.constData() + m_readPos, period);
             if (written <= 0)
                 break;
             m_readPos += int(written);
         }
+        if (!m_device || m_paused || m_interrupted)
+            goto report;
         // Underrun: nothing left and the device has (nearly) played it all.
         if (available() < period && m_output->bytesFree() >= m_output->bufferSize() - period) {
             if (available() == 0 && !m_reply)
@@ -327,10 +340,14 @@ void PcmPlayer::onAudioState(QAudio::State state)
 {
     if (state == QAudio::StoppedState && m_output && m_output->error() != QAudio::NoError
         && m_output->error() != QAudio::UnderrunError) {
-        // Another app took the audio device (a call, an alarm). Start over
-        // when audio arrives again.
+        // Another app took the audio device (a call or an alarm).
+        // Stale playing reports must not reopen it before the pause arrives.
         m_device = 0;
         m_started = false;
-        setStatus(QLatin1String("buffering"));
+        if (m_wanted && !m_paused && !m_interrupted) {
+            m_interrupted = true;
+            setStatus(QLatin1String("paused"));
+            emit interrupted();
+        }
     }
 }

@@ -8,6 +8,7 @@ a skip or seek also flushes the audio pipeline right away.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any
@@ -20,6 +21,8 @@ log = logging.getLogger(__name__)
 
 URI = re.compile(r"^spotify:(track|album|playlist|artist|episode|show|user:[^:]+:collection|collection):?[0-9A-Za-z]*$")
 REPEAT_MODES = ("off", "context", "track")
+# Skips one queue tap may make (the phone lists the next 50).
+MAX_SKIP = 20
 
 
 class CommandError(Exception):
@@ -37,6 +40,7 @@ class Commands:
         self.hub = hub
         self.sync = sync
         self.player = player
+        self._skip_to_lock = asyncio.Lock()
 
     @property
     def phone_is_player(self) -> bool:
@@ -122,6 +126,30 @@ class Commands:
         await self.hub.update(pos_ms=0, at_ms=now_ms())
         await self.api.request("POST", "/me/player/next")
 
+    async def op_skip_to(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Jump to a song in the queue (tapped on the phone's Queue page).
+
+        Spotify has no "play this queue entry", so skip forward until it's
+        current. The queue may have moved since the phone listed it: look the
+        song up again, nearest to where the phone saw it (`index`), and only
+        among the next few, so a stale tap can't run through a whole album.
+        """
+        uri = args.get("uri", "")
+        _check_uri(uri)
+        hint = _int(args.get("index", 0), 0, MAX_SKIP - 1)
+        async with self._skip_to_lock:
+            queue = await self.api.queue()
+            upcoming = queue["items"][:MAX_SKIP]
+            spots = [i for i, t in enumerate(upcoming) if t.get("uri") == uri]
+            if not spots:
+                raise CommandError("not_in_queue", "That song isn't coming up any more.")
+            steps = min(spots, key=lambda i: abs(i - hint)) + 1
+            self._flush("skip")
+            await self.hub.update(track=upcoming[steps - 1], playing=True, pos_ms=0, at_ms=now_ms())
+            for _ in range(steps):
+                await self.api.request("POST", "/me/player/next")
+            return {"skipped": steps}
+
     async def op_prev(self, args: dict[str, Any]) -> None:
         # Like every music player: past 3 s, "previous" restarts the song.
         if self.hub.extrapolated_pos() > 3000:
@@ -191,6 +219,74 @@ class Commands:
         on = bool(args.get("on", True))
         await self.api.set_saved(uris, on)
         return {"saved": on}
+
+
+    # --- playlists -----------------------------------------------------------
+    async def op_playlist_add(self, args: dict[str, Any]) -> dict[str, Any]:
+        playlist = _playlist_id(args.get("playlist"))
+        uris = _song_uris(args)
+        await self._editing(self.api.playlist_add(playlist, uris))
+        return {"playlist": playlist, "added": len(uris)}
+
+    async def op_playlist_remove(self, args: dict[str, Any]) -> dict[str, Any]:
+        playlist = _playlist_id(args.get("playlist"))
+        uris = _song_uris(args)
+        await self._editing(self.api.playlist_remove(playlist, uris))
+        return {"playlist": playlist, "removed": len(uris)}
+
+    async def op_playlist_create(self, args: dict[str, Any]) -> dict[str, Any]:
+        """A new (private) playlist, with a first song if `uri` is given."""
+        name = str(args.get("name") or "").strip()[:100]
+        if not name:
+            raise CommandError("bad_args", "a playlist needs a name")
+        uris = _song_uris(args) if (args.get("uri") or args.get("uris")) else []
+        created = await self._editing(self.api.create_playlist(name, public=bool(args.get("public"))))
+        if uris and created.get("id"):
+            try:
+                await self._editing(self.api.playlist_add(created["id"], uris))
+            except (ApiError, CommandError) as exc:
+                code = exc.code if isinstance(exc, CommandError) else _reason(exc)
+                return {"playlist": created, "add_error": {"code": code, "message": exc.message}}
+            created["count"] = len(uris)
+        return {"playlist": created}
+
+    async def _editing(self, call):
+        """Run a playlist change. A sign-in from before Symspot could edit
+        playlists lacks the permission: say so plainly."""
+        try:
+            return await call
+        except ApiError as exc:
+            if exc.status in (401, 403) and any(
+                s.startswith("playlist-modify") for s in self.api.auth.missing_scopes()
+            ):
+                raise CommandError(
+                    "needs_new_sign_in",
+                    "To edit playlists, sign in with Spotify again on the setup site.",
+                ) from None
+            raise
+
+
+PLAYLIST_ID = re.compile(r"^[0-9A-Za-z]{22}$")
+
+
+def _playlist_id(value: Any) -> str:
+    text = str(value or "")
+    if text.startswith("spotify:playlist:"):
+        text = text.rsplit(":", 1)[-1]
+    if not PLAYLIST_ID.match(text):
+        raise CommandError("bad_args", "not a playlist")
+    return text
+
+
+def _song_uris(args: dict[str, Any]) -> list[str]:
+    uris = args.get("uris") or ([args["uri"]] if args.get("uri") else [])
+    if not isinstance(uris, list) or not uris or len(uris) > 100:
+        raise CommandError("bad_args", "uris")
+    for u in uris:
+        _check_uri(u)
+        if not (u.startswith("spotify:track:") or u.startswith("spotify:episode:")):
+            raise CommandError("bad_args", "only songs and episodes go in a playlist")
+    return uris
 
 
 def _check_uri(uri: Any) -> None:

@@ -15,6 +15,7 @@ import "../components"
 import "../js/relay.js" as Relay
 import "../js/pending.js" as Pending
 import "../js/util.js" as Util
+import "../js/config.js" as Config
 
 Page {
     id: page
@@ -26,6 +27,8 @@ Page {
     property string pairId: ""
     property string code: ""
     property string link: ""         // the relay's public setup site, if it has one
+    property string codeLink: ""     // that site with this code filled in (also as a QR code)
+    property bool autoTried: false   // connected to the built-in relay by itself once
     property string error: ""
     property bool busy: false
     property string fingerprint: ""  // relay's certificate (HTTPS), pinned on approval
@@ -108,6 +111,7 @@ Page {
                 pairId = pair.id;
                 code = pair.code;
                 link = pair.link || "";
+                codeLink = pair.code_link || "";
                 mode = "pairing";
                 poller.start();
             }));
@@ -183,6 +187,18 @@ Page {
     Connections {
         target: relay
         onRelayFound: found.append({url: url, name: name})
+        // Nothing on this WLAN: go to the built-in relay by itself, so a
+        // fresh install goes straight to its code. Not after an unpairing
+        // (the message explains that first) and only once.
+        onDiscoveringChanged: page.maybeAutoConnect()
+    }
+
+    function maybeAutoConnect() {
+        if (!relay.discovering && found.count === 0 && !autoTried && mode === "find"
+                && !busy && message === "" && Config.defaultRelay !== "") {
+            autoTried = true;
+            connectTo(Config.defaultRelay);
+        }
     }
 
     tools: ToolBarLayout {
@@ -277,12 +293,20 @@ Page {
                 text: page.error
             }
 
+            Button {
+                width: parent.width
+                visible: Config.defaultRelay !== ""
+                enabled: !page.busy
+                text: "Connect to " + Config.defaultRelay
+                onClicked: page.connectTo(Config.defaultRelay)
+            }
+
             ListHeading {
                 width: parent.width
                 ListItemText {
                     anchors.fill: parent.paddingItem
                     role: "Heading"
-                    text: relay.discovering ? "Looking on this WLAN…" : "On this WLAN"
+                    text: relay.discovering ? "Looking on this WLAN…" : "Relay on this WLAN"
                 }
             }
 
@@ -311,7 +335,9 @@ Page {
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: "No relay found nearby. For a relay on a server, type its address below, such as symspot.example.com."
+                text: Config.defaultRelay !== ""
+                      ? "None found nearby. That's fine: the button above connects over the internet."
+                      : "No relay found nearby. For a relay on a server, type its address below, such as symspot.example.com."
             }
 
             BusyIndicator {
@@ -324,13 +350,13 @@ Page {
 
             ListHeading {
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Relay address" }
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Another relay" }
             }
 
             TextField {
                 id: address
                 width: parent.width
-                placeholderText: "symspot.example.com"
+                placeholderText: "symspot.example.com or 192.168.1.20"
                 text: relay.base
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
             }
@@ -345,149 +371,185 @@ Page {
     }
 
     // --- pairing -------------------------------------------------------------
-    Column {
-        anchors.centerIn: parent
-        width: parent.width - 4 * platformStyle.paddingLarge
-        spacing: platformStyle.paddingLarge
+    Flickable {
+        id: pairFlick
+        anchors.fill: parent
         visible: page.mode === "pairing"
-
-        Text {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            color: platformStyle.colorNormalLight
-            font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: platformStyle.fontSizeLarge
-            font.bold: true
-            text: "Pair on a computer"
-        }
+        contentHeight: pairColumn.height + 2 * platformStyle.paddingLarge
+        clip: true
 
         Column {
-            width: parent.width
-            spacing: 4
+            id: pairColumn
+            x: 2 * platformStyle.paddingLarge
+            y: platformStyle.paddingLarge
+            width: pairFlick.width - 4 * platformStyle.paddingLarge
+            spacing: platformStyle.paddingMedium
 
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalLight
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeLarge
+                font.bold: true
+                text: page.link !== "" ? "Sign in on another device" : "Pair on a computer"
+            }
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: page.link !== "" ? "On any computer, go to" : "On the relay computer, open"
+                text: page.link !== ""
+                      ? "On a computer or another phone, open this link (or scan the code):"
+                      : "On the relay computer, open"
             }
+
+            // symspot.example.com/c/KQ7M4HXT: the site with this code filled in.
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WrapAnywhere
                 color: platformStyle.colorNormalLight
                 font.family: platformStyle.fontFamilyRegular
-                font.pixelSize: platformStyle.fontSizeLarge
+                font.pixelSize: platformStyle.fontSizeMedium
                 font.bold: true
-                text: page.link !== "" ? page.link.replace(/^https?:[\/]{2}/, "") : "127.0.0.1:8800/setup"
+                text: page.codeLink !== "" ? page.codeLink.replace(/^https?:[\/]{2}/, "")
+                      : page.link !== "" ? page.link.replace(/^https?:[\/]{2}/, "")
+                      : "127.0.0.1:8800/setup"
             }
+
+            // The same link as a QR code, drawn by the relay.
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 168
+                height: 168
+                color: "#ffffff"
+                visible: page.codeLink !== "" && qr.status !== Image.Error
+
+                // Natural size: the relay draws whole pixels per square,
+                // which scaling would smear.
+                Image {
+                    id: qr
+                    anchors.centerIn: parent
+                    smooth: false
+                    asynchronous: true
+                    source: page.codeLink !== "" && page.pairId !== ""
+                            ? page.target + "/v1/pair/" + page.pairId + "/qr?s=160" : ""
+                }
+            }
+
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: page.link !== "" ? "and type this code:" : "and approve this code:"
+                text: page.link !== "" ? "Your code (check it matches there):" : "and approve this code:"
             }
-        }
 
-        // "KQ7M-4HXT": nine characters, so smaller than a 4-digit code was.
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            color: "#1db954"
-            font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: page.code.length > 6 ? 44 : 64
-            font.bold: true
-            font.letterSpacing: page.code.length > 6 ? 2 : 8
-            text: page.code
-        }
+            // "KQ7M-4HXT": nine characters, so smaller than a 4-digit code was.
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                color: "#1db954"
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: page.code.length > 6 ? 40 : 64
+                font.bold: true
+                font.letterSpacing: page.code.length > 6 ? 2 : 8
+                text: page.code
+            }
 
-        Text {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            visible: page.link !== ""
-            color: platformStyle.colorNormalMid
-            font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: platformStyle.fontSizeSmall
-            text: "First time? That makes your account. Already have one? Sign in there first, then type the code."
-        }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                visible: page.link !== ""
+                color: platformStyle.colorNormalMid
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "First time? That makes your account, and the site walks you through connecting Spotify "
+                      + "(about five minutes). Already have an account? Sign in there first, then enter the code."
+            }
 
-        // The relay's key, to compare with the setup page (HTTPS only).
-        Rectangle {
-            width: parent.width
-            height: keyColumn.height + 2 * platformStyle.paddingMedium
-            visible: page.fingerprint !== ""
-            radius: 8
-            color: "#1b1b1b"
-            border.color: "#333333"
+            // The relay's key, to compare with the setup page (HTTPS only).
+            Rectangle {
+                width: parent.width
+                height: keyColumn.height + 2 * platformStyle.paddingMedium
+                visible: page.fingerprint !== ""
+                radius: 8
+                color: "#1b1b1b"
+                border.color: "#333333"
 
-            Column {
-                id: keyColumn
-                anchors.centerIn: parent
-                width: parent.width - 2 * platformStyle.paddingLarge
-                spacing: 2
+                Column {
+                    id: keyColumn
+                    anchors.centerIn: parent
+                    width: parent.width - 2 * platformStyle.paddingLarge
+                    spacing: 2
 
-                Text {
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    color: "#1db954"
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: platformStyle.fontSizeSmall
-                    text: "Encrypted connection"
-                }
-                Text {
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    color: platformStyle.colorNormalMid
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: platformStyle.fontSizeSmall
-                    text: page.link !== ""
-                          ? "The site shows a key too. Only type the code if they match."
-                          : "The setup page should show this key. If not, cancel."
-                }
-                Text {
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    color: platformStyle.colorNormalLight
-                    font.family: "Courier"
-                    font.pixelSize: platformStyle.fontSizeMedium
-                    font.bold: true
-                    text: Util.shortFp(page.fingerprint)
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        color: "#1db954"
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: platformStyle.fontSizeSmall
+                        text: "Encrypted connection"
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        color: platformStyle.colorNormalMid
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: platformStyle.fontSizeSmall
+                        text: page.link !== ""
+                              ? "The site shows a key too. Only enter the code if they match."
+                              : "The setup page should show this key. If not, cancel."
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        color: platformStyle.colorNormalLight
+                        font.family: "Courier"
+                        font.pixelSize: platformStyle.fontSizeMedium
+                        font.bold: true
+                        text: Util.shortFp(page.fingerprint)
+                    }
                 }
             }
-        }
 
-        Text {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            visible: page.fingerprint === "" && page.target.indexOf("http://") === 0
-            color: "#ffb74d"
-            font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: platformStyle.fontSizeSmall
-            text: "Not encrypted: fine on your own WLAN, not over the internet."
-        }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                visible: page.fingerprint === "" && page.target.indexOf("http://") === 0
+                color: "#ffb74d"
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "Not encrypted: fine on your own WLAN, not over the internet."
+            }
 
-        BusyIndicator {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: 40
-            height: 40
-            running: page.mode === "pairing"
-        }
+            BusyIndicator {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 32
+                height: 32
+                running: page.mode === "pairing"
+            }
 
-        Button {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "Cancel"
-            onClicked: page.cancel("")
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Cancel"
+                onClicked: page.cancel("")
+            }
         }
     }
 
-    Component.onCompleted: relay.discover()
+    Component.onCompleted: {
+        relay.discover();
+        maybeAutoConnect();   // no WLAN to look on: go straight on
+    }
     Component.onDestruction: {
         poller.stop();
         Pending.abort();

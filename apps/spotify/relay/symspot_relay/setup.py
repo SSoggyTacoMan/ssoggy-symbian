@@ -16,6 +16,7 @@ buttons for you.
 
 from __future__ import annotations
 
+import asyncio
 import html
 import ipaddress
 import json
@@ -75,6 +76,7 @@ class SetupRoutes:
         self.ctx = ctx
         self.public = public
         self.csrf = secrets.token_urlsafe(24)
+        self._tasks: set[asyncio.Task] = set()
 
     @property
     def redirect_uri(self) -> str:
@@ -94,6 +96,7 @@ class SetupRoutes:
         r.add_post("/setup/phones/{key}/revoke", self.revoke)
         if self.public:
             r.add_get("/", self.home)
+            r.add_get("/c/{code}", self.code_link)
             r.add_post("/setup/code", self.enter_code)
             r.add_post("/setup/logout", self.logout)
             r.add_post("/setup/account/delete", self.delete_account)
@@ -142,6 +145,9 @@ class SetupRoutes:
             "owner": True,
             "public": self.public,
             "client_id": a.auth.client_id or "",
+            # Signed in before Symspot asked for these (playlist editing):
+            # signing in again adds them.
+            "missing_scopes": a.auth.missing_scopes(),
             "redirect_uri": self.redirect_uri,
             "signed_in": a.auth.signed_in,
             "account": a.auth.account_name or "",
@@ -187,6 +193,14 @@ class SetupRoutes:
     # --- accounts (public site) --------------------------------------------------
     async def home(self, request: web.Request) -> web.Response:
         raise web.HTTPFound("/setup")
+
+    async def code_link(self, request: web.Request) -> web.Response:
+        """symspot.example.com/c/KQ7M4HXT, the link the phone shows (and its
+        QR code): the setup page with the code filled in. It never pairs by
+        itself: a link anyone can send you mustn't add their phone to your
+        account, so the page still waits for you to press the button."""
+        code = normalize_code(request.match_info["code"])[:16]
+        raise web.HTTPFound(f"/setup?code={code}" if code else "/setup")
 
     async def enter_code(self, request: web.Request) -> web.Response:
         """A code from a phone.
@@ -268,15 +282,62 @@ class SetupRoutes:
         a = self._guard(request)
         if "error" in request.query:
             return _message_page("Sign-in cancelled", f"Spotify said: {request.query['error']}.")
+        library_id = None
         try:
             await a.auth.finish(request.query.get("code", ""), request.query.get("state", ""))
-            await a.api.me()
+            a.api._me = None
+            a.cache.clear()
+            library_id = await a.api.my_id()
         except AuthError as exc:
             return _message_page("Sign-in failed", str(exc))
         except Exception:  # the profile fetch is nice to have
             log.warning("could not read the Spotify profile", exc_info=True)
         a.sync.nudge()
+        self._start_player_sign_in(a, library_id)
         raise web.HTTPFound("/setup")
+
+    def _start_player_sign_in(self, a, library_id: str | None) -> None:
+        """Right after "Sign in with Spotify", sign the phone player in with
+        that same login (it includes "streaming"), so there's no second
+        approval. If Spotify won't take it, the page offers "Approve
+        playback" as before."""
+        lib = a.librespot
+        replace = bool(lib.has_credentials and library_id and lib.credential_username != library_id)
+        if lib.status == "logging_in":
+            return
+        if not replace and (lib.has_credentials or lib.status not in ("needs_login", "error", "off")):
+            return
+        if not (a.config.librespot and a.auth.has_scope("streaming")):
+            return
+
+        async def run() -> None:
+            try:
+                await self._try_player_token(a, replace=replace)
+            except Exception:
+                log.warning("could not reset playback after automatic sign-in failed", exc_info=True)
+
+        task = asyncio.create_task(run(), name=f"player-sign-in-{a.id}")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _try_player_token(self, a, *, replace: bool = False) -> bool:
+        lib = a.librespot
+        if lib.status == "logging_in":
+            return False
+        if lib.has_credentials and not replace:
+            return True
+        try:
+            token = await a.auth.access_token()
+        except Exception:
+            log.warning("could not get a Spotify token for playback", exc_info=True)
+            if lib.status != "logging_in":
+                await lib.token_login_failed()
+            return False
+        try:
+            return await lib.login_with_token(token, replace=replace)
+        except Exception:
+            log.warning("signing the player in with the Spotify login failed", exc_info=True)
+            return False
 
     async def signout(self, request: web.Request) -> web.Response:
         a = self._post(request)
@@ -291,11 +352,8 @@ class SetupRoutes:
         # First try the Spotify sign-in we already have: then there's nothing
         # more to approve.
         if a.auth.signed_in and a.auth.has_scope("streaming"):
-            try:
-                if await lib.login_with_token(await a.auth.access_token()):
-                    return web.json_response({"ok": True, "done": True})
-            except AuthError:
-                pass
+            if await self._try_player_token(a):
+                return web.json_response({"ok": True, "done": True})
         busy = self.ctx.signing_in_player()
         if busy is not None and busy is not a:
             return web.json_response(
@@ -431,10 +489,12 @@ PAGE = r"""<!doctype html>
 <p class="sub" id="sub">Spotify on your Nokia. This page sets up the relay on this computer.</p>
 
 <section id="locked" hidden><h2>Get started</h2>
-  <p>Open Symspot on your Nokia, type this site's address, and enter the code it shows here.
-  New here? That makes your account and pairs the phone in one go.</p>
+  <p>Open Symspot on your Nokia and enter the code it shows here (or scan the QR code it shows with
+  another phone). New here? That makes your account and pairs the phone in one go.</p>
   <div class="row"><input id="lockcode" class="codein" placeholder="ABCD-EFGH" autocomplete="off" spellcheck="false">
   <button class="primary" onclick="enterCode('lockcode')">Continue</button></div>
+  <p id="linkwarn" class="warn" hidden>This code came from a link. Only continue if <b>your own phone</b> shows
+  this code right now. If someone sent you the link, don't: it would make their phone the owner of what you set up here.</p>
   <p id="lockkey" class="muted" hidden>The phone also shows a key. Only go on if it reads <b class="fp"></b>:
   if not, something is between the phone and this site.</p>
   <p id="lockfull" class="warn" hidden>This relay has no room for new accounts right now. You can still sign in to an account you have.</p>
@@ -451,7 +511,8 @@ PAGE = r"""<!doctype html>
 </section>
 
 <div id="steps">
-<p id="welcome" class="ok" hidden>Your account is made and your phone is paired. Three steps left, about five minutes.</p>
+<p id="welcome" class="ok" hidden>Your account is made and your phone is paired.</p>
+<p id="nextstep" class="ok" hidden></p>
 
 <section id="s1"><h2><span class="n"><span>1</span></span> Register Symspot with Spotify</h2>
   <div id="s1body">
@@ -502,12 +563,24 @@ PAGE = r"""<!doctype html>
 const CSRF = {{CSRF}};
 const PUBLIC = {{PUBLIC}};
 let editingCid = false;
+// symspot.example.com/c/CODE (the phone's link or QR code) fills the code in
+// on the "Get started" box only, with a warning, and still waits for the
+// button. Never in "Pair another phone": a link someone sends you must not
+// be one click away from adding their phone to your account.
+const linkCode = (new URLSearchParams(location.search).get("code") || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+if (linkCode) {
+  const shown = linkCode.length === 8 ? linkCode.slice(0, 4) + "-" + linkCode.slice(4) : linkCode;
+  document.getElementById("lockcode").value = shown;
+  document.getElementById("linkwarn").hidden = false;
+  history.replaceState(null, "", "/setup");
+}
 async function enterCode(id) {
   const box = document.getElementById(id);
   const j = await post("/setup/code", {code: box.value});
   const msg = document.getElementById("pairmsg");
   if (j.ok) {
-    box.value = "";
+    for (const other of ["lockcode", "paircode"]) document.getElementById(other).value = "";
+    document.getElementById("linkwarn").hidden = true;
     if (j.kind === "paired") msg.textContent = "Paired " + j.name + ". It connects in a moment.";
     if (j.kind === "created") document.getElementById("welcome").hidden = false;
   } else {
@@ -577,16 +650,27 @@ async function refresh() {
   if (s.public) document.getElementById("s4text").textContent =
     "Your phone is paired. To add another one, type its code in “Pair another phone” above.";
   const step = (id, done) => document.getElementById(id).classList.toggle("done", !!done);
-  step("s1", s.client_id); step("s2", s.signed_in);
+  const reauth = s.signed_in && s.missing_scopes.length > 0;
+  step("s1", s.client_id); step("s2", s.signed_in && !reauth);
   step("s3", s.playback.status === "ready"); step("s4", s.phones.length > 0);
   document.getElementById("s1body").hidden = !!s.client_id && !editingCid;
   document.getElementById("s1done").hidden = !s.client_id || editingCid;
   document.getElementById("cidshow").textContent = s.client_id;
-  document.getElementById("signin").hidden = s.signed_in || !s.client_id;
+  document.getElementById("signin").hidden = (s.signed_in && !reauth) || !s.client_id;
+  document.getElementById("signin").textContent = reauth ? "Sign in again" : "Sign in with Spotify";
   document.getElementById("signout").hidden = !s.signed_in;
-  document.getElementById("s2text").textContent = s.signed_in
+  document.getElementById("s2text").textContent = reauth
+    ? "Signed in" + (s.account ? " as " + s.account : "") + ". Sign in once more to let Symspot add songs to your playlists."
+    : s.signed_in
     ? "Signed in" + (s.account ? " as " + s.account : "") + "."
-    : (s.client_id ? "Lets Symspot show your library and control playback." : "Save a Client ID first.");
+    : (s.client_id ? "Lets Symspot show your library and control playback, and sets up playback on the phone too."
+                 : "Save a Client ID first.");
+  const left = !s.client_id ? "Next: register Symspot with Spotify (step 1)."
+    : !s.signed_in ? "Next: sign in with Spotify (step 2). That's the last thing to do."
+    : ["needs_login", "error"].includes(s.playback.status) ? "Next: approve playback (step 3)."
+    : s.playback.status === "ready" && s.phones.length ? "All set. Open Symspot on your phone and play something."
+    : "";
+  const ns = document.getElementById("nextstep"); ns.textContent = left; ns.hidden = !left;
   const p = s.playback;
   document.getElementById("s3status").textContent = (p.busy && p.status !== "logging_in"
     ? "Someone else on this relay is approving playback right now; if you click below, wait a minute first. " : "")

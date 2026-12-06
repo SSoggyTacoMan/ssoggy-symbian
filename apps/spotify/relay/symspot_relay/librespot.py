@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import re
@@ -69,6 +70,7 @@ class Librespot:
         self._task: asyncio.Task | None = None
         self._wake = asyncio.Event()
         self._stopping = False
+        self._token_login_active = False
         self._last_event = ("", 0.0)
         self._last_command_flush = 0.0
 
@@ -76,6 +78,15 @@ class Librespot:
     @property
     def has_credentials(self) -> bool:
         return (self.system_cache / "credentials.json").is_file()
+
+    @property
+    def credential_username(self) -> str | None:
+        try:
+            data = json.loads((self.system_cache / "credentials.json").read_text())
+        except (OSError, ValueError):
+            return None
+        username = data.get("username") if isinstance(data, dict) else None
+        return username if isinstance(username, str) else None
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._supervise(), name="librespot")
@@ -96,6 +107,8 @@ class Librespot:
             raise RuntimeError("librespot is not installed")
         if self._login_proc and self._login_proc.returncode is None and self.login_url:
             return self.login_url
+        if self._token_login_active:
+            raise RuntimeError("Playback sign-in is already in progress. Try again in a moment.")
         self.login_url = ""
         # Status first: the supervisor must not read the player's exit as a crash.
         await self._set_status("logging_in", "")
@@ -127,55 +140,81 @@ class Librespot:
             raise RuntimeError(self.detail)
         return self.login_url
 
-    async def login_with_token(self, token: str, timeout: float = 25.0) -> bool:
-        """Sign the player in with an access token from the relay's own Spotify
-        sign-in (scope "streaming"), so there is nothing more to approve.
+    async def login_with_token(self, token: str, timeout: float = 25.0, *, replace: bool = False) -> bool:
+        """Use a streaming token to save reusable credentials for the player.
 
-        True once librespot has saved reusable credentials. False if Spotify
-        wouldn't take the token; the caller then falls back to begin_login().
+        False if Spotify rejects the token, so the caller can offer approval.
+        A failed replacement leaves the player signed out.
         """
-        if not self.config.librespot:
+        if not self.config.librespot or self.status == "logging_in":
             return False
-        if self.has_credentials:
+        if self.has_credentials and not replace:
             return True
-        await self._set_status("logging_in", "using your Spotify sign-in")
-        await self._kill(self._proc)
-        self.system_cache.mkdir(parents=True, exist_ok=True, mode=0o700)
-        proc = await asyncio.create_subprocess_exec(
-            self.config.librespot,
-            "--access-token", token,
-            "--system-cache", str(self.system_cache),
-            "--name", self.config.device_name,
-            "--backend", "pipe",
-            "--device", os.devnull,
-            "--disable-discovery",
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-        )
+        self._token_login_active = True
+        try:
+            await self._set_status("logging_in", "using your Spotify sign-in")
+            await self._kill(self._proc)
+            if replace:
+                self._delete_credentials()
+            self.system_cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+            proc = await asyncio.create_subprocess_exec(
+                self.config.librespot,
+                "--access-token", token,
+                "--system-cache", str(self.system_cache),
+                "--name", self.config.device_name,
+                "--backend", "pipe",
+                "--device", os.devnull,
+                "--disable-discovery",
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+            )
 
-        async def read_log() -> None:
-            assert proc.stderr is not None
-            while raw := await proc.stderr.readline():
-                self.log_tail.append(raw.decode(errors="replace").rstrip())
+            async def read_log() -> None:
+                assert proc.stderr is not None
+                while raw := await proc.stderr.readline():
+                    self.log_tail.append(raw.decode(errors="replace").rstrip())
 
-        reader = asyncio.create_task(read_log())
-        deadline = time.monotonic() + timeout
-        while proc.returncode is None and not self.has_credentials and time.monotonic() < deadline:
-            await asyncio.sleep(0.25)
-        if self.has_credentials:
-            await asyncio.sleep(0.5)  # let it finish writing the file
-        await self._kill(proc)
-        await asyncio.gather(reader, return_exceptions=True)
-        ok = self.has_credentials
-        await self._set_status("starting" if ok else "needs_login", "")
-        self._wake.set()
-        return ok
+            reader = asyncio.create_task(read_log())
+            try:
+                deadline = time.monotonic() + timeout
+                while proc.returncode is None and not self.has_credentials and time.monotonic() < deadline:
+                    await asyncio.sleep(0.25)
+                if self.has_credentials:
+                    await asyncio.sleep(0.5)  # let it finish writing the file
+            finally:
+                try:
+                    await self._kill(proc)
+                finally:
+                    reader.cancel()
+                    await asyncio.gather(reader, return_exceptions=True)
+            ok = self.has_credentials
+            await self._set_status("starting" if ok else "needs_login", "")
+            self._wake.set()
+            return ok
+        except (Exception, asyncio.CancelledError):
+            await self.token_login_failed()
+            raise
+        finally:
+            self._token_login_active = False
+
+    async def token_login_failed(self) -> None:
+        """Leave automatic sign-in in a state that offers manual approval."""
+        try:
+            await self._kill(self._proc)
+            self._delete_credentials()
+        finally:
+            self.login_url = ""
+            await self._set_status("error", "Automatic sign-in failed. Approve playback to try again.")
+            self._wake.set()
+
+    def _delete_credentials(self) -> None:
+        with contextlib.suppress(FileNotFoundError):
+            (self.system_cache / "credentials.json").unlink()
 
     def forget(self) -> None:
         """Sign the phone's player out (delete librespot's cached credentials)."""
-        with contextlib.suppress(FileNotFoundError):
-            (self.system_cache / "credentials.json").unlink()
+        self._delete_credentials()
         if self._proc and self._proc.returncode is None:
             self._proc.terminate()
         self._wake.set()
@@ -188,6 +227,8 @@ class Librespot:
 
     # --- events from hook.py -----------------------------------------------
     async def on_event(self, event: dict[str, Any]) -> None:
+        if self.status == "logging_in":
+            return
         name = str(event.get("PLAYER_EVENT", ""))
         now = time.monotonic()
         prev_name, prev_at = self._last_event
@@ -269,8 +310,8 @@ class Librespot:
                 await self._set_status("missing", "librespot is not installed (brew install librespot)")
                 await self._wait_wake()
                 continue
-            if not self.has_credentials:
-                if self.status != "logging_in":
+            if self.status == "logging_in" or not self.has_credentials:
+                if self.status not in ("logging_in", "error"):
                     await self._set_status("needs_login", "")
                 await self._wait_wake()
                 continue

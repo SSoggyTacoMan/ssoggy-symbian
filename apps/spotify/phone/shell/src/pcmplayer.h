@@ -64,6 +64,9 @@ signals:
     void activeChanged();
     void epochChanged();
     void bufferChanged();
+    // Another app (a phone call, an alarm) took the phone's sound while we
+    // played. QML pauses Spotify then, as Belle's own music player does.
+    void interrupted();
 
 private slots:
     void onMetaData();
@@ -92,6 +95,7 @@ private:
     QString m_error;
     bool m_wanted;
     bool m_paused;
+    bool m_interrupted; // wait for the relay to acknowledge the pause
     bool m_started;      // enough audio arrived to start (or resume after an underrun)
     int m_streamEpoch;
     int m_failures;

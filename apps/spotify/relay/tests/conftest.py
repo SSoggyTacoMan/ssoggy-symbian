@@ -41,6 +41,7 @@ class FakeSpotify:
     calls: list[tuple[str, str, dict]] = field(default_factory=list)
     player: dict[str, Any] | None = None
     devices: list[dict[str, Any]] = field(default_factory=list)
+    queue: list[dict[str, Any]] = field(default_factory=list)
     token_count: int = 0
     fail_next: dict[str, tuple[int, dict]] = field(default_factory=dict)
     base: str = ""
@@ -84,6 +85,13 @@ class FakeSpotify:
         return await self.route(request.method, path, request.query)
 
     async def route(self, method: str, path: str, q) -> web.Response:
+        if method == "POST" and path == "/me/playlists":
+            new_id = "n" * 22
+            return web.json_response(
+                {"id": new_id, "uri": f"spotify:playlist:{new_id}", "name": "New", "owner": {"id": ME},
+                 "items": {"total": 0}, "images": []},
+                status=201,
+            )
         if method != "GET":
             return web.Response(status=204)
         if path == "/me":
@@ -92,6 +100,8 @@ class FakeSpotify:
             if self.player is None:
                 return web.Response(status=204)
             return web.json_response(self.player)
+        if path == "/me/player/queue":
+            return web.json_response({"currently_playing": sp_track(100), "queue": self.queue})
         if path == "/me/player/devices":
             return web.json_response({"devices": self.devices})
         if path == "/me/playlists":

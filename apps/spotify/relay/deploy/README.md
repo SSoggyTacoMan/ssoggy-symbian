@@ -21,8 +21,9 @@ code from a paired phone.
 Each account runs its own player (librespot, about 20 MB of memory while
 it plays), so the relay takes at most 10 accounts (`SYMSPOT_MAX_ACCOUNTS`),
 at most 3 new ones per address a day, and removes accounts that never saved
-a Client ID after a day. Every account uses its own Spotify developer app,
-because Spotify only lets a handful of accounts use one app.
+a Client ID after a day. As in Spotifast, every account registers its own
+Spotify developer app (the site explains how): the relay has no app of its
+own that strangers could use up, and Spotify lets only five people use one.
 Streaming Spotify for other people from your server may not sit well with
 Spotify's terms: share the site with friends, not the whole internet.
 
@@ -76,13 +77,22 @@ journalctl -u symspot-relay -f      # its log
    sudo systemctl restart symspot-relay
    ```
 
-4. Each person: open Symspot on the phone, type `symspot.example.com`, and
-   type the code it shows on the site. That makes their account. Then, on
-   the site: register a Spotify app with redirect URI
-   `https://symspot.example.com/login`, sign in, approve playback. If
-   playback asks to sign in with Spotify again, Spotify then sends the
-   browser to a `http://127.0.0.1:5588/login?code=…` page that won't load:
-   paste that address into the box on the site.
+4. Each person: open Symspot on the phone. A build whose built-in relay is
+   this site (`phone/qml/js/config.js`) connects by itself; otherwise type
+   `symspot.example.com`. The phone shows a link such as
+   `symspot.example.com/c/KQ7M4HXT` and its QR code: open it on a computer
+   or another phone and press **Continue** (that makes the account; only do
+   it for a code your own phone shows). Then, on the site: register a
+   Spotify app with redirect URI `https://symspot.example.com/login` and
+   **Sign in with Spotify**. The phone player signs in with that same login.
+
+   If the phone player can't use that login, the site shows **Approve
+   playback**: Spotify then sends the browser to a
+   `http://127.0.0.1:5588/login?code=…` page that won't load: paste that
+   address into the box on the site.
+
+   People who signed in before Symspot could edit playlists press **Sign in
+   again** on the site once.
 
 To sign in another computer later: on the phone, **Settings → Sign in on a
 computer** shows a code (valid once, for ten minutes).
@@ -109,15 +119,16 @@ openssl s_client -connect 127.0.0.1:8801 -tls1_2 </dev/null | grep -E 'Protocol|
 
 ## On the phone
 
-Discovery only works on the same network, so type the setup site's name on
-the Welcome screen: `symspot.example.com` (the phone adds `https://` and port
-8801). It shows the site's address, a code such as `KQ7M-4HXT` and the
-relay's key, such as `A1B2 C3D4 E5F6 0718`. The site shows the key too:
-check they match, then type the code.
+When the phone finds no relay on its WLAN it connects to its built-in relay
+(`defaultRelay` in `phone/qml/js/config.js`; "" turns that off), or you type
+the site's name on the Welcome screen: `symspot.example.com` (the phone adds
+`https://` and port 8801). It shows a link with its code, a QR code of that
+link, the code itself (`KQ7M-4HXT`) and the relay's key, such as
+`A1B2 C3D4 E5F6 0718`. The site shows the key too: check they match.
 
 ## Updating
 
 ```sh
-cd ~/symspot && git pull && ~/symspot/.venv/bin/pip install -e ./relay
+cd ~/symspot && git pull && ~/symspot/.venv/bin/pip install -e ./relay   # also installs new dependencies
 sudo systemctl restart symspot-relay
 ```

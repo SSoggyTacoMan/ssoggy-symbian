@@ -42,7 +42,7 @@ Page {
             if (h.count) parts.push(Util.plural(h.count, "song", "songs"));
         } else {
             if (h.owner) parts.push("By " + h.owner);
-            if (h.count) parts.push(Util.plural(h.count, "song", "songs"));
+            if (h.count !== undefined) parts.push(Util.plural(h.count, "song", "songs"));
         }
         return parts.join(" · ");
     }
@@ -274,5 +274,13 @@ Page {
     TrackMenu {
         id: trackMenu
         store: page.store
+        // Your own playlists can lose songs from here.
+        playlistId: page.kind === "playlist" && page.head && page.head.mine ? Util.idFromUri(page.uri) : ""
+        playlistName: page.name
+        onRemoved: feed.refresh()
+        onPlaylistChanged: {
+            if (page.kind === "playlist" && changedId === Util.idFromUri(page.uri))
+                feed.refresh();
+        }
     }
 }

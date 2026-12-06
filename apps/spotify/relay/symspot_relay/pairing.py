@@ -148,6 +148,12 @@ class Pairing:
         req.state = "denied"
         return True
 
+    def peek(self, req_id: str) -> str | None:
+        """The code of a request still waiting, without handing anything over."""
+        self._expire()
+        req = self.requests.get(req_id)
+        return req.code if req and req.state == "pending" else None
+
     def status(self, req_id: str) -> dict:
         self._expire()
         req = self.requests.get(req_id)

@@ -1,4 +1,6 @@
-// What's playing now and what comes next.
+// What's playing now and what comes next. Tap a song to jump to it; hold
+// one for its menu (playlist, like, album, artist). Spotify lets apps add
+// to the queue but not remove from it or reorder it.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
@@ -30,19 +32,36 @@ Page {
                 return;
             }
             if (body.current)
-                add(body.current, "Now playing");
+                add(body.current, "Now playing", -1);
             var items = body.items || [];
             for (var i = 0; i < items.length; ++i)
-                add(items[i], "Next up");
+                add(items[i], "Next up", i);
         }));
     }
 
-    function add(item, section) {
+    function add(item, section, position) {
         var row = {};
         for (var k in item)
             row[k] = item[k];
         row.section = section;
+        row.position = position;   // place in "Next up", -1 for the current song
         rows.append(row);
+    }
+
+    // Skip ahead to a queued song. The relay finds it again, in case the
+    // queue moved on since this list loaded.
+    function jumpTo(row) {
+        if (row.position < 0) {
+            store.navigate("NowPlaying", {});
+            return;
+        }
+        var name = row.name;
+        Relay.command("skip_to", {uri: row.uri, index: row.position}, function (err) {
+            if (err)
+                page.load();   // relay.js said why; show the queue as it is now
+            else
+                page.store.toast("Playing “" + name + "”");
+        });
     }
 
     // Reload when the song changes, a moment later so Spotify has caught up.
@@ -94,7 +113,8 @@ Page {
         delegate: MediaRow {
             store: page.store
             entry: model
-            enabled: false
+            onClicked: page.jumpTo(model)
+            onPressAndHold: trackMenu.show(model)
         }
 
         section.property: "section"
@@ -119,6 +139,11 @@ Page {
 
     ScrollDecorator {
         flickableItem: list
+    }
+
+    TrackMenu {
+        id: trackMenu
+        store: page.store
     }
 
     Component.onCompleted: load()

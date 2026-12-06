@@ -52,6 +52,8 @@ class WebApi:
         path: str,
         params: dict[str, Any] | None = None,
         body: Any = None,
+        *,
+        retry_ambiguous: bool = True,
     ) -> Any:
         url = f"{self.config.api_base}{path}"
         params = {k: v for k, v in (params or {}).items() if v is not None}
@@ -72,7 +74,7 @@ class WebApi:
                     retry_after = resp.headers.get("Retry-After")
                     text = await resp.text()
             except (ClientError, asyncio.TimeoutError) as exc:
-                if attempts < 2:
+                if retry_ambiguous and attempts < 2:
                     await asyncio.sleep(0.5)
                     continue
                 raise ApiError(0, "network", str(exc)) from None
@@ -86,7 +88,7 @@ class WebApi:
                     await asyncio.sleep(wait)
                     continue
                 raise ApiError(429, "rate_limited", f"retry in {wait:.0f}s")
-            if status >= 500 and attempts < 2:
+            if status >= 500 and retry_ambiguous and attempts < 2:
                 await asyncio.sleep(0.5)
                 continue
             if status >= 400:
@@ -306,6 +308,27 @@ class WebApi:
 
     async def set_saved(self, uris: list[str], saved: bool) -> None:
         await self.request("PUT" if saved else "DELETE", "/me/library", {"uris": ",".join(uris[:40])})
+
+    # --- playlists you own (scopes playlist-modify-public/-private) ----------
+    async def playlist_add(self, playlist_id: str, uris: list[str]) -> None:
+        await self.request(
+            "POST", f"/playlists/{playlist_id}/items", body={"uris": uris[:100]}, retry_ambiguous=False
+        )
+
+    async def playlist_remove(self, playlist_id: str, uris: list[str]) -> None:
+        # Feb 2026: the body's list is "items" (it was "tracks"). Removes
+        # every copy of each song in the playlist.
+        await self.request(
+            "DELETE", f"/playlists/{playlist_id}/items", body={"items": [{"uri": u} for u in uris[:100]]}
+        )
+
+    async def create_playlist(self, name: str, public: bool = False) -> dict[str, Any]:
+        # Feb 2026: POST /me/playlists replaced /users/{id}/playlists.
+        me_id = await self.my_id()
+        body = await self.request(
+            "POST", "/me/playlists", body={"name": name, "public": public}, retry_ambiguous=False
+        ) or {}
+        return shapes.playlist(body, me_id) or {}
 
 
 def _recent_contexts(items: list[dict[str, Any]]) -> list[dict[str, Any]]:

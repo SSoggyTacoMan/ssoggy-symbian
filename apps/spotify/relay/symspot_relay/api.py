@@ -17,7 +17,7 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__
+from . import API_VERSION, __version__, qr
 from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, StreamClosed
 from .commands import CommandError
@@ -127,6 +127,7 @@ class PhoneApi:
         r.add_post("/v1/pair", self.pair_request)
         r.add_post("/v1/browser-code", self.browser_code)
         r.add_get("/v1/pair/{id}", self.pair_status)
+        r.add_get("/v1/pair/{id}/qr", self.pair_qr)
         r.add_get("/v1/state", self.state)
         r.add_post("/v1/cmd", self.command)
         r.add_get("/v1/home", self.browse("home", lambda q, a: a.api.home()))
@@ -172,10 +173,30 @@ class PhoneApi:
             body = {}
         name = str(body.get("name", "")) if isinstance(body, dict) else ""
         req = self.s.pairing.request(name, request.remote or "")
-        # `link`: where to type the code (the public setup site), if there is one.
+        # `link`: where to type the code (the public setup site), if there is
+        # one; `code_link` opens it with the code filled in (and has a QR code).
+        site = self.s.config.public_url
         return web.json_response(
-            {"id": req.id, "code": show_code(req.code), "link": self.s.config.public_url}
+            {
+                "id": req.id,
+                "code": show_code(req.code),
+                "link": site,
+                "code_link": f"{site}/c/{req.code}" if site else "",
+            }
         )
+
+    async def pair_qr(self, request: web.Request) -> web.Response:
+        """The code link as a QR code, for the phone's pairing screen."""
+        site = self.s.config.public_url
+        status = self.s.pairing.peek(request.match_info["id"])
+        if not site or status is None:
+            raise web.HTTPNotFound()
+        try:
+            size = max(90, min(360, int(request.query.get("s", "180"))))
+        except ValueError:
+            size = 180
+        body = await asyncio.to_thread(qr.png, f"{site}/c/{status}", size)
+        return web.Response(body=body, content_type="image/png", headers={"Cache-Control": "no-store"})
 
     async def pair_status(self, request: web.Request) -> web.Response:
         status = self.s.pairing.status(request.match_info["id"])
@@ -228,7 +249,7 @@ class PhoneApi:
             return web.json_response(
                 {"ok": False, "error": exc.code, "message": exc.message}, status=400
             )
-        if body["op"] == "save":
+        if body["op"] == "save" or body["op"].startswith("playlist_"):
             a.cache.clear()
         return web.json_response(result)
 

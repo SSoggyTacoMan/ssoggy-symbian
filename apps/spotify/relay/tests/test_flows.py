@@ -1,13 +1,15 @@
 """Setup, pairing, sign-in, browsing, state and commands against a fake Spotify."""
 
 import asyncio
+import dataclasses
+import json
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from symspot_relay.auth import AuthError
 
-from .conftest import CLIENT_ID, csrf_of
+from .conftest import CLIENT_ID, ME, csrf_of
 
 
 # --- setup page is local-only and CSRF-protected ---------------------------
@@ -255,3 +257,49 @@ async def test_setup_page_shows_where_a_request_came_from(client):
     await client.post("/v1/pair", json={"name": "Nokia N8"})
     status = await (await client.get("/setup/status")).json()
     assert status["pending"][0]["source"] == "127.0.0.1"
+
+
+@pytest.mark.parametrize(("previous", "outcome", "expected"), [
+    (ME, "match", "ready"),
+    ("old-user", "success", "starting"),
+    ("old-user", "rejected", "needs_login"),
+    ("old-user", "spawn_error", "error"),
+])
+async def test_player_sign_in_reconciles_library_account(
+    client, services, monkeypatch, tmp_path, previous, outcome, expected,
+):
+    account = services.main
+    lib = account.librespot
+    credentials = lib.system_cache / "credentials.json"
+    credentials.parent.mkdir(parents=True)
+    credentials.write_text(json.dumps({"username": previous}))
+    await lib._set_status("ready", "")
+    account.api._me = {"id": previous}  # cached profile from before this sign-in
+    account.auth.set_client_id(CLIENT_ID)
+    monkeypatch.setattr(account.auth, "has_scope", lambda scope: scope == "streaming")
+    executable = tmp_path / "librespot"
+    calls = tmp_path / "login-attempted"
+    if outcome != "spawn_error":
+        action = f"printf '%s' '{json.dumps({'username': ME})}' > '{credentials}'" if outcome == "success" else "exit 1"
+        executable.write_text(f"#!/bin/sh\ntouch '{calls}'\n{action}\n")
+        executable.chmod(0o700)
+    account.config = lib.config = dataclasses.replace(account.config, librespot=str(executable))
+
+    response = await client.get("/setup/signin", allow_redirects=False)
+    state = parse_qs(urlsplit(response.headers["Location"]).query)["state"][0]
+    response = await client.get("/login", params={"code": "abc", "state": state}, allow_redirects=False)
+    assert response.status == 302 and response.headers["Location"] == "/setup"
+    assert await account.api.my_id() == ME
+    async with asyncio.timeout(5):
+        while lib.status != expected:
+            await asyncio.sleep(0.01)
+
+    if outcome == "match":
+        # Give any incorrectly scheduled attempt a chance to start.
+        await asyncio.sleep(0)
+        assert lib.status == "ready" and not calls.exists()
+    elif outcome in ("success", "rejected"):
+        assert calls.exists()
+    assert lib.credential_username == (ME if outcome in ("match", "success") else None)
+    if outcome == "spawn_error":
+        assert "Approve playback" in lib.detail and not lib.login_url

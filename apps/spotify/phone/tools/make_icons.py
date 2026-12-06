@@ -127,6 +127,13 @@ def note(d, u):
     d.polygon(P(u, 42, 16, 78, 8, 78, 22, 50, 30), fill=255)
 
 
+def speaker(d, u, waves=0):
+    d.polygon(P(u, 8, 38, 26, 38, 50, 16, 50, 84, 26, 62, 8, 62), fill=255)
+    for i in range(waves):
+        r = 18 + 16 * i
+        d.arc(P(u, 50 - r, 50 - r, 50 + r, 50 + r), start=-50, end=50, fill=255, width=int(7 * u))
+
+
 def circled(size: int, inner, name: str) -> None:
     """A white disc with a black glyph cut out (the big Now Playing button)."""
     mask, d, u = canvas(size)
@@ -168,6 +175,8 @@ def main() -> None:
     icon(32, devices, "devices", toggles)
     icon(32, queue, "queue", {"": GREY})
     icon(48, note, "note", {"": (110, 110, 110)})
+    icon(24, speaker, "volume_low", {"": GREY})
+    icon(24, lambda d, u: speaker(d, u, 2), "volume_high", {"": GREY})
     circled(72, play, "big_play")
     circled(72, pause, "big_pause")
     print("icons written to", OUT)
