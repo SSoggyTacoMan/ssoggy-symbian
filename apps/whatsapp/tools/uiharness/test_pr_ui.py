@@ -1,0 +1,184 @@
+"""Behavior checks for the new UI states, using the desktop harness's real QML."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from tools.uiharness.run import Harness, MILA, QTest, QUrl
+
+
+@pytest.mark.parametrize("case", ["empty", "jump", "link", "welcome"])
+def test_ui_case(case):
+    # The harness also runs each scenario in a separate process: Qt and its
+    # network loader are not reliably reusable across multiple QQuickViews.
+    result = subprocess.run([sys.executable, "-m", "tools.uiharness.test_pr_ui", case],
+                            cwd=Path(__file__).resolve().parents[2],
+                            capture_output=True, text=True, timeout=25)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def check_empty_chat_list_states(ui):
+    # Locate the EmptyState by its public properties, without relying on child order.
+    state = """(function find(item) {
+        if (item.title !== undefined && item.hint !== undefined && item.icon !== undefined)
+            return item;
+        for (var i = 0; i < item.children.length; i++) {
+            var found = find(item.children[i]);
+            if (found) return found;
+        }
+        return null;
+    })(page)"""
+    ui.pjs("app.chats.clear(); filter = 'all'; app.accountState = 'ready'")
+    assert ui.pjs(f"({state}).title") == "No chats yet"
+    assert ui.pjs(f"({state}).icon") == "chat"
+    assert ui.pjs(f"({state}).visible") is True
+    ui.pjs("filter = 'unread'")
+    assert ui.pjs(f"({state}).title") == "All caught up"
+    assert ui.pjs(f"({state}).icon") == "done"
+    ui.pjs("filter = 'groups'")
+    assert ui.pjs(f"({state}).title") == "No groups yet"
+    ui.pjs("filter = 'all'; app.accountState = 'starting'")
+    assert ui.pjs(f"({state}).title") == "Getting your chats..."
+    assert ui.pjs(f"({state}).icon") == "wait"
+    for account_state in ("unlinked", "linking"):
+        ui.pjs("app.accountState = " + json.dumps(account_state))
+        assert ui.pjs(f"({state}).title") == "Link your WhatsApp account"
+        assert ui.pjs(f"({state}).icon") == "chat"
+        assert ui.pjs(f"({state}).hint") == "Open Settings and tap Link account."
+    ui.pjs("query = 'zebra'; searchingServer = false")
+    assert ui.pjs(f"({state}).title") == "Nothing found"
+    assert ui.pjs(f"({state}).icon") == "search"
+    assert 'zebra' in ui.pjs(f"({state}).hint")
+    ui.pjs("searchingServer = true")
+    assert ui.pjs(f"({state}).visible") is False
+
+
+def check_jump_button(ui):
+    ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
+          + "{chatId: " + json.dumps(MILA) + ", chatName: 'Mila', loaded: true})")
+    # Let each mixed-height delegate settle before adding the next one.
+    for i in range(12):
+        row = {"id": f"seed{i}", "me": False, "type": "text", "ts": i + 1,
+               "body": "Short" if i % 2 else "A long message with enough words to wrap over several lines on screen."}
+        ui.pjs("msgs.append(toRow(" + json.dumps(row) + "))")
+        QTest.qWait(40)
+    ui.pjs("scrollToEnd()")
+    QTest.qWait(300)
+    assert ui.pjs("atBottom") is True
+    assert ui.pjs("jumpButton.shown") is False
+    assert ui.pjs("lastMessage !== null && lastMessage.isLast") is True
+    ui.pjs("list.contentY = lastMessage.y + lastMessage.height - list.height - 61")
+    QTest.qWait(100)
+    assert ui.pjs("atBottom") is False
+    ui.pjs("list.contentY = lastMessage.y + lastMessage.height - list.height - 59")
+    QTest.qWait(100)
+    assert ui.pjs("atBottom") is True
+    ui.pjs("list.positionViewAtBeginning()")
+    QTest.qWait(200)
+    assert ui.pjs("atBottom") is False
+    assert ui.pjs("jumpButton.shown") is True
+    ui.pjs("upsert({id:'new', me:false, type:'text', body:'hello', ts:100}, false)")
+    assert ui.pjs("newBelow") == 1
+    ui.pjs("upsert({id:'new', me:false, type:'text', body:'edited', ts:100}, false)")
+    ui.pjs("upsert({id:'mine', me:true, type:'text', body:'mine', ts:101}, false)")
+    assert ui.pjs("newBelow") == 1
+    ui.pjs("newBelow = 99")
+    assert ui.pjs("newCount.text") == "99"
+    ui.pjs("upsert({id:'another', me:false, type:'text', body:'hi', ts:102}, false)")
+    assert ui.pjs("newCount.text") == "99+"
+    ui.pjs("newerMissing = true")
+    assert ui.pjs("jumpButton.shown") is False
+    ui.pjs("newerMissing = false")
+    assert ui.pjs("jumpButton.shown") is True
+    ui.pjs("jumpMouse.clicked(null)")
+    QTest.qWait(300)
+    assert ui.pjs("newBelow") == 0
+    assert ui.pjs("atBottom") is True
+    assert ui.pjs("jumpButton.shown") is False
+    ui.pjs("msgs.clear()")
+    assert ui.pjs("atBottom") is True
+    assert ui.pjs("jumpButton.shown") is False
+
+
+def check_qr_loading_and_linked_states(ui):
+    # Use local images to control loading without relying on network timing.
+    first = ui.tmp / "first-qr.png"
+    second = ui.tmp / "second-qr.png"
+    first.write_bytes(ui.relay.fake.qr_png)
+    second.write_bytes(ui.relay.fake.qr_png)
+    ui.pjs("status = 0; app.accountState = 'starting'; qrCard.readySlot = -1")
+    QTest.qWait(350)
+    assert ui.pjs("qrCard.shown") is False
+    assert ui.pjs("qrCard.children[1].visible") is True
+    ui.pjs("app.accountState = 'linking'; qrCard.firstSource = " + json.dumps(first.as_uri()))
+    QTest.qWait(350)
+    assert ui.pjs("qrCard.readySlot") == 0
+    assert ui.pjs("qrCard.shown") is True
+    assert ui.pjs("qrCard.children[1].visible") is False
+
+    # A refresh targets the hidden slot and retains the last image if loading fails.
+    ui.pjs("qrTick++")
+    assert ui.pjs("qrCard.secondSource === qrCard.nextSource") is True
+    ui.pjs("qrCard.secondSource = " + json.dumps((ui.tmp / "missing.png").as_uri()))
+    QTest.qWait(350)
+    assert ui.pjs("qrCard.shown && qrCard.readySlot === 0") is True
+    assert ui.pjs("qrCard.firstSource") == first.as_uri()
+    ui.pjs("qrCard.secondSource = " + json.dumps(second.as_uri()))
+    QTest.qWait(350)
+    assert ui.pjs("qrCard.readySlot") == 1
+    slot = 1
+    source = second.as_uri()
+    ui.pjs("finish()")
+    assert ui.pjs("done") is True
+    assert ui.pjs("qrCard.shown") is True
+    assert ui.pjs("qrCard.firstSource" if slot == 0 else "qrCard.secondSource") == source
+    assert ui.pjs("qrCard.children[1].visible") is False
+
+    # If the link completes before an image arrives, the loading indicator still disappears.
+    ui.pjs("done = false; app.accountState = 'starting'; qrCard.readySlot = -1")
+    QTest.qWait(350)
+    ui.pjs("finish()")
+    assert ui.pjs("done") is True
+    assert ui.pjs("qrCard.children[1].visible") is False
+
+
+def check_welcome_icon(ui):
+    ui.js("app.pageStack.push(Qt.resolvedUrl('WelcomePage.qml'), {fromSettings: true})")
+    QTest.qWait(100)
+    ui.pjs("advanced = false; signupMode = ''; busy = true; ok = false")
+    QTest.qWait(400)
+    assert ui.pjs("autoJoining") is True
+    assert ui.pjs("appIcon.scale") > 1
+    ui.pjs("ok = true; result = 'Joined'")
+    scale = ui.pjs("appIcon.scale")
+    QTest.qWait(250)
+    assert ui.pjs("appIcon.scale") == scale
+
+
+if __name__ == "__main__":
+    cases = {"empty": ("main", check_empty_chat_list_states),
+             "jump": ("main", check_jump_button),
+             "link": ("link", check_qr_loading_and_linked_states),
+             "welcome": ("main", check_welcome_icon)}
+    scenario, check = cases[sys.argv[1]]
+    os.environ["HARNESS_LIVE"] = "1"
+    with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:
+        ui = Harness(Path(out), scenario)
+        try:
+            QTest.qWait(1800)
+            check(ui)
+            assert not [entry for entry in ui.log if entry.startswith("HARNESS-ERROR")], ui.log
+        finally:
+            ui.view.setSource(QUrl())
+            ui.relay.server.config.timeout_graceful_shutdown = 1
+            ui.relay.server.should_exit = True
+            ui.relay.thread.join(timeout=5)
+            os.close(ui._saved_err)
+            shutil.rmtree(ui.tmp, ignore_errors=True)
+            assert not ui.relay.thread.is_alive()
