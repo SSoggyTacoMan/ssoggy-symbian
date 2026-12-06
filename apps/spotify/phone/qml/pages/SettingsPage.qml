@@ -255,6 +255,13 @@ Page {
             Button {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
+                text: "Phone test"
+                onClicked: pageStack.push(Qt.resolvedUrl("PhoneTestPage.qml"), {store: page.store})
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
                 text: "Unpair this phone"
                 onClicked: unpairDialog.open()
             }

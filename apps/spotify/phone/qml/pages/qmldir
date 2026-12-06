@@ -6,6 +6,7 @@ LibraryTab LibraryTab.qml
 ListPage ListPage.qml
 MainPage MainPage.qml
 NowPlayingPage NowPlayingPage.qml
+PhoneTestPage PhoneTestPage.qml
 QueuePage QueuePage.qml
 SearchTab SearchTab.qml
 SettingsPage SettingsPage.qml

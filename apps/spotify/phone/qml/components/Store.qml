@@ -4,6 +4,7 @@ import QtQuick 1.1
 import "../js/relay.js" as Relay
 import "../js/util.js" as Util
 import "../js/pending.js" as Pending
+import "../js/haptic.js" as Haptic
 
 Item {
     id: store
@@ -25,7 +26,17 @@ Item {
     property variant track: player.track ? player.track : null
     property string trackUri: track ? track.uri : ""
     property variant device: player.device ? player.device : null
-    property bool playing: !!player.playing
+    // What the relay last said, and what the UI shows: a tap on play/pause
+    // shows at once (`wantPlaying`), and the relay's next state confirms it.
+    property bool serverPlaying: !!player.playing
+    property int wantPlaying: -1            // -1: none, 0: pause, 1: play
+    property bool playing: wantPlaying >= 0 ? wantPlaying === 1 : serverPlaying
+    // A skip in flight: +1 next, -1 previous, 0 none (cleared by the new track).
+    property int skipDir: 0
+    // For the cover carousel: the song before this one, and the next in the queue.
+    property variant lastTrack: null
+    property variant heldTrack: null
+    property variant upNext: null
     property bool shuffle: !!player.shuffle
     property string repeat: player.repeat ? player.repeat : "off"
     property int epoch: player.epoch ? player.epoch : 0
@@ -49,6 +60,8 @@ Item {
     property string playFormat: mp3Allowed ? audioFormat : "pcm"
     property string audioStatus: playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: playFormat === "mp3" ? 0 : pcm.bufferedMs
+    // The phone test (PhoneTestPage) owns the speaker while it runs.
+    property bool soundTest: false
 
     // Space the mini player takes at the bottom of every page (set by main.qml).
     property int barSpace: 0
@@ -86,7 +99,47 @@ Item {
         command("play", {uris: uris.slice(index, index + 50)});
     }
 
-    function togglePlay() { command(playing ? "pause" : "resume"); }
+    function togglePlay() {
+        var want = !playing;
+        wantPlaying = want ? 1 : 0;
+        optimisticTimer.restart();
+        if (!want && phoneIsPlayer)
+            pcm.setPaused(true);   // silence now; the relay's state follows
+        Relay.command(want ? "resume" : "pause", {}, function (err) {
+            if (err)
+                store.wantPlaying = -1;
+        });
+    }
+
+    // Next (dir 1) or previous (dir -1) song. Like Spotify, "previous" more
+    // than 3 s into a song starts it again instead.
+    function skip(dir) {
+        skipDir = dir < 0 && positionMs > 3000 ? 0 : dir;
+        skipTimer.restart();
+        command(dir < 0 ? "prev" : "next");
+    }
+
+    function refreshUpNext() {
+        if (!signedIn || !track) {
+            upNext = null;
+            return;
+        }
+        var uri = trackUri;
+        Relay.get("/v1/queue", function (err, body) {
+            if (err || store.trackUri !== uri)
+                return;
+            upNext = body && body.items && body.items.length ? body.items[0] : null;
+        });
+    }
+
+    onTrackUriChanged: {
+        if (heldTrack && heldTrack.uri !== trackUri)
+            lastTrack = heldTrack;
+        heldTrack = track;
+        skipDir = 0;
+        upNext = null;
+        upNextTimer.restart();
+    }
 
     // Open whatever a row or tile stands for.
     function open(e) {
@@ -162,6 +215,8 @@ Item {
         clockOffset = new Date().getTime() - state.server_ms;
         rev = state.rev;
         player = state;
+        if (wantPlaying >= 0 && serverPlaying === (wantPlaying === 1))
+            wantPlaying = -1;   // the relay caught up
         updatePosition();
         syncAudio();
     }
@@ -184,7 +239,7 @@ Item {
         if (!player.at_ms && player.at_ms !== 0)
             return;
         var pos = player.pos_ms;
-        if (playing)
+        if (serverPlaying)
             pos += (new Date().getTime() - clockOffset) - player.at_ms;
         if (phoneIsPlayer)
             pos -= audioLatencyMs;
@@ -205,6 +260,8 @@ Item {
     }
 
     function syncAudio() {
+        if (soundTest)
+            return;
         if (!phoneIsPlayer || !paired) {
             stopAudio();
             return;
@@ -212,14 +269,14 @@ Item {
         if (playFormat === "mp3") {
             pcm.stop();
             if (mp3Loader.item)
-                mp3Loader.item.sync(streamUrl("mp3"), playing, epoch);
+                mp3Loader.item.sync(streamUrl("mp3"), serverPlaying, epoch);
         } else {
             if (mp3Loader.item)
                 mp3Loader.item.stop();
-            if (playing || pcm.active) {
+            if (serverPlaying || pcm.active) {
                 pcm.play(streamUrl("pcm"));
                 pcm.expectEpoch(epoch);
-                pcm.setPaused(!playing);
+                pcm.setPaused(!serverPlaying);
             }
         }
     }
@@ -254,6 +311,25 @@ Item {
     }
 
     // --- timers -----------------------------------------------------------
+    // Optimistic play/pause and skips give up if the relay never confirms.
+    Timer {
+        id: optimisticTimer
+        interval: 4000
+        onTriggered: store.wantPlaying = -1
+    }
+    Timer {
+        id: skipTimer
+        interval: 4000
+        onTriggered: store.skipDir = 0
+    }
+    // Ask for the next song's cover a moment after a change (the queue
+    // settles after the new track starts).
+    Timer {
+        id: upNextTimer
+        interval: 1200
+        onTriggered: store.refreshUpNext()
+    }
+
     Timer {
         id: retryTimer
         repeat: false
@@ -274,7 +350,7 @@ Item {
     Timer {
         interval: 500
         repeat: true
-        running: store.playing && Qt.application.active
+        running: store.serverPlaying && Qt.application.active
         onTriggered: store.updatePosition()
     }
 
@@ -289,7 +365,7 @@ Item {
         // you instead of playing on unheard. Play (or the headset button)
         // goes on afterwards.
         onInterrupted: {
-            if (store.phoneIsPlayer && store.playing) {
+            if (store.phoneIsPlayer && store.serverPlaying) {
                 store.command("pause");
                 store.toast("Paused for a call or alarm.");
             }
@@ -345,8 +421,8 @@ Item {
         onPlay: store.command("resume")
         onPause: store.command("pause")
         onStop: store.command("pause")
-        onNext: store.command("next")
-        onPrevious: store.command("prev")
+        onNext: store.skip(1)
+        onPrevious: store.skip(-1)
     }
 
     Component.onCompleted: {

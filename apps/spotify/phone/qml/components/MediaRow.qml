@@ -1,8 +1,14 @@
 // One row in any list: a song, album, artist, playlist, or a "See all" link.
 // `entry` is a flat object from the relay (or a ListModel row).
+//
+// Song rows can be swiped to the right to add the song to the queue, as in
+// Spotify's own app: a green strip with the queue icon follows your finger,
+// and letting go past the line adds it.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../js/util.js" as Util
+import "../js/relay.js" as Relay
+import "../js/haptic.js" as Haptic
 
 ListItem {
     id: row
@@ -17,6 +23,26 @@ ListItem {
     property bool isMore: kind === "more"
     property bool current: isTrack && store && store.track ? store.track.uri === entry.uri : false
     property bool available: !isTrack || entry.playable !== false
+    property bool swipeToQueue: isTrack && available && !!store
+
+    // How far the row is dragged to the right, and whether letting go now adds it.
+    property real slide: 0
+    property bool armed: slide > Math.min(140, width * 0.38)
+    onArmedChanged: if (armed) Haptic.play("light")
+
+    Behavior on slide {
+        enabled: !swipeArea.dragging
+        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
+
+    function addToQueue() {
+        var name = entry.name;
+        Haptic.play("confirm");
+        Relay.command("queue", {uri: entry.uri}, function (err) {
+            if (!err && row.store)
+                row.store.toast("“" + name + "” added to the queue");
+        });
+    }
 
     height: isMore ? 56 : 68
     subItemIndicator: !isTrack && !isMore
@@ -55,8 +81,70 @@ ListItem {
         return parts.join(" · ");
     }
 
+    // Behind the row: revealed as you swipe it right.
+    Rectangle {
+        anchors.fill: parent
+        visible: row.slide > 0
+        color: row.armed ? "#1db954" : "#1c3326"
+        Behavior on color { ColorAnimation { duration: 120 } }
+
+        Row {
+            anchors.left: parent.left
+            anchors.leftMargin: platformStyle.paddingLarge
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: platformStyle.paddingMedium
+            opacity: Math.min(1, row.slide / 80)
+
+            Image {
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../images/queue.png"
+                smooth: true
+                scale: row.armed ? 1.15 : 1
+                Behavior on scale { NumberAnimation { duration: 120 } }
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                color: "#ffffff"
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+                font.bold: row.armed
+                text: "Add to queue"
+            }
+        }
+    }
+
+    // The row's own background, so the strip only shows beside it.
+    Rectangle {
+        x: row.slide
+        width: parent.width
+        height: parent.height
+        visible: row.slide > 0
+        color: "#000000"
+    }
+
+    // Belle's pressed highlight, for song rows (whose taps go through swipeArea).
+    BorderImage {
+        id: pressedFrame
+        x: row.slide
+        width: parent.width
+        height: parent.height
+        border { left: 20; top: 20; right: 20; bottom: 20 }
+        visible: swipeArea.pressed && !swipeArea.dragging && status === BorderImage.Ready
+        source: row.swipeToQueue && typeof privateStyle !== "undefined"
+                ? privateStyle.imagePath("qtg_fr_list_pressed") : ""
+    }
+    Rectangle {
+        x: row.slide
+        width: parent.width
+        height: parent.height
+        visible: swipeArea.pressed && !swipeArea.dragging && pressedFrame.status !== BorderImage.Ready
+        color: "#33ffffff"
+    }
+
     Item {
         anchors.fill: row.paddingItem
+        anchors.leftMargin: row.slide
+        anchors.rightMargin: -row.slide
 
         Cover {
             id: cover
@@ -129,6 +217,58 @@ ListItem {
             role: "SubTitle"
             visible: row.isTrack && row.entry.ms > 0
             text: row.isTrack ? Util.formatTime(row.entry.ms) : ""
+        }
+    }
+
+    // Song rows: taps, long presses and the swipe. Other rows keep
+    // ListItem's own handling (this area is disabled for them).
+    MouseArea {
+        id: swipeArea
+        anchors.fill: parent
+        enabled: row.swipeToQueue
+        property real startX: 0
+        property real startY: 0
+        property bool dragging: false
+        property bool held: false
+
+        onPressed: {
+            startX = mouse.x;
+            startY = mouse.y;
+            dragging = false;
+            held = false;
+            preventStealing = false;
+        }
+        onPositionChanged: {
+            var dx = mouse.x - startX, dy = mouse.y - startY;
+            if (!dragging && dx > 14 && Math.abs(dx) > 2 * Math.abs(dy)) {
+                dragging = true;
+                preventStealing = true;   // the list mustn't scroll now
+            }
+            if (dragging)
+                row.slide = Math.max(0, dx - 14) * (dx > row.width * 0.5 ? 0.85 : 1);
+        }
+        onReleased: {
+            if (dragging && row.armed)
+                row.addToQueue();
+            dragging = false;
+            row.slide = 0;
+        }
+        onCanceled: {
+            dragging = false;
+            row.slide = 0;
+        }
+        onClicked: {
+            if (!dragging && !held) {
+                Haptic.play("light");
+                row.clicked();
+            }
+        }
+        onPressAndHold: {
+            if (!dragging) {
+                held = true;
+                Haptic.play("long");
+                row.pressAndHold();
+            }
         }
     }
 }

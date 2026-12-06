@@ -13,3 +13,4 @@ TrackMenu TrackMenu.qml
 VolumeOverlay VolumeOverlay.qml
 QuickTile QuickTile.qml
 PlaylistPicker PlaylistPicker.qml
+Haptic Haptic.qml
