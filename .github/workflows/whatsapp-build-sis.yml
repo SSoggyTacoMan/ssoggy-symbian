@@ -32,18 +32,18 @@ jobs:
         shell: pwsh
         run: ./ci/assemble-sdk.ps1
 
-      - name: Build Belle Chat .sis
+      - name: Build Symchat .sis
         shell: cmd
-        run: call ci\build-qt.cmd app BelleChat
+        run: call ci\build-qt.cmd app Symchat
 
       - name: Build device probe .sis
         shell: cmd
         run: call ci\build-qt.cmd probe BelleProbe
 
-      - name: Upload Belle Chat .sis
+      - name: Upload Symchat .sis
         uses: actions/upload-artifact@v4
         with:
-          name: BelleChat-sis
+          name: Symchat-sis
           path: C:\build\app\*.sis
           if-no-files-found: error
 

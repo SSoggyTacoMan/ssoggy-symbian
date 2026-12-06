@@ -1,6 +1,6 @@
 <!DOCTYPE RCC><RCC version="1.0">
 <qresource prefix="/">
-    <file>icons/bellechat.svg</file>
+    <file>icons/symchat.svg</file>
     <file>images/attach.png</file>
     <file>images/close.png</file>
     <file>images/mic.png</file>

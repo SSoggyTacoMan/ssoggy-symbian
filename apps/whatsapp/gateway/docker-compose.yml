@@ -1,4 +1,4 @@
-# OpenWA gateway for Belle Chat. Reachable only from this machine (127.0.0.1).
+# OpenWA gateway for Symchat. Reachable only from this machine (127.0.0.1).
 # Hardening mirrors upstream OpenWA v0.35.0's own compose file.
 services:
   openwa:

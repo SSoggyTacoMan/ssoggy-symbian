@@ -50,7 +50,7 @@ Page {
         app.request("GET", "/health", null, function (status, data) {
             if (status !== 200 || !data || !data.ok) {
                 fail(status === 0 ? "Can't reach the server. Check your internet connection and try again."
-                                  : "That isn't a Belle Chat server (" + status + ").");
+                                  : "That isn't a Symchat server (" + status + ").");
                 if (page.signupMode === "")
                     page.signupMode = "unreachable";
                 return;
@@ -163,7 +163,7 @@ Page {
             Row {
                 spacing: platformStyle.paddingLarge
                 Image {
-                    source: "../icons/bellechat.svg"
+                    source: "../icons/symchat.svg"
                     width: 56
                     height: 56
                     sourceSize.width: 56
@@ -172,8 +172,8 @@ Page {
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    Label { text: "Belle Chat"; font.pixelSize: platformStyle.fontSizeLarge + 6; font.bold: true }
-                    Label { text: "Unofficial client for WhatsApp"; color: platformStyle.colorNormalMid; font.pixelSize: platformStyle.fontSizeSmall }
+                    Label { text: "Symchat"; font.pixelSize: platformStyle.fontSizeLarge + 6; font.bold: true }
+                    Label { text: "Unofficial WhatsApp client"; color: platformStyle.colorNormalMid; font.pixelSize: platformStyle.fontSizeSmall }
                 }
             }
 
@@ -194,7 +194,7 @@ Page {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: page.ok ? page.result : "Setting up Belle Chat..."
+                    text: page.ok ? page.result : "Setting up Symchat..."
                     color: page.ok ? app.green : platformStyle.colorNormalLight
                 }
             }

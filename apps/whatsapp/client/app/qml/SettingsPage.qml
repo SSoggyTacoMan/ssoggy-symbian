@@ -135,10 +135,10 @@ Page {
                 wrapMode: Text.WordWrap
                 color: platformStyle.colorNormalMid
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: "Belle Chat " + config.version
+                text: "Symchat " + config.version
                       + (config.certHint !== "" ? "\nServer certificate " + config.certHint : "")
                       + "\n\nAn unofficial client. Not affiliated with, endorsed by or connected to WhatsApp or Meta. "
-                      + "Your messages go through the Belle Chat server of the person who gave you your key, on their home network.\n\n"
+                      + "Your messages go through the Symchat server of the person who gave you your key, on their home network.\n\n"
                       + "Linking an unofficial client can get a number restricted or banned. Sending is limited on purpose."
             }
         }

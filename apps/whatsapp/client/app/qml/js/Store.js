@@ -5,6 +5,7 @@ var _db = null;
 
 function db() {
     if (!_db) {
+        // old name kept on purpose: drafts and cached chats of installed copies live in it
         _db = openDatabaseSync("BelleChat", "1.0", "Belle Chat", 2000000);
         _db.transaction(function (tx) {
             tx.executeSql("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)");

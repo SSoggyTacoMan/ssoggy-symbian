@@ -17,6 +17,7 @@ int main(int argc, char *argv[])
     QApplication::setAttribute(Qt::AA_S60DisablePartialScreenInputMode, false);
 #endif
     QApplication app(argc, argv);
+    // Old name kept: settings (server, key, pinned certificate) live under it on phones that have the app.
     app.setOrganizationName(QLatin1String("BelleChat"));
     app.setApplicationName(QLatin1String("BelleChat"));
 

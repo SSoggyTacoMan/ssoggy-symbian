@@ -1,4 +1,4 @@
-// Belle Chat device probe. Plain QtQuick 1.0 so it runs even if
+// Symchat device probe. Plain QtQuick 1.0 so it runs even if
 // Symbian Components are missing; Components.qml is loaded separately to test them.
 import QtQuick 1.0
 
@@ -47,7 +47,7 @@ Rectangle {
         anchors { fill: parent; margins: 16 }
         spacing: 12
 
-        Text { text: "Belle Chat probe"; color: "#25d366"; font.pixelSize: 28; font.bold: true }
+        Text { text: "Symchat probe"; color: "#25d366"; font.pixelSize: 28; font.bold: true }
         Text { text: line("Qt runtime", qtRuntime); color: "white"; font.pixelSize: 20 }
         Text { text: line("Qt built against", qtBuild); color: "white"; font.pixelSize: 20 }
         Text { text: line("Symbian / S60 enum", symbianVersion + " / " + s60Version); color: "white"; font.pixelSize: 20 }

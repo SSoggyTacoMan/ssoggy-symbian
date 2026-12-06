@@ -30,7 +30,7 @@ To listen on one LAN address only, set `RELAY_BIND=192.168.1.10` in `.env`.
 docker compose exec relay python -m belle_relay.admin invite anna
 ```
 
-This prints a 9-digit code that works once and expires after 7 days. Give it to Anna in person. She types it on Belle Chat's first screen; the app swaps it for her personal key, which never leaves the phone. Running `invite` again for someone who already exists sets up a new phone for them, and their old key stops working.
+This prints a 9-digit code that works once and expires after 7 days. Give it to Anna in person. She types it on Symchat's first screen; the app swaps it for her personal key, which never leaves the phone. Running `invite` again for someone who already exists sets up a new phone for them, and their old key stops working.
 
 Wrong codes are capped at 5 per IP per 10 minutes and 30 per hour in total, so guessing one is hopeless.
 
@@ -47,17 +47,17 @@ docker compose exec relay python -m belle_relay.admin strikes         # recent r
 
 ## 3. Put the app where phones can get it
 
-Download `BelleChat-sis` from the latest successful [build-sis run](../../../actions/workflows/build-sis.yml), unzip it, then:
+Download `Symchat-sis` from the latest successful [build-sis run](../../../actions/workflows/build-sis.yml), unzip it, then:
 
 ```bash
-docker compose cp BelleChat.sis relay:/data/dl/BelleChat.sis
+docker compose cp Symchat.sis relay:/data/dl/Symchat.sis
 ```
 
-On the phone, open the browser at `http://<server address>:8080/dl` and tap *Install Belle Chat*. The phone needs to allow self-signed apps (Settings → Application manager → Installation settings → Software installation: *All*; Reborn CFW allows this already).
+On the phone, open the browser at `http://<server address>:8080/dl` and tap *Install Symchat*. The phone needs to allow self-signed apps (Settings → Application manager → Installation settings → Software installation: *All*; Reborn CFW allows this already).
 
 ## 4. Link on the phone
 
-Open Belle Chat. On an open server (`RELAY_SIGNUP=open`) it goes straight to the QR code; otherwise type the invite code and tap *Join*. The app's built-in server is `belle.ssoggy.com` (`BELLE_DEFAULT_SERVER` in `client/app/src/version.h`); for your own home server open *Use another server, or a key* and type its address with the port (`192.168.1.10:8080`). The app then shows a QR code, or a pairing code under *Phone number*. On the modern phone that holds the WhatsApp account: Settings → Linked devices → Link a device, then scan, or choose *Link with phone number instead* and type the code.
+Open Symchat. On an open server (`RELAY_SIGNUP=open`) it goes straight to the QR code; otherwise type the invite code and tap *Join*. The app's built-in server is `belle.ssoggy.com` (`BELLE_DEFAULT_SERVER` in `client/app/src/version.h`); for your own home server open *Use another server, or a key* and type its address with the port (`192.168.1.10:8080`). The app then shows a QR code, or a pairing code under *Phone number*. On the modern phone that holds the WhatsApp account: Settings → Linked devices → Link a device, then scan, or choose *Link with phone number instead* and type the code.
 
 Linking is each person's own decision about their own number. Read the ban-risk warning in the main README first.
 

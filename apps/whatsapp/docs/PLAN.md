@@ -20,7 +20,7 @@ Status (2026-12-04): M1–M4 code complete and tested off-device; device test pe
 | Relay | **Python 3.12 + FastAPI + SQLite + Pillow + ffmpeg**, one process | Small and readable. Long-poll is cheap. Pillow shrinks images, and ffmpeg converts voice notes into formats the phone can play. |
 | Phone client | **Qt Quick 1.1 + Qt Quick Components for Symbian 1.1**, thin C++ shell | Native Belle widgets come for free. All UI and logic are QML/JS. C++ handles only headers, audio, vibration and notifications. |
 | Build | **Public GitHub repo + Actions on `windows-2022` (x64)**, using the Qt SDK 1.2.1 Symbian toolchain (Belle target, GCCE) | The Windows toolchain is the one Nokia shipped and supported, so there are fewer surprises than with the experimental Linux route. The SDK is downloaded during the build and never committed (§7). Pin `windows-2022` rather than `windows-latest`, so the runner image doesn't change under us. |
-| Name & branding | **Neutral app name** (working title *"Belle Chat"*) with a note saying *"unofficial client for WhatsApp"*. No WhatsApp logo or name in the app title. | The repo is public. Using WhatsApp's name or logo invites takedowns and looks like an impersonation. |
+| Name & branding | **Neutral app name** (*Symchat*, formerly the working title *"Belle Chat"*) with a note saying *"unofficial client for WhatsApp"*. No WhatsApp logo or name in the app title. | The repo is public. Using WhatsApp's name or logo invites takedowns and looks like an impersonation. |
 | Fallback | XMPP back end, **only after asking you** | Unchanged from the brief. |
 
 ### Why not run WhatsApp on the phone itself?
@@ -179,5 +179,5 @@ For keys A and B, test every endpoint including errors: B asking for A's chats, 
 1. Server: OS, free RAM, Docker? (~500 MB per linked account.)
 2. Exact phone model (`*#0000#`): N8 or E7? And does Reborn allow unsigned `.sis` installs?
 3. Relay LAN address (`relay.lan`, or a static IP?).
-4. GitHub account to own the **public** repo, the app name (*Belle Chat* is a placeholder), and the licence (MIT or GPL-3.0)?
+4. GitHub account to own the **public** repo, the app name (now *Symchat*), and the licence (MIT or GPL-3.0)?
 5. "Playback": I read it as voice-note and audio playback plus live messages. Did you also mean video? (Possible later: the relay converts to 360p H.264, which the N8 plays well.)

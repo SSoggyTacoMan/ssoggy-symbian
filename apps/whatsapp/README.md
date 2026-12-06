@@ -1,11 +1,13 @@
-# Belle Chat
+# Symchat
+
+*An unofficial WhatsApp client for Symbian.*
 
 An **unofficial** chat client for Nokia Symbian^3 / Belle phones (N8, E7…) that talks to your own WhatsApp account through a self-hosted gateway on your home network.
 
 > **Not affiliated with, endorsed by, or connected to WhatsApp or Meta.** "WhatsApp" is a trademark of its owner. This is a hobby project.
 
 > ⚠️ **Ban-risk warning: read before linking your number.**
-> Belle Chat links to your account as an *unofficial* linked device, using a reverse-engineered gateway ([OpenWA](https://github.com/rmyndharis/OpenWA)). WhatsApp's terms do not allow unofficial clients. **Your number can be restricted or banned, and nobody (not this project, not OpenWA) can undo that.** The relay enforces strict send limits and has no bulk or broadcast features, but that lowers the risk; it doesn't remove it. Only link a number you're willing to risk. You join at your own risk.
+> Symchat links to your account as an *unofficial* linked device, using a reverse-engineered gateway ([OpenWA](https://github.com/rmyndharis/OpenWA)). WhatsApp's terms do not allow unofficial clients. **Your number can be restricted or banned, and nobody (not this project, not OpenWA) can undo that.** The relay enforces strict send limits and has no bulk or broadcast features, but that lowers the risk; it doesn't remove it. Only link a number you're willing to risk. You join at your own risk.
 
 ## How it works
 
@@ -16,7 +18,7 @@ OpenWA gateway (Docker, localhost only) ◀────────────�
         │ REST + webhooks
 relay (keys, rate limits, cache, media conversion)  ── LAN only
         │ HTTP(S) + JSON
-Symbian phone running Belle Chat (Qt Quick, Belle UI)
+Symbian phone running Symchat (Qt Quick, Belle UI)
 ```
 
 Everything WhatsApp-related runs on a server you own. The phone only talks to that server, on your home network. Access is by invitation: whoever runs the server issues each friend a personal key.
@@ -28,7 +30,7 @@ All parts are written and tested off-device; the first test on a real phone is n
 | Part | State |
 |---|---|
 | Gateway + relay (Docker) | done, 70+ automated tests; not yet run against a real WhatsApp account |
-| Phone app (`BelleChat.sis`) | builds in CI; UI checked on the desktop harness; device test pending |
+| Phone app (`Symchat.sis`) | builds in CI; UI checked on the desktop harness; device test pending |
 
 The phone app does: chats and groups with profile pictures, search (chat names and cached messages), All / Unread / Groups filters, mark as unread, "typing..." and "recording audio..." both ways, text, photos both ways (viewer with zoom), stickers, voice notes both ways (recorded on the phone, converted on the server), delivery and read ticks, unread counts, notifications and vibration while in the background, drafts, linking by QR code or phone number. With `RELAY_SIGNUP=open` on the server a fresh install needs no code: it opens on the QR code. It does not make calls or show statuses.
 

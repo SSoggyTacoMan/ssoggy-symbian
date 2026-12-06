@@ -1,6 +1,6 @@
 #ifndef BELLE_VERSION_H
 #define BELLE_VERSION_H
-// Keep in step with VERSION in BelleChat.pro (a string define does not survive the .mmp quoting).
+// Keep in step with VERSION in Symchat.pro (a string define does not survive the .mmp quoting).
 #define BELLE_VERSION "1.1.0"
 // The server new phones join: friends only type their invite code. Self-hosters change this
 // (or pick "Use another server" in the app).

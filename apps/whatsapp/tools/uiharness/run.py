@@ -1,4 +1,4 @@
-"""Desktop harness for the Belle Chat UI.
+"""Desktop harness for the Symchat UI.
 
 Runs the phone's real QML (client/app/qml) on Qt 6 / PySide6 with stand-ins for the Symbian components and
 for the C++ shell, against the real relay (relay/) backed by an in-memory fake OpenWA. Scripted scenarios

@@ -12,7 +12,7 @@
 #include <hwrmvibra.h>
 #include <w32std.h>
 
-// Tapping a discreet popup brings this app (UID3 in BelleChat.pro) to the front.
+// Tapping a discreet popup brings this app (UID3 in Symchat.pro) to the front.
 static const TUid KAppUid = { 0xE1B3C4A2 };
 
 static TPtrC16 ptr(const QString &s)
