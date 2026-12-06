@@ -82,24 +82,47 @@ jobs:
             build/symspot.exe.map
           if-no-files-found: error
 
+  # Releases on a v* tag push (that tag's name) and on every push to main
+  # that builds (v<project.json version>-b<run number>, marked latest).
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     needs: sis
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
     steps:
       - name: Require Symspot's own signature
         if: needs.sis.outputs.signer != 'symspot'
         run: |
           echo "::error::This build was signed with Qt's test certificate. Set the SYMSPOT_SIGN_KEY secret and re-run."
           exit 1
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: phone/shell/project.json
+          sparse-checkout-cone-mode: false
+      - name: Pick release tag
+        id: tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            ver=$(jq -r '.version | map(tostring) | join(".")' phone/shell/project.json)
+            echo "tag=v$ver-b$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: symspot-sis
+          path: dist
       # First-party gh CLI instead of a third-party release action.
+      # Tags made with the workflow token don't trigger workflows, so no loop.
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" symspot.sis --repo "$GITHUB_REPOSITORY" --title "Symspot $TAG" --generate-notes
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/symspot.sis \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Symspot $TAG" --generate-notes --latest
