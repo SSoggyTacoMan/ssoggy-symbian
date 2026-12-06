@@ -297,7 +297,9 @@ async def test_message_window_includes_an_older_search_hit(env):
     hit = (await a.get("/search", params={"q": "pizza"})).json()["messages"][0]
     around = (await a.get("/messages", params={"chat": ALICE, "around": hit["id"], "limit": 3})).json()
     assert [m["id"] for m in around["messages"]] == ["m01", "m02", "m03"]
-    assert around["more"]
+    assert around["more"] and around["newer_more"]  # m04..m39 are still to come: the phone offers "latest"
+    near_end = (await a.get("/messages", params={"chat": ALICE, "around": "m38", "limit": 5})).json()
+    assert [m["id"] for m in near_end["messages"]] == ["m36", "m37", "m38", "m39"] and not near_end["newer_more"]
     assert (await a.get("/messages", params={"chat": GROUP, "around": hit["id"]})).status_code == 404
 
 

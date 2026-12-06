@@ -623,11 +623,12 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             )
             newer = db.q(
                 """SELECT * FROM messages WHERE user_id=? AND chat_id=? AND deleted=0 AND (ts,id)>(?,?)
-                   ORDER BY ts, id LIMIT ?""", (*cursor, newer_limit),
+                   ORDER BY ts, id LIMIT ?""", (*cursor, newer_limit + 1),
             )
-            rows = [*reversed(older[:older_limit]), anchor, *newer]
+            rows = [*reversed(older[:older_limit]), anchor, *newer[:newer_limit]]
             return {"messages": [convert.message_out(r) for r in rows],
-                    "more": len(older) > older_limit or not own_chat(uid, chat)["history_full"]}
+                    "more": len(older) > older_limit or not own_chat(uid, chat)["history_full"],
+                    "newer_more": len(newer) > newer_limit}  # the phone offers "Show latest messages"
 
         def query():
             if before:

@@ -665,7 +665,15 @@ class Harness:
             self.at(33900, lambda: self.pjs("app.enterSendsPref = true; composer.text = 'Middle'; composer.cursorPosition = 2"))
             self.at(34000, lambda: QTest.keyClick(self.view, Qt.Key.Key_Enter))
             self.at(34200, lambda: self.check(self.pjs("composer.text") == "", "Enter in the middle should send"))
-            end = 34500
+            # a message search hit opens its chat at that message
+            self.at(34400, lambda: self.js("app.pageStack.pop()"))
+            self.at(35000, lambda: self.pjs("openSearch(); searchField.text = 'pizza'"))
+            self.at(36300, lambda: self.pjs("for (var i = 0; i < view.count; i++) if (view.get(i).msgId) "
+                                            "{ openChat(view.get(i).chatId, view.get(i)); break; }"))
+            self.at(37300, lambda: self.shot("22-search-hit-opened"))
+            self.at(37400, lambda: self.check(self.pjs("selectedMessageId !== '' && indexOf(selectedMessageId) >= 0") is True,
+                                              "the search hit's chat did not open at that message"))
+            end = 37600
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
@@ -679,10 +687,10 @@ class Harness:
             self.at(5600, self.relay.adopt_signup)
             self.at(5700, self.relay.link)
             self.at(5800, lambda: self.js("app.refreshMe(null)"))
-            self.at(6200, lambda: self.shot("03-linked"))
-            self.at(6300, lambda: self.check(self.js("app.pageStack.currentPage.done === true") is True,
+            self.at(6600, lambda: self.shot("03-linked"))  # once the tick has popped in
+            self.at(6650, lambda: self.check(self.js("app.pageStack.currentPage.done === true") is True,
                                              "link should be complete before opening settings"))
-            self.at(6400, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            self.at(6700, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
             self.at(8500, lambda: self.js("app.pageStack.pop()"))
             self.at(10800, lambda: self.shot("04-chats"))
             self.at(11000, lambda: self.check(self.js("app.pageStack.currentPage.objectName === 'chatListPage' && app.chats.count > 0") is True,

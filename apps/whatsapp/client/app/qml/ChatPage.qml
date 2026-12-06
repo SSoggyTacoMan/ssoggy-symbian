@@ -14,6 +14,7 @@ Page {
     property bool muted: false
     property int unreadAtOpen: 0
     property string selectedMessageId: ""
+    property bool newerMissing: false      // opened at a search hit: newer messages not loaded yet
 
     property bool loaded: false
     property bool loadingOlder: false
@@ -129,6 +130,7 @@ Page {
             for (var i = 0; i < data.messages.length; i++)
                 msgs.append(toRow(data.messages[i]));
             more = data.more;
+            newerMissing = selected !== "" && !!data.newer_more;
             if (selected !== "") {
                 keepIndex = indexOf(selected);
                 scrollTimer.restart();
@@ -138,6 +140,14 @@ Page {
                 scrollToEnd();
             }
         });
+    }
+
+    // Leave the search hit for the newest page, as if the chat had been opened normally.
+    function showLatest() {
+        selectedMessageId = "";
+        newerMissing = false;
+        unreadAtOpen = 0;
+        load();
     }
 
     function loadOlder() {
@@ -504,6 +514,28 @@ Page {
         visible: !app.online || app.accountState !== "ready"
         kind: "warn"
         text: !app.online ? "Reconnecting..." : "WhatsApp isn't connected right now"
+    }
+
+    Rectangle {  // opened at a search hit: the newest messages are a tap away
+        id: latestBar
+        z: 2
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: composerBar.top; bottomMargin: 10 }
+        visible: page.newerMissing
+        width: latestText.paintedWidth + 36
+        height: 40
+        radius: 20
+        smooth: true
+        color: app.green
+        Text {
+            id: latestText
+            anchors.centerIn: parent
+            text: "Show latest messages"
+            color: "white"
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+            font.bold: true
+        }
+        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: page.showLatest() }
     }
 
     ListView {
