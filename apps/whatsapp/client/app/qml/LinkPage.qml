@@ -22,14 +22,17 @@ Page {
         app.accountState = "ready";
         if (config.vibrate)
             platform.vibrate(80);
-        doneTimer.start();
     }
 
-    Timer { id: doneTimer; interval: 1300; onTriggered: app.linked() }
+    Timer {
+        interval: 1300
+        running: page.done && page.status === PageStatus.Active
+        onTriggered: if (page.status === PageStatus.Active) app.linked()
+    }
 
     Connections {
         target: app
-        onAccountStateChanged: if (app.accountState === "ready" && page.status === PageStatus.Active) page.finish()
+        onAccountStateChanged: if (app.accountState === "ready") page.finish()
     }
 
     tools: ToolBarLayout {
@@ -77,7 +80,7 @@ Page {
         });
     }
 
-    onStatusChanged: if (status === PageStatus.Activating) begin()
+    onStatusChanged: if (status === PageStatus.Activating && !done) begin()
 
     Timer {  // watch for the link to complete; QR codes rotate about every 20 s
         running: page.status === PageStatus.Active && platform.active && !page.done

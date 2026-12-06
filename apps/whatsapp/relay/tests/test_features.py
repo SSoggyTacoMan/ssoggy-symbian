@@ -7,7 +7,8 @@ import time
 import httpx
 
 from belle_relay.app import create_app
-from belle_relay.openwa import HOOK_EVENTS
+from belle_relay.db import DB
+from belle_relay.openwa import HOOK_EVENTS, OpenWAError
 
 from .conftest import User, wa_msg
 
@@ -52,8 +53,12 @@ async def test_open_signup_caps(env):
     reopen(env, signup="open", max_users=5)
     for _ in range(3):
         assert (await env.http.post("/signup", headers={"X-Real-IP": "1.1.1.1"})).status_code == 200
+    env.db.x("UPDATE users SET created=created-7200")  # outside the global hourly window
+    env.db.conn.close()
+    env.db = DB(env.settings.db_path)
+    reopen(env)
     r = await env.http.post("/signup", headers={"X-Real-IP": "1.1.1.1"})
-    assert r.status_code == 429  # per IP
+    assert r.status_code == 429  # daily per-IP limit survives reopening the DB and app
     assert (await env.http.post("/signup", headers={"X-Real-IP": "2.2.2.2"})).status_code == 200
     assert (await env.http.post("/signup", headers={"X-Real-IP": "3.3.3.3"})).status_code == 200
     r = await env.http.post("/signup", headers={"X-Real-IP": "4.4.4.4"})
@@ -121,6 +126,54 @@ async def test_admin_revoke_during_pruning_sticks(env):
     assert env.db.user(u.id)["revoked"] == 1
     assert (await u.get("/me")).status_code == 401
 
+async def test_stale_signup_delete_failure_retries(env, monkeypatch):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    sid = u.sid
+    env.db.x("UPDATE users SET created=created-90000")
+
+    async def fail_delete(_sid):
+        raise OpenWAError(503, "temporarily unavailable")
+
+    with monkeypatch.context() as m:
+        m.setattr(env.wa, "delete_session", fail_delete)
+        await env.app.state.drop_stale_signups(int(time.time()))
+    assert f"logout {sid}" in env.fake.calls
+    assert env.db.user(u.id)["session_id"] == sid
+    assert (await u.get("/me")).status_code == 401
+
+    reopen(env)
+    await env.app.state.drop_stale_signups(int(time.time()))
+    assert sid not in env.fake.sessions
+    assert env.db.user(u.id)["session_id"] is None
+    assert (await u.get("/me")).status_code == 401
+
+
+async def test_signup_becoming_ready_during_cleanup_keeps_data(env, monkeypatch):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    sid = u.sid
+    await u.hook("message.received", wa_msg("saved", ALICE, "keep me", 1))
+    env.db.x("UPDATE users SET created=created-90000")
+
+    async def link_during_logout(_sid):
+        env.fake.sessions[sid]["status"] = "ready"
+        assert (await u.hook("session.authenticated", {})).status_code == 200
+
+    monkeypatch.setattr(env.wa, "logout", link_during_logout)
+    await env.app.state.drop_stale_signups(int(time.time()))
+    assert sid in env.fake.sessions
+    assert (await u.get("/me")).json()["state"] == "ready"
+    assert env.db.one("SELECT 1 FROM chats WHERE user_id=?", (u.id,))
+    assert env.db.one("SELECT 1 FROM messages WHERE user_id=?", (u.id,))
+
+
 # -- typing --------------------------------------------------------------------------------------
 
 async def test_opening_a_chat_subscribes_to_its_typing(env):
@@ -164,17 +217,30 @@ async def test_typing_goes_out_throttled(env):
     assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "typing"})).json() == {"ok": True}
     r = await a.post(f"/chats/{ALICE}/typing", json={"state": "typing"})
     assert r.json().get("skipped")
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "recording"})).json().get("skipped")
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "paused"})).json() == {"ok": True}
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "paused"})).json().get("skipped")
     await settle()
-    assert env.fake.chat_states == [(a.sid, ALICE, "typing")]
+    assert env.fake.chat_states == [(a.sid, ALICE, "typing"), (a.sid, ALICE, "paused")]
     assert not env.db.q("SELECT * FROM sends")  # not a message: no send budget used
 
 
-async def test_old_webhooks_get_the_new_events(env):
+async def test_old_webhooks_get_the_new_events(env, monkeypatch):
     a = env.user("ann")
     await a.link()
     hook = env.fake.sessions[a.sid]["webhooks"][0]
     hook["events"] = [e for e in HOOK_EVENTS if e != "presence.update"]  # made by an older relay
     reopen(env)
+
+    async def fail_update(*args):
+        raise OpenWAError(503, "temporarily unavailable")
+
+    with monkeypatch.context() as m:
+        m.setattr(env.wa, "update_webhook_events", fail_update)
+        await a.get("/me")
+        await settle()
+    assert "presence.update" not in hook["events"]
+
     await a.get("/me")
     await settle()
     assert set(hook["events"]) == set(HOOK_EVENTS)
@@ -217,6 +283,22 @@ async def test_search_chats_and_messages(env):
     r = (await a.get("/search", params={"q": "group"})).json()
     assert [c["id"] for c in r["chats"]] == [GROUP]
     assert (await a.get("/search", params={"q": "  "})).json() == {"chats": [], "messages": []}
+
+
+async def test_message_window_includes_an_older_search_hit(env):
+    a = env.user("ann")
+    await a.link()
+    env.fake.history[(a.sid, ALICE)] = [
+        wa_msg(f"m{i:02}", ALICE, "pizza" if i == 2 else "other", 1_700_000_000 + i // 2)
+        for i in range(40)
+    ]
+    latest = (await a.get("/messages", params={"chat": ALICE})).json()
+    assert [m["id"] for m in latest["messages"]] == [f"m{i:02}" for i in range(10, 40)]
+    hit = (await a.get("/search", params={"q": "pizza"})).json()["messages"][0]
+    around = (await a.get("/messages", params={"chat": ALICE, "around": hit["id"], "limit": 3})).json()
+    assert [m["id"] for m in around["messages"]] == ["m01", "m02", "m03"]
+    assert around["more"]
+    assert (await a.get("/messages", params={"chat": GROUP, "around": hit["id"]})).status_code == 404
 
 
 async def test_new_endpoints_are_isolated(env):

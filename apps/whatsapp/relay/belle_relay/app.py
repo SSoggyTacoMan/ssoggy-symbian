@@ -40,7 +40,7 @@ SIGNUPS_PER_HOUR = 10           # ...and from everyone per hour
 STALE_SIGNUP = 24 * 3600        # an open sign-up that never linked is removed after a day
 PRESENCE_RENEW = 60             # re-subscribe a chat's typing updates at most once a minute
 TYPING_GAP = 4.0                # the same typing state for the same chat at most every 4 s
-TYPING_MIN_GAP = 1.0            # any typing state at most once a second per user
+TYPING_MIN_GAP = 1.0            # per-user gap for typing and recording; paused can clear immediately
 MAX_SEARCH = 64
 
 STATE_OF = {
@@ -92,7 +92,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     hooks_checked: set[int] = set()
     presence_subs: dict[tuple[int, str], float] = {}
     typing_sent: dict[int, tuple[str, str, float]] = {}
-    signups: list[tuple[float, str]] = []
+    hooks_pending: set[int] = set()
 
     def spawn(coro, what: str) -> None:
         """Fire and forget, with the error logged: for gateway calls the phone shouldn't wait on."""
@@ -115,30 +115,46 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
 
     async def drop_stale_signups(now: int) -> None:
         for u in db.stale_signups(now - STALE_SIGNUP):
-            # cut the key off first, and only while it is still unlinked: someone who scans the QR code
-            # right now keeps their account; after this the phone can't start a new link meanwhile.
-            # revoked=2 marks it as ours, so undoing it never undoes an admin's `revoke` (which sets 1).
-            if not db.changed("""UPDATE users SET revoked=2 WHERE id=? AND open_signup=1 AND ever_ready=0
-                           AND revoked=0 AND state!='ready'""", (u["id"],)):
-                continue
-            sid = u["session_id"]
+            uid, sid = u["id"], u["session_id"]
+            eligible = "id=? AND open_signup=1 AND ever_ready=0 AND state!='ready' AND session_id IS ?"
             if sid:
-                try:
-                    st = STATE_OF.get((await wa.session(sid)).get("status", ""), "")
-                except OpenWAError:
-                    st = ""
-                if st == "ready":  # linked at the last moment: keep it
-                    db.x("UPDATE users SET revoked=0 WHERE id=? AND revoked=2", (u["id"],))
-                    continue
+                absent = False
                 for call in (wa.logout, wa.delete_session):
+                    try:
+                        if (await wa.session(sid)).get("status") == "ready":
+                            if db.one(f"SELECT 1 FROM users WHERE {eligible} AND revoked IN (0,2)", (uid, sid)):
+                                set_state(uid, "ready")
+                            break
+                    except OpenWAError as e:
+                        if e.status == 404:
+                            absent = True
+                        else:
+                            log.info("stale sign-up %s: %s", u["name"], e)
+                            break
+                    # Claim only after confirming the gateway is not ready. Admin revocation (1) is independent.
+                    if not db.changed(f"UPDATE users SET revoked=2 WHERE {eligible} AND revoked IN (0,2)", (uid, sid)):
+                        break
+                    if absent:
+                        break
                     try:
                         await call(sid)
                     except OpenWAError as e:
+                        if e.status == 404:
+                            absent = True
+                            break
                         log.info("stale sign-up %s: %s", u["name"], e)
-            db.x("UPDATE users SET revoked=1, session_id=NULL WHERE id=?", (u["id"],))
-            db.x("DELETE FROM chats WHERE user_id=?", (u["id"],))
-            db.x("DELETE FROM messages WHERE user_id=?", (u["id"],))
-            log.info("removed open sign-up %s: never linked", u["name"])
+                        if call == wa.delete_session:
+                            break
+                    else:
+                        if call == wa.delete_session:
+                            absent = True
+                if not absent:
+                    continue
+
+            if db.changed(f"UPDATE users SET revoked=1, session_id=NULL WHERE {eligible} AND revoked IN (0,2)", (uid, sid)):
+                db.x("DELETE FROM chats WHERE user_id=?", (uid,))
+                db.x("DELETE FROM messages WHERE user_id=?", (uid,))
+                log.info("removed open sign-up %s: never linked", u["name"])
 
     async def housekeeping() -> None:
         while True:
@@ -172,8 +188,9 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         if u and u["state"] != state:
             db.x("UPDATE users SET state=? WHERE id=?", (state, uid))
             emit(uid, "session", {"state": state})
-        if u and state == "ready" and not u["ever_ready"]:
-            db.x("UPDATE users SET ever_ready=1 WHERE id=?", (uid,))
+        if u and state == "ready":
+            db.x("UPDATE users SET ever_ready=1, revoked=CASE WHEN revoked=2 THEN 0 ELSE revoked END "
+                 "WHERE id=? AND (ever_ready=0 OR revoked=2)", (uid,))
 
     def client_ip(request: Request) -> str:
         # X-Real-IP only counts behind our own nginx (RELAY_TRUST_PROXY, on with RELAY_TLS=1), where the
@@ -341,16 +358,14 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         first thing the phone shows is the QR code. Capped per IP, per hour and in total."""
         if settings.signup != "open":
             raise err(403, "This server is invite-only. Ask for an invite code.", signup="invite")
-        now = time.time()
-        signups[:] = [(t, ip) for t, ip in signups if t > now - 86400]
+        now = int(time.time())
         ip = client_ip(request)
-        if (sum(1 for _, i in signups if i == ip) >= SIGNUPS_PER_IP
-                or db.recent_signups(int(now) - 3600) >= SIGNUPS_PER_HOUR):
+        if (db.recent_signups_from(ip, now - 86400) >= SIGNUPS_PER_IP
+                or db.recent_signups(now - 3600) >= SIGNUPS_PER_HOUR):
             raise err(429, "Too many new phones right now, try again later.", retry_after=3600)
         if db.active_users() >= settings.max_users:
             raise err(403, "This server is full. Ask its owner for an invite code.", signup="full")
-        name, key = db.signup()
-        signups.append((now, ip))
+        name, key = db.signup(ip)
         log.info("open sign-up: %s from %s", name, ip)
         return {"name": name, "key": key}
 
@@ -385,9 +400,16 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         except OpenWAError as e:  # gateway down must not break the phone
             log.warning("gateway check failed: %s", e)
             state, gateway = db.user(u["id"])["state"], "down"
-        if state == "ready" and u["id"] not in hooks_checked and u["session_id"]:
-            hooks_checked.add(u["id"])  # once per relay start: bring hooks from an older relay up to date
-            spawn(ensure_hook(u["id"], u["session_id"], u["hook_secret"]), "webhook check")
+        uid = u["id"]
+        if state == "ready" and uid not in hooks_checked and uid not in hooks_pending and u["session_id"]:
+            async def check_hook():
+                try:
+                    await ensure_hook(uid, u["session_id"], u["hook_secret"])
+                finally:
+                    hooks_pending.discard(uid)
+
+            hooks_pending.add(uid)
+            spawn(check_hook(), "webhook check")
         return {"name": u["name"], "state": state, "gateway": gateway, "last_seq": db.last_seq(u["id"])}
 
     @app.post("/link/start")
@@ -523,7 +545,8 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             return {"ok": False}
         now = time.monotonic()
         last_chat, last_state, last_t = typing_sent.get(u["id"], ("", "", -1e9))
-        if now - last_t < TYPING_MIN_GAP or (last_chat == chat and last_state == state and now - last_t < TYPING_GAP):
+        if ((state != "paused" and now - last_t < TYPING_MIN_GAP)
+                or (last_chat == chat and last_state == state and now - last_t < TYPING_GAP)):
             return {"ok": True, "skipped": True}
         typing_sent[u["id"]] = (chat, state, now)
         spawn(wa.send_chat_state(u["session_id"], chat, state), "chat state")
@@ -554,6 +577,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         chat: str,
         before: str = "",
         limit: int = Query(30, ge=1, le=50),
+        around: str = "",
         u=Depends(user),
     ):
         uid = u["id"]
@@ -582,6 +606,28 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             if time.monotonic() - presence_subs.get(key, -1e9) > PRESENCE_RENEW:
                 presence_subs[key] = time.monotonic()
                 spawn(wa.subscribe_presence(u["session_id"], chat), "presence subscribe")
+
+        if around:
+            anchor = db.one(
+                "SELECT * FROM messages WHERE user_id=? AND chat_id=? AND id=? AND deleted=0",
+                (uid, chat, around),
+            )
+            if not anchor:
+                raise err(404, "not found")
+            newer_limit = (limit - 1) // 2
+            older_limit = limit - 1 - newer_limit
+            cursor = (uid, chat, anchor["ts"], anchor["id"])
+            older = db.q(
+                """SELECT * FROM messages WHERE user_id=? AND chat_id=? AND deleted=0 AND (ts,id)<(?,?)
+                   ORDER BY ts DESC, id DESC LIMIT ?""", (*cursor, older_limit + 1),
+            )
+            newer = db.q(
+                """SELECT * FROM messages WHERE user_id=? AND chat_id=? AND deleted=0 AND (ts,id)>(?,?)
+                   ORDER BY ts, id LIMIT ?""", (*cursor, newer_limit),
+            )
+            rows = [*reversed(older[:older_limit]), anchor, *newer]
+            return {"messages": [convert.message_out(r) for r in rows],
+                    "more": len(older) > older_limit or not own_chat(uid, chat)["history_full"]}
 
         def query():
             if before:
@@ -620,7 +666,8 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             """SELECT * FROM chats WHERE user_id=? AND hidden=0 AND (name LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')
                ORDER BY ts DESC LIMIT 20""", (uid, like, like))
         rows = db.q(
-            """SELECT m.*, c.name AS chat_name, c.kind AS chat_kind FROM messages m
+            """SELECT m.*, c.name AS chat_name, c.kind AS chat_kind,
+                      MAX(c.unread, c.marked_unread, 0) AS chat_unread FROM messages m
                  JOIN chats c ON c.user_id=m.user_id AND c.id=m.chat_id
                WHERE m.user_id=? AND m.deleted=0 AND m.type IN ('text', 'image') AND m.body LIKE ? ESCAPE '\\'
                ORDER BY m.ts DESC LIMIT 30""", (uid, like))
@@ -630,6 +677,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             out["chat_name"] = r["chat_name"] or convert.number_of(r["chat_id"])
             out["chat_initials"] = convert.initials(out["chat_name"])
             out["group"] = r["chat_kind"] == "group"
+            out["unread"] = r["chat_unread"]
             hits.append(out)
         return {"chats": [convert.chat_out(c) for c in chats_], "messages": hits}
 
@@ -846,7 +894,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     async def hook(uid: int, request: Request, x_openwa_signature: str = Header(default="")):
         raw = await request.body()
         u = db.user(uid)
-        if not u or u["revoked"]:
+        if not u or u["revoked"] == 1:
             raise err(404, "not found")
         want = "sha256=" + hmac.new(u["hook_secret"].encode(), raw, sha256).hexdigest()
         if not hmac.compare_digest(want, x_openwa_signature):
@@ -854,12 +902,17 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         payload = json.loads(raw)
         if payload.get("sessionId") != u["session_id"]:
             return {"ok": False}
+        event, data = payload.get("event", ""), payload.get("data") or {}
+        if u["revoked"] == 2 and not (
+            event == "session.authenticated" or (event == "session.status" and data.get("status") == "ready")
+        ):
+            raise err(404, "not found")
         delivery = payload.get("deliveryId") or ""
         if delivery:
             if db.one("SELECT 1 FROM deliveries WHERE id=?", (delivery,)):
                 return {"ok": True, "dup": True}
             db.x("INSERT INTO deliveries (id, ts) VALUES (?,?)", (delivery, int(time.time())))
-        handle_event(uid, payload.get("event", ""), payload.get("data") or {})
+        handle_event(uid, event, data)
         return {"ok": True}
 
     def handle_event(uid: int, event: str, data: dict) -> None:

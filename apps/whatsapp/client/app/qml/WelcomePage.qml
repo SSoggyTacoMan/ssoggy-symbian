@@ -38,7 +38,8 @@ Page {
 
     // Reach the server first (this also pins its certificate), then run `next`.
     function reach(next) {
-        var base = config.normalize(serverText());
+        var server = serverText();
+        var base = config.normalize(server);
         if (base === "") {
             fail("That server address doesn't look right.");
             return;
@@ -46,7 +47,7 @@ Page {
         busy = true;
         ok = false;
         result = "";
-        config.setPending(serverText(), page.advanced ? key.text : "");
+        config.setPending(server, page.advanced ? key.text : "");
         app.request("GET", "/health", null, function (status, data) {
             if (status !== 200 || !data || !data.ok) {
                 fail(status === 0 ? "Can't reach the server. Check your internet connection and try again."
@@ -55,17 +56,17 @@ Page {
                     page.signupMode = "unreachable";
                 return;
             }
-            next(base, data);
+            next(base, data, server);
         }, base);
     }
 
     // First screen: find out how this server lets phones in, and join by itself when it can.
     function probe() {
         signupMode = "";
-        reach(function (base, health) {
+        reach(function (base, health, server) {
             if (health.signup === "open") {
                 signupMode = "open";
-                signup(base);
+                signup(base, server);
             } else {
                 busy = false;
                 signupMode = "invite";
@@ -73,11 +74,11 @@ Page {
         });
     }
 
-    function signup(base) {
+    function signup(base, server) {
         busy = true;
         app.request("POST", "/signup", {}, function (status, data) {
             if (status === 200 && data && data.key) {
-                config.save(serverText(), data.key);  // also keeps the certificate seen just now
+                config.save(server, data.key);  // also keeps the certificate seen just now
                 busy = false;
                 ok = true;
                 result = "You're in. Now link WhatsApp...";
@@ -94,9 +95,9 @@ Page {
     function join() {
         var code = invite.text.replace(/[^0-9]/g, "");
         if (code.length === 0 && page.advanced) {  // another server: join it without a code if it's open
-            reach(function (base, health) {
+            reach(function (base, health, server) {
                 if (health.signup === "open")
-                    signup(base);
+                    signup(base, server);
                 else
                     fail("This server is invite-only. Type the invite code.");
             });
@@ -106,10 +107,10 @@ Page {
             fail("The invite code has 9 digits.");
             return;
         }
-        reach(function (base) {
+        reach(function (base, health, server) {
             app.request("POST", "/invite", { code: code }, function (status, data) {
                 if (status === 200 && data && data.key) {
-                    config.save(serverText(), data.key);  // also keeps the certificate seen just now
+                    config.save(server, data.key);  // also keeps the certificate seen just now
                     busy = false;
                     ok = true;
                     result = "Welcome, " + data.name + "!";

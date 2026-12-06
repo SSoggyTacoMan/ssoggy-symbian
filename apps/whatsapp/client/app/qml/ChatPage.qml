@@ -13,6 +13,7 @@ Page {
     property bool isGroup: false
     property bool muted: false
     property int unreadAtOpen: 0
+    property string selectedMessageId: ""
 
     property bool loaded: false
     property bool loadingOlder: false
@@ -24,6 +25,13 @@ Page {
     property string typingText: ""         // theirs: "typing", "Bob is typing", "recording audio"
     property real typingSentAt: 0          // ours: when we last told WhatsApp we're typing
     property bool restoringDraft: false     // the composer is being filled by us, not typed in
+    property bool composerEnterEnabled: status === PageStatus.Active && composer.visible
+                                        && composer.activeFocus && app.enterSendsPref && !restoringDraft
+
+    Connections {
+        target: platform
+        onComposerEnter: if (page.composerEnterEnabled) page.send()
+    }
 
     ListModel { id: msgs }
 
@@ -102,7 +110,16 @@ Page {
 
     // ------------------------------------------------------------ loading
     function load() {
-        app.request("GET", "/messages?chat=" + encodeURIComponent(chatId) + "&limit=30", null, function (status, data) {
+        var path = "/messages?chat=" + encodeURIComponent(chatId) + "&limit=30";
+        var selected = selectedMessageId;
+        if (selected !== "")
+            path += "&around=" + encodeURIComponent(selected);
+        app.request("GET", path, null, function (status, data) {
+            if (status === 404 && selected !== "") {
+                selectedMessageId = "";  // the hit went away since the search
+                load();
+                return;
+            }
             loaded = true;
             if (status !== 200 || !data) {
                 errorLabel.text = Util.friendlyError(status, data);
@@ -112,9 +129,14 @@ Page {
             for (var i = 0; i < data.messages.length; i++)
                 msgs.append(toRow(data.messages[i]));
             more = data.more;
-            if (unreadAtOpen > 0 && unreadAtOpen < msgs.count)
-                unreadMarker = msgs.count - unreadAtOpen;
-            scrollToEnd();
+            if (selected !== "") {
+                keepIndex = indexOf(selected);
+                scrollTimer.restart();
+            } else {
+                if (unreadAtOpen > 0 && unreadAtOpen < msgs.count)
+                    unreadMarker = msgs.count - unreadAtOpen;
+                scrollToEnd();
+            }
         });
     }
 
@@ -585,13 +607,6 @@ Page {
             placeholderText: "Message"
             visible: !recorder.recording
             onTextChanged: {
-                // "Enter sends" (Settings): a typed line break sends instead, on the keypad or a hardware keyboard
-                if (app.enterSendsPref && !page.restoringDraft && text.charAt(text.length - 1) === "\n") {
-                    text = text.substring(0, text.length - 1);
-                    if (text.replace(/\s+/g, "") !== "")
-                        page.send();
-                    return;
-                }
                 draftTimer.restart();
                 page.composerEdited();
             }

@@ -39,9 +39,10 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 import httpx  # noqa: E402
 import uvicorn  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
-from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtCore import Property, QObject, QEvent, QTimer, Qt, QUrl, Signal, Slot  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 
 from belle_relay.app import create_app  # noqa: E402
 from belle_relay.config import Settings  # noqa: E402
@@ -163,10 +164,23 @@ class Config(QObject):
 
 class Platform(QObject):
     activeChanged = Signal()
+    composerEnter = Signal()
 
     def __init__(self, log):
         super().__init__()
         self.log = log
+
+    _composer_enter_enabled = False
+    composerEnterEnabled = Property(bool, lambda self: self._composer_enter_enabled,
+                                   lambda self, enabled: setattr(self, "_composer_enter_enabled", enabled))
+
+    def eventFilter(self, obj, event):
+        if self._composer_enter_enabled:
+            if ((event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter))
+                    or (event.type() == QEvent.Type.InputMethod and event.commitString() in ("\r", "\n"))):
+                self.composerEnter.emit()
+                return True
+        return super().eventFilter(obj, event)
 
     active = Property(bool, lambda s: True, notify=activeChanged)
 
@@ -517,6 +531,7 @@ class Harness:
         eng.setOfflineStoragePath(str(self.tmp / "storage"))
         self.config = Config(configured=scenario not in ("welcome", "open"))
         self.platform = Platform(self.log)
+        self.view.installEventFilter(self.platform)
         self.audio = AudioCache()
         self.recorder = Recorder()
         self.uploader = Uploader(self.tmp / "gallery")
@@ -643,7 +658,14 @@ class Harness:
             self.at(33400, lambda: self.check(any(s[2] == "typing" for s in self.relay.fake.chat_states),
                                               f"no typing sent to WhatsApp: {self.relay.fake.chat_states}"))
             self.at(33500, lambda: self.check(self.relay.fake.unread != [], "mark unread never reached WhatsApp"))
-            end = 33800
+            self.at(33600, lambda: self.pjs("app.enterSendsPref = false; composer.text = 'Hello'; "
+                                           "composer.forceActiveFocus(); composer.cursorPosition = 2"))
+            self.at(33700, lambda: QTest.keyClick(self.view, Qt.Key.Key_Return))
+            self.at(33800, lambda: self.check(self.pjs("composer.text") == "He\nllo", "Enter should insert a newline"))
+            self.at(33900, lambda: self.pjs("app.enterSendsPref = true; composer.text = 'Middle'; composer.cursorPosition = 2"))
+            self.at(34000, lambda: QTest.keyClick(self.view, Qt.Key.Key_Enter))
+            self.at(34200, lambda: self.check(self.pjs("composer.text") == "", "Enter in the middle should send"))
+            end = 34500
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
@@ -656,11 +678,16 @@ class Harness:
             self.at(5500, lambda: self.shot("02-link-qr"))
             self.at(5600, self.relay.adopt_signup)
             self.at(5700, self.relay.link)
-            self.at(6900, lambda: self.shot("03-linked"))  # after the tick has popped in
-            self.at(8500, lambda: self.shot("04-chats"))
-            self.at(8600, lambda: self.check(self.js("app.pageStack.currentPage.objectName !== 'linkPage' && app.chats.count > 0") is True,
-                                             "did not move on to the chats after linking"))
-            end = 8800
+            self.at(5800, lambda: self.js("app.refreshMe(null)"))
+            self.at(6200, lambda: self.shot("03-linked"))
+            self.at(6300, lambda: self.check(self.js("app.pageStack.currentPage.done === true") is True,
+                                             "link should be complete before opening settings"))
+            self.at(6400, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            self.at(8500, lambda: self.js("app.pageStack.pop()"))
+            self.at(10800, lambda: self.shot("04-chats"))
+            self.at(11000, lambda: self.check(self.js("app.pageStack.currentPage.objectName === 'chatListPage' && app.chats.count > 0") is True,
+                                             "did not move on to the chats after returning from settings"))
+            end = 11200
         else:  # welcome: type the invite code, Join, straight on to the QR code
             code = self.relay.db.invite("harness")
             self.at(1200, lambda: self.shot("01-welcome"))

@@ -49,6 +49,12 @@ PageStackWindow {
     property bool enterSendsPref: Store.flag("enterSends", false)
     property int typingActive: 0
 
+    Binding {
+        target: platform
+        property: "composerEnterEnabled"
+        value: !!pageStack.currentPage && !!pageStack.currentPage.composerEnterEnabled
+    }
+
     ListModel { id: chatModel }
     property alias chats: chatModel
 
@@ -298,17 +304,21 @@ PageStackWindow {
         repeat: true
         running: app.typingActive > 0
         onTriggered: {
-            var now = new Date().getTime(), left = 0;
+            var now = new Date().getTime(), left = 0, expired = false;
             for (var i = 0; i < chatModel.count; i++) {
                 var c = chatModel.get(i);
                 if (c.typing === "")
                     continue;
-                if (c.typingUntil <= now)
+                if (c.typingUntil <= now) {
                     chatModel.setProperty(i, "typing", "");
-                else
+                    expired = true;
+                } else {
                     left++;
+                }
             }
             app.typingActive = left;
+            if (expired)
+                app.chatsUpdated();
         }
     }
 
@@ -356,6 +366,7 @@ PageStackWindow {
                 chatModel.setProperty(at, "typingUntil", text === "" ? 0 : new Date().getTime() + 6000);
                 if (text !== "")
                     typingActive++;
+                chatsUpdated();
             }
             typingEvent(d);
         } else if (e.kind === "session") {

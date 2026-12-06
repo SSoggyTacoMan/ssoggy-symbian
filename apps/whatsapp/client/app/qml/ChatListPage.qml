@@ -58,7 +58,7 @@ Page {
         var c = i >= 0 ? app.chats.get(i) : row;
         pageStack.push(Qt.resolvedUrl("ChatPage.qml"), {
             chatId: c.chatId, chatName: c.name, initials: c.initials, isGroup: c.group,
-            unreadAtOpen: c.unread, muted: c.muted
+            unreadAtOpen: c.unread, muted: c.muted, selectedMessageId: row && row.msgId || ""
         });
     }
 
@@ -110,6 +110,9 @@ Page {
         var hits = messageHits;
         for (var j = 0; j < hits.length; j++) {
             var m = hits[j];
+            var hitChat = chatById(m.chat);
+            if (!matches(hitChat || { group: !!m.group, unread: m.unread || 0 }, ""))
+                continue;
             view.append({ chatId: m.chat, name: m.chat_name, initials: m.chat_initials || "#", group: !!m.group,
                           snippet: (m.author ? m.author + ": " : "") + m.body, snippetMe: !!m.me,
                           snippetType: m.type, ts: m.ts, unread: 0, muted: false, typing: "", typingUntil: 0,
