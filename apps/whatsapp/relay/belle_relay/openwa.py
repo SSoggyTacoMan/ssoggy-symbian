@@ -17,7 +17,10 @@ HOOK_EVENTS = [
     "session.status",
     "session.authenticated",
     "session.disconnected",
+    "presence.update",   # typing / recording in chats we subscribed to (Baileys engine)
 ]
+
+CHAT_STATES = ("typing", "recording", "paused")
 
 
 class OpenWAError(Exception):
@@ -118,6 +121,12 @@ class OpenWA:
     async def webhooks(self, sid: str) -> list[dict]:
         return await self._json("GET", f"/sessions/{_p(sid)}/webhooks") or []
 
+    async def delete_session(self, sid: str) -> None:
+        await self._req("DELETE", f"/sessions/{_p(sid)}")
+
+    async def update_webhook_events(self, sid: str, hook_id: str) -> None:
+        await self._req("PUT", f"/sessions/{_p(sid)}/webhooks/{_p(hook_id)}", json={"events": HOOK_EVENTS})
+
     async def add_webhook(self, sid: str, url: str, secret: str) -> None:
         await self._req(
             "POST",
@@ -200,6 +209,20 @@ class OpenWA:
 
     async def mark_read(self, sid: str, chat: str) -> None:
         await self._req("POST", f"/sessions/{_p(sid)}/chats/read", json={"chatId": chat})
+
+    async def mark_unread(self, sid: str, chat: str) -> None:
+        await self._req("POST", f"/sessions/{_p(sid)}/chats/unread", json={"chatId": chat})
+
+    async def subscribe_presence(self, sid: str, chat: str) -> None:
+        """Ask WhatsApp for this chat's typing/online updates; they arrive as presence.update webhooks.
+        The subscription ends when the session reconnects, so the relay renews it whenever a chat opens."""
+        await self._req("POST", f"/sessions/{_p(sid)}/presence/subscribe", json={"chatId": chat})
+
+    async def send_chat_state(self, sid: str, chat: str, state: str) -> None:
+        """Show (typing/recording) or clear (paused) our own indicator in a chat."""
+        if state not in CHAT_STATES:
+            raise ValueError(state)
+        await self._req("POST", f"/sessions/{_p(sid)}/chats/typing", json={"chatId": chat, "state": state})
 
     async def media(self, sid: str, chat: str, msg: str) -> tuple[bytes, str]:
         r = await self._req("GET", f"/sessions/{_p(sid)}/messages/{_p(chat)}/{_p(msg)}/media")

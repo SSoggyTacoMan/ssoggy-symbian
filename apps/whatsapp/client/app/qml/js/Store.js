@@ -5,6 +5,7 @@ var _db = null;
 
 function db() {
     if (!_db) {
+        // old name kept on purpose: drafts and cached chats of installed copies live in it
         _db = openDatabaseSync("BelleChat", "1.0", "Belle Chat", 2000000);
         _db.transaction(function (tx) {
             tx.executeSql("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)");
@@ -49,6 +50,13 @@ function setJson(k, obj) {
 
 function draft(chat) { return get("draft:" + chat, ""); }
 function saveDraft(chat, text) { set("draft:" + chat, text); }
+
+// on/off preferences that live only on the phone (typing indicator, Enter sends)
+function flag(name, fallback) {
+    var v = get("pref:" + name, "");
+    return v === "" ? fallback : v === "1";
+}
+function setFlag(name, on) { set("pref:" + name, on ? "1" : "0"); }
 
 function clearAll() {
     db().transaction(function (tx) { tx.executeSql("DELETE FROM kv"); });

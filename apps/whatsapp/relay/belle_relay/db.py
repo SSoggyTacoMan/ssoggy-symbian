@@ -74,6 +74,14 @@ CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, ts INTEGER NOT NULL)
 CREATE TABLE IF NOT EXISTS invites (code_hash TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL);
 """
 
+# Columns added after the first release: (table, column, definition). Added on start when missing.
+MIGRATIONS = [
+    ("users", "open_signup", "INTEGER NOT NULL DEFAULT 0"),   # joined without an invite (RELAY_SIGNUP=open)
+    ("users", "signup_ip", "TEXT"),
+    ("users", "ever_ready", "INTEGER NOT NULL DEFAULT 0"),    # has been linked at least once
+    ("chats", "marked_unread", "INTEGER NOT NULL DEFAULT 0"), # "Mark as unread" from the phone
+]
+
 INVITE_TTL = 7 * 86400
 INVITE_DIGITS = 9  # digits only: the N8's portrait keypad types them fastest
 
@@ -91,6 +99,11 @@ class DB:
         self.lock = threading.RLock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            for table, col, definition in MIGRATIONS:
+                have = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+                if col not in have:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {definition}")
+            self.conn.execute("UPDATE users SET ever_ready=1 WHERE state='ready' AND ever_ready=0")
 
     # -- low level -------------------------------------------------------
     def q(self, sql: str, args: Iterable[Any] = ()) -> list[sqlite3.Row]:
@@ -106,14 +119,42 @@ class DB:
             cur = self.conn.execute(sql, tuple(args))
             return cur.lastrowid or cur.rowcount
 
+    def changed(self, sql: str, args: Iterable[Any] = ()) -> int:
+        """Rows an UPDATE/DELETE touched (x() returns lastrowid first, which an UPDATE leaves stale)."""
+        with self.lock:
+            return self.conn.execute(sql, tuple(args)).rowcount
+
     # -- users -----------------------------------------------------------
-    def issue(self, name: str) -> str:
+    def issue(self, name: str, open_signup: bool = False, signup_ip: str | None = None) -> str:
         key = "bc_" + secrets.token_urlsafe(24)
         self.x(
-            "INSERT INTO users (name, key_hash, hook_secret, created) VALUES (?,?,?,?)",
-            (name, hash_key(key), secrets.token_hex(32), int(time.time())),
+            "INSERT INTO users (name, key_hash, hook_secret, created, open_signup, signup_ip) VALUES (?,?,?,?,?,?)",
+            (name, hash_key(key), secrets.token_hex(32), int(time.time()), 1 if open_signup else 0, signup_ip),
         )
         return key
+
+    def signup(self, ip: str) -> tuple[str, str]:
+        """A phone joining an open server: a generated name ('phone-3fa9c2') and a fresh key."""
+        with self.lock:
+            while True:
+                name = "phone-" + secrets.token_hex(3)
+                if not self.user_by_name(name):
+                    return name, self.issue(name, open_signup=True, signup_ip=ip)
+
+    def active_users(self) -> int:
+        # revoked=2: being cleaned up, may still be restored, so it keeps its seat until cleanup ends
+        return self.one("SELECT COUNT(*) AS n FROM users WHERE revoked IN (0,2)")["n"]
+
+    def recent_signups(self, since: int) -> int:
+        return self.one("SELECT COUNT(*) AS n FROM users WHERE open_signup=1 AND created>?", (since,))["n"]
+
+    def recent_signups_from(self, ip: str, since: int) -> int:
+        return self.one("SELECT COUNT(*) AS n FROM users WHERE signup_ip=? AND created>?", (ip, since))["n"]
+
+    def stale_signups(self, older_than: int) -> list[sqlite3.Row]:
+        """Open sign-ups that never finished linking: they hold a gateway session for nothing."""
+        return self.q("SELECT * FROM users WHERE open_signup=1 AND ever_ready=0 AND revoked IN (0,2) AND state!='ready' AND created<?",
+                      (older_than,))
 
     # -- invites: a short one-time code the admin hands out instead of the long key ---------
     def invite(self, name: str) -> str:
@@ -177,6 +218,7 @@ class DB:
         return int(r["s"] or 0) if r else 0
 
     def prune(self, now: int) -> None:
+        self.x("UPDATE users SET signup_ip=NULL WHERE signup_ip IS NOT NULL AND created<=?", (now - 86400,))
         self.x("DELETE FROM events WHERE ts<?", (now - 7 * 86400,))
         self.x("DELETE FROM sends WHERE ts<?", (now - 2 * 86400,))
         self.x("DELETE FROM deliveries WHERE ts<?", (now - 86400,))

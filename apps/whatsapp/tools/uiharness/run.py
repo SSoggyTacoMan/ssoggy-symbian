@@ -1,4 +1,4 @@
-"""Desktop harness for the Belle Chat UI.
+"""Desktop harness for the Symchat UI.
 
 Runs the phone's real QML (client/app/qml) on Qt 6 / PySide6 with stand-ins for the Symbian components and
 for the C++ shell, against the real relay (relay/) backed by an in-memory fake OpenWA. Scripted scenarios
@@ -7,7 +7,7 @@ take screenshots and every QML warning or error is collected; the run fails if Q
 It is not the phone: look and Qt 4.7 quirks differ. It catches binding/JS errors and layout mistakes early.
 
   pip install -r relay/requirements.txt PySide6-Essentials
-  python tools/uiharness/run.py [--out DIR] [--scenario main|link|welcome|all]
+  python tools/uiharness/run.py [--out DIR] [--scenario main|link|welcome|open|all]
 """
 
 from __future__ import annotations
@@ -39,9 +39,10 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 import httpx  # noqa: E402
 import uvicorn  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
-from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtCore import Property, QObject, QEvent, QTimer, Qt, QUrl, Signal, Slot  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 
 from belle_relay.app import create_app  # noqa: E402
 from belle_relay.config import Settings  # noqa: E402
@@ -163,10 +164,23 @@ class Config(QObject):
 
 class Platform(QObject):
     activeChanged = Signal()
+    composerEnter = Signal()
 
     def __init__(self, log):
         super().__init__()
         self.log = log
+
+    _composer_enter_enabled = False
+    composerEnterEnabled = Property(bool, lambda self: self._composer_enter_enabled,
+                                   lambda self, enabled: setattr(self, "_composer_enter_enabled", enabled))
+
+    def eventFilter(self, obj, event):
+        if self._composer_enter_enabled:
+            if ((event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter))
+                    or (event.type() == QEvent.Type.InputMethod and event.commitString() in ("\r", "\n"))):
+                self.composerEnter.emit()
+                return True
+        return super().eventFilter(obj, event)
 
     active = Property(bool, lambda s: True, notify=activeChanged)
 
@@ -391,7 +405,7 @@ def add_key(app, key):
 
 
 class Relay:
-    def __init__(self, tmp: Path, linked: bool):
+    def __init__(self, tmp: Path, linked: bool, signup: str = "invite"):
         self.fake = fake_openwa.FakeState()
         self.fake.qr_png = qr_like_png()
         self.fake.pictures = {MILA: "https://pps.whatsapp.net/mila.jpg", CREW: "https://pps.whatsapp.net/crew.jpg"}
@@ -401,12 +415,13 @@ class Relay:
         self.wa = OpenWA("http://openwa/api", fake_openwa.KEY, transport=httpx.ASGITransport(app=fake_openwa.build(self.fake)),
                          picture_transport=httpx.MockTransport(cdn))
         self.db = DB(tmp / "relay.db")
-        self.settings = Settings("http://openwa/api", fake_openwa.KEY, "http://relay:8080", tmp, False, 25.0)
+        self.settings = Settings("http://openwa/api", fake_openwa.KEY, "http://relay:8080", tmp, False, 25.0, signup=signup)
         self.app = create_app(self.settings, wa=self.wa, db=self.db)
         self.key = self.db.issue("harness")
         self.uid = self.db.user_by_name("harness")["id"]
         STATE["key"] = self.key
-        self.server = uvicorn.Server(uvicorn.Config(add_key(self.app, self.key), host="127.0.0.1", port=PORT, log_level="warning"))
+        self.server = uvicorn.Server(uvicorn.Config(add_key(self.app, self.key), host="127.0.0.1", port=PORT, log_level="warning",
+                                                  loop="asyncio", http="h11"))  # uvloop logs Qt-aborted image loads as errors
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()
         for _ in range(100):
@@ -479,6 +494,14 @@ class Relay:
         extra = {"author": author, "contact": {"pushName": name}} if author else {}
         return self.hook("message.received", m(f"live{time.time_ns()}", chat, body, int(time.time()), False, **extra))
 
+    def typing(self, chat, state="composing", who=None):
+        return self.hook("presence.update", {"chatId": chat, "participants": [{"id": who or chat, "state": state}]})
+
+    def adopt_signup(self):
+        """The phone signed itself up: from now on the harness acts for that user."""
+        u = self.db.one("SELECT * FROM users WHERE open_signup=1 ORDER BY id DESC LIMIT 1")
+        self.uid, self.key = u["id"], STATE["key"]
+
     def ack_all(self, status):
         for s in self.fake.sent:
             self.hook("message.ack", {"id": s["id"], "messageId": s["id"], "status": status, "ack": 3, "chatId": s["chatId"]})
@@ -492,7 +515,7 @@ class Harness:
         self.scenario = scenario
         self.log: list[str] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="belle-ui-"))
-        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main",))
+        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main",), signup="open" if scenario == "open" else "invite")
         self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
         # Qt's own stderr goes to a file. A Python message handler would be called from Qt's loader threads
         # while the main thread holds the GIL inside QQmlExpression.evaluate(): a deadlock.
@@ -506,8 +529,9 @@ class Harness:
         eng = self.view.engine()
         eng.addImportPath(str(Path(__file__).parent / "mock"))
         eng.setOfflineStoragePath(str(self.tmp / "storage"))
-        self.config = Config(configured=scenario != "welcome")
+        self.config = Config(configured=scenario not in ("welcome", "open"))
         self.platform = Platform(self.log)
+        self.view.installEventFilter(self.platform)
         self.audio = AudioCache()
         self.recorder = Recorder()
         self.uploader = Uploader(self.tmp / "gallery")
@@ -539,6 +563,8 @@ class Harness:
         obj = obj or self.root()
         e = QQmlExpression(QQmlEngine.contextForObject(obj), obj, expr)
         v = e.evaluate()
+        if isinstance(v, tuple):  # some PySide6 versions return (value, isUndefined)
+            v = v[0]
         if e.hasError():
             self.log.append(f"HARNESS-ERROR js {expr!r}: {e.error().toString()}")
         return v
@@ -562,6 +588,10 @@ class Harness:
         img.save(str(p))
         self.shots.append(str(p))
 
+    def check(self, ok, why):
+        if not ok:
+            self.log.append(f"HARNESS-ERROR check failed: {why}")
+
     def at(self, ms, fn):
         self.steps.append((ms, fn))
 
@@ -570,7 +600,7 @@ class Harness:
         say = lambda text: f"composer.text = {json.dumps(text)}; send()"
         if s == "main":
             self.at(1800, lambda: self.shot("01-chats"))
-            self.at(2000, lambda: self.pjs("openChat(0)"))
+            self.at(2000, lambda: self.pjs("openChat(app.chats.get(0).chatId, null)"))
             self.at(3800, lambda: self.shot("02-conversation"))
             self.at(4000, lambda: self.pjs(say("On my way, 10 min!")))
             self.at(4500, lambda: self.shot("03-sending"))
@@ -608,11 +638,42 @@ class Harness:
             self.at(23200, lambda: self.js("app.pageStack.pop()"))
             self.at(23400, lambda: self.relay.incoming(CREW, "Pizza after?", "31655555555@c.us", "Jonas"))
             self.at(24400, lambda: self.shot("08-chats-after"))
-            self.at(24600, lambda: self.pjs("openChat(0)"))
+            self.at(24600, lambda: self.pjs("openChat(app.chats.get(0).chatId, null)"))
+            self.at(25600, lambda: self.relay.typing(CREW, "composing", "31655555555@c.us"))
             self.at(26200, lambda: self.shot("09-group"))
             self.at(26400, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
             self.at(27200, lambda: self.shot("10-settings"))
-            end = 27600
+            # typing in the chat list, search, filters, mark unread
+            self.at(27400, lambda: self.js("app.pageStack.pop(); app.pageStack.pop()"))
+            self.at(27800, lambda: self.relay.typing(MILA))
+            self.at(28400, lambda: self.shot("18-typing-in-list"))
+            self.at(28600, lambda: self.pjs("openSearch(); searchField.text = 'pizza'"))
+            self.at(29800, lambda: self.shot("19-search"))
+            self.at(30000, lambda: self.pjs("closeSearch(); app.markUnread(" + json.dumps(SAM) + "); filter = 'unread'"))
+            self.at(30700, lambda: self.shot("20-unread-filter"))
+            self.at(30900, lambda: self.pjs("filter = 'all'; openChat(" + json.dumps(MILA) + ", null)"))
+            self.at(31900, lambda: self.relay.typing(MILA, "recording"))
+            self.at(32500, lambda: self.shot("21-typing-in-chat"))
+            self.at(32700, lambda: self.pjs("composer.text = 'Hel'"))
+            self.at(33400, lambda: self.check(any(s[2] == "typing" for s in self.relay.fake.chat_states),
+                                              f"no typing sent to WhatsApp: {self.relay.fake.chat_states}"))
+            self.at(33500, lambda: self.check(self.relay.fake.unread != [], "mark unread never reached WhatsApp"))
+            self.at(33600, lambda: self.pjs("app.enterSendsPref = false; composer.text = 'Hello'; "
+                                           "composer.forceActiveFocus(); composer.cursorPosition = 2"))
+            self.at(33700, lambda: QTest.keyClick(self.view, Qt.Key.Key_Return))
+            self.at(33800, lambda: self.check(self.pjs("composer.text") == "He\nllo", "Enter should insert a newline"))
+            self.at(33900, lambda: self.pjs("app.enterSendsPref = true; composer.text = 'Middle'; composer.cursorPosition = 2"))
+            self.at(34000, lambda: QTest.keyClick(self.view, Qt.Key.Key_Enter))
+            self.at(34200, lambda: self.check(self.pjs("composer.text") == "", "Enter in the middle should send"))
+            # a message search hit opens its chat at that message
+            self.at(34400, lambda: self.js("app.pageStack.pop()"))
+            self.at(35000, lambda: self.pjs("openSearch(); searchField.text = 'pizza'"))
+            self.at(36300, lambda: self.pjs("for (var i = 0; i < view.count; i++) if (view.get(i).msgId) "
+                                            "{ openChat(view.get(i).chatId, view.get(i)); break; }"))
+            self.at(37300, lambda: self.shot("22-search-hit-opened"))
+            self.at(37400, lambda: self.check(self.pjs("selectedMessageId !== '' && indexOf(selectedMessageId) >= 0") is True,
+                                              "the search hit's chat did not open at that message"))
+            end = 37600
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
@@ -620,6 +681,21 @@ class Harness:
             self.at(6900, lambda: self.pjs("requestCode()"))
             self.at(8500, lambda: self.shot("03-link-code"))
             end = 8800
+        elif s == "open":  # open server: nothing to type, the QR code comes up by itself
+            self.at(150, lambda: self.shot("01-setting-up"))
+            self.at(5500, lambda: self.shot("02-link-qr"))
+            self.at(5600, self.relay.adopt_signup)
+            self.at(5700, self.relay.link)
+            self.at(5800, lambda: self.js("app.refreshMe(null)"))
+            self.at(6600, lambda: self.shot("03-linked"))  # once the tick has popped in
+            self.at(6650, lambda: self.check(self.js("app.pageStack.currentPage.done === true") is True,
+                                             "link should be complete before opening settings"))
+            self.at(6700, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            self.at(8500, lambda: self.js("app.pageStack.pop()"))
+            self.at(10800, lambda: self.shot("04-chats"))
+            self.at(11000, lambda: self.check(self.js("app.pageStack.currentPage.objectName === 'chatListPage' && app.chats.count > 0") is True,
+                                             "did not move on to the chats after returning from settings"))
+            end = 11200
         else:  # welcome: type the invite code, Join, straight on to the QR code
             code = self.relay.db.invite("harness")
             self.at(1200, lambda: self.shot("01-welcome"))
@@ -643,6 +719,8 @@ class Harness:
 
     def _safe(self, fn):
         def go():
+            if os.environ.get("HARNESS_TRACE"):  # debugging aid: which step was last before a hang
+                print("STEP", time.monotonic(), getattr(fn, "__name__", "?"), fn.__code__.co_firstlineno, file=sys.__stdout__, flush=True)
             try:
                 fn()
             except Exception as e:  # report and keep going
@@ -657,7 +735,7 @@ def main():
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    scenarios = ["welcome", "link", "main"] if a.scenario == "all" else [a.scenario]
+    scenarios = ["welcome", "open", "link", "main"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:

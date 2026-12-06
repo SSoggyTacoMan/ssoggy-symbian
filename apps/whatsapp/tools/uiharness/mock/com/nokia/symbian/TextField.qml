@@ -14,4 +14,5 @@ Rectangle {
     TextInput { id: input; anchors.fill: parent; anchors.margins: 12; font.pixelSize: 20; color: "black"; clip: true; verticalAlignment: TextInput.AlignVCenter }
     Text { anchors.fill: input; visible: input.text === ""; text: f.placeholderText; color: "#888"; font.pixelSize: input.font.pixelSize; verticalAlignment: Text.AlignVCenter }
     function copy() { input.copy() } function paste() { input.paste() } function selectAll() { input.selectAll() }
+    function openSoftwareInputPanel() {} function closeSoftwareInputPanel() {}
 }

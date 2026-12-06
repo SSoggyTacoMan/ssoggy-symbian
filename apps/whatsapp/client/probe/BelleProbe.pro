@@ -1,4 +1,4 @@
-# Belle Chat device probe (M0b): reports Qt version, SSL support and TLS version.
+# Symchat device probe (M0b): reports Qt version, SSL support and TLS version.
 TEMPLATE = app
 TARGET = BelleProbe
 QT += declarative network
@@ -11,7 +11,8 @@ symbian {
     TARGET.UID3 = 0xE1B3C4A1
     TARGET.CAPABILITY = NetworkServices
     TARGET.EPOCHEAPSIZE = 0x40000 0x2000000
-    vendorinfo = "%{\"Belle Chat\"}" ":\"Belle Chat\""
+    # localized vendor shows "Symchat"; the unique vendor must stay "Belle Chat" or installed copies refuse the upgrade
+    vendorinfo = "%{\"Symchat\"}" ":\"Belle Chat\""
     probe_deployment.pkg_prerules += vendorinfo
     DEPLOYMENT += probe_deployment
 }

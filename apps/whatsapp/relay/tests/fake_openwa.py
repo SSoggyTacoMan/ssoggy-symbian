@@ -26,6 +26,9 @@ class FakeState:
         self.fail_send = False
         self.live_history = True   # False: behave like the Baileys engine (no on-demand history, 501)
         self.pictures: dict[str, str] = {}   # chat id -> picture URL
+        self.presence_subs: list[tuple[str, str]] = []
+        self.chat_states: list[tuple[str, str, str]] = []
+        self.unread: list[tuple[str, str]] = []
 
 
 def build(state: FakeState) -> FastAPI:
@@ -98,6 +101,47 @@ def build(state: FakeState) -> FastAPI:
         auth(x_api_key)
         sess(sid)["webhooks"].append(await request.json())
         return {"ok": True}
+
+    @app.put("/api/sessions/{sid}/webhooks/{hid}")
+    async def update_hook(sid: str, hid: str, request: Request, x_api_key: str = Header("")):
+        auth(x_api_key)
+        hooks = sess(sid)["webhooks"]
+        if not hid.isdigit() or int(hid) >= len(hooks):
+            raise HTTPException(404, "no webhook")
+        hooks[int(hid)].update(await request.json())
+        return {"id": hid, **hooks[int(hid)]}
+
+    @app.delete("/api/sessions/{sid}")
+    async def delete_session(sid: str, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        state.calls.append(f"delete {sid}")
+        del state.sessions[sid]
+        return {"success": True}
+
+    @app.post("/api/sessions/{sid}/presence/subscribe")
+    async def presence_subscribe(sid: str, request: Request, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        state.presence_subs.append((sid, (await request.json())["chatId"]))
+        return {"success": True}
+
+    @app.post("/api/sessions/{sid}/chats/typing")
+    async def chat_state(sid: str, request: Request, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        body = await request.json()
+        if body.get("state") not in ("typing", "recording", "paused"):
+            raise HTTPException(400, "bad state")
+        state.chat_states.append((sid, body["chatId"], body["state"]))
+        return {"success": True}
+
+    @app.post("/api/sessions/{sid}/chats/unread")
+    async def unread(sid: str, request: Request, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        state.unread.append((sid, (await request.json())["chatId"]))
+        return {"success": True}
 
     @app.get("/api/sessions/{sid}/chats")
     async def chats(sid: str, limit: int = 100, x_api_key: str = Header("")):

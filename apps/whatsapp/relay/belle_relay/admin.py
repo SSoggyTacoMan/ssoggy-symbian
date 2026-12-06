@@ -48,7 +48,8 @@ def main(argv: list[str]) -> int:
         code = db.invite(args[0])
         again = " (their old key stops working once it is used)" if u else ""
         print(f"Invite for {args[0]}{again}, valid 7 days, works once:\n\n  {code[:3]} {code[3:6]} {code[6:]}\n\n"
-              "Give it to them in person. In Belle Chat they type it on the first screen.\n")
+              "Give it to them in person. In Symchat they type it on the first screen, or, if the app already\n"
+              "signed up by itself, under Settings > Server and key.\n")
     elif cmd == "issue":
         if not args:
             raise SystemExit("usage: issue <name>")

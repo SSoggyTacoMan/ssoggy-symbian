@@ -66,6 +66,7 @@ Item {
         y: unreadBar.height + 3
         width: row.innerW + 2 * row.pad
         height: col.height + 2 * 6
+        transform: Translate { id: slide }
 
         Rectangle {
             anchors.fill: parent
@@ -170,6 +171,17 @@ Item {
             onClicked: if (row.mine && model.ack === "failed") row.retry()
         }
     }
+
+    // A message that arrives or goes out while the chat is open slides in from its side and fades up.
+    ParallelAnimation {
+        id: arrive
+        NumberAnimation { target: slide; property: "x"; from: row.mine ? 40 : -40; to: 0; duration: 240; easing.type: Easing.OutCubic }
+        NumberAnimation { target: bubble; property: "opacity"; from: 0; to: 1; duration: 200 }
+        NumberAnimation { target: bubble; property: "scale"; from: 0.92; to: 1; duration: 240; easing.type: Easing.OutBack }
+        // once only: not again when the list recreates this bubble on scrolling back to it
+        onRunningChanged: if (!running && row.ListView.view) row.ListView.view.model.setProperty(index, "fresh", false)
+    }
+    Component.onCompleted: if (model.fresh) arrive.start()
 
     Component {
         id: imageComp

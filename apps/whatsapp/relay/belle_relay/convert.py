@@ -128,6 +128,6 @@ def chat_out(r: Any) -> dict[str, Any]:
         "snippet_type": r["snippet_type"],
         "snippet_me": bool(r["snippet_from_me"]),
         "ts": r["ts"],
-        "unread": r["unread"],
+        "unread": max(r["unread"], r["marked_unread"] if "marked_unread" in r.keys() else 0, 0),
         "muted": bool(r["muted"]),
     }

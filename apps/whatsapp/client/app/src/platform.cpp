@@ -4,6 +4,8 @@
 #include <QClipboard>
 #include <QDebug>
 #include <QEvent>
+#include <QInputMethodEvent>
+#include <QKeyEvent>
 
 #ifdef Q_OS_SYMBIAN
 #include <akndiscreetpopup.h>
@@ -12,7 +14,7 @@
 #include <hwrmvibra.h>
 #include <w32std.h>
 
-// Tapping a discreet popup brings this app (UID3 in BelleChat.pro) to the front.
+// Tapping a discreet popup brings this app (UID3 in Symchat.pro) to the front.
 static const TUid KAppUid = { 0xE1B3C4A2 };
 
 static TPtrC16 ptr(const QString &s)
@@ -22,7 +24,7 @@ static TPtrC16 ptr(const QString &s)
 #endif
 
 Platform::Platform(QObject *parent)
-    : QObject(parent), m_active(true), m_vibra(0)
+    : QObject(parent), m_active(true), m_composerEnterEnabled(false), m_vibra(0)
 {
     qApp->installEventFilter(this);
 }
@@ -41,6 +43,21 @@ bool Platform::eventFilter(QObject *obj, QEvent *event)
         if (now != m_active) {
             m_active = now;
             emit activeChanged();
+        }
+    }
+    // The Symbian TextArea's inner editor consumes Return before its QML wrapper sees it.
+    if (m_active && m_composerEnterEnabled) {
+        bool enter = false;
+        if (event->type() == QEvent::KeyPress) {
+            const int key = static_cast<QKeyEvent *>(event)->key();
+            enter = key == Qt::Key_Return || key == Qt::Key_Enter;
+        } else if (event->type() == QEvent::InputMethod) {
+            const QString commit = static_cast<QInputMethodEvent *>(event)->commitString();
+            enter = commit == QLatin1String("\n") || commit == QLatin1String("\r");
+        }
+        if (enter) {
+            emit composerEnter();
+            return true;
         }
     }
     return QObject::eventFilter(obj, event);

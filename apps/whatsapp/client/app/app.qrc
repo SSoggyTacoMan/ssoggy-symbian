@@ -1,6 +1,6 @@
 <!DOCTYPE RCC><RCC version="1.0">
 <qresource prefix="/">
-    <file>icons/bellechat.svg</file>
+    <file>icons/symchat.svg</file>
     <file>images/attach.png</file>
     <file>images/close.png</file>
     <file>images/mic.png</file>
@@ -26,6 +26,7 @@
     <file>qml/PhotoPickerPage.qml</file>
     <file>qml/SettingsPage.qml</file>
     <file>qml/Ticks.qml</file>
+    <file>qml/TypingDots.qml</file>
     <file>qml/VoiceNote.qml</file>
     <file>qml/WelcomePage.qml</file>
     <file>qml/js/Live.js</file>

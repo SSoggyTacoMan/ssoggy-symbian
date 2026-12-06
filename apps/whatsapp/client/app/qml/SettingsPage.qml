@@ -79,6 +79,39 @@ Page {
                 }
             }
 
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Chats" } }
+
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: typingSwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Show others when I'm typing"
+                }
+                Switch {
+                    id: typingSwitch
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    Component.onCompleted: checked = app.sendTypingPref
+                    onCheckedChanged: if (app.sendTypingPref !== checked) app.setPref("typing", checked)
+                }
+            }
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: enterSwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Enter key sends the message"
+                }
+                Switch {
+                    id: enterSwitch
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    Component.onCompleted: checked = app.enterSendsPref
+                    onCheckedChanged: if (app.enterSendsPref !== checked) app.setPref("enterSends", checked)
+                }
+            }
+
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Account" } }
 
             ListItem {
@@ -102,10 +135,10 @@ Page {
                 wrapMode: Text.WordWrap
                 color: platformStyle.colorNormalMid
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: "Belle Chat " + config.version
+                text: "Symchat " + config.version
                       + (config.certHint !== "" ? "\nServer certificate " + config.certHint : "")
                       + "\n\nAn unofficial client. Not affiliated with, endorsed by or connected to WhatsApp or Meta. "
-                      + "Your messages go through the Belle Chat server of the person who gave you your key, on their home network.\n\n"
+                      + "Your messages go through the Symchat server of the person who gave you your key, on their home network.\n\n"
                       + "Linking an unofficial client can get a number restricted or banned. Sending is limited on purpose."
             }
         }

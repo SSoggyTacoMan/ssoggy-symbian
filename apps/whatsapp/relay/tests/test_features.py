@@ -1,0 +1,336 @@
+"""Open sign-up, typing indicators (both ways), mark as unread, search."""
+
+import asyncio
+import dataclasses
+import time
+
+import httpx
+
+from belle_relay.app import create_app
+from belle_relay.db import DB
+from belle_relay.openwa import HOOK_EVENTS, OpenWAError
+
+from .conftest import User, wa_msg
+
+ALICE = "31600000001@c.us"
+GROUP = "1203630@g.us"
+
+
+def reopen(env, **settings):
+    """Same database and gateway, relay restarted with other settings."""
+    env.settings = dataclasses.replace(env.settings, **settings)
+    env.app = create_app(env.settings, wa=env.wa, db=env.db)
+    env.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://relay")
+
+
+async def settle():
+    await asyncio.sleep(0.05)  # fire-and-forget gateway calls
+
+
+# -- open sign-up ------------------------------------------------------------------------------
+
+async def test_signup_closed_by_default(env):
+    assert (await env.http.get("/health")).json()["signup"] == "invite"
+    r = await env.http.post("/signup")
+    assert r.status_code == 403 and r.json()["signup"] == "invite"
+
+
+async def test_open_signup_goes_straight_to_linking(env):
+    reopen(env, signup="open")
+    assert (await env.http.get("/health")).json()["signup"] == "open"
+    r = await env.http.post("/signup")
+    assert r.status_code == 200
+    got = r.json()
+    assert got["name"].startswith("phone-") and got["key"].startswith("bc_")
+    u = User(env, got["name"], got["key"])
+    assert (await u.get("/me")).json()["state"] == "unlinked"
+    await u.post("/link/start")
+    await settle()
+    assert (await u.get("/link/qr.png")).status_code == 200
+
+
+async def test_open_signup_caps(env):
+    reopen(env, signup="open", max_users=5)
+    for _ in range(3):
+        assert (await env.http.post("/signup", headers={"X-Real-IP": "1.1.1.1"})).status_code == 200
+    env.db.x("UPDATE users SET created=created-7200")  # outside the global hourly window
+    env.db.conn.close()
+    env.db = DB(env.settings.db_path)
+    reopen(env)
+    r = await env.http.post("/signup", headers={"X-Real-IP": "1.1.1.1"})
+    assert r.status_code == 429  # daily per-IP limit survives reopening the DB and app
+    assert (await env.http.post("/signup", headers={"X-Real-IP": "2.2.2.2"})).status_code == 200
+    assert (await env.http.post("/signup", headers={"X-Real-IP": "3.3.3.3"})).status_code == 200
+    r = await env.http.post("/signup", headers={"X-Real-IP": "4.4.4.4"})
+    assert r.status_code == 403 and r.json()["signup"] == "full"
+
+
+async def test_stale_open_signups_are_removed(env):
+    reopen(env, signup="open")
+    stale = (await env.http.post("/signup")).json()
+    linked = (await env.http.post("/signup", headers={"X-Real-IP": "9.9.9.9"})).json()
+    s, done = User(env, stale["name"], stale["key"]), User(env, linked["name"], linked["key"])
+    await s.post("/link/start")
+    await done.link()
+    sid = s.sid
+    invited = env.user("ann")  # invite users are never pruned, linked or not
+    env.db.x("UPDATE users SET created=created-90000")
+    await env.app.state.drop_stale_signups(int(time.time()))
+    assert (await s.get("/me")).status_code == 401
+    assert sid not in env.fake.sessions and f"logout {sid}" in env.fake.calls
+    assert (await done.get("/me")).json()["state"] == "ready"
+    assert (await invited.get("/me")).status_code == 200
+
+
+
+async def test_forged_real_ip_is_ignored_without_a_proxy(env):
+    reopen(env, signup="open", trust_proxy=False)  # home server: phones reach the relay directly
+    for ip in ("1.1.1.1", "2.2.2.2", "3.3.3.3"):
+        assert (await env.http.post("/signup", headers={"X-Real-IP": ip})).status_code == 200
+    r = await env.http.post("/signup", headers={"X-Real-IP": "4.4.4.4"})
+    assert r.status_code == 429  # all four came from the same peer, whatever the header says
+
+
+async def test_signup_linked_at_the_last_moment_is_kept(env):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    env.fake.sessions[u.sid]["status"] = "ready"  # scanned, but our webhook hasn't arrived yet
+    env.db.x("UPDATE users SET created=created-90000")
+    await env.app.state.drop_stale_signups(int(time.time()))
+    assert u.sid in env.fake.sessions and not any(c.startswith("logout") for c in env.fake.calls)
+    assert (await u.get("/me")).status_code == 200
+
+
+async def test_admin_revoke_during_pruning_sticks(env):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    env.fake.sessions[u.sid]["status"] = "ready"  # pruning will find it linked and back off...
+    env.db.x("UPDATE users SET created=created-90000")
+    real = env.wa.session
+
+    async def admin_revokes_meanwhile(sid):
+        env.db.x("UPDATE users SET revoked=1 WHERE id=?", (u.id,))  # ...but the admin ran `revoke` just now
+        return await real(sid)
+
+    env.wa.session = admin_revokes_meanwhile
+    try:
+        await env.app.state.drop_stale_signups(int(time.time()))
+    finally:
+        env.wa.session = real
+    assert env.db.user(u.id)["revoked"] == 1
+    assert (await u.get("/me")).status_code == 401
+
+async def test_stale_signup_delete_failure_retries(env, monkeypatch):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    sid = u.sid
+    env.db.x("UPDATE users SET created=created-90000")
+
+    async def fail_delete(_sid):
+        raise OpenWAError(503, "temporarily unavailable")
+
+    with monkeypatch.context() as m:
+        m.setattr(env.wa, "delete_session", fail_delete)
+        await env.app.state.drop_stale_signups(int(time.time()))
+    assert f"logout {sid}" in env.fake.calls
+    assert env.db.user(u.id)["session_id"] == sid
+    assert (await u.get("/me")).status_code == 401
+
+    reopen(env)
+    await env.app.state.drop_stale_signups(int(time.time()))
+    assert sid not in env.fake.sessions
+    assert env.db.user(u.id)["session_id"] is None
+    assert (await u.get("/me")).status_code == 401
+
+
+async def test_signup_becoming_ready_during_cleanup_keeps_data(env, monkeypatch):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    sid = u.sid
+    await u.hook("message.received", wa_msg("saved", ALICE, "keep me", 1))
+    env.db.x("UPDATE users SET created=created-90000")
+
+    async def link_during_logout(_sid):
+        env.fake.sessions[sid]["status"] = "ready"
+        assert (await u.hook("session.authenticated", {})).status_code == 200
+
+    monkeypatch.setattr(env.wa, "logout", link_during_logout)
+    await env.app.state.drop_stale_signups(int(time.time()))
+    assert sid in env.fake.sessions
+    assert (await u.get("/me")).json()["state"] == "ready"
+    assert env.db.one("SELECT 1 FROM chats WHERE user_id=?", (u.id,))
+    assert env.db.one("SELECT 1 FROM messages WHERE user_id=?", (u.id,))
+
+
+# -- typing --------------------------------------------------------------------------------------
+
+async def test_opening_a_chat_subscribes_to_its_typing(env):
+    a = env.user("ann")
+    await a.link()
+    await a.get("/messages", params={"chat": ALICE})
+    await a.get("/messages", params={"chat": ALICE})  # renewed at most once a minute
+    await settle()
+    assert env.fake.presence_subs == [(a.sid, ALICE)]
+
+
+async def test_typing_comes_in(env):
+    a = env.user("ann")
+    await a.link()
+    seq = (await a.get("/me")).json()["last_seq"]
+    await a.hook("presence.update", {"chatId": ALICE, "participants": [{"id": ALICE, "state": "composing"}]})
+    await a.hook("presence.update", {"chatId": ALICE, "participants": [{"id": ALICE, "state": "recording"}]})
+    await a.hook("presence.update", {"chatId": ALICE, "participants": [{"id": ALICE, "state": "paused"}]})
+    await a.hook("presence.update", {"chatId": "31699999999@c.us", "participants": [{"id": "x", "state": "composing"}]})
+    evs = (await a.get("/events", params={"since": seq})).json()["events"]
+    assert [(e["kind"], e["data"]["state"]) for e in evs] == [("typing", "typing"), ("typing", "recording"), ("typing", "")]
+    assert all(e["data"]["chat"] == ALICE for e in evs)  # unknown chats are ignored
+
+
+async def test_typing_in_a_group_names_who(env):
+    a = env.user("ann")
+    await a.link()
+    await a.hook("message.received", wa_msg("g1", GROUP, "hoi", 1_700_000_500, author="31611111111@c.us",
+                                            contact={"pushName": "Bob Builder"}))
+    seq = (await a.get("/me")).json()["last_seq"]
+    await a.hook("presence.update", {"chatId": GROUP, "participants": [
+        {"id": "31622222222@c.us", "state": "available"}, {"id": "31611111111@c.us", "state": "composing"}]})
+    ev = (await a.get("/events", params={"since": seq})).json()["events"][0]
+    assert ev["data"] == {"chat": GROUP, "state": "typing", "who": "Bob"}
+
+
+async def test_typing_goes_out_throttled(env):
+    a = env.user("ann")
+    await a.link()
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "shouting"})).status_code == 400
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "typing"})).json() == {"ok": True}
+    r = await a.post(f"/chats/{ALICE}/typing", json={"state": "typing"})
+    assert r.json().get("skipped")
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "recording"})).json().get("skipped")
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "paused"})).json() == {"ok": True}
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "paused"})).json().get("skipped")
+    await settle()
+    assert env.fake.chat_states == [(a.sid, ALICE, "typing"), (a.sid, ALICE, "paused")]
+    assert not env.db.q("SELECT * FROM sends")  # not a message: no send budget used
+
+
+async def test_alternating_paused_is_throttled(env):
+    a = env.user("ann")
+    await a.link()
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "typing"})).json() == {"ok": True}
+    assert (await a.post(f"/chats/{ALICE}/typing", json={"state": "paused"})).json() == {"ok": True}  # clears at once
+    for chat in (GROUP, ALICE, GROUP, ALICE):  # paused that clears nothing we just started: 1 s gap applies
+        assert (await a.post(f"/chats/{chat}/typing", json={"state": "paused"})).json().get("skipped")
+    await settle()
+    assert env.fake.chat_states == [(a.sid, ALICE, "typing"), (a.sid, ALICE, "paused")]
+
+
+async def test_account_being_cleaned_up_keeps_its_seat(env):
+    reopen(env, signup="open", max_users=1)
+    got = (await env.http.post("/signup")).json()
+    env.db.x("UPDATE users SET revoked=2 WHERE name=?", (got["name"],))  # cleanup in progress
+    r = await env.http.post("/signup", headers={"X-Real-IP": "8.8.8.8"})
+    assert r.status_code == 403 and r.json()["signup"] == "full"
+
+
+async def test_old_webhooks_get_the_new_events(env, monkeypatch):
+    a = env.user("ann")
+    await a.link()
+    hook = env.fake.sessions[a.sid]["webhooks"][0]
+    hook["events"] = [e for e in HOOK_EVENTS if e != "presence.update"]  # made by an older relay
+    reopen(env)
+
+    async def fail_update(*args):
+        raise OpenWAError(503, "temporarily unavailable")
+
+    with monkeypatch.context() as m:
+        m.setattr(env.wa, "update_webhook_events", fail_update)
+        await a.get("/me")
+        await settle()
+    assert "presence.update" not in hook["events"]
+
+    await a.get("/me")
+    await settle()
+    assert set(hook["events"]) == set(HOOK_EVENTS)
+    assert len(env.fake.sessions[a.sid]["webhooks"]) == 1
+
+
+# -- read / unread -------------------------------------------------------------------------------
+
+async def test_mark_unread_until_opened(env):
+    a = env.user("ann")
+    await a.link()
+    await a.post(f"/chats/{ALICE}/read")
+    assert (await a.post(f"/chats/{ALICE}/unread")).status_code == 200
+    await settle()
+    assert env.fake.unread == [(a.sid, ALICE)]
+    env.fake.chats[a.sid][0]["unreadCount"] = -1  # how WhatsApp reports a chat marked unread
+    alice = next(c for c in (await a.get("/chats")).json()["chats"] if c["id"] == ALICE)
+    assert alice["unread"] == 1
+    await a.post(f"/chats/{ALICE}/read")
+    env.fake.chats[a.sid][0]["unreadCount"] = 0
+    alice = next(c for c in (await a.get("/chats")).json()["chats"] if c["id"] == ALICE)
+    assert alice["unread"] == 0
+
+
+# -- search --------------------------------------------------------------------------------------
+
+async def test_search_chats_and_messages(env):
+    a = env.user("ann")
+    await a.link()
+    env.fake.history[(a.sid, ALICE)] = [
+        wa_msg("s1", ALICE, "Pizza tonight?", 1_700_000_001),
+        wa_msg("s2", ALICE, "100% sure", 1_700_000_002, from_me=True),
+        wa_msg("s3", ALICE, "nope", 1_700_000_003),
+    ]
+    await a.get("/messages", params={"chat": ALICE})
+    r = (await a.get("/search", params={"q": "pizza"})).json()
+    assert [m["id"] for m in r["messages"]] == ["s1"] and r["messages"][0]["chat_name"] == "Alice of ann"
+    assert [m["id"] for m in (await a.get("/search", params={"q": "%"})).json()["messages"]] == ["s2"]
+    assert (await a.get("/search", params={"q": "_"})).json()["messages"] == []
+    r = (await a.get("/search", params={"q": "group"})).json()
+    assert [c["id"] for c in r["chats"]] == [GROUP]
+    assert (await a.get("/search", params={"q": "  "})).json() == {"chats": [], "messages": []}
+
+
+async def test_message_window_includes_an_older_search_hit(env):
+    a = env.user("ann")
+    await a.link()
+    env.fake.history[(a.sid, ALICE)] = [
+        wa_msg(f"m{i:02}", ALICE, "pizza" if i == 2 else "other", 1_700_000_000 + i // 2)
+        for i in range(40)
+    ]
+    latest = (await a.get("/messages", params={"chat": ALICE})).json()
+    assert [m["id"] for m in latest["messages"]] == [f"m{i:02}" for i in range(10, 40)]
+    hit = (await a.get("/search", params={"q": "pizza"})).json()["messages"][0]
+    around = (await a.get("/messages", params={"chat": ALICE, "around": hit["id"], "limit": 3})).json()
+    assert [m["id"] for m in around["messages"]] == ["m01", "m02", "m03"]
+    assert around["more"] and around["newer_more"]  # m04..m39 are still to come: the phone offers "latest"
+    near_end = (await a.get("/messages", params={"chat": ALICE, "around": "m38", "limit": 5})).json()
+    assert [m["id"] for m in near_end["messages"]] == ["m36", "m37", "m38", "m39"] and not near_end["newer_more"]
+    assert (await a.get("/messages", params={"chat": GROUP, "around": hit["id"]})).status_code == 404
+
+
+async def test_new_endpoints_are_isolated(env):
+    a, b = env.user("ann"), env.user("bob")
+    await a.link()
+    await b.link(chats=[])
+    env.fake.history[(a.sid, ALICE)] = [wa_msg("p1", ALICE, "secret pizza", 1_700_000_001)]
+    await a.get("/messages", params={"chat": ALICE})
+    assert (await b.post(f"/chats/{ALICE}/typing", json={"state": "typing"})).status_code == 404
+    assert (await b.post(f"/chats/{ALICE}/unread")).status_code == 404
+    assert (await b.get("/search", params={"q": "pizza"})).json() == {"chats": [], "messages": []}
+    seq = (await b.get("/me")).json()["last_seq"]
+    await a.hook("presence.update", {"chatId": ALICE, "participants": [{"id": ALICE, "state": "composing"}]})
+    assert (await b.get("/events", params={"since": seq})).json()["events"] == []
