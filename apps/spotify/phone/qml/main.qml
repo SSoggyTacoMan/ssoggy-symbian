@@ -94,9 +94,18 @@ PageStackWindow {
 
     // --- overlays (above every page) -------------------------------------
     // Placed from the page area's real edges (between status bar and
-    // toolbar), whatever item the window puts us in.
-    property real pagesTop: pageStack.height >= 0 ? miniPlayer.parent.mapFromItem(pageStack, 0, 0).y : 0
-    property real pagesBottom: pageStack.height >= 0 ? miniPlayer.parent.mapFromItem(pageStack, 0, pageStack.height).y : 0
+    // toolbar), whatever item the window puts us in. mapFromItem() isn't a
+    // binding source itself, so each binding reads what moves those edges
+    // first: the stack's own geometry, and the window turning (Now Playing
+    // may rotate; the status bar and toolbar change height in landscape).
+    property real pagesTop: {
+        var moves = [pageStack.y, pageStack.height, window.width, window.height];
+        return miniPlayer.parent.mapFromItem(pageStack, 0, 0).y;
+    }
+    property real pagesBottom: {
+        var moves = [pageStack.y, pageStack.height, window.width, window.height];
+        return miniPlayer.parent.mapFromItem(pageStack, 0, pageStack.height).y;
+    }
 
     MiniPlayer {
         id: miniPlayer
