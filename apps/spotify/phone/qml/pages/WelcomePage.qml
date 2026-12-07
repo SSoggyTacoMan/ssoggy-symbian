@@ -568,6 +568,7 @@ Page {
                 cancel("");
         } else if (status === PageStatus.Activating) {
             away = false;
+            maybeAutoConnect();   // if it was held back while covered
         }
     }
 
