@@ -38,6 +38,8 @@ which BitChord file it comes from in its header.
 | `phone/qml/pages/NowPlayingPage.qml` (lyrics full screen) | `sharedUi/.../ui/player/LyricsControlsGesture.kt` (the idea) |
 | `relay/symspot_relay/webapi.py` (`history`) | `app/.../ui/screens/HistoryScreen.kt` (the idea) |
 | `phone/qml/js/util.js` (`fold`, `matchesWords`) | `app/.../ui/components/PlaylistFilter.kt` |
+| `relay/symspot_relay/replay.py` | `app/.../data/stats/ListeningStats.kt` (month files, periods, top lists, 36 months kept), `ui/replay/ReplayModel.kt` ("member since") |
+| `phone/qml/pages/ReplayPage.qml` | `app/.../ui/replay/ReplayScreen.kt`, `ReplayCard.kt` (layout, cards on the cover's colours) |
 
 ## Lyrics data
 

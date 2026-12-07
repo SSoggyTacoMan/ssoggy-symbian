@@ -24,6 +24,7 @@ from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClos
 from .commands import CommandError
 from .images import clamp_size, is_allowed_image_url, resize_to_jpeg
 from .lyrics import LyricsUnavailable, Query
+from .replay import PERIODS as REPLAY_PERIODS
 from .setup import is_local
 from .webapi import ApiError
 
@@ -169,6 +170,7 @@ class PhoneApi:
         r.add_get("/v1/palette", self.palette)
         r.add_get("/v1/header", self.header)
         r.add_get("/v1/history", self.browse("history", lambda q, a: a.api.history()))
+        r.add_get("/v1/replay", self.replay)
         r.add_get("/v1/stream", self.stream)
         r.add_post("/v1/diag", self.diag_report)
         r.add_post("/internal/event", self.librespot_event)
@@ -350,6 +352,34 @@ class PhoneApi:
         except ApiError as exc:
             return _error(exc)
         return web.json_response({"saved": dict(zip(uris, flags, strict=False))})
+
+    # --- replay ------------------------------------------------------------
+    async def replay(self, request: web.Request) -> web.Response:
+        """Replay numbers for ?period=week|month|year|all, in the phone's time
+        zone (?tz= minutes east of UTC). Reads Spotify's latest plays first; if
+        Spotify can't be reached, answers from what is already filed."""
+        period = request.query.get("period", "month")
+        if period not in REPLAY_PERIODS:
+            raise web.HTTPBadRequest(text="period is week, month, year or all")
+        try:
+            tz = max(-14 * 60, min(14 * 60, int(request.query.get("tz", "0"))))
+        except ValueError:
+            raise web.HTTPBadRequest(text="tz is minutes east of UTC") from None
+        a = request[ACCOUNT_KEY]
+        stale = False
+        try:
+            await a.replay.sync(force=request.query.get("fresh") == "1")
+        except (ApiError, ClientError, TimeoutError) as exc:
+            log.info("replay sync failed: %s", exc)
+            stale = True
+        except Exception as exc:  # AuthError (not signed in) and the like
+            log.info("replay sync skipped: %s", exc)
+            stale = True
+        body = await asyncio.to_thread(a.replay.summary, period, tz)
+        if not stale:
+            await a.replay.fill_artist_images(body)
+        body["stale"] = stale
+        return web.json_response(body, headers={"Cache-Control": "no-store"})
 
     # --- lyrics ------------------------------------------------------------
     async def lyrics(self, request: web.Request) -> web.Response:

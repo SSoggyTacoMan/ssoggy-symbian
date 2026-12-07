@@ -257,9 +257,18 @@ relay-side work being done once. Those all port. The table says which bucket eac
 
 ## Phase F roadmap: bigger extras
 
-### F1. Replay (`ReplayCard.kt`)
-- [ ] Relay logs each song played (librespot already tells it), kept per month
-- [ ] Phone: a Replay page with cards for minutes listened, top song, artist and album
+### F1. Replay (`ReplayCard.kt`, `ListeningStats.kt`)
+- [x] Relay files each song played into `replay/<YYYY-MM>.json` (per account, 36 months kept).
+      Source: Spotify's recently-played list every 20 min, not librespot, so plays on *any*
+      device count and nothing is lost while the phone sleeps (librespot only sees "N8")
+- [x] Minutes are an estimate: `played_at` is when a song stopped, so a song counts at most the
+      gap since the song before it stopped, at most its length, at least 30 s (`listened_ms`)
+- [x] `GET /v1/replay?period=week|month|year|all&tz=<min east>`: minutes, plays, distinct
+      songs/artists/albums, top 5 of each, "since MM/YY"; answers from disk if Spotify is down
+- [x] Tests (`relay/tests/test_replay.py`): filing once, months, pruning, gap estimate, periods,
+      the phone's time zone, endpoint, pairing
+- [~] Phone: Replay page from Library (period pill, minutes card, top song card, ranked lists
+      on the top song's colour mesh); tap a song to play the top songs from there
 
 ### F2. Lift-to-menu (`HeldContextMenu.kt`, lite)
 - [ ] Holding a row lifts it (scale 1.03, shadow), dims the page, and opens the menu under it

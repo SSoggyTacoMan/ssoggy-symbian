@@ -31,5 +31,11 @@ check("a missing word fails", !U.matchesWords("Late Night Drive", "drive morning
 check("accents ignored both ways", U.matchesWords("Café del Mar", "cafe") && U.matchesWords("Cafe del Mar", "café"));
 check("words are substrings", U.matchesWords("Workout Mix", "work"));
 
+check("thousands grouped", U.groupThousands(1234567) === "1,234,567" && U.groupThousands(999) === "999");
+check("thousands copes with junk", U.groupThousands(null) === "0" && U.groupThousands(-5) === "0" && U.groupThousands(1000.7) === "1,000");
+check("replay line", U.replayLine(12, 40 * 60000) === "12 plays \u00b7 40 min");
+check("replay line, one play under a minute", U.replayLine(1, 20000) === "1 play");
+check("replay line, hours", U.replayLine(3, 125 * 60000) === "3 plays \u00b7 2 h 5 min");
+
 console.log(passed + " passed, " + failures + " failed");
 process.exit(failures ? 1 : 0);

@@ -150,6 +150,13 @@ def clock(d, u):
     line(d, u, [50, 26, 50, 52, 68, 62], 8)
 
 
+def bars(d, u):
+    """Three rising bars on a baseline: Replay (your listening, counted)."""
+    for x0, top in ((12, 56), (40, 32), (68, 10)):
+        d.rounded_rectangle(P(u, x0, top, x0 + 20, 82), radius=int(4 * u), fill=255)
+    line(d, u, [8, 92, 92, 92], 6)
+
+
 def speaker(d, u, waves=0):
     d.polygon(P(u, 8, 38, 26, 38, 50, 16, 50, 84, 26, 62, 8, 62), fill=255)
     for i in range(waves):
@@ -199,6 +206,7 @@ def main() -> None:
     icon(32, queue, "queue", {"": GREY})
     icon(32, lyrics, "lyrics", toggles)
     icon(24, clock, "recent", {"": GREY})
+    icon(24, bars, "replay", {"": GREY})
     # The white Play pill on album, playlist and artist pages, and its
     # round Save button (BitChord's DetailScreen action row).
     icon(24, play, "play_dark", {"": BLACK})
