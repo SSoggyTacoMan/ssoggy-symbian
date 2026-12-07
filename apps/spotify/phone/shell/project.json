@@ -78,5 +78,15 @@
       ]
     }
   ],
+  "files": [
+    {
+      "src": "../../LICENSE",
+      "install": "!:\\data\\Symspot\\LICENSE.txt"
+    },
+    {
+      "src": "../../NOTICE.md",
+      "install": "!:\\data\\Symspot\\NOTICE.txt"
+    }
+  ],
   "qml_dir": "../qml"
 }
