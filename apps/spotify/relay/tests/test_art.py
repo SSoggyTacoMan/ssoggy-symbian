@@ -6,9 +6,11 @@ import colorsys
 import io
 import re
 
+import pytest
 from PIL import Image, ImageDraw
 
 from symspot_relay import art
+from symspot_relay.api import UpstreamError
 
 COVER = "https://i.scdn.co/image/abc"
 
@@ -136,6 +138,49 @@ async def test_art_endpoints_need_pairing_and_spotify_urls(client, auth_headers)
     assert (await client.get("/v1/mesh?u=https://evil.example/x.jpg", headers=auth_headers)).status == 400
     assert (await client.get("/v1/palette?u=http://i.scdn.co/x", headers=auth_headers)).status == 400
     assert (await client.get(f"/v1/mesh?u={COVER}&w=big", headers=auth_headers)).status == 400
+
+
+def test_art_cache_keeps_recently_read_entries_and_refreshes_replacements():
+    cache = art.Lru(size=2)
+    cache.put("a", b"old a")
+    cache.put("b", b"b")
+    assert cache.get("a") == b"old a"
+    cache.put("c", b"c")
+    assert cache.get("b") is None
+
+    cache.put("a", b"new a")
+    cache.put("d", b"d")
+    assert cache.get("c") is None
+    assert cache.get("a") == b"new a"
+    assert cache.get("d") == b"d"
+
+
+async def test_mesh_sizes_have_separate_results_but_reuse_the_cover(client, auth_headers, fetch_calls):
+    for width, height in [(72, 128), (128, 72), (72, 128)]:
+        resp = await client.get(f"/v1/mesh?u={COVER}&w={width}&h={height}", headers=auth_headers)
+        assert resp.status == 200
+        with Image.open(io.BytesIO(await resp.read())) as img:
+            assert img.size == (width, height)
+    assert fetch_calls == [COVER]
+
+
+@pytest.mark.parametrize("endpoint", ["mesh", "palette"])
+@pytest.mark.parametrize("failure", ["fetch", "decode"])
+async def test_art_failures_return_bad_gateway_and_allow_retry(
+    client, auth_headers, services, monkeypatch, endpoint, failure
+):
+    async def broken_cover(url):
+        if failure == "fetch":
+            raise UpstreamError("cover unavailable")
+        return b"not an image"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(services, "fetch", broken_cover)
+        resp = await client.get(f"/v1/{endpoint}?u={COVER}", headers=auth_headers)
+        assert resp.status == 502
+
+    resp = await client.get(f"/v1/{endpoint}?u={COVER}", headers=auth_headers)
+    assert resp.status == 200
 
 
 # --- header (DetailScreen.kt's full-bleed sleeve, FadeCurve.kt) -------------------

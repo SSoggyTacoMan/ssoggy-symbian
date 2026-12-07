@@ -133,6 +133,52 @@ test("resume after pause starts from the held spot", function () {
     near(shown[shown.length - 1].ms, shown[shown.length - 1].truth, 60, "after resume");
 });
 
+test("a seek while paused takes effect immediately and stays put", function () {
+    var c = C.create(0);
+    run(c, {duration: 5000});
+    var paused = {positionMs: 2000, sampledAtMs: 5100, discontinuity: "e1", isPlaying: false};
+    near(c.frame(5200, paused), 2000, 0, "paused seek");
+    near(c.frame(9000, paused), 2000, 0, "still paused");
+});
+
+test("an old report cannot steer playback away from a newer sample", function () {
+    var c = C.create(0);
+    run(c, {duration: 5000, start: 10000});
+    var stale = {positionMs: 4800, sampledAtMs: 4800, discontinuity: "e0", isPlaying: true};
+    near(c.frame(5100, stale), 15100, 0, "first late report");
+    stale = {positionMs: 4900, sampledAtMs: 4900, discontinuity: "e0", isPlaying: true};
+    c.frame(5200, stale);
+    near(c.frame(5500, stale), 15500, 0, "after two agreeing late reports");
+});
+
+test("an announced seek can use a sample older than the last anchor", function () {
+    var c = C.create(0);
+    run(c, {duration: 5000, start: 10000});
+    var seek = {positionMs: 2000, sampledAtMs: 4900, discontinuity: "e1", isPlaying: true};
+    near(c.frame(5100, seek), 2200, 0, "seek position projected to this frame");
+});
+
+test("a future timestamp is treated as a sample taken now", function () {
+    var c = C.create(0);
+    var reading = {positionMs: 2000, sampledAtMs: 1500, discontinuity: "e0", isPlaying: true};
+    near(c.frame(1000, reading), 2000, 0, "first frame");
+    near(c.frame(1200, reading), 2200, 0, "advance from arrival time");
+});
+
+test("resuming from a paused sample does not extrapolate through the pause", function () {
+    var c = C.create(0);
+    c.frame(1000, {positionMs: 3000, sampledAtMs: 1000, discontinuity: "e0", isPlaying: false});
+    var resumed = {positionMs: 3000, sampledAtMs: 1000, discontinuity: "e0", isPlaying: true};
+    near(c.frame(10000, resumed), 3000, 0, "position on resume");
+    near(c.frame(10200, resumed), 3200, 0, "progress after resume");
+});
+
+test("currentIndex favors the last line at a shared timestamp", function () {
+    var lines = [{t: 500}, {t: 1000}, {t: 1000}, {t: 1500}];
+    near(C.currentIndex(lines, 999), 0, 0, "before the shared timestamp");
+    near(C.currentIndex(lines, 1000), 2, 0, "at the shared timestamp");
+});
+
 test("currentIndex picks the last passed line", function () {
     var lines = [{t: 0}, {t: 1000}, {t: 2000}, {t: 5000}];
     ok(C.currentIndex(lines, -1) === -1, "before first");

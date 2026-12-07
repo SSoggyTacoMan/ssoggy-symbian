@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 
 import pytest
@@ -103,6 +104,91 @@ def test_best_hit_takes_instrumental_last():
     assert best_hit([instrumental], 200) is instrumental
     assert best_hit([instrumental, plain], 200) is plain
     assert best_hit([{**instrumental, "duration": 260}], 200) is None
+
+
+def test_break_at_four_seconds_is_kept_but_consecutive_breaks_merge():
+    lines = parse_lrc("[00:01.2]one\n[00:02]\n[00:06]\n[00:10]two")
+    assert lines == [{"t": 1200, "x": "one"}, {"t": 2000, "gap": 1}, {"t": 10000, "x": "two"}]
+
+
+def test_best_hit_enforces_duration_boundary_before_ranking():
+    just_outside = {"duration": 210.01, "syncedLyrics": "different edit"}
+    malformed = {"duration": "unknown", "syncedLyrics": "unverifiable edit"}
+    at_limit = {"duration": 210, "syncedLyrics": "matching edit"}
+    closer_plain = {"duration": 200, "plainLyrics": "matching words"}
+    assert best_hit([just_outside, malformed, None, closer_plain, at_limit], 200) is at_limit
+    assert best_hit([just_outside, malformed, None, closer_plain], 200) is closer_plain
+
+
+def test_gap_only_synced_lyrics_fall_back_to_plain_words():
+    found = lyrics.found_from("test", {"syncedLyrics": "[00:00]", "plainLyrics": "Words"})
+    assert lyrics.shape(TRACK7, found) == {
+        "id": TRACK7, "source": "test", "synced": False, "instrumental": False,
+        "lines": [{"x": "Words"}],
+    }
+
+
+# --- source selection and disk cache ----------------------------------------------
+async def test_source_priority_is_preserved_when_lower_priority_finishes_first():
+    lower_finished = asyncio.Event()
+    preferred = lyrics.Found("preferred", synced=[{"t": 1000, "x": "preferred"}])
+    fallback = lyrics.Found("fallback", synced=[{"t": 1000, "x": "fallback"}])
+
+    class Preferred:
+        async def find(self, query):
+            await lower_finished.wait()
+            return preferred
+
+    class Fallback:
+        async def find(self, query):
+            lower_finished.set()
+            return fallback
+
+    query = lyrics.Query("Song", "Artist", "", 200_000)
+    result = await asyncio.wait_for(lyrics.ask_all([Preferred(), Fallback()], query), timeout=2)
+    assert result is preferred
+
+
+@pytest.mark.parametrize("fallback", [None, lyrics.Found("fallback", plain=[{"x": "Words"}])])
+async def test_source_failure_does_not_hide_available_lyrics(fallback):
+    @dataclasses.dataclass
+    class Source:
+        name: str
+        result: lyrics.Found | None = None
+
+        async def find(self, query):
+            if self.name == "unavailable":
+                raise TimeoutError
+            return self.result
+
+    query = lyrics.Query("Song", "Artist", "", 200_000)
+    sources = [Source("unavailable"), Source("fallback", fallback)]
+    if fallback is None:
+        with pytest.raises(lyrics.LyricsUnavailable):
+            await lyrics.ask_all(sources, query)
+    else:
+        assert await lyrics.ask_all(sources, query) is fallback
+
+
+@pytest.mark.parametrize("contents", ["{truncated", "[]", '{"body": []}'])
+def test_disk_cache_ignores_corrupt_entries_and_can_replace_them(tmp_path, contents):
+    (tmp_path / f"{TRACK7}.json").write_text(contents)
+    cache = lyrics.LyricsCache(tmp_path)
+    assert cache.get(TRACK7) is None
+    body = lyrics.shape(TRACK7, lyrics.Found("test", plain=[{"x": "Café"}]))
+    cache.put(TRACK7, body)
+    assert lyrics.LyricsCache(tmp_path).get(TRACK7) == body
+
+
+def test_instrumental_cache_entry_does_not_expire_like_a_miss(tmp_path, monkeypatch):
+    now = 100_000
+    monkeypatch.setattr(lyrics.time, "time", lambda: now)
+    cache = lyrics.LyricsCache(tmp_path)
+    body = lyrics.shape(TRACK7, lyrics.Found("test", instrumental=True))
+    cache.put(TRACK7, body)
+
+    now += lyrics.MISS_TTL_S + 1
+    assert lyrics.LyricsCache(tmp_path).get(TRACK7) == body
 
 
 # --- endpoint ---------------------------------------------------------------------
@@ -242,8 +328,6 @@ async def test_unknown_track_is_404(client, auth_headers, signed_in, lrclib):
 
 
 async def test_same_track_shares_one_lookup(services, lrclib, monkeypatch):
-    import asyncio
-
     lrclib.get_answer = {"syncedLyrics": "[00:01.00]once"}
     asked = 0
 
