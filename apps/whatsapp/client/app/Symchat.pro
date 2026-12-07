@@ -23,7 +23,7 @@ symbian {
 
     # akndiscreetpopup.h lives in the platform middleware headers
     MMP_RULES += "SYSTEMINCLUDE /epoc32/include/platform/mw"
-    LIBS += -lavkon -laknskins -lcone -lws32 -leikcore -lhwrmvibraclient -lproengwrapper -lmediaclientaudio
+    LIBS += -lavkon -laknskins -lcone -lws32 -leikcore -lhwrmvibraclient -lprofileengine -lmediaclientaudio
 
     # localized vendor shows "Symchat"; the unique vendor must stay "Belle Chat" or installed copies refuse the upgrade
     vendorinfo = "%{\"Symchat\"}" ":\"Belle Chat\""
