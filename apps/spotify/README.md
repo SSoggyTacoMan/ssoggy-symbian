@@ -21,7 +21,7 @@ Sign-in starts like [Spotifast](https://github.com/crmne/spotifast): you registe
 - **Queue**: what's next; tap a song to jump to it, hold it for its menu. (Spotify lets apps add to the queue, but not remove or reorder.)
 - **Play anywhere** (Spotify Connect): on the phone itself (streamed from the relay), or control any other Spotify device.
 - Volume keys and headset buttons work, a call or alarm pauses the music, and a mini player sits above the toolbar on every screen.
-- **Part of the phone**, like Belle's own Music player: a home screen widget with the cover and song (hold the home screen → *Add content* → Symspot), a small popup with each new song while Symspot is in the background, and the song on car stereos and Bluetooth headsets that have a display (AVRCP 1.3).
+- **Part of the phone**, like Belle's own Music player: a home screen widget with the cover and song (hold the home screen → *Add content* → Symspot), a small popup with each new song while Symspot is in the background, and the song on car stereos and Bluetooth headsets that have a display (AVRCP 1.3). Back on the main screen while music plays keeps Symspot running in the background, as Back does in Music; *Options → Exit* closes it.
 
 ## Requirements
 

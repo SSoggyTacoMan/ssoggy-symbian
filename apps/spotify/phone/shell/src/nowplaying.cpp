@@ -174,6 +174,18 @@ void NowPlaying::bringToFront()
         task.BringToForeground();
 }
 
+void NowPlaying::sendToBackground()
+{
+    CCoeEnv *env = CCoeEnv::Static();
+    if (!env)
+        return;
+    // Found by UID like bringToFront(), so this needs only apgrfx.
+    TApaTaskList tasks(env->WsSession());
+    TApaTask task = tasks.FindApp(KAppUid);
+    if (task.Exists())
+        task.SendToBackground();
+}
+
 static QString coverDir()
 {
     if (QDir(QLatin1String("E:/")).exists())
@@ -198,6 +210,11 @@ static void showPopup(const QString &title, const QString &text)
 }
 
 void NowPlaying::bringToFront() {}
+
+void NowPlaying::sendToBackground()
+{
+    qDebug() << "now playing: sent to the background";
+}
 
 static QString coverDir()
 {
