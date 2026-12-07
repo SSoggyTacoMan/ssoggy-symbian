@@ -5,6 +5,7 @@ on:
     paths: ["relay/**", ".github/workflows/relay.yml"]
   pull_request:
     paths: ["relay/**", ".github/workflows/relay.yml"]
+  workflow_dispatch: # "Run workflow" button: tests, then deploys main
 
 permissions:
   contents: read
@@ -22,3 +23,26 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv run --python ${{ matrix.python }} --extra dev pytest -q
+
+  # Deploys to the server (ssh a1) once the tests pass on main. The key may
+  # only run relay/deploy/update.sh there (see relay/deploy/README.md).
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: relay-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.RELAY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.RELAY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.RELAY_HOST }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 "ubuntu@$HOST" deploy

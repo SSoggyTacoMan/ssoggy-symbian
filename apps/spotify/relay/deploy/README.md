@@ -129,6 +129,44 @@ link, the code itself (`KQ7M-4HXT`) and the relay's key, such as
 ## Updating
 
 ```sh
-cd ~/symspot && git pull && ~/symspot/.venv/bin/pip install -e ./relay   # also installs new dependencies
-sudo systemctl restart symspot-relay
+~/symspot/relay/deploy/update.sh
 ```
+
+It checks out the latest `main`, installs it (with any new dependencies),
+restarts the relay and waits for `/v1/health`. If the relay doesn't answer
+within 30 seconds it goes back to the commit it ran before.
+
+### Automatically, from GitHub Actions
+
+The `deploy` job in `.github/workflows/relay.yml` runs `update.sh` over SSH
+after the relay tests pass on a push to `main` that changes `relay/` (or from
+**Actions → relay → Run workflow**). Its key may run only that script:
+
+1. Make a key for it, on your computer:
+
+   ```sh
+   ssh-keygen -t ed25519 -N "" -C github-actions-symspot -f relay_deploy_key
+   ```
+
+2. On the server, add `relay_deploy_key.pub` to `~/.ssh/authorized_keys`
+   with a forced command, so the key can't open a shell:
+
+   ```
+   command="/home/ubuntu/symspot/relay/deploy/update.sh",restrict ssh-ed25519 AAAA... github-actions-symspot
+   ```
+
+3. Three repository secrets (Settings → Secrets and variables → Actions),
+   from your computer:
+
+   ```sh
+   gh secret set RELAY_SSH_KEY < relay_deploy_key
+   ssh-keyscan -t ed25519 SERVER_IP | gh secret set RELAY_KNOWN_HOSTS
+   printf SERVER_IP | gh secret set RELAY_HOST
+   rm relay_deploy_key
+   ```
+
+   Check that the key `ssh-keyscan` prints matches the one in your own
+   `~/.ssh/known_hosts` for the server (`ssh-keygen -F SERVER_IP -l`).
+
+The user `ubuntu` needs `sudo systemctl restart` without a password (the
+default on Oracle Cloud's Ubuntu).
