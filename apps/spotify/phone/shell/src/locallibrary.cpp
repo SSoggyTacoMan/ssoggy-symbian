@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QImageReader>
 #include <QUrl>
 
 #include <algorithm>
@@ -452,11 +453,18 @@ void LibraryScanner::addFile(const QString &path, const QString &folderArtFile)
         // Save the cover small, so lists decode it quickly.
         QString out = m_artDir + QLatin1Char('/') + QString::number(qHash(tags.album.isEmpty() ? path : key), 16)
                       + QLatin1String(".jpg");
-        QImage img;
-        if (img.loadFromData(tags.picture)) {
-            if (img.width() > 300 || img.height() > 300)
-                img = img.scaled(300, 300, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            if (img.save(out, "JPG", 85))
+        // Check the size from the header before decoding: a full-size decode
+        // of a large (or hostile) cover can exhaust the phone's heap. JPEGs,
+        // the usual case, are scaled down while they are decoded.
+        QBuffer buf(&tags.picture);
+        buf.open(QIODevice::ReadOnly);
+        QImageReader reader(&buf);
+        const QSize full = reader.size();
+        if (full.isValid() && qint64(full.width()) * full.height() <= qint64(4096) * 4096) {
+            if (full.width() > 300 || full.height() > 300)
+                reader.setScaledSize(full.scaled(300, 300, Qt::KeepAspectRatio));
+            QImage img = reader.read();
+            if (!img.isNull() && img.save(out, "JPG", 85))
                 t.art = out;
         }
         if (!t.art.isEmpty() && !tags.album.isEmpty())
