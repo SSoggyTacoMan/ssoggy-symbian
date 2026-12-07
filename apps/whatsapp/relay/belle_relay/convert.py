@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from typing import Any
 
 SHOWN_KINDS = {"individual", "group"}
@@ -114,7 +116,28 @@ def message_out(r: Any) -> dict[str, Any]:
         out["client_id"] = r["client_id"]
     if r["quoted"]:
         out["quoted"] = r["quoted"]
+    if r["edited"]:
+        out["edited"] = True
+    reactions = reactions_out(r["reactions"])
+    if reactions:
+        out["reactions"] = reactions
     return out
+
+
+def reactions_out(raw: str) -> list[dict[str, Any]]:
+    """{reactor: emoji} -> [{"e": emoji, "n": count, "me": bool}], most used first."""
+    try:
+        by = json.loads(raw or "{}")
+    except ValueError:
+        return []
+    out: dict[str, dict[str, Any]] = {}
+    for who, emoji in by.items():
+        if not emoji:
+            continue
+        g = out.setdefault(emoji, {"e": emoji, "n": 0, "me": False})
+        g["n"] += 1
+        g["me"] = g["me"] or who == "me"
+    return sorted(out.values(), key=lambda g: -g["n"])
 
 
 def chat_out(r: Any) -> dict[str, Any]:

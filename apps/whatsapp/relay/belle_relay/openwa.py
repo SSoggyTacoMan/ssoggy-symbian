@@ -14,6 +14,7 @@ HOOK_EVENTS = [
     "message.ack",
     "message.revoked",
     "message.edited",
+    "message.reaction",
     "session.status",
     "session.authenticated",
     "session.disconnected",
@@ -199,13 +200,30 @@ class OpenWA:
         return await self._json("POST", f"/sessions/{_p(sid)}/messages/send-image", json=body,
                                 headers={"Idempotency-Key": idem})
 
-    async def send_text(self, sid: str, chat: str, text: str, idem: str) -> dict:
-        return await self._json(
-            "POST",
-            f"/sessions/{_p(sid)}/messages/send-text",
-            json={"chatId": chat, "text": text},
-            headers={"Idempotency-Key": idem},
-        )
+    async def send_text(self, sid: str, chat: str, text: str, idem: str, reply_to: str = "") -> dict:
+        body: dict[str, Any] = {"chatId": chat, "text": text}
+        if reply_to:
+            body["quotedMessageId"] = reply_to
+        return await self._json("POST", f"/sessions/{_p(sid)}/messages/send-text", json=body,
+                                headers={"Idempotency-Key": idem})
+
+    async def forward(self, sid: str, from_chat: str, msg: str, to_chat: str, idem: str) -> dict:
+        return await self._json("POST", f"/sessions/{_p(sid)}/messages/forward",
+                                json={"fromChatId": from_chat, "toChatId": to_chat, "messageId": msg},
+                                headers={"Idempotency-Key": idem})
+
+    async def react(self, sid: str, chat: str, msg: str, emoji: str) -> None:
+        """An empty emoji takes our reaction away."""
+        await self._req("POST", f"/sessions/{_p(sid)}/messages/react",
+                        json={"chatId": chat, "messageId": msg, "emoji": emoji})
+
+    async def edit(self, sid: str, chat: str, msg: str, text: str) -> None:
+        await self._req("POST", f"/sessions/{_p(sid)}/messages/edit",
+                        json={"chatId": chat, "messageId": msg, "body": text})
+
+    async def delete_for_everyone(self, sid: str, chat: str, msg: str) -> None:
+        await self._req("POST", f"/sessions/{_p(sid)}/messages/delete",
+                        json={"chatId": chat, "messageId": msg, "forEveryone": True})
 
     async def mark_read(self, sid: str, chat: str) -> None:
         await self._req("POST", f"/sessions/{_p(sid)}/chats/read", json={"chatId": chat})

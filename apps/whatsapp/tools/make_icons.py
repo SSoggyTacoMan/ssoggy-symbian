@@ -94,4 +94,10 @@ im, d = canvas(20, 20)  # cancel / close
 d.line([(4 * S, 4 * S), (16 * S, 16 * S)], fill=L, width=int(2 * S))
 d.line([(16 * S, 4 * S), (4 * S, 16 * S)], fill=L, width=int(2 * S))
 save(im, "close.png", 20, 20)
+
+im, d = canvas(24, 24)  # reply arrow, shown beside a bubble while it's swiped
+d.polygon([(1.5 * S, 9 * S), (9.5 * S, 2.5 * S), (9.5 * S, 15.5 * S)], fill=WHITE)
+d.arc([-2 * S, 6.5 * S, 24 * S, 32 * S], 270, 352, fill=WHITE, width=int(3.2 * S))
+save(im, "reply.png", 24, 24)
+
 print("icons ->", OUT)

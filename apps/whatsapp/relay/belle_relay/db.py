@@ -80,6 +80,9 @@ MIGRATIONS = [
     ("users", "signup_ip", "TEXT"),
     ("users", "ever_ready", "INTEGER NOT NULL DEFAULT 0"),    # has been linked at least once
     ("chats", "marked_unread", "INTEGER NOT NULL DEFAULT 0"), # "Mark as unread" from the phone
+    ("messages", "reactions", "TEXT NOT NULL DEFAULT '{}'"),   # JSON {reactor: emoji}; "me" is this account
+    ("messages", "edited", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "phone", "TEXT NOT NULL DEFAULT ''"),            # the linked number, digits only
 ]
 
 INVITE_TTL = 7 * 86400

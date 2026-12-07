@@ -39,8 +39,8 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 import httpx  # noqa: E402
 import uvicorn  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
-from PySide6.QtCore import Property, QObject, QEvent, QTimer, Qt, QUrl, Signal, Slot  # noqa: E402
-from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtCore import Property, QObject, QEvent, QPointF, QTimer, Qt, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtGui import QGuiApplication, QMouseEvent  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -64,7 +64,7 @@ ENUMS = {
 
 def prepare_qml(dst: Path) -> Path:
     src = ROOT / "client" / "app"
-    for sub in ("qml", "images", "icons"):
+    for sub in ("qml", "images", "icons", "emoji"):
         shutil.copytree(src / sub, dst / sub)
     for f in (dst / "qml").rglob("*"):
         if f.suffix not in (".qml", ".js"):
@@ -588,6 +588,41 @@ class Harness:
         img.save(str(p))
         self.shots.append(str(p))
 
+    def mouse(self, kind, x, y):
+        """A real mouse event at window coordinates, so gestures go through the QML MouseAreas."""
+        types = {"press": QEvent.Type.MouseButtonPress, "move": QEvent.Type.MouseMove, "release": QEvent.Type.MouseButtonRelease}
+        held = Qt.MouseButton.NoButton if kind == "release" else Qt.MouseButton.LeftButton
+        button = Qt.MouseButton.NoButton if kind == "move" else Qt.MouseButton.LeftButton
+        pos = QPointF(x, y)
+        QGuiApplication.sendEvent(self.view, QMouseEvent(types[kind], pos, pos, self.view.mapToGlobal(pos),
+                                                         button, held, Qt.KeyboardModifier.NoModifier))
+
+    def swipe_from(self, t, find, dx, shot=None, then=None):
+        """From t ms: wait for the bubble `find` (JS giving [x, y] in the window), press on it, drag dx to
+        the right in steps, optionally screenshot before letting go, then release."""
+        def attempt(tries):
+            xy = self.pjs(find)
+            if hasattr(xy, "toVariant"):
+                xy = xy.toVariant()
+            if not xy:
+                if tries > 0:
+                    QTimer.singleShot(250, lambda: attempt(tries - 1))
+                else:
+                    self.log.append("HARNESS-ERROR swipe: no bubble found")
+                return
+            x, y = float(xy[0]), float(xy[1])
+            self.mouse("press", x, y)
+            for k in range(1, 9):
+                QTimer.singleShot(40 * k, lambda k=k: self.mouse("move", x + dx * k / 8, y + k / 4))
+            if shot:
+                QTimer.singleShot(420, lambda: self.shot(shot))
+            def release():
+                self.mouse("release", x + dx, y + 2)
+                if then:
+                    QTimer.singleShot(140, self._safe(then))
+            QTimer.singleShot(460, release)
+        self.at(t, lambda: attempt(12))
+
     def check(self, ok, why):
         if not ok:
             self.log.append(f"HARNESS-ERROR check failed: {why}")
@@ -686,7 +721,65 @@ class Harness:
             self.at(41000, lambda: self.pjs("openSearch(); searchField.text = 'zebra crossing'"))
             self.at(42200, lambda: self.shot("24-search-nothing-found"))
             self.at(42300, lambda: self.pjs("closeSearch()"))
-            end = 42500
+            # reply by swiping a bubble right, react, edit, the long-press menu, forward, unsend
+            # the lowest incoming bubble on screen, as a point in the window (left side, where their bubbles are)
+            last_in = ("(function () { if (!loaded || list.moving) return null;"
+                       " for (var y = list.height - 20; y > 0; y -= 8) {"
+                       " var i = list.indexAt(40, list.contentY + y);"
+                       " if (i >= 0 && !msgs.get(i).me && msgs.get(i).type === 'text') {"
+                       " var p = list.mapToItem(app, 40, y); return [p.x, p.y]; } } })()")
+            last_mine = "(function () { for (var i = msgs.count - 1; i >= 0; i--) if (msgs.get(i).me) return i; })()"
+            # the earlier part of the run used up the send budget on purpose; start this part fresh
+            self.at(42400, lambda: self.relay.db.x("DELETE FROM sends WHERE user_id=?", (self.relay.uid,)))
+            self.at(42500, lambda: self.pjs("openChat(" + json.dumps(MILA) + ", null)"))
+            def after_swipe():
+                replied = self.pjs("!!replyId") is True
+                self.check(replied, "swiping a bubble should start a reply")
+                if not replied:
+                    return
+                self.pjs("composer.text = 'Yes, still up'")
+                self.shot("26-reply-bar")
+                self.pjs("send()")
+
+                def after(ms, fn):
+                    QTimer.singleShot(ms, self._safe(fn))
+
+                after(1000, lambda: self.check(self.relay.fake.sent[-1].get("quotedMessageId", "").startswith("live"),
+                                                  f"the reply should quote the message: {self.relay.fake.sent[-1]}"))
+                after(1100, lambda: self.shot("27-reply-sent"))
+                after(2100, lambda: self.pjs("var i = " + last_mine + "; for (var y = list.height - 4; y > 0; y -= 4)"
+                                                " if (list.indexAt(200, list.contentY + y) === i) reactY = list.mapToItem(page, 0, y).y;"
+                                                " reactY -= 40; reactId = msgs.get(i).msgId"))
+                after(3800, lambda: self.shot("28-react-picker"))
+                after(3820, lambda: self.pjs("reactPicker.full = true"))
+                after(4350, lambda: self.shot("28b-react-all"))
+                after(3850, lambda: self.check(self.pjs("reactPicker.opacity === 1") is True,
+                                                  "picker should be open: " + str(self.pjs("reactIndex + ' of ' + msgs.count"))))
+                after(4500, lambda: self.pjs("reactPicker.pick('\\u2764\\uFE0F')"))
+                after(4700, lambda: self.relay.hook("message.reaction", {
+                    "messageId": self.relay.fake.sent[-1]["id"], "chatId": MILA, "reaction": "\U0001F984", "senderId": MILA}))
+                after(5400, lambda: self.shot("29-reactions"))
+                after(5500, lambda: self.check(self.relay.fake.actions and self.relay.fake.actions[-1]["path"] == "react",
+                                                  "the reaction never reached WhatsApp"))
+                after(7800, lambda: self.relay.db.x("DELETE FROM sends WHERE user_id=?", (self.relay.uid,)))  # queued sends from earlier caught up
+                after(7900, lambda: self.pjs("startEdit(" + last_mine + ")"))
+                after(8350, lambda: self.shot("30-editing"))
+                after(8800, lambda: self.pjs("composer.text = 'Yes, still up! Call?'; send()"))
+                after(9600, lambda: self.check(self.relay.fake.actions[-1]["path"] == "edit", "the edit never reached WhatsApp"))
+                after(9700, lambda: self.shot("31-edited"))
+                after(9800, lambda: self.pjs("menuId = msgs.get(" + last_mine + ").msgId; menuNow = new Date().getTime() / 1000; messageMenu.open()"))
+                after(10300, lambda: self.shot("32-message-menu"))
+                after(10400, lambda: self.pjs("messageMenu.close(); forward(" + last_mine + ")"))
+                after(11300, lambda: self.shot("33-forward-to"))
+                after(13100, lambda: self.pjs("forwardTo(" + json.dumps(SAM) + ", 'Sam')"))
+                after(14100, lambda: self.check(self.relay.fake.sent[-1].get("path") == "forward", "the forward never reached WhatsApp"))
+                after(14200, lambda: self.check(self.pjs("chatId") == MILA, "forwarding should return to the chat"))
+                after(17500, lambda: self.pjs("deleteForEveryone(msgs.get(" + last_mine + ").msgId)"))
+                after(18300, lambda: self.shot("34-deleted-for-everyone"))
+                after(18400, lambda: self.check(self.relay.fake.actions[-1].get("forEveryone") is True, "unsend never reached WhatsApp"))
+
+            self.swipe_from(43800, last_in, 110, shot="25-swiping", then=after_swipe)
+            end = 67000  # allow the swipe to retry finding the bubble before the action sequence
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))

@@ -1,9 +1,11 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
+import "js/Emoji.js" as Emoji
 
 // One message bubble. Outgoing: WhatsApp-green bubble on the right with ticks.
 // Incoming: theme-tinted bubble on the left; in groups the sender's name on top.
+// Swipe a bubble to the right to reply to it; reactions hang off its bottom edge.
 Item {
     id: row
     property bool showUnreadBar: false
@@ -12,9 +14,16 @@ Item {
     signal longPressed
     signal openImage(string msgId)
     signal retry
+    signal reply            // swiped far enough to the right
+    signal reactionsTapped
+
+    property real swipe: 0  // how far the bubble is pulled right
+    property real swipeAt: 60
+    property bool canReply: !local && type !== "other"
+    property variant reactionList: model.reactions ? JSON.parse(model.reactions) : []
 
     property bool mine: model.me
-    property bool local: model.msgId.indexOf("local-") === 0  // ours, still uploading or failed
+    property bool local: (model.msgId.indexOf("local-") === 0 || model.msgId.indexOf("fwd-") === 0)  // ours, still uploading or failed
     property string type: model.type
     property bool sticker: type === "sticker"
     property bool hasText: (type === "text" || type === "other" || type === "image") && model.body !== ""
@@ -28,7 +37,7 @@ Item {
                                                 author.visible ? Math.min(maxW - 2 * pad, authorMeasure.paintedWidth + 2) : 0)
 
     width: ListView.view ? ListView.view.width : 360
-    height: unreadBar.height + bubble.height + 6
+    height: unreadBar.height + bubble.height + 6 + (reactionPill.visible ? 18 : 0)
 
     Rectangle {
         id: unreadBar
@@ -66,7 +75,7 @@ Item {
         y: unreadBar.height + 3
         width: row.innerW + 2 * row.pad
         height: col.height + 2 * 6
-        transform: Translate { id: slide }
+        transform: [Translate { id: slide }, Translate { x: row.swipe }]
 
         Rectangle {
             anchors.fill: parent
@@ -152,6 +161,15 @@ Item {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                visible: model.edited
+                text: "Edited"
+                color: row.mine ? "#CDE7E0" : platformStyle.colorNormalMid
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall - 2
+                font.italic: true
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
                 text: Util.hhmm(model.ts)
                 color: row.mine ? "#CDE7E0" : platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
@@ -164,12 +182,142 @@ Item {
             }
         }
 
-        MouseArea {
+        MouseArea {  // tap, hold for the menu, or drag right to reply
+            id: touch
             anchors.fill: parent
             z: -1
-            onPressAndHold: row.longPressed()
-            onClicked: if (row.mine && model.ack === "failed") row.retry()
+            property real startX: 0
+            property real startY: 0
+            property bool swiping: false
+            property bool swiped: false   // this press became a swipe: no click, no menu
+            property bool armed: false    // past the point where letting go replies
+            onPressed: {
+                var p = mapToItem(row, mouse.x, mouse.y);
+                startX = p.x;
+                startY = p.y;
+                swiping = swiped = armed = false;
+                back.stop();
+            }
+            onPositionChanged: {
+                var p = mapToItem(row, mouse.x, mouse.y);
+                var dx = p.x - startX, dy = p.y - startY;
+                if (!swiping && row.canReply && dx > 6 && dx > 1.5 * Math.abs(dy)) {  // before the list's drag threshold
+                    swiping = swiped = true;
+                    preventStealing = true;  // the list must not take this drag for a scroll
+                }
+                if (!swiping)
+                    return;
+                // follows the finger, then stiffens past the reply point
+                var pull = Math.max(0, dx - 6);
+                row.swipe = pull < row.swipeAt ? pull : row.swipeAt + (pull - row.swipeAt) * 0.3;
+                if (!armed && row.swipe >= row.swipeAt) {
+                    armed = true;
+                    if (config.vibrate)
+                        platform.vibrate(20);
+                } else if (armed && row.swipe < row.swipeAt) {
+                    armed = false;
+                }
+            }
+            onReleased: {
+                if (swiping && armed)
+                    row.reply();
+                resetSwipe();
+            }
+            onCanceled: resetSwipe()
+            onPressAndHold: if (!swiped) row.longPressed()
+            onClicked: if (!swiped && row.mine && model.ack === "failed") row.retry()
+            function resetSwipe() {
+                swiping = armed = false;
+                preventStealing = false;
+                back.start();
+            }
         }
+    }
+
+    NumberAnimation { id: back; target: row; property: "swipe"; to: 0; duration: 200; easing.type: Easing.OutQuad }
+
+    Rectangle {  // the reply arrow that shows up behind a bubble while it's swiped
+        x: 14
+        y: bubble.y + bubble.height / 2 - height / 2
+        width: 34
+        height: 34
+        radius: 17
+        smooth: true
+        color: Qt.rgba(1, 1, 1, 0.12)
+        opacity: Math.min(1, row.swipe / row.swipeAt)
+        visible: row.swipe > 0
+        scale: row.swipe >= row.swipeAt ? 1 : 0.6 + 0.4 * row.swipe / row.swipeAt
+        Behavior on scale { NumberAnimation { duration: 90 } }
+        Image { anchors.centerIn: parent; source: "../images/reply.png" }
+    }
+
+    Rectangle {  // reactions: one pill per message, emoji with counts, on the bubble's bottom edge
+        id: reactionPill
+        visible: row.reactionList.length > 0
+        property int slots: Math.max(0, Math.floor((row.width - 24) / 52))
+        property int shown: row.reactionList.length <= slots ? row.reactionList.length : Math.max(0, slots - 1)
+        x: Math.max(0, Math.min(row.width - width,
+                               (row.mine ? bubble.x + bubble.width - width - 8 : bubble.x + 8) + row.swipe))
+        y: bubble.y + bubble.height - 4
+        width: Math.min(row.width, reactionRow.width + 12)
+        clip: true
+        height: 24
+        radius: 12
+        smooth: true
+        color: "#2A3942"
+        border.color: "#111B21"
+        border.width: 2
+        Row {
+            id: reactionRow
+            anchors.centerIn: parent
+            spacing: 4
+            Repeater {
+                model: row.reactionList.slice(0, reactionPill.shown)
+                Row {
+                    width: 48
+                    height: 16
+                    spacing: 1
+                    Image {  // ours, or drawn by the relay for the rarer ones
+                        id: reactionImg
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: status !== Image.Error
+                        source: Emoji.image(modelData.e, config.relayUrl)
+                        width: 16
+                        height: 16
+                        smooth: true
+                    }
+                    Text {  // not even the relay has a picture: the emoji as text
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: reactionImg.status === Image.Error
+                        width: 16
+                        elide: Text.ElideRight
+                        text: modelData.e
+                        color: "white"
+                        font.pixelSize: 14
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: modelData.n > 1
+                        width: 30
+                        elide: Text.ElideRight
+                        text: modelData.n
+                        color: platformStyle.colorNormalMid
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: 12
+                    }
+                }
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: row.reactionList.length > reactionPill.shown
+                width: visible ? Math.min(48, Math.max(0, row.width - 12)) : 0
+                elide: Text.ElideRight
+                text: "+" + (row.reactionList.length - reactionPill.shown)
+                color: platformStyle.colorNormalMid
+                font.pixelSize: 12
+            }
+        }
+        MouseArea { anchors.fill: parent; anchors.margins: -4; onClicked: if (!row.local) row.reactionsTapped() }
     }
 
     // A message that arrives or goes out while the chat is open slides in from its side and fades up.

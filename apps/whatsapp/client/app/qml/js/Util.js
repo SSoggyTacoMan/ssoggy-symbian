@@ -96,3 +96,43 @@ function friendlyError(status, data) {
         return "Key not accepted";
     return "Error " + status;
 }
+
+function sameReaction(a, b) {
+    return a.replace(/\uFE0F/g, "") === b.replace(/\uFE0F/g, "");
+}
+
+// [{e, n, me}] after changing our own reaction from `from` to `to` ("" = none).
+function withMyReaction(list, from, to) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+        var g = { e: list[i].e, n: list[i].n, me: list[i].me };
+        if (from !== "" && g.me && sameReaction(g.e, from)) {
+            g.n--;
+            g.me = false;
+        }
+        if (g.n > 0)
+            out.push(g);
+    }
+    if (to !== "") {
+        for (var j = 0; j < out.length; j++) {
+            if (sameReaction(out[j].e, to)) {
+                out[j].n++;
+                out[j].me = true;
+                return out;
+            }
+        }
+        out.push({ e: to, n: 1, me: true });
+    }
+    return out;
+}
+
+// One line for a message in the reply bar: "Photo", "Voice message", or the text.
+function messagePreview(type, body) {
+    if (type === "image")
+        return body !== "" ? "Photo: " + body : "Photo";
+    if (type === "audio")
+        return "Voice message";
+    if (type === "sticker")
+        return "Sticker";
+    return body;
+}
