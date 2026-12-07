@@ -40,7 +40,7 @@ jobs:
       - name: Install
         # Every package, transitive ones too, is pinned with hashes; wheels only, so no setup script runs.
         # Regenerate the lock with the command at the top of tools/uiharness/requirements-ci.in.
-        run: pip install --only-binary :all: --require-hashes -r tools/uiharness/requirements-ci.txt
+        run: "pip install --only-binary :all: --require-hashes -r tools/uiharness/requirements-ci.txt"
       - name: Test
         run: python -m pytest -q tools/uiharness/test_util_js.py
 
@@ -61,7 +61,7 @@ jobs:
       - name: Install
         # Every package, transitive ones too, is pinned with hashes; wheels only, so no setup script runs.
         # Regenerate the lock with the command at the top of tools/uiharness/requirements-ci.in.
-        run: pip install --only-binary :all: --require-hashes -r tools/uiharness/requirements-ci.txt
+        run: "pip install --only-binary :all: --require-hashes -r tools/uiharness/requirements-ci.txt"
       - name: Behaviour checks
         run: python -m pytest -q tools/uiharness/test_pr_ui.py
       - name: Every screen renders without QML errors
