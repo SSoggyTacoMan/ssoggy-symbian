@@ -15,7 +15,8 @@
     "src/pcmplayer.cpp",
     "src/mediakeys.cpp",
     "src/streamproxy.cpp",
-    "src/locallibrary.cpp"
+    "src/locallibrary.cpp",
+    "src/nowplaying.cpp"
   ],
   "moc_headers": [
     "src/settings.h",
@@ -24,7 +25,8 @@
     "src/mediakeys.h",
     "src/loader.h",
     "src/streamproxy.h",
-    "src/locallibrary.h"
+    "src/locallibrary.h",
+    "src/nowplaying.h"
   ],
   "qt_modules": [
     "QtCore",
@@ -64,7 +66,10 @@
     "libdl",
     "stdnew",
     "remconcoreapi",
-    "remconinterfacebase"
+    "remconinterfacebase",
+    "remconmediainformationapi",
+    "remconplayerinformation",
+    "hswidgetpublisher"
   ],
   "resources": [
     {
