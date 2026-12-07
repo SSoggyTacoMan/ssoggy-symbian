@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -178,7 +179,11 @@ def check_composer_actions(ui):
     assert ui.pjs("replyId") == ""
     assert ui.pjs("editId") == "mine"
     assert ui.pjs("composer.text") == "Sent text"
-    ui.pjs("composer.text = 'Abandoned edit'; startReply(0)")
+    assert ui.pjs("Store.draft(chatId)") == "Unsent draft"
+    ui.pjs("composer.text = 'Abandoned edit'")
+    QTest.qWait(800)
+    assert ui.pjs("Store.draft(chatId)") == "Unsent draft"
+    ui.pjs("startReply(0)")
     assert ui.pjs("editId") == ""
     assert ui.pjs("replyId") == "photo"
     assert ui.pjs("composer.text") == "Unsent draft"
@@ -207,6 +212,39 @@ def check_reaction_preview(ui):
     assert ui.pjs("Util.withMyReaction([{e: '❤️', n: 1, me: true}], '❤', '').length") == 0
     assert ui.pjs("Emoji.image('❤️', 'http://relay')") == "../emoji/2764.png"
     assert ui.pjs("Emoji.image('👍🏽', 'http://relay')") == "http://relay/emoji/1f44d-1f3fd.png?s=40"
+
+    # The relay has no such message, so the optimistic change will get a 404.
+    ui.pjs("""
+        msgs.append(toRow({id: 'picked', type: 'text', ts: 2, reactions: [{e: '👍', n: 1, me: true}]}));
+        reactId = 'picked';
+        msgs.insert(0, toRow({id: 'older', type: 'text', ts: 1}));
+        reactPicker.pick('😂');
+    """)
+    assert ui.pjs("msgs.get(indexOf('older')).myReaction") == ""
+    assert ui.pjs("msgs.get(indexOf('picked')).myReaction") == "😂"
+    def wait_for_action_failure():
+        # Give the Python relay thread and the Qt event loop a chance to run.
+        for _ in range(40):
+            time.sleep(0.025)
+            QTest.qWait(25)
+            if ui.js("toast.text") == "Reaction not sent: Not found":
+                return
+        raise AssertionError("The relay failure did not reach the chat")
+
+    wait_for_action_failure()
+    assert ui.pjs("msgs.get(indexOf('picked')).myReaction") == "👍"
+    assert json.loads(ui.pjs("msgs.get(indexOf('picked')).reactions")) == [{"e": "👍", "n": 1, "me": True}]
+
+    # An authoritative event between the optimistic update and its failure owns the row now.
+    ui.js("toast.text = ''")
+    ui.pjs("""
+        app.lastSendAt = 0;
+        react('picked', '😂');
+        app.messageEvent({id: 'picked', chat: chatId, type: 'text', ts: 2, reactions: [{e: '❤️', n: 2, me: true}]});
+    """)
+    wait_for_action_failure()
+    assert ui.pjs("msgs.get(indexOf('picked')).myReaction") == "❤️"
+    assert json.loads(ui.pjs("msgs.get(indexOf('picked')).reactions")) == [{"e": "❤️", "n": 2, "me": True}]
 
 
 if __name__ == "__main__":

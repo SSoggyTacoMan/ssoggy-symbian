@@ -10,7 +10,10 @@ Page {
 
     property string msgId: ""
     property string preview: ""
+    property Item sourceChat: null
     property bool busy: false
+    property string retryDestination: ""
+    property string retryClientId: ""
 
     tools: ToolBarLayout {
         ToolButton {
@@ -20,19 +23,25 @@ Page {
     }
 
     function forwardTo(chatId, name) {
-        if (busy)
+        if (busy || !app.beginAction("Not forwarded", sourceChat ? sourceChat.retryIn * 1000 : 0))
             return;
+        if (retryDestination !== chatId || retryClientId === "") {
+            retryDestination = chatId;
+            retryClientId = Util.clientId();
+        }
         busy = true;
         app.request("POST", "/messages/" + encodeURIComponent(msgId) + "/forward",
-                    { to: chatId, client_id: Util.clientId() }, function (status, data) {
+                    { to: chatId, client_id: retryClientId }, function (status, data) {
             page.busy = false;
             if ((status === 202 || status === 200) && data) {
+                page.retryClientId = "";
                 app.statusMessage("Forwarded to " + name);
-                pageStack.pop();
-            } else if (status === 429 && data) {
-                app.statusMessage("Too much at once. Try again in " + (data.retry_after || 5) + " s.");
+                if (pageStack.currentPage === page)
+                    pageStack.pop();
             } else {
-                app.statusMessage("Not forwarded: " + Util.friendlyError(status, data));
+                if (status >= 400 && status < 500 && status !== 429)
+                    page.retryClientId = "";
+                app.statusMessage(app.actionError("Not forwarded", status, data));
             }
         });
     }

@@ -31,9 +31,12 @@ Page {
     property int unreadMarker: -1
     property string slowDown: ""
     property int retryIn: 0
-    property int menuIndex: -1
+    property string menuId: ""
+    property int menuIndex: menuId !== "" && msgs.count > 0 ? indexOf(menuId) : -1
     property real menuNow: 0               // when the menu opened: edit/unsend have time limits
-    property int reactIndex: -1            // the reaction picker is open for this message
+    property string reactId: ""            // the reaction picker is open for this message
+    property int reactIndex: reactId !== "" && msgs.count > 0 ? indexOf(reactId) : -1
+    property int actionSerial: 0
     property real reactY: -1               // top of that message on the page: the picker sits just above it
     // replying to, or editing, one message: a bar above the message box says which
     property string replyId: ""
@@ -75,7 +78,7 @@ Page {
         return { msgId: m.id, clientId: m.client_id || "", me: !!m.me, type: m.type, body: m.body || "",
                  ts: m.ts, ack: m.ack || "", author: m.author || "", quoted: m.quoted || "",
                  day: Util.dayKey(m.ts), localPath: m.localPath || "", progress: 0, fresh: false,
-                 edited: !!m.edited, reactions: reactions.length > 0 ? JSON.stringify(reactions) : "",
+                 actionOwner: 0, edited: !!m.edited, reactions: reactions.length > 0 ? JSON.stringify(reactions) : "",
                  myReaction: mine, replyTo: m.replyTo || "" };
     }
 
@@ -249,8 +252,11 @@ Page {
     function startEdit(i) {
         var r = msgs.get(i);
         replyId = "";
-        if (editId === "")
+        if (editId === "") {
+            draftTimer.stop();
             draftBeforeEdit = composer.text;
+            Store.saveDraft(chatId, draftBeforeEdit);
+        }
         editId = r.msgId;
         replyWho = "Edit message";
         replyText = r.body;
@@ -272,78 +278,88 @@ Page {
 
     function saveEdit(mid, text) {
         var i = indexOf(mid, "");
-        closeContext();
-        if (i < 0)
+        if (i < 0 || text === msgs.get(i).body) {
+            closeContext();
             return;
+        }
+        if (!app.beginAction("Not edited", retryIn * 1000))
+            return;
+        closeContext();
         var before = msgs.get(i).body;
         var wasEdited = msgs.get(i).edited;
-        if (text === before)
-            return;
+        var owner = ++actionSerial;
+        msgs.setProperty(i, "actionOwner", owner);
         msgs.setProperty(i, "body", text);  // shows at once; put back if WhatsApp says no
         msgs.setProperty(i, "edited", true);
         app.request("POST", "/messages/" + encodeURIComponent(mid) + "/edit", { text: text }, function (status, data) {
             var j = page.indexOf(mid, "");
+            var owns = j >= 0 && msgs.get(j).actionOwner === owner;
             if (status === 200 && data) {
-                page.upsert(data, false);
+                if (owns)
+                    page.upsert(data, false);
             } else {
-                if (j >= 0) {
+                if (owns) {
+                    msgs.setProperty(j, "actionOwner", 0);
                     msgs.setProperty(j, "body", before);
                     msgs.setProperty(j, "edited", wasEdited);
                 }
-                app.statusMessage(page.actionError("Not edited", status, data));
+                app.statusMessage(app.actionError("Not edited", status, data));
             }
         });
     }
 
-    function react(i, emoji) {
+    function react(mid, emoji) {
+        var i = indexOf(mid);
+        if (i < 0 || !app.beginAction("Reaction not sent", retryIn * 1000))
+            return;
         var r = msgs.get(i);
-        var mid = r.msgId;
-        if (r.myReaction !== "" && Emoji.same(r.myReaction, emoji))
+        var beforeMine = r.myReaction;
+        if (beforeMine !== "" && Emoji.same(beforeMine, emoji))
             emoji = "";  // the same one again takes it away, as in WhatsApp
         var before = r.reactions;
-        var list = Util.withMyReaction(before !== "" ? JSON.parse(before) : [], r.myReaction, emoji);
+        var list = Util.withMyReaction(before !== "" ? JSON.parse(before) : [], beforeMine, emoji);
+        var owner = ++actionSerial;
+        msgs.setProperty(i, "actionOwner", owner);
         msgs.setProperty(i, "reactions", list.length > 0 ? JSON.stringify(list) : "");
         msgs.setProperty(i, "myReaction", emoji);
         app.request("POST", "/messages/" + encodeURIComponent(mid) + "/react", { emoji: emoji }, function (status, data) {
+            var j = page.indexOf(mid);
+            var owns = j >= 0 && msgs.get(j).actionOwner === owner;
             if (status === 200 && data) {
-                page.upsert(data, false);
+                if (owns)
+                    page.upsert(data, false);
                 return;
             }
-            var j = page.indexOf(mid, "");
-            if (j >= 0) {
+            if (owns) {
+                msgs.setProperty(j, "actionOwner", 0);
                 msgs.setProperty(j, "reactions", before);
-                msgs.setProperty(j, "myReaction", r.myReaction);
+                msgs.setProperty(j, "myReaction", beforeMine);
             }
-            app.statusMessage(page.actionError("Reaction not sent", status, data));
+            app.statusMessage(app.actionError("Reaction not sent", status, data));
         });
     }
 
-    function deleteForEveryone(i) {
-        var mid = msgs.get(i).msgId;
+    function deleteForEveryone(mid) {
+        if (!mid || !app.beginAction("Not deleted", retryIn * 1000))
+            return;
         app.request("DELETE", "/messages/" + encodeURIComponent(mid) + "?everyone=true", null, function (status, data) {
             if (status === 200 && data)
                 page.upsert(data, false);
             else
-                app.statusMessage(page.actionError("Not deleted", status, data));
+                app.statusMessage(app.actionError("Not deleted", status, data));
         });
     }
 
     function forward(i) {
         var r = msgs.get(i);
-        pageStack.push(Qt.resolvedUrl("ForwardPage.qml"), { msgId: r.msgId, preview: Util.messagePreview(r.type, r.body) });
-    }
-
-    function actionError(what, status, data) {
-        if (status === 429 && data)
-            return what + ": too much at once. Try again in " + (data.retry_after || 5) + " s.";
-        return what + ": " + Util.friendlyError(status, data);
+        pageStack.push(Qt.resolvedUrl("ForwardPage.qml"), { msgId: r.msgId, preview: Util.messagePreview(r.type, r.body), sourceChat: page });
     }
 
     // One path for everything that goes out. While the relay has said "wait", new messages join the
     // queue instead of being refused again: every refusal is a strike, and three strikes pause sending
     // for 15 minutes.
     function submit(item) {
-        var wait = app.lastSendAt + app.sendSpacingMs - new Date().getTime();
+        var wait = app.sendWaitMs();
         if (countdown.running || retryQueue.length > 0) {
             retryQueue = retryQueue.concat([item]);  // variant arrays are copies: reassign
         } else if (wait > 0) {
@@ -388,6 +404,8 @@ Page {
     property variant retryQueue: []
     // why: "cooldown" (relay paused this key), "slow" (relay refused), "offline", "" (our own pacing)
     function startCountdown(seconds, why) {
+        if (why !== "")
+            app.blockSends(seconds);
         retryIn = Math.max(retryIn, Math.ceil(seconds));
         var text = why === "cooldown" ? "Too many messages, pausing"
                  : why === "slow" ? "Slow down"
@@ -404,6 +422,11 @@ Page {
         onTriggered: {
             page.retryIn--;
             if (page.retryIn <= 0) {
+                var wait = app.sendWaitMs();
+                if (page.retryQueue.length > 0 && wait > 0) {
+                    page.retryIn = Math.ceil(wait / 1000);
+                    return;
+                }
                 stop();
                 page.slowDown = "";
                 var q = page.retryQueue;
@@ -798,15 +821,14 @@ Page {
             unreadCount: page.unreadAtOpen
             onLongPressed: {
                 page.reactY = mapToItem(page, 0, 0).y + (showUnreadBar ? 30 : 0);
-                page.menuIndex = -1;  // re-reads the row even when it's the same one as last time
-                page.menuIndex = index;
+                page.menuId = model.msgId;
                 page.menuNow = new Date().getTime() / 1000;
                 messageMenu.open();
             }
             onReply: page.startReply(index)
             onReactionsTapped: {
                 page.reactY = mapToItem(page, 0, 0).y + (showUnreadBar ? 30 : 0);
-                page.reactIndex = index;
+                page.reactId = model.msgId;
             }
             onOpenImage: pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), { msgId: msgId, localPath: model.localPath })
             onRetry: page.retry(index)
@@ -919,7 +941,8 @@ Page {
             placeholderText: "Message"
             visible: !recorder.recording
             onTextChanged: {
-                draftTimer.restart();
+                if (page.editId === "")
+                    draftTimer.restart();
                 page.composerEdited();
             }
         }
@@ -1012,14 +1035,14 @@ Page {
     Timer {
         id: draftTimer
         interval: 700
-        onTriggered: Store.saveDraft(page.chatId, composer.text)
+        onTriggered: if (page.editId === "") Store.saveDraft(page.chatId, composer.text)
     }
 
     ContextMenu {
         id: messageMenu
         // what the menu is about; "sent" = it has a WhatsApp id (not still on its way out)
         property variant r: page.menuIndex >= 0 && page.menuIndex < msgs.count ? msgs.get(page.menuIndex) : null
-        property bool sent: r !== null && r.msgId.indexOf("local-") !== 0
+        property bool sent: r !== null && r.msgId.indexOf("local-") !== 0 && r.msgId.indexOf("fwd-") !== 0
         property bool live: sent && r.type !== "other"   // not deleted, not an unsupported kind
         MenuLayout {
             MenuItem {
@@ -1030,7 +1053,7 @@ Page {
             MenuItem {
                 text: "React"
                 visible: messageMenu.live
-                onClicked: page.reactIndex = page.menuIndex
+                onClicked: page.reactId = page.menuId
             }
             MenuItem {
                 text: "Forward"
@@ -1056,7 +1079,10 @@ Page {
             MenuItem {
                 text: "Delete for everyone"
                 visible: messageMenu.live && messageMenu.r.me && page.menuNow - messageMenu.r.ts < 2 * 86400
-                onClicked: unsendDialog.open()
+                onClicked: {
+                    unsendDialog.targetId = page.menuId;
+                    unsendDialog.open();
+                }
             }
             MenuItem {
                 text: "Delete for me"
@@ -1072,11 +1098,12 @@ Page {
 
     QueryDialog {
         id: unsendDialog
+        property string targetId: ""
         titleText: "Delete for everyone?"
         message: "It disappears for everyone in this chat. This can't be undone."
         acceptButtonText: "Delete"
         rejectButtonText: "Cancel"
-        onAccepted: page.deleteForEveryone(page.menuIndex)
+        onAccepted: page.deleteForEveryone(unsendDialog.targetId)
     }
 
     Item {  // the reaction picker: WhatsApp's six and "+" for all the others; tap outside to close
@@ -1092,14 +1119,14 @@ Page {
         Behavior on opacity { NumberAnimation { duration: 140 } }
 
         function pick(e) {
-            var i = page.reactIndex;
-            page.reactIndex = -1;
+            var mid = page.reactId;
+            page.reactId = "";
             page.reactY = -1;
-            page.react(i, e);
+            page.react(mid, e);
         }
 
         Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.45) }
-        MouseArea { anchors.fill: parent; onClicked: { page.reactIndex = -1; page.reactY = -1; } }
+        MouseArea { anchors.fill: parent; onClicked: { page.reactId = ""; page.reactY = -1; } }
 
         Rectangle {
             id: quickBar

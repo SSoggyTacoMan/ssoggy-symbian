@@ -234,15 +234,41 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             return "unlinked"
         s = await wa.session(u["session_id"])
         state = STATE_OF.get(s.get("status", ""), "unlinked")
-        phone = "".join(c for c in str(s.get("phone") or "") if c.isdigit())
-        if phone and phone != u["phone"]:
-            db.x("UPDATE users SET phone=? WHERE id=?", (phone, u["id"]))
+        remember_phone(u["id"], s)
         # The gateway restarted and left a previously linked session stopped: bring it back.
         if not s.get("engineLoaded", True) and u["state"] in ("ready", "connecting") and state != "ready":
             spawn_start(u["id"], u["session_id"])
             state = "connecting"
         set_state(u["id"], state)
         return state
+
+    def reactor_number(sender: str) -> str:
+        return sender.split("@", 1)[0].split(":", 1)[0]
+
+    def remember_phone(uid: int, session: dict) -> None:
+        phone = "".join(c for c in str(session.get("phone") or "") if c.isdigit())
+        previous = db.user(uid)["phone"]
+        if not phone or phone == previous:
+            return
+        db.x("UPDATE users SET phone=? WHERE id=?", (phone, uid))
+        if not previous:
+            # Older webhooks could have arrived before the linked number was known.
+            for m in db.q("SELECT id, reactions FROM messages WHERE user_id=? AND deleted=0 AND instr(reactions, ?)>0",
+                          (uid, phone)):
+                by = reaction_map(m["reactions"])
+                aliases = [key for key in by if reactor_number(key) == phone]
+                if aliases:
+                    for key in aliases:
+                        by.setdefault("me", by.pop(key))
+                    db.x("UPDATE messages SET reactions=? WHERE user_id=? AND id=?", (json.dumps(by), uid, m["id"]))
+                    emit_message(uid, m["id"])
+
+    async def learn_phone(u) -> None:
+        if u["session_id"] and not db.user(u["id"])["phone"]:
+            try:
+                remember_phone(u["id"], await wa.session(u["session_id"]))
+            except OpenWAError as e:
+                log.warning("could not learn linked number: %s", e)
 
     def own_chat(uid: int, chat: str):
         row = db.one("SELECT * FROM chats WHERE user_id=? AND id=?", (uid, chat))
@@ -281,25 +307,36 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             return {"id": mid, "chat": m["chat_id"], "ack": status}
         return None
 
+    def latest_message_id(uid: int, chat: str) -> str | None:
+        latest = db.one(
+            "SELECT id FROM messages WHERE user_id=? AND chat_id=? AND deleted=0 ORDER BY ts DESC, id DESC LIMIT 1",
+            (uid, chat),
+        )
+        return latest["id"] if latest else None
+
     def touch_chat(uid: int, chat_id: str, kind: str, row: dict, inbound_new: bool) -> None:
         db.x(
             "INSERT OR IGNORE INTO chats (user_id, id, kind) VALUES (?,?,?)",
             (uid, chat_id, kind),
         )
+        db.x("UPDATE chats SET unread=unread+?, hidden=0 WHERE user_id=? AND id=?",
+             (1 if inbound_new else 0, uid, chat_id))
+        refresh_preview(uid, chat_id, row["id"])
+
+    def refresh_preview(uid: int, chat: str, mid: str) -> bool:
+        if latest_message_id(uid, chat) != mid:
+            return False
+        row = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))
         snippet = convert.snippet(row["type"], row["body"])
-        if chat_id.endswith("@g.us") and not row["from_me"]:
-            who = (row.get("author_name") or convert.number_of(row.get("author") or "")).split(" ")[0]
+        if chat.endswith("@g.us") and not row["from_me"]:
+            who = (row["author_name"] or convert.number_of(row["author"])).split(" ")[0]
             if who:
                 snippet = f"{who}: {snippet}"
-        db.x(
-            """UPDATE chats SET ts=MAX(ts, ?), snippet=CASE WHEN ?>=ts THEN ? ELSE snippet END,
-                 snippet_type=CASE WHEN ?>=ts THEN ? ELSE snippet_type END,
-                 snippet_from_me=CASE WHEN ?>=ts THEN ? ELSE snippet_from_me END,
-                 unread=unread+?, hidden=0
-               WHERE user_id=? AND id=?""",
-            (row["ts"], row["ts"], snippet[:200], row["ts"], row["type"], row["ts"], row["from_me"],
-             1 if inbound_new else 0, uid, chat_id),
-        )
+        return bool(db.changed(
+            """UPDATE chats SET ts=?, snippet=?, snippet_type=?, snippet_from_me=?
+               WHERE user_id=? AND id=? AND ts<=?""",
+            (row["ts"], snippet[:200], row["type"], row["from_me"], uid, chat, row["ts"]),
+        ))
 
     def chat_event(uid: int, chat_id: str) -> None:
         c = db.one("SELECT * FROM chats WHERE user_id=? AND id=?", (uid, chat_id))
@@ -318,6 +355,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         p = media.cache_path(settings.media_dir, u["id"], m["id"], ".raw")
         if p.exists():
             return p.read_bytes()
+        require_gateway_id(m)
         try:
             raw, _ = await wa.media(u["session_id"], m["chat_id"], m["id"])
         except OpenWAError as e:
@@ -693,7 +731,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         return {"chats": [convert.chat_out(c) for c in chats_], "messages": hits}
 
     async def limited_send(u, chat: str, cid: str, kind: str, body: str, call, keep: bytes | None = None,
-                           quoted: str = ""):
+                           reply_to: str = "", forwarded: bool = False):
         """Everything that goes out to WhatsApp passes here: existing chats only, linked accounts only,
         one send at a time per key, idempotent per client_id, and the per-key rate limits."""
         uid = u["id"]
@@ -707,14 +745,24 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             dup = db.one("SELECT * FROM messages WHERE user_id=? AND client_id=?", (uid, cid))
             if dup:
                 return JSONResponse(convert.message_out(dup), status_code=200)
+            quoted = ""
+            if reply_to:
+                if not isinstance(reply_to, str):
+                    raise err(400, "bad reply_to")
+                q = own_message(uid, reply_to)
+                if q["chat_id"] != chat:
+                    raise err(400, "reply_to is in another chat")
+                require_gateway_id(q)
+                quoted = convert.snippet(q["type"], q["body"])[:300]
             now = charge(uid)
             try:
                 res = await call(f"belle-{uid}-{cid}")
             except OpenWAError as e:
                 log.warning("send failed: %s", e)
                 raise err(502, "WhatsApp did not accept the message, try again")
+            mid = f"fwd-{cid}" if forwarded and not res.get("messageId") else res["messageId"]
             row = {
-                "id": res["messageId"], "chat_id": chat, "from_me": 1, "author": "", "author_name": "",
+                "id": mid, "chat_id": chat, "from_me": 1, "author": "", "author_name": "",
                 "type": kind, "body": body, "ts": int(res.get("timestamp") or now), "ack": "pending",
                 "mime": "", "quoted": quoted,
             }
@@ -771,17 +819,9 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         reply_to = body.get("reply_to") or ""
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
             raise err(400, f"text must be 1-{MAX_TEXT} characters")
-        quoted = ""
-        if reply_to:
-            if not isinstance(reply_to, str):
-                raise err(400, "bad reply_to")
-            q = own_message(u["id"], reply_to)
-            if q["chat_id"] != chat:
-                raise err(400, "reply_to is in another chat")
-            quoted = convert.snippet(q["type"], q["body"])[:300]
         return await limited_send(u, chat, cid, "text", text,
                                   lambda idem: wa.send_text(u["session_id"], chat, text, idem, reply_to),
-                                  quoted=quoted)
+                                  reply_to=reply_to)
 
     @app.post("/messages/voice", status_code=202)
     async def send_voice(request: Request, chat: str, client_id: str, u=Depends(user)):
@@ -890,7 +930,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         await act(u, m, lambda: wa.delete_for_everyone(u["session_id"], m["chat_id"], mid))
         db.x("UPDATE messages SET type='other', body='You deleted this message', reactions='{}' "
              "WHERE user_id=? AND id=?", (u["id"], mid))
-        return emit_message(u["id"], mid)
+        out = emit_message(u["id"], mid)
+        if refresh_preview(u["id"], m["chat_id"], mid):
+            chat_event(u["id"], m["chat_id"])
+        return out
 
     @app.post("/messages/{mid}/react")
     async def react(mid: str, request: Request, u=Depends(user)):
@@ -901,6 +944,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             raise err(400, "bad emoji")
         if m["type"] == "other":
             raise err(409, "can't react to this message")
+        await learn_phone(u)
         await act(u, m, lambda: wa.react(u["session_id"], m["chat_id"], mid, reaction))
         set_reaction(u["id"], mid, "me", reaction)
         return emit_message(u["id"], mid)
@@ -917,9 +961,9 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         if time.time() - m["ts"] > EDIT_WINDOW:
             raise err(409, "too old to edit")
         await act(u, m, lambda: wa.edit(u["session_id"], m["chat_id"], mid, text))
-        db.x("UPDATE messages SET body=?, edited=1 WHERE user_id=? AND id=?", (text, u["id"], mid))
-        if db.one("SELECT 1 FROM messages WHERE user_id=? AND chat_id=? AND ts>? LIMIT 1", (u["id"], m["chat_id"], m["ts"])) is None:
-            db.x("UPDATE chats SET snippet=? WHERE user_id=? AND id=?", (text[:200], u["id"], m["chat_id"]))
+        changed = db.changed("UPDATE messages SET body=?, edited=1 WHERE user_id=? AND id=? AND type='text' AND deleted=0",
+                             (text, u["id"], mid))
+        if changed and refresh_preview(u["id"], m["chat_id"], mid):
             chat_event(u["id"], m["chat_id"])
         return emit_message(u["id"], mid)
 
@@ -933,16 +977,11 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             raise err(409, "can't forward this message")
         if not isinstance(to, str):
             raise err(400, "bad chat")
+        require_gateway_id(m)
         keep = media.cache_path(settings.media_dir, u["id"], mid, ".raw")
         return await limited_send(u, to, cid, m["type"], m["body"],
-                                  lambda idem: forward_call(u["session_id"], m["chat_id"], mid, to, idem, cid),
-                                  keep=keep.read_bytes() if keep.exists() else None)
-
-    async def forward_call(sid: str, from_chat: str, mid: str, to: str, idem: str, cid: str) -> dict:
-        res = await wa.forward(sid, from_chat, mid, to, idem)
-        if not res.get("messageId"):  # sent, but the engine couldn't read the copy's id back
-            res = {**res, "messageId": f"fwd-{cid}"}
-        return res
+                                  lambda idem: wa.forward(u["session_id"], m["chat_id"], mid, to, idem),
+                                  keep=keep.read_bytes() if keep.exists() else None, forwarded=True)
 
     async def json_body(request: Request) -> dict:
         try:
@@ -953,13 +992,16 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             raise err(400, "bad json")
         return body
 
+    def require_gateway_id(m) -> None:
+        if m["id"].startswith(("local-", "fwd-")):
+            raise err(409, "message id not available yet")
+
     async def act(u, m, call) -> None:
         """A reaction, edit or delete: linked accounts only, and it counts against the send limits."""
         uid = u["id"]
         if u["state"] != "ready":
             raise err(409, "account not linked")
-        if m["id"].startswith("local-"):
-            raise err(409, "not sent yet")
+        require_gateway_id(m)
         async with send_locks[uid]:
             charge(uid)
             try:
@@ -968,14 +1010,18 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                 log.warning("message action failed: %s", e)
                 raise err(502, "WhatsApp did not accept that, try again")
 
+    def reaction_map(raw: str) -> dict:
+        try:
+            by = json.loads(raw or "{}")
+        except ValueError:
+            return {}
+        return by if isinstance(by, dict) else {}
+
     def set_reaction(uid: int, mid: str, who: str, reaction: str) -> bool:
-        m = db.one("SELECT reactions FROM messages WHERE user_id=? AND id=?", (uid, mid))
+        m = db.one("SELECT reactions FROM messages WHERE user_id=? AND id=? AND deleted=0", (uid, mid))
         if not m:
             return False
-        try:
-            by = json.loads(m["reactions"] or "{}")
-        except ValueError:
-            by = {}
+        by = reaction_map(m["reactions"])
         if reaction:
             by[who] = reaction
         else:
@@ -984,8 +1030,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         return True
 
     def emit_message(uid: int, mid: str) -> dict:
-        out = convert.message_out(db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid)))
-        emit(uid, "msg", out)
+        m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))
+        out = convert.message_out(m)
+        if not m["deleted"]:
+            emit(uid, "msg", out)
         return out
 
     # -- media -------------------------------------------------------------
@@ -1067,8 +1115,48 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             if db.one("SELECT 1 FROM deliveries WHERE id=?", (delivery,)):
                 return {"ok": True, "dup": True}
             db.x("INSERT INTO deliveries (id, ts) VALUES (?,?)", (delivery, int(time.time())))
-        handle_event(uid, event, data)
+        if event == "message.sent" and data.get("isForwarded") is True:
+            # A forwarded echo can arrive before the forward request returns its empty ID.
+            async with send_locks[uid]:
+                handle_event(uid, event, data)
+        else:
+            if event == "message.reaction" and data.get("messageId") and data.get("senderId"):
+                await learn_phone(u)
+            handle_event(uid, event, data)
         return {"ok": True}
+
+    def reconcile_forward(uid: int, row: dict) -> None:
+        # OpenWA's echo identifies a forwarded copy but carries no request key. Only claim
+        # an unambiguous candidate with the same destination, content and nearby send time.
+        real_id = row["id"]
+        existing = db.one("SELECT client_id FROM messages WHERE user_id=? AND id=?", (uid, real_id))
+        if existing and existing["client_id"]:
+            return
+        candidates = db.q(
+            """SELECT id, client_id, deleted FROM messages WHERE user_id=? AND chat_id=? AND id LIKE 'fwd-%'
+               AND type=? AND body=? AND from_me=1 AND client_id IS NOT NULL AND ts BETWEEN ? AND ? LIMIT 2""",
+            (uid, row["chat_id"], row["type"], row["body"], row["ts"] - 15, row["ts"] + 15),
+        )
+        if len(candidates) != 1:
+            return
+        pending = candidates[0]
+        old_id = pending["id"]
+        if existing:
+            db.x("DELETE FROM messages WHERE user_id=? AND id=?", (uid, old_id))
+            db.x("UPDATE messages SET client_id=?, deleted=MAX(deleted, ?) WHERE user_id=? AND id=?",
+                 (pending["client_id"], pending["deleted"], uid, real_id))
+        else:
+            db.x("UPDATE messages SET id=? WHERE user_id=? AND id=?", (real_id, uid, old_id))
+        cached = media.cache_path(settings.media_dir, uid, old_id, ".raw")
+        try:
+            if cached.exists():
+                target = media.cache_path(settings.media_dir, uid, real_id, ".raw")
+                if not target.exists():
+                    cached.replace(target)
+                else:
+                    cached.unlink()
+        except OSError as e:
+            log.warning("could not move cached forwarded media: %s", e)
 
     def handle_event(uid: int, event: str, data: dict) -> None:
         if event in ("message.received", "message.sent"):
@@ -1079,6 +1167,8 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                 row["from_me"], row["ack"] = 1, "sent"
             if not row["chat_id"]:
                 return
+            if event == "message.sent" and data.get("isForwarded") is True:
+                reconcile_forward(uid, row)
             new = upsert_message(uid, row)
             if row["from_me"]:
                 bump_ack(uid, row["id"], "sent")
@@ -1088,9 +1178,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             if c and not c["name"] and not data.get("isGroup") and row["author_name"] and not row["from_me"]:
                 db.x("UPDATE chats SET name=? WHERE user_id=? AND id=?", (row["author_name"], uid, row["chat_id"]))
             m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, row["id"]))
-            out = convert.message_out(m)
-            out["new"] = new
-            emit(uid, "msg", out)
+            if not m["deleted"]:
+                out = convert.message_out(m)
+                out["new"] = new
+                emit(uid, "msg", out)
             chat_event(uid, row["chat_id"])
         elif event in ("message.ack", "message.failed"):
             mid = data.get("messageId") or data.get("id")
@@ -1116,7 +1207,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             if not mid or not sender or not isinstance(reaction, str) or len(reaction) > 16:
                 return
             own = db.user(uid)["phone"]
-            who = "me" if own and sender.split("@", 1)[0].split(":", 1)[0] == own else sender
+            who = "me" if own and reactor_number(sender) == own else sender
             if set_reaction(uid, mid, who, reaction):
                 emit_message(uid, mid)
         elif event == "presence.update":

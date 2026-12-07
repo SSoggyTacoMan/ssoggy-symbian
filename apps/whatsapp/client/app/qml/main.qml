@@ -18,6 +18,34 @@ PageStackWindow {
     // counts every refusal as a strike, so the chat pages pace themselves instead of being refused.
     property real lastSendAt: 0
     property int sendSpacingMs: 3200
+    property real sendBlockedUntil: 0
+
+    function sendWaitMs() {
+        return Math.max(lastSendAt + sendSpacingMs, sendBlockedUntil) - new Date().getTime();
+    }
+
+    function blockSends(seconds) {
+        sendBlockedUntil = Math.max(sendBlockedUntil, new Date().getTime() + seconds * 1000);
+    }
+
+    function actionError(what, status, data) {
+        if (status === 429) {
+            var seconds = (data && data.retry_after) || 5;
+            blockSends(seconds);
+            return what + ": too much at once. Try again in " + seconds + " s.";
+        }
+        return what + ": " + Util.friendlyError(status, data);
+    }
+
+    function beginAction(what, wait) {
+        wait = Math.max(sendWaitMs(), wait || 0);
+        if (wait > 0) {
+            statusMessage(what + ": try again in " + Math.ceil(wait / 1000) + " s.");
+            return false;
+        }
+        lastSendAt = new Date().getTime();
+        return true;
+    }
     property color outgoing: "#005C4B"
 
     property string accountState: "unknown"   // ready | linking | connecting | unlinked

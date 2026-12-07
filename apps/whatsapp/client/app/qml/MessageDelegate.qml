@@ -23,7 +23,7 @@ Item {
     property variant reactionList: model.reactions ? JSON.parse(model.reactions) : []
 
     property bool mine: model.me
-    property bool local: model.msgId.indexOf("local-") === 0  // ours, still uploading or failed
+    property bool local: (model.msgId.indexOf("local-") === 0 || model.msgId.indexOf("fwd-") === 0)  // ours, still uploading or failed
     property string type: model.type
     property bool sticker: type === "sticker"
     property bool hasText: (type === "text" || type === "other" || type === "image") && model.body !== ""
@@ -218,13 +218,15 @@ Item {
                     armed = false;
                 }
             }
-            onReleased: finish()
-            onCanceled: finish()
-            onPressAndHold: if (!swiped) row.longPressed()
-            onClicked: if (!swiped && row.mine && model.ack === "failed") row.retry()
-            function finish() {
+            onReleased: {
                 if (swiping && armed)
                     row.reply();
+                resetSwipe();
+            }
+            onCanceled: resetSwipe()
+            onPressAndHold: if (!swiped) row.longPressed()
+            onClicked: if (!swiped && row.mine && model.ack === "failed") row.retry()
+            function resetSwipe() {
                 swiping = armed = false;
                 preventStealing = false;
                 back.start();
@@ -252,9 +254,13 @@ Item {
     Rectangle {  // reactions: one pill per message, emoji with counts, on the bubble's bottom edge
         id: reactionPill
         visible: row.reactionList.length > 0
-        x: row.mine ? bubble.x + bubble.width - width - 8 + row.swipe : bubble.x + 8 + row.swipe
+        property int slots: Math.max(0, Math.floor((row.width - 24) / 52))
+        property int shown: row.reactionList.length <= slots ? row.reactionList.length : Math.max(0, slots - 1)
+        x: Math.max(0, Math.min(row.width - width,
+                               (row.mine ? bubble.x + bubble.width - width - 8 : bubble.x + 8) + row.swipe))
         y: bubble.y + bubble.height - 4
-        width: reactionRow.width + 12
+        width: Math.min(row.width, reactionRow.width + 12)
+        clip: true
         height: 24
         radius: 12
         smooth: true
@@ -266,8 +272,10 @@ Item {
             anchors.centerIn: parent
             spacing: 4
             Repeater {
-                model: row.reactionList
+                model: row.reactionList.slice(0, reactionPill.shown)
                 Row {
+                    width: 48
+                    height: 16
                     spacing: 1
                     Image {  // ours, or drawn by the relay for the rarer ones
                         id: reactionImg
@@ -281,6 +289,8 @@ Item {
                     Text {  // not even the relay has a picture: the emoji as text
                         anchors.verticalCenter: parent.verticalCenter
                         visible: reactionImg.status === Image.Error
+                        width: 16
+                        elide: Text.ElideRight
                         text: modelData.e
                         color: "white"
                         font.pixelSize: 14
@@ -288,6 +298,8 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: modelData.n > 1
+                        width: 30
+                        elide: Text.ElideRight
                         text: modelData.n
                         color: platformStyle.colorNormalMid
                         font.family: platformStyle.fontFamilyRegular
@@ -295,8 +307,17 @@ Item {
                     }
                 }
             }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: row.reactionList.length > reactionPill.shown
+                width: visible ? Math.min(48, Math.max(0, row.width - 12)) : 0
+                elide: Text.ElideRight
+                text: "+" + (row.reactionList.length - reactionPill.shown)
+                color: platformStyle.colorNormalMid
+                font.pixelSize: 12
+            }
         }
-        MouseArea { anchors.fill: parent; anchors.margins: -4; onClicked: row.reactionsTapped() }
+        MouseArea { anchors.fill: parent; anchors.margins: -4; onClicked: if (!row.local) row.reactionsTapped() }
     }
 
     // A message that arrives or goes out while the chat is open slides in from its side and fades up.

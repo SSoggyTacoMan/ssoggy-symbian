@@ -616,9 +616,11 @@ class Harness:
                 QTimer.singleShot(40 * k, lambda k=k: self.mouse("move", x + dx * k / 8, y + k / 4))
             if shot:
                 QTimer.singleShot(420, lambda: self.shot(shot))
-            QTimer.singleShot(460, lambda: self.mouse("release", x + dx, y + 2))
-            if then:
-                QTimer.singleShot(600, then)
+            def release():
+                self.mouse("release", x + dx, y + 2)
+                if then:
+                    QTimer.singleShot(140, self._safe(then))
+            QTimer.singleShot(460, release)
         self.at(t, lambda: attempt(12))
 
     def check(self, ok, why):
@@ -730,45 +732,54 @@ class Harness:
             # the earlier part of the run used up the send budget on purpose; start this part fresh
             self.at(42400, lambda: self.relay.db.x("DELETE FROM sends WHERE user_id=?", (self.relay.uid,)))
             self.at(42500, lambda: self.pjs("openChat(" + json.dumps(MILA) + ", null)"))
-            self.swipe_from(43800, last_in, 110, shot="25-swiping",
-                            then=lambda: self.check(self.pjs("replyId") not in ("", None), "swiping a bubble should start a reply"))
-            self.at(44600, lambda: self.pjs("composer.text = 'Yes, still up'"))
-            self.at(44800, lambda: self.shot("26-reply-bar"))
-            self.at(44900, lambda: self.pjs("send()"))
-            self.at(45900, lambda: self.check(self.relay.fake.sent[-1].get("quotedMessageId", "").startswith("live"),
-                                              f"the reply should quote the message: {self.relay.fake.sent[-1]}"))
-            self.at(46000, lambda: self.shot("27-reply-sent"))
-            self.at(47000, lambda: self.pjs("var i = " + last_mine + "; for (var y = list.height - 4; y > 0; y -= 4)"
-                                            " if (list.indexAt(200, list.contentY + y) === i) reactY = list.mapToItem(page, 0, y).y;"
-                                            " reactY -= 40; reactIndex = i"))
-            self.at(48700, lambda: self.shot("28-react-picker"))
-            self.at(48720, lambda: self.pjs("reactPicker.full = true"))
-            self.at(49250, lambda: self.shot("28b-react-all"))
-            self.at(48750, lambda: self.check(self.pjs("reactPicker.opacity === 1") is True,
-                                              "picker should be open: " + str(self.pjs("reactIndex + ' of ' + msgs.count"))))
-            self.at(49400, lambda: self.pjs("var i = reactIndex; reactIndex = -1; react(i, '\\u2764\\uFE0F')"))
-            self.at(49600, lambda: self.relay.hook("message.reaction", {
-                "messageId": self.relay.fake.sent[-1]["id"], "chatId": MILA, "reaction": "\U0001F984", "senderId": MILA}))
-            self.at(50300, lambda: self.shot("29-reactions"))
-            self.at(50400, lambda: self.check(self.relay.fake.actions and self.relay.fake.actions[-1]["path"] == "react",
-                                              "the reaction never reached WhatsApp"))
-            self.at(51400, lambda: self.relay.db.x("DELETE FROM sends WHERE user_id=?", (self.relay.uid,)))  # queued sends from earlier caught up
-            self.at(51500, lambda: self.pjs("startEdit(" + last_mine + ")"))
-            self.at(51900, lambda: self.shot("30-editing"))
-            self.at(52300, lambda: self.pjs("composer.text = 'Yes, still up! Call?'; send()"))
-            self.at(53100, lambda: self.check(self.relay.fake.actions[-1]["path"] == "edit", "the edit never reached WhatsApp"))
-            self.at(53200, lambda: self.shot("31-edited"))
-            self.at(53300, lambda: self.pjs("menuIndex = " + last_mine + "; menuNow = new Date().getTime() / 1000; messageMenu.open()"))
-            self.at(53800, lambda: self.shot("32-message-menu"))
-            self.at(53900, lambda: self.pjs("messageMenu.close(); forward(" + last_mine + ")"))
-            self.at(54800, lambda: self.shot("33-forward-to"))
-            self.at(56000, lambda: self.pjs("forwardTo(" + json.dumps(SAM) + ", 'Sam')"))
-            self.at(57000, lambda: self.check(self.relay.fake.sent[-1].get("path") == "forward", "the forward never reached WhatsApp"))
-            self.at(57100, lambda: self.check(self.pjs("chatId") == MILA, "forwarding should return to the chat"))
-            self.at(59800, lambda: self.pjs("deleteForEveryone(" + last_mine + ")"))
-            self.at(60600, lambda: self.shot("34-deleted-for-everyone"))
-            self.at(60700, lambda: self.check(self.relay.fake.actions[-1].get("forEveryone") is True, "unsend never reached WhatsApp"))
-            end = 60900
+            def after_swipe():
+                replied = self.pjs("!!replyId") is True
+                self.check(replied, "swiping a bubble should start a reply")
+                if not replied:
+                    return
+                self.pjs("composer.text = 'Yes, still up'")
+                self.shot("26-reply-bar")
+                self.pjs("send()")
+
+                def after(ms, fn):
+                    QTimer.singleShot(ms, self._safe(fn))
+
+                after(1000, lambda: self.check(self.relay.fake.sent[-1].get("quotedMessageId", "").startswith("live"),
+                                                  f"the reply should quote the message: {self.relay.fake.sent[-1]}"))
+                after(1100, lambda: self.shot("27-reply-sent"))
+                after(2100, lambda: self.pjs("var i = " + last_mine + "; for (var y = list.height - 4; y > 0; y -= 4)"
+                                                " if (list.indexAt(200, list.contentY + y) === i) reactY = list.mapToItem(page, 0, y).y;"
+                                                " reactY -= 40; reactId = msgs.get(i).msgId"))
+                after(3800, lambda: self.shot("28-react-picker"))
+                after(3820, lambda: self.pjs("reactPicker.full = true"))
+                after(4350, lambda: self.shot("28b-react-all"))
+                after(3850, lambda: self.check(self.pjs("reactPicker.opacity === 1") is True,
+                                                  "picker should be open: " + str(self.pjs("reactIndex + ' of ' + msgs.count"))))
+                after(4500, lambda: self.pjs("reactPicker.pick('\\u2764\\uFE0F')"))
+                after(4700, lambda: self.relay.hook("message.reaction", {
+                    "messageId": self.relay.fake.sent[-1]["id"], "chatId": MILA, "reaction": "\U0001F984", "senderId": MILA}))
+                after(5400, lambda: self.shot("29-reactions"))
+                after(5500, lambda: self.check(self.relay.fake.actions and self.relay.fake.actions[-1]["path"] == "react",
+                                                  "the reaction never reached WhatsApp"))
+                after(7800, lambda: self.relay.db.x("DELETE FROM sends WHERE user_id=?", (self.relay.uid,)))  # queued sends from earlier caught up
+                after(7900, lambda: self.pjs("startEdit(" + last_mine + ")"))
+                after(8350, lambda: self.shot("30-editing"))
+                after(8800, lambda: self.pjs("composer.text = 'Yes, still up! Call?'; send()"))
+                after(9600, lambda: self.check(self.relay.fake.actions[-1]["path"] == "edit", "the edit never reached WhatsApp"))
+                after(9700, lambda: self.shot("31-edited"))
+                after(9800, lambda: self.pjs("menuId = msgs.get(" + last_mine + ").msgId; menuNow = new Date().getTime() / 1000; messageMenu.open()"))
+                after(10300, lambda: self.shot("32-message-menu"))
+                after(10400, lambda: self.pjs("messageMenu.close(); forward(" + last_mine + ")"))
+                after(11300, lambda: self.shot("33-forward-to"))
+                after(13100, lambda: self.pjs("forwardTo(" + json.dumps(SAM) + ", 'Sam')"))
+                after(14100, lambda: self.check(self.relay.fake.sent[-1].get("path") == "forward", "the forward never reached WhatsApp"))
+                after(14200, lambda: self.check(self.pjs("chatId") == MILA, "forwarding should return to the chat"))
+                after(17500, lambda: self.pjs("deleteForEveryone(msgs.get(" + last_mine + ").msgId)"))
+                after(18300, lambda: self.shot("34-deleted-for-everyone"))
+                after(18400, lambda: self.check(self.relay.fake.actions[-1].get("forEveryone") is True, "unsend never reached WhatsApp"))
+
+            self.swipe_from(43800, last_in, 110, shot="25-swiping", then=after_swipe)
+            end = 67000  # allow the swipe to retry finding the bubble before the action sequence
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
