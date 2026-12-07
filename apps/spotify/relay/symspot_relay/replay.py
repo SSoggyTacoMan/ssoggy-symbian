@@ -114,6 +114,9 @@ class ReplayLog:
         # from reading and writing a month at the same time.
         self._filing: asyncio.Future | None = None
         self._file_lock = threading.Lock()
+        # Set by stop(): no sync may file anything after it (the account's
+        # folder may be about to go).
+        self._closed = False
         self._artist_imgs: dict[str, str] = {}
 
     # --- files ---------------------------------------------------------------
@@ -191,9 +194,11 @@ class ReplayLog:
     async def sync(self, *, force: bool = False) -> int:
         """Ask Spotify for the latest plays and file the new ones."""
         async with self._lock:
-            if not force and self.clock() - self._last_sync < MIN_SYNC_GAP_S:
+            if self._closed or (not force and self.clock() - self._last_sync < MIN_SYNC_GAP_S):
                 return 0
             body = await self.api.get("/me/player/recently-played", limit=50) or {}
+            if self._closed:  # stopped while Spotify answered
+                return 0
             self._filing = asyncio.ensure_future(asyncio.to_thread(self.add, body.get("items") or []))
             # Shielded: cancelling the sync must not leave a half-done batch
             # behind unseen (stop() waits for it instead).
@@ -203,15 +208,23 @@ class ReplayLog:
             return added
 
     def start(self) -> None:
+        self._closed = False
         self._task = asyncio.create_task(self._run(), name="replay-sync")
 
     async def stop(self) -> None:
+        """End the sync loop and wait until nothing can write any more."""
+        self._closed = True
         task, self._task = self._task, None
         if task:
             task.cancel()
             # Waits for the loop to end without catching its CancelledError
             # here, so a cancel aimed at stop() itself still gets through.
             await asyncio.gather(task, return_exceptions=True)
+        # A sync from a phone request may still be waiting for Spotify: it
+        # holds the lock until it's done, and files nothing once it sees
+        # _closed. Taking the lock waits it out.
+        async with self._lock:
+            pass
         filing, self._filing = self._filing, None
         if filing is not None:
             await asyncio.gather(filing, return_exceptions=True)

@@ -260,3 +260,26 @@ def test_local_files_count_but_are_not_playable(tmp_path):
     assert rows["Song 1"]["playable"] is False
     assert rows["Song 1"]["local"] is True
     assert rows["Song 2"]["playable"] is True
+
+
+async def test_stop_waits_for_a_sync_still_asking_spotify(tmp_path):
+    import asyncio
+
+    log = log_at(tmp_path)
+    answer = asyncio.Event()
+
+    async def slow_get(path, **params):
+        await answer.wait()
+        return {"items": [played(1, "2026-12-01T00:05:00Z")]}
+
+    log.api.get = slow_get
+    request = asyncio.create_task(log.sync(force=True))  # a phone's /v1/replay
+    await asyncio.sleep(0.01)
+    stopping = asyncio.create_task(log.stop())
+    await asyncio.sleep(0.01)
+    assert not stopping.done()  # waits for the request
+    answer.set()
+    await stopping
+    assert await request == 0  # it saw the stop and filed nothing
+    assert log.months() == []
+    assert await log.sync(force=True) == 0  # and nothing after the stop
