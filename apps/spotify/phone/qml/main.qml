@@ -84,7 +84,10 @@ PageStackWindow {
     // screen widget and Bluetooth song info keep following it). With nothing
     // playing, Back closes the app as other Belle apps do.
     function backFromRoot() {
-        if (store.playing && typeof nowPlaying !== "undefined") {
+        // An older shell (developer mode) has no sendToBackground(): ask
+        // to exit as before.
+        if (store.playing && typeof nowPlaying !== "undefined"
+                && typeof nowPlaying.sendToBackground === "function") {
             nowPlaying.sendToBackground();
             return;
         }
