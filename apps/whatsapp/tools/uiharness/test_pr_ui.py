@@ -320,7 +320,10 @@ def check_native_links_and_calls(ui):
         return [e for e in ui.log[start:] if e.startswith("OPEN")]
 
     def green_key():
-        QTest.keyClick(ui.view, Qt.Key.Key_Call)
+        QTest.keyClick(ui.view, Qt.Key.Key_Yes)  # Qt 4.7.4 on Symbian: EKeyYes -> Key_Yes
+
+    def dial_key():
+        QTest.keyClick(ui.view, Qt.Key.Key_Call)  # EKeyDial -> Key_Call
 
     # On the chat list the green key is the phone's: nothing claims it.
     assert ui.js("platform.callKeyEnabled") is False
@@ -332,26 +335,69 @@ def check_native_links_and_calls(ui):
     assert ui.pjs("callNumber") == "+31611111111"
     assert ui.js("platform.callKeyEnabled") is True
     assert opened(green_key) == ["OPEN tel:+31611111111"]
+    assert opened(dial_key) == ["OPEN tel:+31611111111"]
     assert opened(lambda: ui.pjs("app.call(callNumber)")) == ["OPEN tel:+31611111111"]
 
     body = "Menu at www.example.com/menu, or call +31 20 123 4567"
-    ui.pjs("msgs.append(toRow(" + json.dumps({"id": "lnk", "me": False, "type": "text", "ts": 5, "body": body}) + "))")
-    ui.pjs("msgs.append(toRow(" + json.dumps({"id": "plain", "me": False, "type": "text", "ts": 6, "body": "See you at 8"}) + "))")
+    for row in ({"id": "lnk", "me": False, "type": "text", "ts": 4, "body": body},
+                {"id": "url", "me": False, "type": "text", "ts": 5, "body": "www.example.com/menu"},
+                {"id": "plain", "me": False, "type": "text", "ts": 6, "body": "See you at 8"}):
+        ui.pjs("msgs.append(toRow(" + json.dumps(row) + "))")
     QTest.qWait(200)
     ui.pjs("list.positionViewAtEnd()")
     QTest.qWait(200)
     assert ui.pjs("lastMessage.richBody") == ""  # nothing to tap: stays plain text
-    ui.pjs("list.positionViewAtIndex(indexOf('lnk'), 0)")
-    QTest.qWait(200)
-    find = """(function find(item) {
-        if (item.richBody !== undefined && item.richBody !== "") return item;
-        for (var i = 0; i < item.children.length; i++) { var f = find(item.children[i]); if (f) return f; }
-        return null;
-    })(list.contentItem)"""
-    rich = ui.pjs(find + ".richBody")
-    assert 'href="http://www.example.com/menu"' in rich and 'href="tel:+31201234567"' in rich
-    assert opened(lambda: ui.pjs(find + ".linkTapped('http://www.example.com/menu')")) == [
-        "OPEN http://www.example.com/menu"]
+
+    # A point on a bubble's text, in window coordinates: for "url" every character is the link.
+    def on_text(msg_id, body):
+        ui.pjs("list.positionViewAtIndex(indexOf(" + json.dumps(msg_id) + "), ListView.Center)")
+        QTest.qWait(200)
+        xy = ui.pjs("""(function () {
+            function find(item, ok) {
+                if (ok(item)) return item;
+                for (var i = 0; i < item.children.length; i++) { var f = find(item.children[i], ok); if (f) return f; }
+                return null;
+            }
+            var row = find(list.contentItem, function (it) {
+                return it.richBody !== undefined && it.richBody.replace(/<[^>]*>/g, "") === %s; });
+            var text = find(row, function (it) { return it !== row && it.text === row.richBody; });
+            var p = text.mapToItem(app, 12, text.height / 2);
+            return p.x + "," + p.y;
+        })()""" % json.dumps(body))
+        return [float(v) for v in xy.split(",")]
+
+    def tap(x, y, hold_ms=0, dx=0):
+        ui.mouse("press", x, y)
+        QTest.qWait(hold_ms or 30)
+        for k in range(1, 9 if dx else 1):
+            ui.mouse("move", x + dx * k / 8, y)
+            QTest.qWait(30)
+        ui.mouse("release", x + dx, y)
+        QTest.qWait(250)
+
+    x, y = on_text("url", "www.example.com/menu")
+    # Links are coloured, not anchors: the bubble keeps every press.
+    assert "<a" not in ui.pjs("Util.linkify('www.example.com/menu', 'red')")
+
+    # A tap on a bubble with one link opens it.
+    assert opened(lambda: tap(x, y)) == ["OPEN http://www.example.com/menu"]
+    # Holding the link opens the message menu, not the link.
+    assert opened(lambda: tap(x, y, hold_ms=1000)) == []
+    assert ui.pjs("messageMenu.visible") is True
+    ui.pjs("messageMenu.close()")
+    # Swiping from the link starts a reply, and opens nothing.
+    assert opened(lambda: tap(x, y, dx=110)) == []
+    assert ui.pjs("replyId") == "url"
+    ui.pjs("closeContext()")
+
+    # Several links: the tap asks which.
+    x, y = on_text("lnk", body)
+    assert opened(lambda: tap(x, y)) == []
+    assert ui.pjs("linkMenu.visible") is True
+    assert [ui.pjs(f"linkMenu.links[{i}].target") for i in range(2)] == [
+        "http://www.example.com/menu", "tel:+31201234567"]
+    assert opened(lambda: ui.pjs("linkMenu.close(); app.openLink(linkMenu.links[1].target)")) == [
+        "OPEN tel:+31201234567"]
 
     # A refused link says so instead of failing silently.
     ui.js("toast.text = ''")

@@ -174,21 +174,42 @@ function linkTarget(m) {
     return looksLikePhone(raw, digits) ? "tel:" + (raw.charAt(0) === "+" ? "+" : "") + digits : "";
 }
 
-// Rich text for a message body with its links made tappable, or "" when it has none
-// (the delegate then keeps cheap plain text: rich text costs layout time on a 680 MHz phone).
-function linkify(text, color) {
+// Where an address found in running text really ends: a sentence's closing punctuation after it
+// isn't part of it, but a ")" that closes a "(" inside it is ("…/Function_(mathematics)").
+function urlEnd(url) {
+    var open = 0, end = url.length;
+    for (var i = 0; i < url.length; i++) {
+        if (url.charAt(i) === "(") open++;
+        else if (url.charAt(i) === ")") open--;
+    }
+    while (end > 0) {
+        var c = url.charAt(end - 1);
+        if (c === ")" && open >= 0)
+            break;  // balanced: the path's own bracket
+        if (".,!?:;'\")]".indexOf(c) < 0)
+            break;
+        if (c === ")")
+            open++;
+        end--;
+    }
+    return end;
+}
+
+// The links in a message body, in order: [{start, shown, target}] (start and shown in the body's
+// own characters, target what tapping opens).
+function findLinks(text) {
+    var links = [], m;
     if (!text || text.length > 4000)
-        return "";
-    var out = "", last = 0, found = false, m;
+        return links;
     LINK_RE.lastIndex = 0;
     while ((m = LINK_RE.exec(text)) !== null) {
         var shown = m[0];
         if (m[1]) {  // a sentence's closing punctuation isn't part of the address
-            var trail = /[.,!?:;'")\]]+$/.exec(shown);
-            if (trail) {
-                shown = shown.substring(0, shown.length - trail[0].length);
+            var end = urlEnd(shown);
+            if (end < shown.length) {
+                LINK_RE.lastIndex -= shown.length - end;
+                shown = shown.substring(0, end);
                 m[1] = shown;
-                LINK_RE.lastIndex -= trail[0].length;
             }
         }
         var start = m.index;
@@ -198,14 +219,33 @@ function linkify(text, color) {
             start++;
         }
         var target = linkTarget(m);
-        if (target === "")
-            continue;
-        out += escapeHtml(text.substring(last, start))
-             + "<a href=\"" + escapeHtml(target) + "\" style=\"color:" + color + "\">" + escapeHtml(shown) + "</a>";
-        last = start + shown.length;
-        found = true;
+        if (target !== "")
+            links.push({ start: start, shown: shown, target: target });
     }
-    if (!found)
+    return links;
+}
+
+// What tapping a message opens: one URL per link, in order.
+function linkTargets(text) {
+    var links = findLinks(text), targets = [];
+    for (var i = 0; i < links.length; i++)
+        targets.push(links[i].target);
+    return targets;
+}
+
+// Rich text for a message body with its links coloured, or "" when it has none (the delegate then
+// keeps cheap plain text: rich text costs layout time on a 680 MHz phone). Styled spans, not <a href>:
+// Qt 4.7's Text takes the press on an anchor, and the bubble needs every press for hold and swipe.
+// A tap on the bubble opens the links (linkTargets).
+function linkify(text, color) {
+    var links = findLinks(text);
+    if (links.length === 0)
         return "";
+    var out = "", last = 0;
+    for (var i = 0; i < links.length; i++) {
+        out += escapeHtml(text.substring(last, links[i].start))
+             + "<span style=\"color:" + color + ";text-decoration:underline\">" + escapeHtml(links[i].shown) + "</span>";
+        last = links[i].start + links[i].shown.length;
+    }
     return "<span style=\"white-space:pre-wrap\">" + out + escapeHtml(text.substring(last)) + "</span>";
 }

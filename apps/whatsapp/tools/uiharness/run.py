@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -50,7 +51,14 @@ from belle_relay.db import DB  # noqa: E402
 from belle_relay.openwa import OpenWA  # noqa: E402
 from tests import fake_openwa  # noqa: E402
 
-PORT = 18765
+def _free_port():
+    """A port nothing listens on now, so several harness runs (other checkouts, other cases) can run at once."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+PORT = int(os.environ.get("UIHARNESS_PORT") or _free_port())
 BASE = f"http://127.0.0.1:{PORT}"
 STATE = {"key": ""}
 
@@ -187,7 +195,7 @@ class Platform(QObject):
 
     def eventFilter(self, obj, event):
         if (self._call_key_enabled and event.type() == QEvent.Type.KeyPress
-                and event.key() == Qt.Key.Key_Call):
+                and event.key() in (Qt.Key.Key_Yes, Qt.Key.Key_Call)):
             if not event.isAutoRepeat():
                 self.callKey.emit()
             return True

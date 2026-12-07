@@ -37,8 +37,9 @@ def util():
     return call
 
 
-def a(href, shown=None, color=LINK):
-    return f'<a href="{href}" style="color:{color}">{shown if shown is not None else href}</a>'
+def a(shown, color=LINK):
+    """A link as the bubble shows it: coloured, underlined, and not an anchor (see linkify)."""
+    return f'<span style="color:{color};text-decoration:underline">{shown}</span>'
 
 
 def rich(inner):
@@ -93,6 +94,35 @@ def test_escape_html(util):
     assert util("escapeHtml", '<b class="x">Tom & Jerry</b>') == "&lt;b class=&quot;x&quot;&gt;Tom &amp; Jerry&lt;/b&gt;"
 
 
+# ---------------------------------------------------------------- linkTargets
+
+@pytest.mark.parametrize("text, targets", [
+    ("", []),
+    ("plain words", []),
+    ("https://example.com/a", ["https://example.com/a"]),
+    ("go to www.nokia.com now", ["http://www.nokia.com"]),          # bare www. opens over http
+    ("see https://example.com/x!) ok", ["https://example.com/x"]),
+    ("(see https://en.wikipedia.org/wiki/Function_(mathematics)).",
+     ["https://en.wikipedia.org/wiki/Function_(mathematics)"]),
+    ("mail me: a.b+tag@mail.example.org!", ["mailto:a.b+tag@mail.example.org"]),
+    ("call +31 6 1234 5678 now", ["tel:+31612345678"]),              # digits only
+    ("home (020) 123-4567", ["tel:0201234567"]),
+    ("ring me (0612345678)", ["tel:0612345678"]),
+    ("order 123456789 or +31612345678", ["tel:+31612345678"]),
+    ("web www.x.org mail a@b.cd tel +3161234567", ["http://www.x.org", "mailto:a@b.cd", "tel:+3161234567"]),
+    ('www.x.org/?a=1&b=<2>', ["http://www.x.org/?a=1&b="]),
+])
+def test_link_targets(util, text, targets):
+    assert util("linkTargets", text) == targets
+
+
+def test_find_links_gives_where_each_link_is(util):
+    assert util("findLinks", "ring me (0612345678) or www.x.org.") == [
+        {"start": 9, "shown": "0612345678", "target": "tel:0612345678"},
+        {"start": 24, "shown": "www.x.org", "target": "http://www.x.org"},
+    ]
+
+
 # ---------------------------------------------------------------- linkify
 
 @pytest.mark.parametrize("text", [
@@ -113,7 +143,7 @@ def test_web_addresses(util):
     assert util("linkify", "http://example.com", LINK) == rich(a("http://example.com"))
     # A bare www. address opens over http, but shows as written.
     assert util("linkify", "go to www.nokia.com now", LINK) == rich(
-        "go to " + a("http://www.nokia.com", "www.nokia.com") + " now")
+        "go to " + a("www.nokia.com") + " now")
 
 
 @pytest.mark.parametrize("trail", [".", ",", "!", "?", ":", ";", ")", "'", '"', "...", "!)"])
@@ -123,30 +153,45 @@ def test_sentence_punctuation_is_not_part_of_the_address(util, trail):
         "see " + a("https://example.com/x") + shown + " ok")
 
 
+@pytest.mark.parametrize("text, url, after", [
+    ("see https://en.wikipedia.org/wiki/Function_(mathematics) ok",
+     "https://en.wikipedia.org/wiki/Function_(mathematics)", " ok"),
+    ("see https://en.wikipedia.org/wiki/Function_(mathematics).",
+     "https://en.wikipedia.org/wiki/Function_(mathematics)", "."),
+    ("(see https://en.wikipedia.org/wiki/Function_(mathematics))",
+     "https://en.wikipedia.org/wiki/Function_(mathematics)", ")"),
+    ("(at https://example.com/x)", "https://example.com/x", ")"),
+    ("https://example.com/a_(b)_c", "https://example.com/a_(b)_c", ""),
+])
+def test_a_bracket_the_address_opens_is_part_of_it(util, text, url, after):
+    before = text[:text.index(url)]
+    assert util("linkify", text, LINK) == rich(before + a(url) + after)
+
+
 def test_text_after_stripped_punctuation_is_still_scanned(util):
     assert util("linkify", "www.a.com, then mail x@y.org.", LINK) == rich(
-        a("http://www.a.com", "www.a.com") + ", then mail " + a("mailto:x@y.org", "x@y.org") + ".")
+        a("www.a.com") + ", then mail " + a("x@y.org") + ".")
 
 
 def test_email_addresses(util):
     assert util("linkify", "mail me: a.b+tag@mail.example.org!", LINK) == rich(
-        "mail me: " + a("mailto:a.b+tag@mail.example.org", "a.b+tag@mail.example.org") + "!")
+        "mail me: " + a("a.b+tag@mail.example.org") + "!")
 
 
 def test_phone_numbers_dial_digits_only(util):
     assert util("linkify", "call +31 6 1234 5678 now", LINK) == rich(
-        "call " + a("tel:+31612345678", "+31 6 1234 5678") + " now")
+        "call " + a("+31 6 1234 5678") + " now")
     assert util("linkify", "home (020) 123-4567", LINK) == rich(
-        "home " + a("tel:0201234567", "(020) 123-4567"))
-    assert util("linkify", "(+31) 6 1234 5678", LINK) == rich(a("tel:+31612345678", "(+31) 6 1234 5678"))
+        "home " + a("(020) 123-4567"))
+    assert util("linkify", "(+31) 6 1234 5678", LINK) == rich(a("(+31) 6 1234 5678"))
     # Brackets around a whole number stay outside the link.
     assert util("linkify", "ring me (0612345678)", LINK) == rich(
-        "ring me (" + a("tel:0612345678", "0612345678") + ")")
+        "ring me (" + a("0612345678") + ")")
 
 
 def test_short_numbers_are_not_linked_but_later_links_are(util):
     assert util("linkify", "order 123456789 or +31612345678", LINK) == rich(
-        "order 123456789 or " + a("tel:+31612345678", "+31612345678"))
+        "order 123456789 or " + a("+31612345678"))
 
 
 def test_digits_inside_an_address_belong_to_the_address(util):
@@ -155,31 +200,35 @@ def test_digits_inside_an_address_belong_to_the_address(util):
 
 def test_several_links_keep_their_order(util):
     out = util("linkify", "web www.x.org mail a@b.cd tel +3161234567", LINK)
-    assert out == rich("web " + a("http://www.x.org", "www.x.org") + " mail " + a("mailto:a@b.cd", "a@b.cd")
-                       + " tel " + a("tel:+3161234567", "+3161234567"))
+    assert out == rich("web " + a("www.x.org") + " mail " + a("a@b.cd")
+                       + " tel " + a("+3161234567"))
 
 
 def test_markup_in_the_message_is_shown_not_rendered(util):
     out = util("linkify", '<b>hi</b> & "you" www.x.org/?a=1&b=<2>', LINK)
     assert "<b>" not in out
     assert out == rich("&lt;b&gt;hi&lt;/b&gt; &amp; &quot;you&quot; "
-                       + a("http://www.x.org/?a=1&amp;b=", "www.x.org/?a=1&amp;b=") + "&lt;2&gt;")
+                       + a("www.x.org/?a=1&amp;b=") + "&lt;2&gt;")
 
 
-def test_a_quote_cannot_break_out_of_href(util):
+def test_a_quote_ends_the_address(util):
     out = util("linkify", 'https://x.org/"onclick="evil', LINK)
-    assert 'href="https://x.org/"' in out          # the address stops at the quote
-    assert 'onclick="evil' not in out                # and the rest stays escaped text
-    assert "&quot;onclick=&quot;evil" in out
+    assert out == rich(a("https://x.org/") + "&quot;onclick=&quot;evil")
+    assert util("linkTargets", 'https://x.org/"onclick="evil') == ["https://x.org/"]
+
+
+def test_links_are_not_anchors(util):
+    # Qt 4.7's Text grabs a press on an anchor, which would take hold and swipe from the bubble.
+    assert "<a" not in util("linkify", "www.x.org a@b.cd +31612345678", LINK)
 
 
 def test_line_breaks_and_spaces_are_kept(util):
     assert util("linkify", "line one\n\nline  two www.x.org", LINK) == rich(
-        "line one\n\nline  two " + a("http://www.x.org", "www.x.org"))
+        "line one\n\nline  two " + a("www.x.org"))
 
 
 def test_link_color_is_applied(util):
-    assert util("linkify", "www.x.org", "#9DE1FE") == rich(a("http://www.x.org", "www.x.org", color="#9DE1FE"))
+    assert util("linkify", "www.x.org", "#9DE1FE") == rich(a("www.x.org", color="#9DE1FE"))
 
 
 def test_very_long_messages_stay_plain(util):
@@ -190,5 +239,5 @@ def test_very_long_messages_stay_plain(util):
 def test_repeated_calls_do_not_share_regex_state(util):
     # LINK_RE is global (/g): a call left mid-scan must not make the next one skip its first link.
     first = util("linkify", "www.a.org and www.b.org", LINK)
-    assert util("linkify", "www.c.org", LINK) == rich(a("http://www.c.org", "www.c.org"))
+    assert util("linkify", "www.c.org", LINK) == rich(a("www.c.org"))
     assert util("linkify", "www.a.org and www.b.org", LINK) == first

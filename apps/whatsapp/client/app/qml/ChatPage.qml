@@ -835,7 +835,7 @@ Page {
             }
             onOpenImage: pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), { msgId: msgId, localPath: model.localPath })
             onRetry: page.retry(index)
-            onLinkTapped: app.openLink(url)
+            onLinksTapped: page.openLinks(links)
         }
         onContentYChanged: if (page.loaded && atYBeginning && moving) page.loadOlder()
         onMovementEnded: if (atYBeginning) page.loadOlder()
@@ -1218,6 +1218,30 @@ Page {
                 }
             }
             ScrollDecorator { flickableItem: grid }
+        }
+    }
+
+    // A tapped bubble opens its one link straight away, or asks which of several.
+    function openLinks(links) {
+        if (links.length === 1) {
+            app.openLink(links[0].target);
+        } else if (links.length > 1) {
+            linkMenu.links = links;
+            linkMenu.open();
+        }
+    }
+
+    ContextMenu {
+        id: linkMenu
+        property variant links: []
+        MenuLayout {
+            Repeater {
+                model: linkMenu.links
+                MenuItem {
+                    text: (modelData.target.indexOf("tel:") === 0 ? "Call " : "Open ") + modelData.shown
+                    onClicked: app.openLink(modelData.target)
+                }
+            }
         }
     }
 

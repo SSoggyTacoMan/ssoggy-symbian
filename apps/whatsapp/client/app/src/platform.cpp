@@ -142,9 +142,11 @@ bool Platform::eventFilter(QObject *obj, QEvent *event)
             emit activeChanged();
         }
     }
-    // The green key (EKeyYes) arrives as Key_Call. Unhandled, the phone opens its call log.
+    // The green key arrives as Key_Yes (EKeyYes); a dial key, where a phone has one, as Key_Call
+    // (EKeyDial). Unhandled, the phone opens its call log.
     if (m_active && m_callKeyEnabled && event->type() == QEvent::KeyPress
-            && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Call) {
+            && (static_cast<QKeyEvent *>(event)->key() == Qt::Key_Yes
+                || static_cast<QKeyEvent *>(event)->key() == Qt::Key_Call)) {
         if (!static_cast<QKeyEvent *>(event)->isAutoRepeat())
             emit callKey();
         return true;
