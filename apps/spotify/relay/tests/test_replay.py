@@ -244,6 +244,36 @@ async def test_stop_waits_for_a_batch_being_filed(tmp_path):
     assert log.months() == ["2026-12"]  # written before stop() returned
 
 
+async def test_a_cancelled_stop_can_be_retried(tmp_path):
+    import asyncio
+    import threading
+
+    import pytest
+
+    log = log_at(tmp_path, items=[played(1, "2026-12-01T00:05:00Z")])
+    release = threading.Event()
+    real_add = log._add
+
+    def slow_add(items):
+        release.wait(5)
+        return real_add(items)
+
+    log._add = slow_add
+    syncing = asyncio.create_task(log.sync(force=True))
+    await asyncio.sleep(0.05)  # the batch is now in its worker thread
+    syncing.cancel()
+    first = asyncio.create_task(log.stop())
+    await asyncio.sleep(0.05)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first  # the cancel of stop() itself gets through
+    second = asyncio.create_task(log.stop())
+    await asyncio.sleep(0.05)
+    assert not second.done()  # still waiting for the same write
+    release.set()
+    await second
+    assert log.months() == ["2026-12"]
+
 def test_since_is_in_the_phones_time_zone(tmp_path):
     log = log_at(tmp_path)
     log.add([played(1, "2026-11-30T23:30:00Z")])

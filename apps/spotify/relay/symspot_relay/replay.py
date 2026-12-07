@@ -224,10 +224,16 @@ class ReplayLog:
         # holds the lock until it's done, and files nothing once it sees
         # _closed. Taking the lock waits it out; then the last batch's
         # worker thread, which a cancelled sync leaves running, is awaited.
+        # _filing stays set until the worker is done, so a stop() that is
+        # cancelled here and called again still waits for the same worker.
+        # The shield keeps a cancel of stop() from cancelling the future
+        # (the thread would run on unseen); the cancel itself still raises.
         async with self._lock:
-            filing, self._filing = self._filing, None
+            filing = self._filing
             if filing is not None:
-                await asyncio.gather(filing, return_exceptions=True)
+                await asyncio.shield(asyncio.gather(filing, return_exceptions=True))
+                if self._filing is filing:
+                    self._filing = None
 
     async def _run(self) -> None:
         while True:
