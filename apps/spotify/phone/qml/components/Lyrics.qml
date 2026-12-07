@@ -50,8 +50,8 @@ Item {
         offsetMs = parseInt(settings.value("lyrics/offset/" + id, 0), 10) || 0;
         clock = Clock.create(0);
         Relay.get("/v1/lyrics/" + id, function (err, body) {
-            if (id !== lyrics.trackId)
-                return;   // the song changed while we waited
+            if (id !== lyrics.trackId || id !== lyrics.loadedFor)
+                return;   // the song changed (or the load was dropped) while we waited
             if (err && err.status === 404) {
                 lyrics.status = "none";   // Spotify doesn't know the song
                 return;
@@ -101,9 +101,9 @@ Item {
             positionMs: pos,
             // at_ms is the relay's clock; ours is clockOffset ahead of it.
             sampledAtMs: p.at_ms ? p.at_ms + store.clockOffset : NaN,
-            // Only a skip or seek (a new epoch, or a new song) may move the
-            // words backwards.
-            discontinuity: store.epoch + ":" + store.trackUri + ":" + offsetMs,
+            // Only a skip or seek (a new epoch, a seek sent from here, or a
+            // new song) may move the words backwards.
+            discontinuity: store.epoch + ":" + store.seekCount + ":" + store.trackUri + ":" + offsetMs,
             isPlaying: store.serverPlaying
         };
         positionMs = clock.frame(new Date().getTime(), reading);
@@ -135,10 +135,13 @@ Item {
             clock.restart();
     }
     onTrackIdChanged: {
-        if (trackId === "") {
+        // A new song: whatever was loaded or still loading is for another
+        // one, active or not. (The same song again keeps what it has.)
+        if (trackId !== loadedFor) {
             status = "idle";
             lines = [];
             index = -1;
+            leadIndex = -1;
             loadedFor = "";
         }
         load();

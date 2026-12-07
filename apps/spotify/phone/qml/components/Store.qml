@@ -40,6 +40,10 @@ Item {
     property bool shuffle: !!player.shuffle
     property string repeat: player.repeat ? player.repeat : "off"
     property int epoch: player.epoch ? player.epoch : 0
+    // Seeks sent from this phone while another device plays. The relay bumps
+    // `epoch` only for its own player, so lyrics use this to know the next
+    // position report is a jump.
+    property int seekCount: 0
     property variant setup: player.setup ? player.setup : ({})
     property variant phone: player.phone ? player.phone : ({status: "off"})
     property bool signedIn: !!(player.setup && player.setup.signed_in)
@@ -87,6 +91,10 @@ Item {
     // Plain-data entry points for other components. Anything that needs a
     // callback goes through js/relay.js directly (see the note there).
     function command(op, args) {
+        // Counted when sent: the relay records the new position before it
+        // answers, so the next report after this is the one that landed.
+        if (op === "seek" && !phoneIsPlayer)
+            seekCount++;
         Relay.command(op, args || {});
     }
 
@@ -220,8 +228,9 @@ Item {
         if (!state)
             return;
         clockOffset = new Date().getTime() - state.server_ms;
-        rev = state.rev;
+        // player first: onRevChanged handlers read the new state.
         player = state;
+        rev = state.rev;
         if (wantPlaying >= 0 && serverPlaying === (wantPlaying === 1))
             wantPlaying = -1;   // the relay caught up
         updatePosition();
