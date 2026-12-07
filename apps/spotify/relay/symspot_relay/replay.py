@@ -222,12 +222,12 @@ class ReplayLog:
             await asyncio.gather(task, return_exceptions=True)
         # A sync from a phone request may still be waiting for Spotify: it
         # holds the lock until it's done, and files nothing once it sees
-        # _closed. Taking the lock waits it out.
+        # _closed. Taking the lock waits it out; then the last batch's
+        # worker thread, which a cancelled sync leaves running, is awaited.
         async with self._lock:
-            pass
-        filing, self._filing = self._filing, None
-        if filing is not None:
-            await asyncio.gather(filing, return_exceptions=True)
+            filing, self._filing = self._filing, None
+            if filing is not None:
+                await asyncio.gather(filing, return_exceptions=True)
 
     async def _run(self) -> None:
         while True:
