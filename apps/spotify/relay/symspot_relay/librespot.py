@@ -5,7 +5,9 @@ Two processes, never at once:
 * **Sign-in** (`librespot --enable-oauth`): librespot prints a Spotify sign-in
   link and listens on 127.0.0.1:5588 for the browser to come back. Once you
   approve, it caches reusable credentials in ~/.config/symspot/librespot/.
-  This is the separate "set up playback" approval, as in Spotifast.
+  This is the separate "set up playback" approval, as in Spotifast, and
+  only needed when Spotify won't take the setup page's own sign-in
+  (`login_with_token`).
 * **Player**: librespot with the cached credentials, the `pipe` backend
   writing PCM to stdout (read by `AudioHub`), and `--onevent` reporting
   player events back to the relay. Restarted with backoff if it exits.
@@ -87,6 +89,11 @@ class Librespot:
             return None
         username = data.get("username") if isinstance(data, dict) else None
         return username if isinstance(username, str) else None
+
+    @property
+    def signing_in_with_token(self) -> bool:
+        """The automatic sign-in (with the setup page's login) is running."""
+        return self._token_login_active
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._supervise(), name="librespot")

@@ -6,6 +6,7 @@ import "../components"
 import "../js/util.js" as Util
 import "../js/relay.js" as Relay
 import "../js/haptic.js" as Haptic
+import "../js/nowplayinglayout.js" as Layout
 
 Page {
     id: page
@@ -71,7 +72,11 @@ Page {
         onShownVolumeChanged: idle.restart()
     }
 
-    orientationLock: PageOrientation.LockPortrait
+    // The one page that turns: sideways it lays out like Belle's Music
+    // player, cover on the left and the song and controls on the right.
+    orientationLock: PageOrientation.Automatic
+    // Where the cover and the column go: js/nowplayinglayout.js.
+    property bool landscape: Layout.isLandscape(width, height)
 
     property bool waiting: store.onPhone && store.playing
                            && (store.audioStatus === "connecting" || store.audioStatus === "buffering")
@@ -267,8 +272,10 @@ Page {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.margins: 24
+        // Landscape: the column takes the room right of the cover.
+        anchors.leftMargin: Layout.columnLeftMargin(page.width, page.height)
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 12
+        spacing: Layout.columnSpacing(page.width, page.height)
         visible: page.track !== null
 
         // Where it plays, and the sleep timer if one runs. Hold for the
@@ -276,6 +283,11 @@ Page {
         Column {
             width: parent.width
             spacing: 2
+            // In landscape the lyrics grow over it once the controls go.
+            opacity: page.landscape && page.controlsAway ? 0 : 1
+            visible: opacity > 0
+            enabled: opacity === 1
+            Behavior on opacity { NumberAnimation { duration: 250 } }
 
             Text {
                 width: parent.width
@@ -314,187 +326,13 @@ Page {
             }
         }
 
-        // Cover carousel: swipe left for the next song, right for the one
-        // before. The neighbouring covers slide in with your finger; once
-        // you let go past the line the new cover settles in the middle and
-        // stays there until the relay reports the new song.
+        // The cover's place in portrait: the cover itself (artBox, below)
+        // sits over this slot, so it can move to the left in landscape.
         Item {
-            id: artBox
+            id: artSlot
             width: parent.width
-            // What's left after the text, bar, controls and volume; with the
-            // controls away, nearly the whole page (the tap band stays free).
-            height: page.chromeGone ? page.height - 150
-                    : Math.max(150, Math.min(width, 290, page.height - 310))
-
-            property real step: height + 28        // centre to centre
-            property real offset: 0
-            property bool snapping: false
-            property string skipFrom: ""
-            // Spotify restarts the song if "previous" comes more than 3 s in.
-            property bool restarts: page.store.positionMs > 3000
-            property variant prevTrack: restarts ? null : page.store.lastTrack
-            property variant nextTrack: page.store.upNext
-            // The sleeve shrinks back while paused (BitChord's artScale: 0.86
-            // on a low-bouncy spring).
-            property real breathe: page.store.playing || page.waiting ? 1 : 0.86
-            Behavior on breathe { SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 } }
-
-            Behavior on offset {
-                enabled: !swipe.pressed && !artBox.snapping
-                NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
-            }
-
-            function settle() {
-                snapping = true;
-                offset = 0;
-                snapping = false;
-            }
-
-            Cover {
-                width: parent.height
-                height: parent.height
-                x: (artBox.width - width) / 2 + artBox.offset - artBox.step
-                visible: artBox.offset > 0 && artBox.prevTrack !== null
-                store: page.store
-                url: artBox.prevTrack ? artBox.prevTrack.img : ""
-                size: 300
-            }
-
-            Cover {
-                id: art
-                width: parent.height
-                height: parent.height
-                opacity: page.lyricsMode ? 0 : 1
-                visible: opacity > 0
-                Behavior on opacity { NumberAnimation { duration: 250 } }
-                x: (artBox.width - width) / 2 + artBox.offset
-                // Shrinks a little as it leaves, like Belle's photo viewer.
-                scale: artBox.breathe * (1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08))
-                store: page.store
-                url: page.track ? page.track.img : ""
-                size: 300
-
-                // The line being sung, like a subtitle on the cover
-                // (BitChord's CurrentLyricStrip). Tap the cover for all of them.
-                Item {
-                    id: strip
-                    property string line: lyricsModel.synced && lyricsModel.status === "ready" ? lyricsModel.currentText : ""
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: shown.paintedHeight + 28
-                    visible: shown.text !== "" && artBox.offset === 0
-                    opacity: shown.opacity
-
-                    onLineChanged: swap.restart()
-
-                    Rectangle {
-                        anchors.fill: parent
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: "#00000000" }
-                            GradientStop { position: 1; color: "#cc000000" }
-                        }
-                    }
-
-                    Text {
-                        id: shown
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.margins: 10
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        color: "#ffffff"
-                        font.family: platformStyle.fontFamilyRegular
-                        font.pixelSize: 18
-                        font.bold: true
-                    }
-
-                    SequentialAnimation {
-                        id: swap
-                        NumberAnimation { target: shown; property: "opacity"; to: 0; duration: 120 }
-                        ScriptAction { script: shown.text = strip.line }
-                        NumberAnimation { target: shown; property: "opacity"; to: 1; duration: 200 }
-                    }
-                }
-            }
-
-            Cover {
-                width: parent.height
-                height: parent.height
-                x: (artBox.width - width) / 2 + artBox.offset + artBox.step
-                visible: artBox.offset < 0
-                store: page.store
-                url: artBox.nextTrack ? artBox.nextTrack.img : ""
-                size: 300
-            }
-
-            MouseArea {
-                id: swipe
-                anchors.fill: parent
-                enabled: !page.lyricsMode
-                property int startX: 0
-                onPressed: startX = mouse.x
-                onPositionChanged: {
-                    var dx = mouse.x - startX;
-                    // Resist towards a side with nothing to show.
-                    if (dx > 0 && artBox.prevTrack === null)
-                        dx = dx / 3;
-                    artBox.offset = dx;
-                }
-                onReleased: {
-                    var dx = mouse.x - startX;
-                    // A tap, not a swipe: show the lyrics.
-                    if (dx > -10 && dx < 10) {
-                        artBox.offset = 0;
-                        page.setLyricsMode(true);
-                        return;
-                    }
-                    if (dx < -70)
-                        Haptic.play("skipNext");
-                    else if (dx > 70)
-                        Haptic.play("skipPrev");
-                    if (dx < -70) {
-                        artBox.skipFrom = page.store.trackUri;
-                        artBox.offset = -artBox.step;
-                        page.store.skip(1);
-                    } else if (dx > 70) {
-                        if (artBox.prevTrack !== null) {
-                            artBox.skipFrom = page.store.trackUri;
-                            artBox.offset = artBox.step;
-                        } else {
-                            artBox.offset = 0;   // a restart: the same cover
-                        }
-                        page.store.skip(-1);
-                    } else {
-                        artBox.offset = 0;
-                    }
-                }
-                onCanceled: artBox.offset = 0
-            }
-
-            LyricsView {
-                anchors.fill: parent
-                lyrics: lyricsModel
-                store: page.store
-                opacity: page.lyricsMode ? 1 : 0
-                visible: opacity > 0
-                Behavior on opacity { NumberAnimation { duration: 250 } }
-                onBackgroundClicked: page.setLyricsMode(false)
-            }
-
-            Connections {
-                target: page.store
-                // The new song arrived: it is the cover now in the middle.
-                onTrackUriChanged: if (artBox.offset !== 0 && !swipe.pressed) artBox.settle()
-                // The skip didn't happen (refused, or timed out): slide back.
-                onSkipDirChanged: {
-                    if (page.store.skipDir === 0 && !swipe.pressed && page.store.trackUri === artBox.skipFrom)
-                        artBox.offset = 0;
-                }
-            }
+            height: artBox.height
+            visible: !page.landscape
         }
 
         // Title, artists, like
@@ -753,11 +591,13 @@ Page {
         }
 
         // Volume of whatever device is playing; the side keys do the same.
+        // Not in landscape: no room, and Belle's Music leaves it to the keys.
         Item {
             width: parent.width
             height: 36
             opacity: page.controlsAway ? 0 : 1
-            visible: opacity > 0 && (page.store.device !== null || page.local) && page.store.volume >= 0
+            visible: opacity > 0 && !page.landscape
+                     && (page.store.device !== null || page.local) && page.store.volume >= 0
             enabled: !page.controlsAway
             Behavior on opacity { NumberAnimation { duration: 250 } }
 
@@ -835,20 +675,211 @@ Page {
         }
     }
 
+    // Cover carousel: swipe left for the next song, right for the one
+    // before. The neighbouring covers slide in with your finger; once
+    // you let go past the line the new cover settles in the middle and
+    // stays there until the relay reports the new song.
+    Item {
+        id: artBox
+        visible: page.track !== null
+        // Portrait: over its slot in the column. Landscape (Belle Music's
+        // layout): a square on the left, the rest of the page to its right;
+        // the lyrics take the whole width once the controls have gone.
+        x: Layout.artX(page.width, page.height, column.x)
+        y: Layout.artY(page.width, page.height, page.chromeGone, column.y, artSlot.y, height)
+        width: Layout.artWidth(page.width, page.height, page.chromeGone, column.width)
+        // What's left after the text, bar, controls and volume; with the
+        // controls away, nearly the whole page (the tap band stays free).
+        height: Layout.artHeight(page.width, page.height, page.chromeGone, width)
+        // In landscape the neighbouring covers would slide in over the
+        // title and controls: keep them inside the square.
+        clip: page.landscape
+
+        property real step: height + 28        // centre to centre
+        property real offset: 0
+        property bool snapping: false
+        property string skipFrom: ""
+        // Spotify restarts the song if "previous" comes more than 3 s in.
+        property bool restarts: page.store.positionMs > 3000
+        property variant prevTrack: restarts ? null : page.store.lastTrack
+        property variant nextTrack: page.store.upNext
+        // The sleeve shrinks back while paused (BitChord's artScale: 0.86
+        // on a low-bouncy spring).
+        property real breathe: page.store.playing || page.waiting ? 1 : 0.86
+        Behavior on breathe { SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 } }
+
+        Behavior on offset {
+            enabled: !swipe.pressed && !artBox.snapping
+            NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+        }
+
+        function settle() {
+            snapping = true;
+            offset = 0;
+            snapping = false;
+        }
+
+        Cover {
+            width: parent.height
+            height: parent.height
+            x: (artBox.width - width) / 2 + artBox.offset - artBox.step
+            visible: artBox.offset > 0 && artBox.prevTrack !== null
+            store: page.store
+            url: artBox.prevTrack ? artBox.prevTrack.img : ""
+            size: 300
+        }
+
+        Cover {
+            id: art
+            width: parent.height
+            height: parent.height
+            opacity: page.lyricsMode ? 0 : 1
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 250 } }
+            x: (artBox.width - width) / 2 + artBox.offset
+            // Shrinks a little as it leaves, like Belle's photo viewer.
+            scale: artBox.breathe * (1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08))
+            store: page.store
+            url: page.track ? page.track.img : ""
+            size: 300
+
+            // The line being sung, like a subtitle on the cover
+            // (BitChord's CurrentLyricStrip). Tap the cover for all of them.
+            Item {
+                id: strip
+                property string line: lyricsModel.synced && lyricsModel.status === "ready" ? lyricsModel.currentText : ""
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: shown.paintedHeight + 28
+                visible: shown.text !== "" && artBox.offset === 0
+                opacity: shown.opacity
+
+                onLineChanged: swap.restart()
+
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#00000000" }
+                        GradientStop { position: 1; color: "#cc000000" }
+                    }
+                }
+
+                Text {
+                    id: shown
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 10
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    color: "#ffffff"
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: 18
+                    font.bold: true
+                }
+
+                SequentialAnimation {
+                    id: swap
+                    NumberAnimation { target: shown; property: "opacity"; to: 0; duration: 120 }
+                    ScriptAction { script: shown.text = strip.line }
+                    NumberAnimation { target: shown; property: "opacity"; to: 1; duration: 200 }
+                }
+            }
+        }
+
+        Cover {
+            width: parent.height
+            height: parent.height
+            x: (artBox.width - width) / 2 + artBox.offset + artBox.step
+            visible: artBox.offset < 0
+            store: page.store
+            url: artBox.nextTrack ? artBox.nextTrack.img : ""
+            size: 300
+        }
+
+        MouseArea {
+            id: swipe
+            anchors.fill: parent
+            enabled: !page.lyricsMode
+            property int startX: 0
+            onPressed: startX = mouse.x
+            onPositionChanged: {
+                var dx = mouse.x - startX;
+                // Resist towards a side with nothing to show.
+                if (dx > 0 && artBox.prevTrack === null)
+                    dx = dx / 3;
+                artBox.offset = dx;
+            }
+            onReleased: {
+                var dx = mouse.x - startX;
+                // A tap, not a swipe: show the lyrics.
+                if (dx > -10 && dx < 10) {
+                    artBox.offset = 0;
+                    page.setLyricsMode(true);
+                    return;
+                }
+                if (dx < -70)
+                    Haptic.play("skipNext");
+                else if (dx > 70)
+                    Haptic.play("skipPrev");
+                if (dx < -70) {
+                    artBox.skipFrom = page.store.trackUri;
+                    artBox.offset = -artBox.step;
+                    page.store.skip(1);
+                } else if (dx > 70) {
+                    if (artBox.prevTrack !== null) {
+                        artBox.skipFrom = page.store.trackUri;
+                        artBox.offset = artBox.step;
+                    } else {
+                        artBox.offset = 0;   // a restart: the same cover
+                    }
+                    page.store.skip(-1);
+                } else {
+                    artBox.offset = 0;
+                }
+            }
+            onCanceled: artBox.offset = 0
+        }
+
+        LyricsView {
+            anchors.fill: parent
+            lyrics: lyricsModel
+            store: page.store
+            opacity: page.lyricsMode ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 250 } }
+            onBackgroundClicked: page.setLyricsMode(false)
+        }
+
+        Connections {
+            target: page.store
+            // The new song arrived: it is the cover now in the middle.
+            onTrackUriChanged: if (artBox.offset !== 0 && !swipe.pressed) artBox.settle()
+            // The skip didn't happen (refused, or timed out): slide back.
+            onSkipDirChanged: {
+                if (page.store.skipDir === 0 && !swipe.pressed && page.store.trackUri === artBox.skipFrom)
+                    artBox.offset = 0;
+            }
+        }
+    }
+
     // With the controls away: the bottom band brings them back, with a
     // hairline of the song's progress so there's still a sense of where it is.
     Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: 110
+        height: Layout.bandHeight(page.width, page.height)
         visible: page.chromeGone
 
         Rectangle {
             anchors.left: parent.left
             anchors.leftMargin: 24
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 34
+            anchors.bottomMargin: Layout.hairlineMargin(page.width, page.height)
             width: page.store.durationMs > 0
                    ? (parent.width - 48) * Math.min(1, page.store.positionMs / page.store.durationMs) : 0
             height: 2
@@ -859,7 +890,7 @@ Page {
             anchors.right: parent.right
             anchors.margins: 24
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 34
+            anchors.bottomMargin: Layout.hairlineMargin(page.width, page.height)
             height: 2
             color: "#33ffffff"
         }

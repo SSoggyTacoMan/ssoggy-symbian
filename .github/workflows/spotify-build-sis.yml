@@ -42,6 +42,9 @@ jobs:
       - name: Test Back and Exit on the root page
         run: node phone/tools/test_root_back.js
 
+      - name: Test the Now Playing layout
+        run: node phone/tools/test_nowplayinglayout.js
+
       - name: Restore Symbian toolchain
         id: toolchain
         uses: actions/cache@v6

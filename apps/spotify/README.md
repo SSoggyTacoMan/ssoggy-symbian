@@ -7,7 +7,7 @@ Symspot has two parts:
 - **The phone app** (Qt/QML, Symbian Belle) for Nokia N8 phones on Reborn CFW. It browses your library and controls playback, and it can play Spotify live on the phone itself.
 - **The relay** (Python), which runs on a computer on your home network. It talks to Spotify over modern TLS, which the phone can't, and runs [librespot](https://github.com/librespot-org/librespot) as a Spotify Connect device called "N8". It streams that audio to the phone over your WLAN.
 
-Sign-in follows [Spotifast](https://github.com/crmne/spotifast): you register your own Spotify app, sign in once for your library, and once more for playback.
+Sign-in starts like [Spotifast](https://github.com/crmne/spotifast): you register your own Spotify app. Then you sign in **once**: that one sign-in gives Symspot your library and also signs in the player on the phone. Only if Spotify won't take it for the player does the setup page ask for one more approval.
 
 **Status:** feature-complete for a first phone test (v0.2). See [PLAN.md](PLAN.md) for the design.
 
@@ -44,7 +44,7 @@ Sign-in follows [Spotifast](https://github.com/crmne/spotifast): you register yo
 
    It prints its setup page and the address the phone will use, for example `https://192.168.1.20:8801`. The phone talks to it over HTTPS with the relay's own certificate, which it pins when you pair (compare the key the phone shows with the setup page). To run the relay on a server instead, see [relay/deploy/README.md](relay/deploy/README.md).
 
-2. **Set it up** in a browser on the same computer: open <http://127.0.0.1:8800/setup> and follow the steps. You register your own Spotify app (redirect URI `http://127.0.0.1:8800/login`), sign in with Spotify, and sign in the phone player (librespot opens its own Spotify sign-in once).
+2. **Set it up** in a browser on the same computer: open <http://127.0.0.1:8800/setup> and follow the steps. You register your own Spotify app (redirect URI `http://127.0.0.1:8800/login`) and sign in with Spotify, which also signs in the phone player. (If Spotify refuses that, the page shows an *Approve playback* step: librespot opens its own Spotify sign-in once.)
 
 3. **Install the app**: get the newest `.sis` with `tools/fetch-sis.sh` (needs the GitHub CLI), or download the `symspot-sis` artifact from the latest **build-sis** run on the Actions tab. Copy it to the phone and open it. The phone asks you to confirm an untrusted app once.
 
