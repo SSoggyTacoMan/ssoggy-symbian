@@ -91,6 +91,15 @@ Optionally, during run a, walk to the far end of the house to see what a weak WL
 - Each counter on the page should go up. A counter that stays at 0 means that key doesn't reach the app.
 - Without Spotify signed in, the app may show a toast for each press. That's expected.
 
+### 6b. Part of the phone (S5)
+
+Needs Spotify signed in and a song playing on the phone.
+
+- **Widget:** hold an empty part of the home screen, choose **Add content**, and look for **Symspot**. Add it. It should show the cover, the song, the artist and the album (or *Paused*), and follow skips within a second or two. Tap it: Symspot comes to the front. Note which it shows: cover and three lines, or fewer (Settings → *On the rest of the phone* also says whether the widget is available).
+- **Popups:** press the menu key to leave Symspot playing in the background, then skip from a headset or another device. A small popup with the new song should appear at the top after about 1.5 s; tapping it opens Symspot. It can be turned off in Settings.
+- **Car or headset display:** if you have a Bluetooth car stereo or headset with a screen, connect it. It should show the song and artist, and the play/pause state.
+- Write down anything odd (garbled accents in the widget, a blank image, no Symspot in *Add content*) in the notes.
+
 ### 7. Send the report
 
 Type your notes (firmware, Reborn version, SSL patch, battery bars, anything you heard) and press **Send report to the relay**.

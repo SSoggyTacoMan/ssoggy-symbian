@@ -160,7 +160,7 @@ Each one ends with an installable `.sis` from CI.
 - **Done when:** 30 minutes of listening with skips and seeks, and no dropouts other than ones you cause by walking out of WLAN range.
 
 ### M4: polish and stretch
-- Belle home-screen widget (HS Widget Publisher API).
+- ~~Belle home-screen widget (HS Widget Publisher API).~~ Built, with background song popups and Bluetooth AVRCP 1.3 song info (`phone/shell/src/nowplaying.cpp`). Untested on the phone: S5 decides.
 - If S6 passed: cloud relay on a VM + HTTPS + token, so Symspot works on mobile data (MP3/AAC audio).
 - Lyrics (Spotify lyrics through the relay, LRCLIB fallback, like Spotifast).
 
