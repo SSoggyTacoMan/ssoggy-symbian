@@ -34,6 +34,7 @@ Page {
     property string fingerprint: ""  // relay's certificate (HTTPS), pinned on approval
     property string fallback: ""     // plain-HTTP address to try next (LAN only)
     property bool away: false        // another page (Local) is on top of this one
+    property bool autoHeld: false    // the automatic connection waited for that
 
     signal paired()
     signal exitRequested()
@@ -195,8 +196,12 @@ Page {
     }
 
     function maybeAutoConnect() {
-        if (!away && !relay.discovering && found.count === 0 && !autoTried && mode === "find"
+        if (!relay.discovering && found.count === 0 && !autoTried && mode === "find"
                 && !busy && message === "" && Config.defaultRelay !== "") {
+            if (away) {
+                autoHeld = true;   // tried again when this page is back on top
+                return;
+            }
             autoTried = true;
             connectTo(Config.defaultRelay);
         }
@@ -568,7 +573,10 @@ Page {
                 cancel("");
         } else if (status === PageStatus.Activating) {
             away = false;
-            maybeAutoConnect();   // if it was held back while covered
+            if (autoHeld) {
+                autoHeld = false;
+                maybeAutoConnect();
+            }
         }
     }
 
