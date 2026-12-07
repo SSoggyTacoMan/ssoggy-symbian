@@ -13,7 +13,7 @@ import pytest
 from tools.uiharness.run import Harness, MILA, QTest, QUrl
 
 
-@pytest.mark.parametrize("case", ["empty", "jump", "link", "welcome"])
+@pytest.mark.parametrize("case", ["empty", "jump", "link", "welcome", "composer-actions", "reaction-preview"])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
     # network loader are not reliably reusable across multiple QQuickViews.
@@ -161,11 +161,61 @@ def check_welcome_icon(ui):
     assert ui.pjs("appIcon.scale") == scale
 
 
+def check_composer_actions(ui):
+    ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
+          + "{chatId: " + json.dumps(MILA) + ", chatName: 'Mila', loaded: true})")
+    ui.pjs("""
+        msgs.append(toRow({id: 'photo', me: false, type: 'image', body: 'At the park', ts: 1}));
+        msgs.append(toRow({id: 'mine', me: true, type: 'text', body: 'Sent text', ts: 2}));
+        composer.text = 'Unsent draft'
+    """)
+    ui.pjs("startReply(0)")
+    assert ui.pjs("replyId") == "photo"
+    assert ui.pjs("replyText") == "Photo: At the park"
+    assert ui.pjs("composer.text") == "Unsent draft"
+
+    ui.pjs("startEdit(1)")
+    assert ui.pjs("replyId") == ""
+    assert ui.pjs("editId") == "mine"
+    assert ui.pjs("composer.text") == "Sent text"
+    ui.pjs("composer.text = 'Abandoned edit'; startReply(0)")
+    assert ui.pjs("editId") == ""
+    assert ui.pjs("replyId") == "photo"
+    assert ui.pjs("composer.text") == "Unsent draft"
+
+    # Submitting unchanged text restores the draft without marking the message edited.
+    ui.pjs("startEdit(1); send()")
+    assert ui.pjs("editId === '' && replyId === ''") is True
+    assert ui.pjs("composer.text") == "Unsent draft"
+    assert ui.pjs("msgs.get(1).edited") is False
+
+
+def check_reaction_preview(ui):
+    ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
+          + "{chatId: " + json.dumps(MILA) + ", chatName: 'Mila', loaded: true})")
+    before = [{"e": "❤️", "n": 2, "me": True}, {"e": "👍", "n": 1, "me": False}]
+    js_before = json.dumps(before)
+    updated = ui.pjs(f"""(function () {{
+        var before = {js_before};
+        var changed = Util.withMyReaction(before, '❤', '👍');
+        return JSON.stringify({{before: before, changed: changed}});
+    }})()""")
+    assert json.loads(updated) == {
+        "before": before,
+        "changed": [{"e": "❤️", "n": 1, "me": False}, {"e": "👍", "n": 2, "me": True}],
+    }
+    assert ui.pjs("Util.withMyReaction([{e: '❤️', n: 1, me: true}], '❤', '').length") == 0
+    assert ui.pjs("Emoji.image('❤️', 'http://relay')") == "../emoji/2764.png"
+    assert ui.pjs("Emoji.image('👍🏽', 'http://relay')") == "http://relay/emoji/1f44d-1f3fd.png?s=40"
+
+
 if __name__ == "__main__":
     cases = {"empty": ("main", check_empty_chat_list_states),
              "jump": ("main", check_jump_button),
              "link": ("link", check_qr_loading_and_linked_states),
-             "welcome": ("main", check_welcome_icon)}
+             "welcome": ("main", check_welcome_icon),
+             "composer-actions": ("main", check_composer_actions),
+             "reaction-preview": ("main", check_reaction_preview)}
     scenario, check = cases[sys.argv[1]]
     os.environ["HARNESS_LIVE"] = "1"
     with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:

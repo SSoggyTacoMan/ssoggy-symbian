@@ -1,6 +1,11 @@
 """Reply, react, edit, delete for everyone and forward: what goes to OpenWA and what the phone sees."""
 
 import time
+from types import SimpleNamespace
+
+import pytest
+
+from belle_relay import app, convert, media
 
 from .conftest import wa_msg
 
@@ -122,3 +127,174 @@ async def test_actions_are_rate_limited_and_isolated(env):
     before = env.db.one("SELECT COUNT(*) AS n FROM sends WHERE user_id=?", (a.id,))["n"]
     await a.post("/messages/IN1/react", json={"emoji": "👍"})
     assert env.db.one("SELECT COUNT(*) AS n FROM sends WHERE user_id=?", (a.id,))["n"] == before + 1
+
+
+@pytest.mark.parametrize(("reply_to", "status"), [(42, 400), ("missing", 404), ("deleted", 404)])
+async def test_reply_rejects_invalid_or_unavailable_targets(env, reply_to, status):
+    a = await setup(env)
+    if reply_to == "deleted":
+        await a.hook("message.received", wa_msg("deleted", ALICE, "hidden", int(time.time())))
+        assert (await a.delete("/messages/deleted")).status_code == 200
+
+    r = await a.post("/messages", json={"chat": ALICE, "text": "Reply", "client_id": "c1", "reply_to": reply_to})
+
+    assert r.status_code == status, r.text
+    assert not env.fake.sent
+
+
+async def test_reply_persists_a_bounded_quote(env):
+    a = await setup(env)
+    original = "x" * 300 + "truncated"
+    await a.hook("message.received", wa_msg("long", ALICE, original, int(time.time())))
+    r = await a.post("/messages", json={"chat": ALICE, "text": "Reply", "client_id": "c1", "reply_to": "long"})
+
+    assert r.status_code == 202, r.text
+    mid = r.json()["id"]
+    assert r.json()["quoted"] == "x" * 300
+    assert (await messages(a))[mid]["quoted"] == r.json()["quoted"]
+    assert (await messages(a))["long"]["body"] == original
+
+
+@pytest.mark.parametrize("payload", [{"emoji": 42}, {"emoji": "👍 👍"}, {"emoji": "👍" * 17}, []])
+async def test_invalid_reaction_leaves_message_and_send_budget_unchanged(env, payload):
+    a = await setup(env)
+    before = await messages(a)
+
+    r = await a.post("/messages/IN1/react", json=payload)
+
+    assert r.status_code == 400, r.text
+    assert await messages(a) == before
+    assert not env.fake.actions
+    assert not env.db.q("SELECT ts FROM sends WHERE user_id=?", (a.id,))
+
+
+@pytest.mark.parametrize("action", ["react", "edit", "delete", "forward"])
+async def test_actions_share_the_text_send_limit(env, monkeypatch, action):
+    a = await setup(env)
+    now = time.time()
+    # Keep both requests within the send gap without relying on wall-clock timing.
+    monkeypatch.setattr(app, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic))
+    sent = await a.post("/messages", json={"chat": ALICE, "text": "Original", "client_id": "c1"})
+    assert sent.status_code == 202, sent.text
+    mid = sent.json()["id"]
+    before = await messages(a)
+
+    if action == "delete":
+        r = await a.delete(f"/messages/{mid}", params={"everyone": "true"})
+    else:
+        payloads = {"react": {"emoji": "👍"}, "edit": {"text": "Changed"},
+                    "forward": {"to": GROUP, "client_id": "f1"}}
+        r = await a.post(f"/messages/{mid}/{action}", json=payloads[action])
+
+    assert r.status_code == 429, r.text
+    assert r.json()["reason"] == "too_fast"
+    assert not env.fake.actions
+    assert len(env.fake.sent) == 1
+    assert await messages(a) == before
+
+
+@pytest.mark.parametrize("action", ["react", "edit", "delete"])
+async def test_gateway_rejection_does_not_change_the_message(env, action):
+    a = await setup(env)
+    sent = await a.post("/messages", json={"chat": ALICE, "text": "Original", "client_id": "c1"})
+    assert sent.status_code == 202, sent.text
+    mid = sent.json()["id"]
+    later(env)
+    before = (await messages(a))[mid]
+    env.fake.fail_send = True
+
+    if action == "delete":
+        r = await a.delete(f"/messages/{mid}", params={"everyone": "true"})
+    else:
+        payload = {"emoji": "👍"} if action == "react" else {"text": "Changed"}
+        r = await a.post(f"/messages/{mid}/{action}", json=payload)
+
+    assert r.status_code == 502, r.text
+    assert (await messages(a))[mid] == before
+
+
+@pytest.mark.parametrize("seconds_past_window", [0, 1], ids=["at-limit", "expired"])
+@pytest.mark.parametrize("action", ["edit", "delete"])
+async def test_own_message_action_time_boundary(env, monkeypatch, action, seconds_past_window):
+    a = await setup(env)
+    now = int(time.time())
+    window = 15 * 60 if action == "edit" else 2 * 86400
+    original = wa_msg("out", ALICE, "Original", now - window - seconds_past_window, from_me=True)
+    assert (await a.hook("message.sent", original)).status_code == 200
+    monkeypatch.setattr(app, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic))
+
+    if action == "delete":
+        r = await a.delete("/messages/out", params={"everyone": "true"})
+    else:
+        r = await a.post("/messages/out/edit", json={"text": "Changed"})
+
+    if seconds_past_window:
+        assert r.status_code == 409, r.text
+        assert not env.fake.actions
+        assert (await messages(a))["out"]["body"] == "Original"
+    else:
+        assert r.status_code == 200, r.text
+        assert [call["path"] for call in env.fake.actions] == [action]
+
+
+async def test_edit_refreshes_only_the_latest_message_preview(env):
+    a = await setup(env)
+    now = int(time.time())
+    for mid, body, ts in [("old", "Old", now - 20), ("latest", "Latest", now - 10)]:
+        assert (await a.hook("message.sent", wa_msg(mid, ALICE, body, ts, from_me=True))).status_code == 200
+
+    async def preview():
+        chats = (await a.get("/chats")).json()["chats"]
+        return next(chat["snippet"] for chat in chats if chat["id"] == ALICE)
+
+    r = await a.post("/messages/old/edit", json={"text": "Older, edited"})
+    assert r.status_code == 200, r.text
+    assert await preview() == "Latest"
+    later(env)
+    r = await a.post("/messages/latest/edit", json={"text": "Latest, edited"})
+    assert r.status_code == 200, r.text
+    assert await preview() == "Latest, edited"
+    events = (await a.get("/events", params={"since": 0})).json()["events"]
+    edits = [e["data"] for e in events if e["kind"] == "msg" and e["data"].get("edited")]
+    assert [(m["id"], m["body"]) for m in edits] == [("old", "Older, edited"), ("latest", "Latest, edited")]
+
+
+async def test_forward_preserves_cached_media_when_gateway_returns_no_id(env, monkeypatch):
+    a = await setup(env)
+    await a.hook("message.received", wa_msg("photo", ALICE, "Caption", int(time.time()), type_="image"))
+    root = env.settings.media_dir
+    photo = b"cached original media"
+    media.cache_path(root, a.id, "photo", ".raw").write_bytes(photo)
+    forward = env.wa.forward
+
+    async def without_message_id(*args):
+        result = await forward(*args)
+        return {"timestamp": result["timestamp"]}
+
+    monkeypatch.setattr(env.wa, "forward", without_message_id)
+    request = {"to": GROUP, "client_id": "f1"}
+    first = await a.post("/messages/photo/forward", json=request)
+    retry = await a.post("/messages/photo/forward", json=request)
+
+    assert first.status_code == 202, first.text
+    assert retry.status_code == 200 and retry.json() == first.json()
+    assert len(env.fake.sent) == 1
+    copy = first.json()
+    assert copy["id"] != "photo"
+    assert (copy["chat"], copy["type"], copy["body"]) == (GROUP, "image", "Caption")
+    assert (await messages(a, GROUP))[copy["id"]]["type"] == "image"
+    assert media.cache_path(root, a.id, copy["id"], ".raw").read_bytes() == photo
+
+
+def test_reaction_summary_groups_by_emoji_and_sorts_by_count():
+    raw = '{"peer1": "😂", "me": "👍", "peer2": "👍", "peer3": ""}'
+
+    assert convert.reactions_out(raw) == [
+        {"e": "👍", "n": 2, "me": True},
+        {"e": "😂", "n": 1, "me": False},
+    ]
+
+
+@pytest.mark.parametrize("raw", ["", "{}", "invalid JSON"])
+def test_reaction_summary_tolerates_empty_or_corrupt_storage(raw):
+    assert convert.reactions_out(raw) == []
