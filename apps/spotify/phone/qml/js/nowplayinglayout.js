@@ -1,4 +1,3 @@
-.pragma library
 // Where Now Playing puts its cover and its column (Qt Quick 1.1: ES5 only).
 //
 // Portrait: one centred column, the cover in a slot inside it. Landscape
@@ -10,6 +9,11 @@
 // dependencies and none of them reads a value it helps to decide. Plain
 // arithmetic with no QML in it, so phone/tools/test_nowplayinglayout.js can
 // check it under Node.
+//
+// No `.pragma library`, unlike the other files here: that line isn't
+// JavaScript, and without it Node can require() this file as it is instead
+// of evaluating its text. Nothing here keeps state, so each page importing
+// its own copy costs nothing. The export at the end only runs under Node.
 
 // Space round the cover in landscape.
 var MARGIN = 20;
@@ -79,4 +83,14 @@ function artY(w, h, chromeGone, colY, slotY, ownHeight) {
     if (!isLandscape(w, h))
         return colY + slotY;
     return chromeGone ? MARGIN : (h - ownHeight) / 2;
+}
+
+if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+        MARGIN: MARGIN, GAP: GAP, MAX_ART: MAX_ART, MIN_ART: MIN_ART, MIN_COLUMN: MIN_COLUMN,
+        isLandscape: isLandscape, landscapeArt: landscapeArt,
+        bandHeight: bandHeight, hairlineMargin: hairlineMargin,
+        columnLeftMargin: columnLeftMargin, columnSpacing: columnSpacing,
+        artWidth: artWidth, artHeight: artHeight, artX: artX, artY: artY
+    };
 }

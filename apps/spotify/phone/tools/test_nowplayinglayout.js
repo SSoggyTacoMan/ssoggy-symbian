@@ -3,19 +3,13 @@
 //
 //     node phone/tools/test_nowplayinglayout.js
 //
-// The QML file starts with `.pragma library`, which isn't JavaScript; it is
-// blanked out and the rest run in a sandbox, as Qt would.
+// The library exports its functions when Node loads it (see its header), so
+// it is required as it is: no evaluating its text.
 
 "use strict";
-var fs = require("fs");
-var path = require("path");
-var vm = require("vm");
+var path = require("node:path");
 
-var src = fs.readFileSync(path.join(__dirname, "..", "qml", "js", "nowplayinglayout.js"), "utf8")
-    .replace(/^\.pragma library/m, "");
-var L = {};
-vm.createContext(L);
-vm.runInContext(src, L);
+var L = require(path.join(__dirname, "..", "qml", "js", "nowplayinglayout.js"));
 
 var failures = 0, passed = 0;
 function test(name, fn) {
@@ -24,7 +18,7 @@ function test(name, fn) {
         passed++;
     } catch (e) {
         failures++;
-        console.log("FAIL " + name + "\n  " + (e && e.message));
+        console.log("FAIL " + name + "\n  " + e?.message);
     }
 }
 function eq(actual, expected, what) {
