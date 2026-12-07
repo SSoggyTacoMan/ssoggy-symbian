@@ -1,0 +1,5 @@
+- Run relay tests with `cd relay && uv run --python 3.13 --extra dev pytest`.
+- Never commit the signing key; build locally with `--cert` and `--key` arguments outside the repository.
+- Pass `--cert phone/signing/symspot.cer` and `--key` to `symbuild.py`, or it signs with Qt's expired test certificate.
+- For faster UI work, load QML from `phone/qml` via the `dev.txt` file on the phone, not a rebuild.
+- Regenerate missing toolbar icons with `phone/tools/make_icons.py` and do not hand-edit the PNGs in `phone/qml/images/`.
