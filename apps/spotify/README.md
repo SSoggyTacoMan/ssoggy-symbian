@@ -84,4 +84,4 @@ This repository contains no Nokia or Symbian SDK files. The build downloads the 
 
 ## License
 
-GPL-3.0-or-later, see [LICENSE](LICENSE). Parts are ported from [BitChord](https://github.com/kushagrasinghx/BitChord); see [NOTICE.md](NOTICE.md).
+GPL-3.0-only, see [LICENSE](LICENSE). Parts are ported from [BitChord](https://github.com/kushagrasinghx/BitChord); see [NOTICE.md](NOTICE.md).

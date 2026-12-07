@@ -1,7 +1,7 @@
 # Notices
 
-Symspot is licensed under the GNU General Public License, version 3 or (at your option) any later
-version. See [LICENSE](LICENSE).
+Symspot is licensed under the GNU General Public License, version 3 only (GPL-3.0-only), the same
+license as BitChord. See [LICENSE](LICENSE).
 
 Until December 2026 Symspot was MIT-licensed. It moved to GPL-3.0 so it can include code ported
 from BitChord.
