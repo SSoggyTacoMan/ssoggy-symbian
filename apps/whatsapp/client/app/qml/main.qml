@@ -423,8 +423,17 @@ PageStackWindow {
         var text = m.type === "text" || m.type === "other" ? m.body
                  : (m.type === "image" ? "Photo" : (m.type === "audio" ? "Voice message" : "Sticker"));
         platform.notify(title, text);
+        if (config.tone && toneWanted(m))
+            platform.playTone();
         if (config.vibrate)
             platform.vibrate(250);
+    }
+
+    // Whether a message that already gets a popup should also sound the profile's message tone.
+    // Muted chats, the open chat and bursts never reach here (see maybeNotify).
+    function toneWanted(m) {
+        // TODO(maaren): foreground policy -- see the request in the chat. Default: always sound.
+        return true;
     }
 
     Connections {
