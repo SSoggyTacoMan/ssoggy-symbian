@@ -33,6 +33,7 @@ Page {
     property bool busy: false
     property string fingerprint: ""  // relay's certificate (HTTPS), pinned on approval
     property string fallback: ""     // plain-HTTP address to try next (LAN only)
+    property bool away: false        // another page (Local) is on top of this one
 
     signal paired()
     signal exitRequested()
@@ -194,7 +195,7 @@ Page {
     }
 
     function maybeAutoConnect() {
-        if (!relay.discovering && found.count === 0 && !autoTried && mode === "find"
+        if (!away && !relay.discovering && found.count === 0 && !autoTried && mode === "find"
                 && !busy && message === "" && Config.defaultRelay !== "") {
             autoTried = true;
             connectTo(Config.defaultRelay);
@@ -555,6 +556,18 @@ Page {
                 text: "Cancel"
                 onClicked: page.cancel("")
             }
+        }
+    }
+
+    // Covered by the Local page: stop connecting or pairing, so a relay that
+    // answers later can't replace the page in use with the main screen.
+    onStatusChanged: {
+        if (status === PageStatus.Deactivating) {
+            away = true;
+            if (busy || mode === "pairing")
+                cancel("");
+        } else if (status === PageStatus.Activating) {
+            away = false;
         }
     }
 

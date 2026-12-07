@@ -300,9 +300,8 @@ void readId3v1(QFile &file, Tags &tags)
 // A cover file QML can decode without running out of heap. Lists ask for
 // it at a small size, and JPEGs are scaled down while they are decoded, so
 // they may be large; PNGs and the rest are decoded in full first.
-bool coverFits(const QString &path)
+bool coverFits(QImageReader &reader)
 {
-    QImageReader reader(path);
     const QSize size = reader.size();
     if (!size.isValid() || size.isEmpty())
         return false;
@@ -311,6 +310,12 @@ bool coverFits(const QString &path)
     if (format == "jpeg" || format == "jpg")
         return pixels <= qint64(4096) * 4096;
     return pixels <= qint64(1024) * 1024;
+}
+
+bool coverFits(const QString &path)
+{
+    QImageReader reader(path);
+    return coverFits(reader);
 }
 
 QString folderArt(const QDir &dir)
@@ -477,12 +482,13 @@ void LibraryScanner::addFile(const QString &path, const QString &folderArtFile)
                       + QLatin1String(".jpg");
         // Check the size from the header before decoding: a full-size decode
         // of a large (or hostile) cover can exhaust the phone's heap. JPEGs,
-        // the usual case, are scaled down while they are decoded.
+        // the usual case, are scaled down while they are decoded; other
+        // formats get the smaller limit folder covers have (coverFits).
         QBuffer buf(&tags.picture);
         buf.open(QIODevice::ReadOnly);
         QImageReader reader(&buf);
-        const QSize full = reader.size();
-        if (full.isValid() && qint64(full.width()) * full.height() <= qint64(4096) * 4096) {
+        if (coverFits(reader)) {
+            const QSize full = reader.size();
             if (full.width() > 300 || full.height() > 300) {
                 QSize small = full;  // Qt 4.7's QSize has scale(), not scaled()
                 small.scale(300, 300, Qt::KeepAspectRatio);
@@ -656,9 +662,11 @@ void LocalLibrary::scan()
     QString dev = QString::fromLocal8Bit(qgetenv("SYMSPOT_MUSIC"));
     roots << (dev.isEmpty() ? QDir::homePath() + QLatin1String("/Music") : dev);
 #endif
+    // Set before anything is emitted, so a handler that calls scan() again
+    // sees a scan running.
+    m_scanner = new LibraryScanner(roots, m_all, m_artDir, this);
     m_found = 0;
     emit foundChanged();
-    m_scanner = new LibraryScanner(roots, m_all, m_artDir, this);
     connect(m_scanner, SIGNAL(progress(int)), this, SLOT(onProgress(int)));
     connect(m_scanner, SIGNAL(finished()), this, SLOT(onScanFinished()));
     // Symbian threads get a small stack unless asked; the walk recurses.
