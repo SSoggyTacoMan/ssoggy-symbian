@@ -5,3 +5,4 @@
 - Never tell the user to forward ports 8080 or 2785 on their router.
 - Never commit the Qt SDK into the repository; the build downloads it at build time.
 - Regenerate the PNG glyphs with `python tools/make_icons.py` rather than editing them by hand. It rewrites every glyph in `client/app/images` (ticks, clock, send, reply, attach, mic and more), so commit or set aside unrelated icon edits before running it.
+- After changing `relay/requirements.txt`, regenerate the CI lock `tools/uiharness/requirements-ci.txt` with the command at the top of `tools/uiharness/requirements-ci.in`; the ui-tests workflow installs only what the lock lists.
