@@ -161,7 +161,7 @@ function looksLikePhone(raw, digits) {
     return digits.length >= 9 && digits.length <= 12 && raw.charAt(0) === "0";
 }
 
-var LINK_RE = /(https?:\/\/[^\s<>"]+|www\.[^\s<>"]+)|([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})|(\+?\d[\d \-()]{5,}\d)/g;
+var LINK_RE = /(https?:\/\/[^\s<>"]+|www\.[^\s<>"]+)|([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})|(\(?\+?\d[\d \-()]{5,}\d)/g;
 
 // The URL a link opens, or "" when the match isn't one we offer.
 function linkTarget(m) {
@@ -169,8 +169,9 @@ function linkTarget(m) {
         return m[1].indexOf("www.") === 0 ? "http://" + m[1] : m[1];
     if (m[2])
         return "mailto:" + m[2];
-    var digits = m[3].replace(/[^\d]/g, "");
-    return looksLikePhone(m[3], digits) ? "tel:" + (m[3].charAt(0) === "+" ? "+" : "") + digits : "";
+    var raw = m[3].replace(/^\(/, "");  // "(020) 123 4567": the area code's bracket is part of the number
+    var digits = raw.replace(/[^\d]/g, "");
+    return looksLikePhone(raw, digits) ? "tel:" + (raw.charAt(0) === "+" ? "+" : "") + digits : "";
 }
 
 // Rich text for a message body with its links made tappable, or "" when it has none
@@ -190,12 +191,18 @@ function linkify(text, color) {
                 LINK_RE.lastIndex -= trail[0].length;
             }
         }
+        var start = m.index;
+        if (m[3] && shown.charAt(0) === "(" && shown.indexOf(")") < 0) {
+            shown = shown.substring(1);  // "(0612345678)": the bracket wraps the number, it isn't an area code
+            m[3] = shown;
+            start++;
+        }
         var target = linkTarget(m);
         if (target === "")
             continue;
-        out += escapeHtml(text.substring(last, m.index))
+        out += escapeHtml(text.substring(last, start))
              + "<a href=\"" + escapeHtml(target) + "\" style=\"color:" + color + "\">" + escapeHtml(shown) + "</a>";
-        last = m.index + shown.length;
+        last = start + shown.length;
         found = true;
     }
     if (!found)
