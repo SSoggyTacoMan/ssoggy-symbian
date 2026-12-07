@@ -14,7 +14,10 @@ import pytest
 from tools.uiharness.run import Harness, MILA, QTest, QUrl
 
 
-@pytest.mark.parametrize("case", ["empty", "jump", "link", "welcome", "composer-actions", "reaction-preview"])
+@pytest.mark.parametrize("case", [
+    "empty", "jump", "link", "welcome", "composer-actions", "reaction-preview",
+    "message-tone-setting", "message-tone-eligibility",
+])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
     # network loader are not reliably reusable across multiple QQuickViews.
@@ -247,13 +250,77 @@ def check_reaction_preview(ui):
     assert json.loads(ui.pjs("msgs.get(indexOf('picked')).reactions")) == [{"e": "❤️", "n": 2, "me": True}]
 
 
+def deliver_message(ui, message_id, **overrides):
+    message = {"id": message_id, "chat": MILA, "type": "text", "body": message_id,
+               "ts": 1, "new": True, "me": False}
+    message.update(overrides)
+    start = len(ui.log)
+    ui.js("app.handleEvent(" + json.dumps({"kind": "msg", "data": message}) + ")")
+    return [entry for entry in ui.log[start:]
+            if entry == "TONE" or entry.startswith(("NOTIFY ", "VIBRATE "))]
+
+
+def check_message_tone_setting(ui):
+    def open_settings():
+        ui.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))")
+        assert ui.pjs("toneSwitch.visible") is True
+
+    ui.js("app.upsertChat({id: " + json.dumps(MILA) + ", name: 'Mila'})")
+    open_settings()
+    assert ui.pjs("toneSwitch.checked") is True
+    assert ui.js("config.tone") is True
+    assert deliver_message(ui, "Default tone") == [
+        "NOTIFY Mila: Default tone", "TONE", "VIBRATE 250",
+    ]
+
+    ui.pjs("toneSwitch.checked = false")
+    assert ui.js("config.tone") is False
+    ui.js("app.lastNotify = 0")
+    assert deliver_message(ui, "Tone off") == ["NOTIFY Mila: Tone off", "VIBRATE 250"]
+    ui.js("app.pageStack.pop()")
+    open_settings()
+    assert ui.pjs("toneSwitch.checked") is False
+
+    ui.pjs("toneSwitch.checked = true")
+    assert ui.js("config.tone") is True
+    ui.js("config.vibrate = false; app.lastNotify = 0")
+    assert deliver_message(ui, "Tone only") == ["NOTIFY Mila: Tone only", "TONE"]
+
+
+def check_message_tone_eligibility(ui):
+    chat = json.dumps(MILA)
+    ui.js(f"app.upsertChat({{id: {chat}, name: 'Mila', muted: true}})")
+    assert deliver_message(ui, "Muted chat") == []
+
+    ui.js(f"app.setChatField({chat}, 'muted', false); app.openChat = {chat}")
+    assert deliver_message(ui, "Open chat") == []
+
+    ui.js("app.openChat = ''")
+    assert deliver_message(ui, "Outgoing", me=True) == []
+    assert deliver_message(ui, "Message update", new=False) == []
+
+    # Suppressed events must not consume the next popup and its tone.
+    assert deliver_message(ui, "First incoming", type="image") == [
+        "NOTIFY Mila: Photo", "TONE", "VIBRATE 250",
+    ]
+    assert deliver_message(ui, "Same burst") == []
+
+    # Move past the burst window without waiting on wall-clock time.
+    ui.js("app.lastNotify -= 3000")
+    assert deliver_message(ui, "After burst") == [
+        "NOTIFY Mila: After burst", "TONE", "VIBRATE 250",
+    ]
+
+
 if __name__ == "__main__":
     cases = {"empty": ("main", check_empty_chat_list_states),
              "jump": ("main", check_jump_button),
              "link": ("link", check_qr_loading_and_linked_states),
              "welcome": ("main", check_welcome_icon),
              "composer-actions": ("main", check_composer_actions),
-             "reaction-preview": ("main", check_reaction_preview)}
+             "reaction-preview": ("main", check_reaction_preview),
+             "message-tone-setting": ("main", check_message_tone_setting),
+             "message-tone-eligibility": ("main", check_message_tone_eligibility)}
     scenario, check = cases[sys.argv[1]]
     os.environ["HARNESS_LIVE"] = "1"
     with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:
