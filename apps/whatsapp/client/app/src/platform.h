@@ -5,8 +5,9 @@
 #include <QString>
 
 class CHWRMVibra;
+class TonePlayer;
 
-// Small native helpers for QML: foreground state, Belle discreet popups, vibration, clipboard.
+// Small native helpers for QML: foreground state, Belle discreet popups, message tone, vibration, clipboard.
 class Platform : public QObject
 {
     Q_OBJECT
@@ -23,6 +24,8 @@ public:
 
     Q_INVOKABLE void notify(const QString &title, const QString &text);
     Q_INVOKABLE void vibrate(int ms);
+    // The active profile's message alert tone, like the built-in Messages app: silent profiles stay silent.
+    Q_INVOKABLE void playTone();
     Q_INVOKABLE void minimize();
     Q_INVOKABLE void copy(const QString &text);
 
@@ -37,6 +40,7 @@ private:
     bool m_active;
     bool m_composerEnterEnabled;
     CHWRMVibra *m_vibra;
+    TonePlayer *m_tone;
 };
 
 #endif

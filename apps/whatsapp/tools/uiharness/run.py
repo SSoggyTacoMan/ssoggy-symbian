@@ -96,6 +96,7 @@ class Config(QObject):
         self._key = "set" if configured else ""
         self._notify = True
         self._vibrate = True
+        self._tone = True
 
     def _relay(self):
         return self.normalize(self._address)
@@ -129,6 +130,15 @@ class Config(QObject):
         self.changed.emit()
 
     vibrate = Property(bool, _gv, _sv, notify=changed)
+
+    def _gt(self):
+        return self._tone
+
+    def _st(self, v):
+        self._tone = v
+        self.changed.emit()
+
+    tone = Property(bool, _gt, _st, notify=changed)
 
     @Slot(str, result=str)
     def normalize(self, a):
@@ -191,6 +201,10 @@ class Platform(QObject):
     @Slot(int)
     def vibrate(self, ms):
         self.log.append(f"VIBRATE {ms}")
+
+    @Slot()
+    def playTone(self):
+        self.log.append("TONE")
 
     @Slot()
     def minimize(self):

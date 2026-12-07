@@ -69,6 +69,21 @@ Page {
                 width: parent.width
                 height: 64
                 Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: toneSwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Message tone (follows your profile)"
+                }
+                Switch {
+                    id: toneSwitch
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    Component.onCompleted: checked = config.tone
+                    onCheckedChanged: if (config.tone !== checked) config.tone = checked
+                }
+            }
+            Item {
+                width: parent.width
+                height: 64
+                Label {
                     anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
                     text: "Vibrate on new messages"
                 }

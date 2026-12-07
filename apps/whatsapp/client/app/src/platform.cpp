@@ -12,6 +12,14 @@
 #include <avkon.hrh>
 #include <coemain.h>
 #include <hwrmvibra.h>
+#include <mdaaudiosampleplayer.h>
+#include <mdaaudiotoneplayer.h>
+#include <mproengengine.h>
+#include <mproengprofile.h>
+#include <mproengtones.h>
+#include <mproengtonesettings.h>
+#include <proengfactory.h>
+#include <profile.hrh>
 #include <w32std.h>
 
 // Tapping a discreet popup brings this app (UID3 in Symchat.pro) to the front.
@@ -21,10 +29,96 @@ static TPtrC16 ptr(const QString &s)
 {
     return TPtrC16(reinterpret_cast<const TUint16 *>(s.utf16()), s.length());
 }
+
+// Sounds a new message the way the built-in Messages app does, from the profile active right now:
+// its message alert tone at its ringing volume, one short beep for "Beep once", and nothing for a
+// silent profile or the "Silent" ringing type. Players are closed in their callbacks and deleted on
+// the next play (or with Platform), never from inside their own callback.
+class TonePlayer : public CBase, public MMdaAudioPlayerCallback, public MMdaAudioToneObserver
+{
+public:
+    TonePlayer() : iPlayer(0), iBeeper(0), iVolume(5), iBusy(EFalse) {}
+
+    ~TonePlayer()
+    {
+        delete iPlayer;
+        delete iBeeper;
+    }
+
+    void PlayL()
+    {
+        if (iBusy)
+            return;  // the previous message is still sounding
+        delete iPlayer;
+        iPlayer = 0;
+        delete iBeeper;
+        iBeeper = 0;
+
+        MProEngEngine *engine = ProEngFactory::NewEngineL();
+        CleanupReleasePushL(*engine);
+        MProEngProfile *profile = engine->ActiveProfileL();
+        CleanupReleasePushL(*profile);
+        const MProEngToneSettings &settings = profile->ToneSettings();
+        const TProfileRingingType type = settings.RingingType();
+        const TBool silent = profile->IsSilent() || type == EProfileRingingTypeSilent;
+        iVolume = settings.RingingVolume();  // 1..10
+        TFileName tone(profile->ProfileTones().MessageAlertTone());
+        CleanupStack::PopAndDestroy(2);  // profile, engine
+
+        if (silent)
+            return;
+        if (type == EProfileRingingTypeBeepOnce) {
+            iBeeper = CMdaAudioToneUtility::NewL(*this);
+            iBeeper->PrepareToPlayTone(1000, TTimeIntervalMicroSeconds(150000));
+        } else if (tone.Length() > 0) {
+            iPlayer = CMdaAudioPlayerUtility::NewFilePlayerL(tone, *this);
+        } else {
+            return;  // message alert tone set to "None"
+        }
+        iBusy = ETrue;
+    }
+
+    // MMdaAudioPlayerCallback
+    void MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds &)
+    {
+        if (aError != KErrNone) {
+            Done();
+            return;
+        }
+        iPlayer->SetVolume(iPlayer->MaxVolume() * iVolume / 10);
+        iPlayer->Play();
+    }
+    void MapcPlayComplete(TInt) { Done(); }
+
+    // MMdaAudioToneObserver
+    void MatoPrepareComplete(TInt aError)
+    {
+        if (aError != KErrNone) {
+            Done();
+            return;
+        }
+        iBeeper->SetVolume(iBeeper->MaxVolume() * iVolume / 10);
+        iBeeper->Play();
+    }
+    void MatoPlayComplete(TInt) { Done(); }
+
+private:
+    void Done()
+    {
+        if (iPlayer)
+            iPlayer->Close();
+        iBusy = EFalse;
+    }
+
+    CMdaAudioPlayerUtility *iPlayer;
+    CMdaAudioToneUtility *iBeeper;
+    TInt iVolume;
+    TBool iBusy;
+};
 #endif
 
 Platform::Platform(QObject *parent)
-    : QObject(parent), m_active(true), m_composerEnterEnabled(false), m_vibra(0)
+    : QObject(parent), m_active(true), m_composerEnterEnabled(false), m_vibra(0), m_tone(0)
 {
     qApp->installEventFilter(this);
 }
@@ -33,6 +127,7 @@ Platform::~Platform()
 {
 #ifdef Q_OS_SYMBIAN
     delete m_vibra;
+    delete m_tone;
 #endif
 }
 
@@ -89,6 +184,19 @@ void Platform::vibrate(int ms)
     TRAP_IGNORE(m_vibra->StartVibraL(ms));
 #else
     qDebug() << "vibrate" << ms;
+#endif
+}
+
+void Platform::playTone()
+{
+#ifdef Q_OS_SYMBIAN
+    if (!m_tone)
+        m_tone = new TonePlayer;
+    TRAPD(err, m_tone->PlayL());
+    if (err != KErrNone)
+        qDebug() << "message tone failed:" << err;  // e.g. the tone file was on a removed memory card
+#else
+    qDebug() << "message tone";
 #endif
 }
 
