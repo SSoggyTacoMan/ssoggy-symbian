@@ -119,6 +119,18 @@ Item {
                 onClicked: tab.store.navigate("List", {title: "Recently played", path: "/v1/history"})
             }
 
+            // Minutes and top songs, artists and albums per week, month, year
+            // or all time (BitChord's Replay; the relay keeps the log).
+            MediaRow {
+                visible: tab.filter === 0
+                store: tab.store
+                entry: ({kind: "link", name: "Replay", sub: "Your minutes and top songs"})
+                icon: Qt.resolvedUrl("../images/replay.png")
+                iconColor: "#4a2a12"
+                subItemIndicator: true
+                onClicked: tab.store.navigate("Replay", {})
+            }
+
             ListHeading {
                 width: parent.width
                 ListItemText {

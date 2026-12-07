@@ -120,3 +120,21 @@ function matchesWords(name, query) {
     }
     return true;
 }
+
+// 12345 -> "12,345" (the Replay's big minutes figure).
+function groupThousands(n) {
+    var s = "" + Math.max(0, Math.floor(n || 0));
+    var out = "";
+    while (s.length > 3) {
+        out = "," + s.slice(s.length - 3) + out;
+        s = s.slice(0, s.length - 3);
+    }
+    return s + out;
+}
+
+// The line under a Replay row: "12 plays · 40 min" (under a minute: plays only).
+function replayLine(plays, listenedMs) {
+    var line = plural(plays || 0, "play", "plays");
+    var min = Math.round((listenedMs || 0) / 60000);
+    return min > 0 ? line + " · " + formatDuration(listenedMs) : line;
+}

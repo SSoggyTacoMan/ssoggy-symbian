@@ -32,6 +32,7 @@ from .images import MAX_SOURCE_BYTES, ImageCache
 from .librespot import Librespot
 from .lyrics import LrcLib, Lyrics, LyricsCache
 from .pairing import Pairing
+from .replay import ReplayLog
 from .setup import SetupRoutes
 from .sleep import SleepTimer
 from .state import PlayerSync, StateHub
@@ -62,18 +63,22 @@ class Account:
         self.commands = Commands(self.api, self.hub, self.sync, self.librespot)
         self.sleep = SleepTimer(self.hub, self.commands)
         self.commands.sleep = self.sleep
+        # Listening history for the Replay page (replay.py).
+        self.replay = ReplayLog(config.config_dir / "replay", self.api)
         self.cache = TtlCache()  # browse results for the phone
         self.running = False
 
     def start(self) -> None:
         self.sync.start()
         self.librespot.start()
+        self.replay.start()
         self.running = True
 
     async def stop(self) -> None:
         # Puts back any volume a fade took away, and ends the timer's task.
         await self.sleep.cancel()
         if self.running:
+            await self.replay.stop()
             await self.librespot.stop()
             await self.sync.stop()
             self.running = False

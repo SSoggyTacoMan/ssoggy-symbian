@@ -11,3 +11,4 @@ QueuePage QueuePage.qml
 SearchTab SearchTab.qml
 SettingsPage SettingsPage.qml
 WelcomePage WelcomePage.qml
+ReplayPage ReplayPage.qml
