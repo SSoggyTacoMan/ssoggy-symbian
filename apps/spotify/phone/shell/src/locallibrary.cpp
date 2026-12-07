@@ -461,8 +461,11 @@ void LibraryScanner::addFile(const QString &path, const QString &folderArtFile)
         QImageReader reader(&buf);
         const QSize full = reader.size();
         if (full.isValid() && qint64(full.width()) * full.height() <= qint64(4096) * 4096) {
-            if (full.width() > 300 || full.height() > 300)
-                reader.setScaledSize(full.scaled(300, 300, Qt::KeepAspectRatio));
+            if (full.width() > 300 || full.height() > 300) {
+                QSize small = full;  // Qt 4.7's QSize has scale(), not scaled()
+                small.scale(300, 300, Qt::KeepAspectRatio);
+                reader.setScaledSize(small);
+            }
             QImage img = reader.read();
             if (!img.isNull() && img.save(out, "JPG", 85))
                 t.art = out;
