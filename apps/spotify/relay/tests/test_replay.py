@@ -93,7 +93,8 @@ def test_old_months_are_pruned(tmp_path):
     log.add([played(1, "2026-12-01T00:05:00Z")])
     months = log.months()
     assert len(months) == KEEP_MONTHS
-    assert months[-1] == "2026-12" and "2020-01" not in months
+    assert months[-1] == "2026-12"
+    assert "2020-01" not in months
 
 
 async def test_sync_is_throttled_unless_forced(tmp_path):
@@ -103,6 +104,17 @@ async def test_sync_is_throttled_unless_forced(tmp_path):
     assert log.api.calls == ["/me/player/recently-played"]
     await log.sync(force=True)
     assert len(log.api.calls) == 2
+
+
+async def test_stop_ends_the_sync_loop(tmp_path):
+    log = log_at(tmp_path)
+    log.api.auth = type("Auth", (), {"signed_in": False})()
+    log.start()
+    task = log._task
+    await log.stop()
+    assert task.done()
+    assert log._task is None
+    await log.stop()  # a second stop is harmless
 
 
 # --- summary ------------------------------------------------------------------
@@ -126,10 +138,12 @@ def test_summary_tops_and_totals(tmp_path):
     ])
     month = log.summary("month")
     assert month["label"] == "December 2026"
-    assert month["plays"] == 4 and month["songs"] == 3 and month["artists"] == 2 and month["albums"] == 2
+    counts = {k: month[k] for k in ("plays", "songs", "artists", "albums")}
+    assert counts == {"plays": 4, "songs": 3, "artists": 2, "albums": 2}
     assert month["minutes"] == (200_001 * 2 + 200_002 + 60_000) // 60_000
     assert [s["name"] for s in month["top_songs"]] == ["Song 1", "Song 2", "Song 3"]
-    assert month["top_songs"][0]["plays"] == 2 and month["top_songs"][0]["kind"] == "track"
+    assert month["top_songs"][0]["plays"] == 2
+    assert month["top_songs"][0]["kind"] == "track"
     assert [a["name"] for a in month["top_artists"]] == ["Big", "Small"]
     assert month["top_artists"][0]["uri"] == "spotify:artist:" + "b" * 22
     assert month["top_albums"][0]["id"] == "albumone".ljust(22, "x")
@@ -149,7 +163,9 @@ def test_summary_uses_the_phones_time_zone(tmp_path):
 
 def test_empty_summary(tmp_path):
     body = log_at(tmp_path).summary("week")
-    assert body["minutes"] == 0 and body["top_songs"] == [] and body["since"] == ""
+    assert body["minutes"] == 0
+    assert body["top_songs"] == []
+    assert body["since"] == ""
 
 
 # --- endpoint -------------------------------------------------------------------
@@ -161,7 +177,8 @@ async def test_replay_endpoint(client, auth_headers, signed_in, spotify, service
     resp = await client.get("/v1/replay?period=week&tz=60", headers=auth_headers)
     assert resp.status == 200
     body = await resp.json()
-    assert body["plays"] == 1 and body["stale"] is False
+    assert body["plays"] == 1
+    assert body["stale"] is False
     assert body["top_songs"][0]["name"] == "Song 4"
     # The artist picture lookup may fail (the fake has no /artists): no picture, no error.
     assert body["top_artists"][0]["img"] == ""
@@ -172,7 +189,8 @@ async def test_replay_endpoint_without_spotify_answers_from_disk(client, auth_he
     resp = await client.get("/v1/replay?period=all", headers=auth_headers)
     assert resp.status == 200
     body = await resp.json()
-    assert body["stale"] is True and body["plays"] == 0
+    assert body["stale"] is True
+    assert body["plays"] == 0
 
 
 async def test_replay_endpoint_checks_input(client, auth_headers):

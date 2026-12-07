@@ -190,13 +190,12 @@ class ReplayLog:
         self._task = asyncio.create_task(self._run(), name="replay-sync")
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
-            self._task = None
+        task, self._task = self._task, None
+        if task:
+            task.cancel()
+            # Waits for the loop to end without catching its CancelledError
+            # here, so a cancel aimed at stop() itself still gets through.
+            await asyncio.gather(task, return_exceptions=True)
 
     async def _run(self) -> None:
         while True:
@@ -215,92 +214,47 @@ class ReplayLog:
     def summary(self, period: str, tz_minutes: int = 0, today: date | None = None) -> dict[str, Any]:
         """The numbers for one period, in the phone's own time zone."""
         tz = timezone(timedelta(minutes=tz_minutes))
-        now = datetime.fromtimestamp(self.clock(), tz)
-        today = today or now.date()
-        start = period_start(period, today)
+        today = today or datetime.fromtimestamp(self.clock(), tz).date()
         all_months = self.months()
-        # Month files are UTC; a day either side of the period catches the zone shift.
+        plays = self._plays_between(all_months, period_start(period, today), today, tz)
+        songs, artists, albums = _tally(plays)
+        first = all_months[0] if all_months else ""
+        return {
+            "period": period,
+            "label": period_label(period, today),
+            "minutes": sum(int(p.get("ms") or 0) for p in plays) // 60_000,
+            "plays": len(plays),
+            "songs": len(songs),
+            "artists": len(artists),
+            "albums": len(albums),
+            "top_songs": [_song_row(s) for s in _top(songs)],
+            "top_artists": [
+                {**_named_row("artist", a), "img": self._artist_imgs.get(a["id"], "")} for a in _top(artists)
+            ],
+            "top_albums": [
+                {**_named_row("album", al), "artists": al["artists"], "img": al["img"]} for al in _top(albums)
+            ],
+            # "MM/YY" of the first month on record (ReplayModel.memberSince).
+            "since": f"{first[5:7]}/{first[2:4]}" if first else "",
+        }
+
+    def _plays_between(self, months: list[str], start: date | None, today: date,
+                       tz: timezone) -> list[dict[str, Any]]:
+        """Every filed play whose day, in `tz`, falls from `start` (None = ever) to `today`."""
+        # Month files are UTC; a day before the period catches the zone shift.
         first_month = (start - timedelta(days=1)).strftime("%Y-%m") if start else ""
         plays: list[dict[str, Any]] = []
-        for month in all_months:
+        for month in months:
             if month < first_month:
                 continue
             for play in self.read_month(month):
                 when = parse_played_at(play["at"])
                 if when is None:
                     continue
-                local_day = when.astimezone(tz).date()
-                if (start is None or local_day >= start) and local_day <= today:
+                day = when.astimezone(tz).date()
+                if (start is None or day >= start) and day <= today:
                     plays.append(play)
-
-        total_ms = sum(int(p.get("ms") or 0) for p in plays)
-        songs: dict[str, dict[str, Any]] = {}
-        artists: dict[str, dict[str, Any]] = {}
-        albums: dict[str, dict[str, Any]] = {}
-        for p in plays:
-            ms = int(p.get("ms") or 0)
-            song = songs.setdefault(p["uri"], {"play": p, "plays": 0, "ms": 0})
-            song["plays"] += 1
-            song["ms"] += ms
-            song["play"] = p  # the newest copy's cover and name win
-            names = p.get("artists") or []
-            if names:
-                lead = names[0]  # BitChord credits the first-named artist
-                key = lead.get("id") or lead["name"].lower()
-                a = artists.setdefault(key, {"id": lead.get("id") or "", "name": lead["name"],
-                                             "img": "", "plays": 0, "ms": 0})
-                a["plays"] += 1
-                a["ms"] += ms
-            if p.get("album"):
-                key = p.get("album_id") or p["album"].lower()
-                al = albums.setdefault(key, {"id": p.get("album_id") or "", "name": p["album"],
-                                             "artists": (names[0]["name"] if names else ""),
-                                             "img": p.get("img") or "", "plays": 0, "ms": 0})
-                al["plays"] += 1
-                al["ms"] += ms
-
-        def top(rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-            return sorted(rows.values(), key=lambda r: (-r["ms"], -r["plays"], r.get("name", "")))[:TOP_N]
-
-        top_songs = []
-        for s in top({k: {**v, "name": v["play"]["name"]} for k, v in songs.items()}):
-            p = s["play"]
-            top_songs.append({
-                "kind": "track", "id": p.get("id") or "", "uri": p["uri"], "name": p["name"],
-                "artists": ", ".join(a["name"] for a in p.get("artists") or []),
-                "artist_id": ((p.get("artists") or [{}])[0].get("id") or ""),
-                "album": p.get("album") or "", "album_id": p.get("album_id") or "",
-                "img": p.get("img") or "", "ms": int(p.get("dur") or 0),
-                "explicit": bool(p.get("explicit")), "playable": True, "local": False,
-                "plays": s["plays"], "listened_ms": s["ms"],
-            })
-        top_artists = [
-            {"kind": "artist", "id": a["id"], "uri": f"spotify:artist:{a['id']}" if a["id"] else "",
-             "name": a["name"], "img": self._artist_imgs.get(a["id"], ""), "plays": a["plays"],
-             "listened_ms": a["ms"]}
-            for a in top(artists)
-        ]
-        top_albums = [
-            {"kind": "album", "id": al["id"], "uri": f"spotify:album:{al['id']}" if al["id"] else "",
-             "name": al["name"], "artists": al["artists"], "img": al["img"], "plays": al["plays"],
-             "listened_ms": al["ms"]}
-            for al in top(albums)
-        ]
-        first = all_months[0] if all_months else ""
-        return {
-            "period": period,
-            "label": period_label(period, today),
-            "minutes": total_ms // 60_000,
-            "plays": len(plays),
-            "songs": len(songs),
-            "artists": len(artists),
-            "albums": len(albums),
-            "top_songs": top_songs,
-            "top_artists": top_artists,
-            "top_albums": top_albums,
-            # "MM/YY" of the first month on record (ReplayModel.memberSince).
-            "since": f"{first[5:7]}/{first[2:4]}" if first else "",
-        }
+        return plays
 
     async def fill_artist_images(self, summary: dict[str, Any]) -> None:
         """Artist pictures for the top artists (one lookup per artist, kept)."""
@@ -316,6 +270,63 @@ class ReplayLog:
         await asyncio.gather(*(one(a) for a in wanted))
         for a in summary["top_artists"]:
             a["img"] = self._artist_imgs.get(a["id"], "")
+
+
+def _count(rows: dict[str, dict[str, Any]], key: str, fresh: dict[str, Any], ms: int) -> dict[str, Any]:
+    row = rows.setdefault(key, {**fresh, "plays": 0, "ms": 0})
+    row["plays"] += 1
+    row["ms"] += ms
+    return row
+
+
+def _tally(plays: list[dict[str, Any]]) -> tuple[dict, dict, dict]:
+    """Plays and minutes per song, per lead artist and per album."""
+    songs: dict[str, dict[str, Any]] = {}
+    artists: dict[str, dict[str, Any]] = {}
+    albums: dict[str, dict[str, Any]] = {}
+    for p in plays:
+        ms = int(p.get("ms") or 0)
+        song = _count(songs, p["uri"], {}, ms)
+        song["play"] = p  # the newest copy's cover and name win
+        song["name"] = p["name"]
+        names = p.get("artists") or []
+        if names:
+            lead = names[0]  # BitChord credits the first-named artist
+            _count(artists, lead.get("id") or lead["name"].lower(),
+                   {"id": lead.get("id") or "", "name": lead["name"]}, ms)
+        if p.get("album"):
+            _count(albums, p.get("album_id") or p["album"].lower(),
+                   {"id": p.get("album_id") or "", "name": p["album"],
+                    "artists": names[0]["name"] if names else "", "img": p.get("img") or ""}, ms)
+    return songs, artists, albums
+
+
+def _top(rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The TOP_N rows with the most minutes (then plays, then name)."""
+    return sorted(rows.values(), key=lambda r: (-r["ms"], -r["plays"], r.get("name", "")))[:TOP_N]
+
+
+def _song_row(song: dict[str, Any]) -> dict[str, Any]:
+    """A top song in the phone's track shape, plus its plays and minutes."""
+    p = song["play"]
+    artists = p.get("artists") or []
+    return {
+        "kind": "track", "id": p.get("id") or "", "uri": p["uri"], "name": p["name"],
+        "artists": ", ".join(a["name"] for a in artists),
+        "artist_id": (artists[0].get("id") or "") if artists else "",
+        "album": p.get("album") or "", "album_id": p.get("album_id") or "",
+        "img": p.get("img") or "", "ms": int(p.get("dur") or 0),
+        "explicit": bool(p.get("explicit")), "playable": True, "local": False,
+        "plays": song["plays"], "listened_ms": song["ms"],
+    }
+
+
+def _named_row(kind: str, row: dict[str, Any]) -> dict[str, Any]:
+    """A top artist or album: id, Spotify URI, name, plays and minutes."""
+    return {
+        "kind": kind, "id": row["id"], "uri": f"spotify:{kind}:{row['id']}" if row["id"] else "",
+        "name": row["name"], "plays": row["plays"], "listened_ms": row["ms"],
+    }
 
 
 def period_start(period: str, today: date) -> date | None:
