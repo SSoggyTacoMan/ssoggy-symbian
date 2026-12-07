@@ -98,6 +98,15 @@ Type your notes (firmware, Reborn version, SSL patch, battery bars, anything you
 - The relay's window prints `Phone test report saved: …`, and the file is in `~/.config/symspot/diag/`.
 - If sending fails, the page shows the report as text instead. Take a photo of it.
 
+## Optional: music files on the phone
+
+This needs no relay. Copy a few MP3s to the phone first (USB mass storage, for example into `E:\Music`); one album with an embedded cover helps.
+
+1. **Library → On this phone** (or **Play music on this phone** on the first screen). The list fills in the background: note how long the first scan takes and how many songs it finds.
+2. Tap a song. Check: it plays, the cover shows, the bar moves, **Next**, **Previous** and seeking work, and the next song starts by itself.
+3. Press the side volume keys and the headset button, take a call or set an alarm (it should pause), and try shuffle and repeat.
+4. Note any song that is missing, shows the wrong title, or won't play.
+
 ## Optional: real Spotify
 
 If there's time, finish setting up on the setup page (your Spotify app, sign in, approve the phone player). Then play something on **N8** for 10 minutes with the format the tone test liked best. Note anything that differs from the tone test. To compare Spotify skip latency, test each format that passed the 30-minute tone run with the same tracks and network. Measure from pressing **Next** until you hear the new track, and repeat three times per format.
