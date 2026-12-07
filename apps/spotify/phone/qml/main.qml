@@ -44,6 +44,7 @@ PageStackWindow {
         case "Collection": target = collectionPage; break;
         case "Artist": target = artistPage; break;
         case "List": target = listPage; break;
+        case "Replay": target = replayPage; break;
         case "NowPlaying": target = nowPlayingPage; break;
         case "Queue": target = queuePage; break;
         case "Devices": target = devicesPage; break;
@@ -255,6 +256,10 @@ PageStackWindow {
     Component {
         id: listPage
         ListPage { objectName: "List"; store: store }
+    }
+    Component {
+        id: replayPage
+        ReplayPage { objectName: "Replay"; store: store }
     }
     Component {
         id: nowPlayingPage

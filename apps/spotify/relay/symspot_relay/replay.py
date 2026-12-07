@@ -1,0 +1,339 @@
+"""Replay: what you listened to, kept per month, summed up for a period.
+
+After BitChord (GPL-3.0, https://github.com/kushagrasinghx/BitChord):
+`data/stats/ListeningStats.kt` (month files, periods, top lists, 36 months
+kept) and `ui/replay/ReplayModel.kt` (the summary the cards read).
+
+BitChord samples its own player while audio comes out. The relay can't: most
+listening happens with the phone asleep, or on another device altogether, and
+librespot only sees what plays on "N8". So the relay reads Spotify's own
+"recently played" list (the last 50 songs, each counted once Spotify heard
+30 s of it) every so often, and files every song it hasn't seen before into
+`replay/<YYYY-MM>.json` under the account's config folder. A song is filed
+once, by the time Spotify gives it (`played_at`), so asking twice is harmless.
+
+Minutes are an estimate. Spotify says when a song was played, not for how
+long: `played_at` is when it stopped, so a song can't have played for longer
+than the gap since the song before it stopped. See `listened_ms`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import tempfile
+import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from . import shapes
+
+log = logging.getLogger(__name__)
+
+# Spotify keeps 50 songs; at ~3 min a song that's 2.5 h, so every 20 min is ample.
+SYNC_EVERY_S = 20 * 60
+# A Replay page opening re-reads at most this often.
+MIN_SYNC_GAP_S = 60
+KEEP_MONTHS = 36  # ListeningStats.KEEP_MONTHS
+TOP_N = 5
+PERIODS = ("week", "month", "year", "all")
+MONTH_FILE = re.compile(r"^(\d{4})-(\d{2})\.json$")
+
+
+def parse_played_at(text: str) -> datetime | None:
+    """Spotify's ISO time ("2026-12-07T08:03:00.123Z") as an aware datetime."""
+    if not isinstance(text, str) or not text:
+        return None
+    try:
+        when = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+def listened_ms(prev_end: datetime | None, end: datetime, duration_ms: int) -> int:
+    """How long a song that stopped at `end` was most likely heard for.
+
+    Never more than the song itself, and never more than the time since the
+    song before it stopped (`prev_end`), which catches skips. Spotify only
+    lists a song once 30 s of it played, so that is the floor. With no song
+    before it to compare with, the song's own length is the best guess.
+    """
+    length = max(0, int(duration_ms))
+    if prev_end is None or end <= prev_end:
+        return length
+    gap = int((end - prev_end).total_seconds() * 1000)
+    return max(min(length, gap), min(length, 30_000))
+
+
+def _row(item: dict[str, Any]) -> dict[str, Any] | None:
+    """One recently-played item as the flat row the month files hold."""
+    track = item.get("track") or {}
+    shaped = shapes.track(track)
+    when = parse_played_at(item.get("played_at") or "")
+    if not shaped or not shaped["uri"] or when is None:
+        return None
+    artists = [
+        {"id": a.get("id") or "", "name": a.get("name") or ""}
+        for a in track.get("artists") or []
+        if isinstance(a, dict) and a.get("name")
+    ]
+    return {
+        "at": when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+        "uri": shaped["uri"],
+        "id": shaped["id"],
+        "name": shaped["name"],
+        "artists": artists[:4],
+        "album": shaped["album"],
+        "album_id": shaped["album_id"],
+        "img": shaped["img"],
+        "dur": shaped["ms"],
+        "explicit": shaped["explicit"],
+    }
+
+
+class ReplayLog:
+    """One account's listening log, on disk, one JSON file per month (UTC)."""
+
+    def __init__(self, folder: Path, api, clock: Callable[[], float] = time.time) -> None:
+        self.folder = folder
+        self.api = api
+        self.clock = clock
+        self._lock = asyncio.Lock()
+        self._last_sync = 0.0
+        self._task: asyncio.Task | None = None
+        self._artist_imgs: dict[str, str] = {}
+
+    # --- files ---------------------------------------------------------------
+    def months(self) -> list[str]:
+        """"YYYY-MM" of every month on disk, oldest first."""
+        try:
+            names = os.listdir(self.folder)
+        except FileNotFoundError:
+            return []
+        return sorted(f"{m[1]}-{m[2]}" for m in map(MONTH_FILE.match, names) if m)
+
+    def read_month(self, month: str) -> list[dict[str, Any]]:
+        try:
+            data = json.loads((self.folder / f"{month}.json").read_text())
+        except (OSError, ValueError):
+            return []
+        plays = data.get("plays") if isinstance(data, dict) else None
+        return [p for p in plays or [] if isinstance(p, dict) and p.get("at")]
+
+    def _write_month(self, month: str, plays: list[dict[str, Any]]) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd, tmp = tempfile.mkstemp(dir=self.folder, prefix=".", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump({"version": 1, "plays": plays}, f, separators=(",", ":"))
+            os.replace(tmp, self.folder / f"{month}.json")
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+    def _prune(self) -> None:
+        months = self.months()
+        for month in months[:-KEEP_MONTHS] if len(months) > KEEP_MONTHS else []:
+            (self.folder / f"{month}.json").unlink(missing_ok=True)
+
+    def _last_play(self) -> dict[str, Any] | None:
+        for month in reversed(self.months()):
+            plays = self.read_month(month)
+            if plays:
+                return plays[-1]
+        return None
+
+    # --- filing ----------------------------------------------------------------
+    def add(self, items: list[dict[str, Any]]) -> int:
+        """File recently-played items not seen before; returns how many were new."""
+        rows = sorted((r for r in map(_row, items) if r), key=lambda r: r["at"])
+        if not rows:
+            return 0
+        last = self._last_play()
+        # Anything at or before the newest filed play is already in the log
+        # (Spotify's list only ever grows at the new end).
+        if last:
+            rows = [r for r in rows if r["at"] > last["at"]]
+        prev_end = parse_played_at(last["at"]) if last else None
+        by_month: dict[str, list[dict[str, Any]]] = {}
+        seen: set[str] = set()
+        for row in rows:
+            if row["at"] in seen:
+                continue
+            seen.add(row["at"])
+            end = parse_played_at(row["at"])
+            assert end is not None
+            row["ms"] = listened_ms(prev_end, end, row["dur"])
+            prev_end = end
+            by_month.setdefault(row["at"][:7], []).append(row)
+        for month, new in by_month.items():
+            self._write_month(month, self.read_month(month) + new)
+        self._prune()
+        return sum(len(v) for v in by_month.values())
+
+    async def sync(self, *, force: bool = False) -> int:
+        """Ask Spotify for the latest plays and file the new ones."""
+        async with self._lock:
+            if not force and self.clock() - self._last_sync < MIN_SYNC_GAP_S:
+                return 0
+            body = await self.api.get("/me/player/recently-played", limit=50) or {}
+            self._last_sync = self.clock()
+            return await asyncio.to_thread(self.add, body.get("items") or [])
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._run(), name="replay-sync")
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None
+
+    async def _run(self) -> None:
+        while True:
+            if self.api.auth.signed_in:
+                try:
+                    added = await self.sync(force=True)
+                    if added:
+                        log.info("replay: filed %d new plays", added)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # never let the loop die
+                    log.warning("replay sync failed", exc_info=True)
+            await asyncio.sleep(SYNC_EVERY_S)
+
+    # --- summing up --------------------------------------------------------------
+    def summary(self, period: str, tz_minutes: int = 0, today: date | None = None) -> dict[str, Any]:
+        """The numbers for one period, in the phone's own time zone."""
+        tz = timezone(timedelta(minutes=tz_minutes))
+        now = datetime.fromtimestamp(self.clock(), tz)
+        today = today or now.date()
+        start = period_start(period, today)
+        all_months = self.months()
+        # Month files are UTC; a day either side of the period catches the zone shift.
+        first_month = (start - timedelta(days=1)).strftime("%Y-%m") if start else ""
+        plays: list[dict[str, Any]] = []
+        for month in all_months:
+            if month < first_month:
+                continue
+            for play in self.read_month(month):
+                when = parse_played_at(play["at"])
+                if when is None:
+                    continue
+                local_day = when.astimezone(tz).date()
+                if (start is None or local_day >= start) and local_day <= today:
+                    plays.append(play)
+
+        total_ms = sum(int(p.get("ms") or 0) for p in plays)
+        songs: dict[str, dict[str, Any]] = {}
+        artists: dict[str, dict[str, Any]] = {}
+        albums: dict[str, dict[str, Any]] = {}
+        for p in plays:
+            ms = int(p.get("ms") or 0)
+            song = songs.setdefault(p["uri"], {"play": p, "plays": 0, "ms": 0})
+            song["plays"] += 1
+            song["ms"] += ms
+            song["play"] = p  # the newest copy's cover and name win
+            names = p.get("artists") or []
+            if names:
+                lead = names[0]  # BitChord credits the first-named artist
+                key = lead.get("id") or lead["name"].lower()
+                a = artists.setdefault(key, {"id": lead.get("id") or "", "name": lead["name"],
+                                             "img": "", "plays": 0, "ms": 0})
+                a["plays"] += 1
+                a["ms"] += ms
+            if p.get("album"):
+                key = p.get("album_id") or p["album"].lower()
+                al = albums.setdefault(key, {"id": p.get("album_id") or "", "name": p["album"],
+                                             "artists": (names[0]["name"] if names else ""),
+                                             "img": p.get("img") or "", "plays": 0, "ms": 0})
+                al["plays"] += 1
+                al["ms"] += ms
+
+        def top(rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+            return sorted(rows.values(), key=lambda r: (-r["ms"], -r["plays"], r.get("name", "")))[:TOP_N]
+
+        top_songs = []
+        for s in top({k: {**v, "name": v["play"]["name"]} for k, v in songs.items()}):
+            p = s["play"]
+            top_songs.append({
+                "kind": "track", "id": p.get("id") or "", "uri": p["uri"], "name": p["name"],
+                "artists": ", ".join(a["name"] for a in p.get("artists") or []),
+                "artist_id": ((p.get("artists") or [{}])[0].get("id") or ""),
+                "album": p.get("album") or "", "album_id": p.get("album_id") or "",
+                "img": p.get("img") or "", "ms": int(p.get("dur") or 0),
+                "explicit": bool(p.get("explicit")), "playable": True, "local": False,
+                "plays": s["plays"], "listened_ms": s["ms"],
+            })
+        top_artists = [
+            {"kind": "artist", "id": a["id"], "uri": f"spotify:artist:{a['id']}" if a["id"] else "",
+             "name": a["name"], "img": self._artist_imgs.get(a["id"], ""), "plays": a["plays"],
+             "listened_ms": a["ms"]}
+            for a in top(artists)
+        ]
+        top_albums = [
+            {"kind": "album", "id": al["id"], "uri": f"spotify:album:{al['id']}" if al["id"] else "",
+             "name": al["name"], "artists": al["artists"], "img": al["img"], "plays": al["plays"],
+             "listened_ms": al["ms"]}
+            for al in top(albums)
+        ]
+        first = all_months[0] if all_months else ""
+        return {
+            "period": period,
+            "label": period_label(period, today),
+            "minutes": total_ms // 60_000,
+            "plays": len(plays),
+            "songs": len(songs),
+            "artists": len(artists),
+            "albums": len(albums),
+            "top_songs": top_songs,
+            "top_artists": top_artists,
+            "top_albums": top_albums,
+            # "MM/YY" of the first month on record (ReplayModel.memberSince).
+            "since": f"{first[5:7]}/{first[2:4]}" if first else "",
+        }
+
+    async def fill_artist_images(self, summary: dict[str, Any]) -> None:
+        """Artist pictures for the top artists (one lookup per artist, kept)."""
+        wanted = [a for a in summary["top_artists"] if a["id"] and a["id"] not in self._artist_imgs]
+
+        async def one(artist: dict[str, Any]) -> None:
+            try:
+                body = await self.api.get(f"/artists/{artist['id']}")
+            except Exception:  # a missing picture is fine
+                return
+            self._artist_imgs[artist["id"]] = shapes.image((body or {}).get("images"))
+
+        await asyncio.gather(*(one(a) for a in wanted))
+        for a in summary["top_artists"]:
+            a["img"] = self._artist_imgs.get(a["id"], "")
+
+
+def period_start(period: str, today: date) -> date | None:
+    """First day of the period that holds `today` (weeks start on Monday)."""
+    if period == "week":
+        return today - timedelta(days=today.weekday())
+    if period == "month":
+        return today.replace(day=1)
+    if period == "year":
+        return today.replace(month=1, day=1)
+    return None
+
+
+def period_label(period: str, today: date) -> str:
+    if period == "week":
+        return "This week"
+    if period == "month":
+        return today.strftime("%B %Y")
+    if period == "year":
+        return str(today.year)
+    return "All time"
