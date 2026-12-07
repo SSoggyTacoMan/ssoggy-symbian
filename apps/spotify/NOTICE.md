@@ -1,0 +1,28 @@
+# Notices
+
+Symspot is licensed under the GNU General Public License, version 3 or (at your option) any later
+version. See [LICENSE](LICENSE).
+
+Until December 2026 Symspot was MIT-licensed. It moved to GPL-3.0 so it can include code ported
+from BitChord.
+
+## BitChord
+
+Parts of Symspot are ported from **BitChord** by Kushagra Singh and contributors,
+<https://github.com/kushagrasinghx/BitChord>, licensed under the GNU GPL v3. The ports are based on
+commit `a085ac6fa7690f017f10ad49a22992c68061cd5f`.
+
+BitChord is written in Kotlin, so nothing is copied byte for byte. Its logic, constants and comments
+are translated into Python (relay) and ES5 JavaScript / QML 1.1 (phone). Each ported file says
+which BitChord file it comes from in its header.
+
+| Symspot file | Ported from (BitChord) |
+|---|---|
+| `relay/symspot_relay/lyrics.py` | `shared/.../data/lyrics/LrcLib.kt`, `LyricGaps.kt`, `LyricSections.kt`, `LyricsRepository.kt` |
+| `phone/qml/js/lyricclock.js` | `sharedUi/.../ui/player/LyricClock.kt`, `LyricFocus.kt` |
+| `phone/qml/components/LyricsView.qml` | `sharedUi/.../ui/player/PlayerLyrics.kt` (constants and behaviour) |
+
+## Lyrics data
+
+Lyrics come from [LRCLIB](https://lrclib.net), a free community database. The relay fetches them
+on demand and caches them on the relay host; they aren't part of this repository.
