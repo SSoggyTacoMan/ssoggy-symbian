@@ -1,8 +1,10 @@
 // Symspot: a thin C++ shell around a QML (Qt Quick 1.1) UI.
 //
 // The shell provides what QML can't do on Symbian: the live PCM player, the
-// volume and headset keys, the WLAN connection, finding the relay, and a
-// network layer that adds the pairing token and caches covers.
+// volume and headset keys, the WLAN connection, finding the relay, a network
+// layer that adds the pairing token and caches covers, the index of music
+// files on the phone, and "now playing" for the rest of the phone (home
+// screen widget, popups, Bluetooth song info).
 //
 // The UI is compiled into the app (qrc:/qml/main.qml). For UI work, put a
 // relay address in E:\Data\Symspot\dev.txt and the app loads the QML from
@@ -22,7 +24,9 @@
 #endif
 
 #include "loader.h"
+#include "locallibrary.h"
 #include "mediakeys.h"
+#include "nowplaying.h"
 #include "pcmplayer.h"
 #include "relaynet.h"
 #include "settings.h"
@@ -43,6 +47,14 @@ static QString devQmlBase()
             return line.endsWith(QLatin1Char('/')) ? line.left(line.size() - 1) : line;
     }
     return QString();
+}
+
+// Symspot's own files go to the mass memory, which has room.
+static QString dataDir()
+{
+    if (QDir(QLatin1String("E:/")).exists())
+        return QLatin1String("E:/Data/Symspot");
+    return QDir::tempPath() + QLatin1String("/symspot");
 }
 
 // Covers and other cached responses go to the mass memory, which has room.
@@ -95,6 +107,10 @@ int main(int argc, char *argv[])
     PcmPlayer pcm(&audioNam);
     RelayNam proxyNam;  // MP3 through the local proxy (see streamproxy.h)
     StreamProxy streamProxy(&proxyNam);
+    // Music files on the phone itself, played without the relay.
+    LocalLibrary library(dataDir() + QLatin1String("/library.dat"), cache + QLatin1String("/art"));
+    RelayNam artNam;    // the home screen widget's covers
+    NowPlaying nowPlaying(&artNam, &keys, &settings);
 
     QString devBase = devQmlBase();
     QDeclarativeContext *ctx = view.rootContext();
@@ -103,6 +119,8 @@ int main(int argc, char *argv[])
     ctx->setContextProperty("mediaKeys", &keys);
     ctx->setContextProperty("pcm", &pcm);
     ctx->setContextProperty("streamProxy", &streamProxy);
+    ctx->setContextProperty("localLibrary", &library);
+    ctx->setContextProperty("nowPlaying", &nowPlaying);
     ctx->setContextProperty("appVersion", QLatin1String(kVersion));
     ctx->setContextProperty("qtVersion", QLatin1String(qVersion()));
     ctx->setContextProperty("sslSupported", sslSupported);
@@ -119,6 +137,7 @@ int main(int argc, char *argv[])
 
     int rc = app.exec();
     pcm.stop();
+    nowPlaying.shutdown();
     return rc;
 }
 

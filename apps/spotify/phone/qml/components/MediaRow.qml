@@ -1,5 +1,6 @@
 // One row in any list: a song, album, artist, playlist, or a "See all" link.
-// `entry` is a flat object from the relay (or a ListModel row).
+// `entry` is a flat object from the relay (or a ListModel row), or a music
+// file on the phone (kind "local", from localLibrary).
 //
 // Song rows can be swiped to the right to add the song to the queue, as in
 // Spotify's own app: a green strip with the queue icon follows your finger,
@@ -19,7 +20,8 @@ ListItem {
     property color iconColor: "#282828"
 
     property string kind: entry ? entry.kind : ""
-    property bool isTrack: kind === "track" || kind === "episode"
+    property bool isLocal: kind === "local"
+    property bool isTrack: kind === "track" || kind === "episode" || isLocal
     property bool isMore: kind === "more"
     property bool current: isTrack && store && store.track ? store.track.uri === entry.uri : false
     property bool available: !isTrack || entry.playable !== false
@@ -38,6 +40,11 @@ ListItem {
     function addToQueue() {
         var name = entry.name;
         Haptic.play("select");
+        if (isLocal) {
+            if (store.localEnqueue(entry))
+                store.notice("“" + name + "” added to the queue");
+            return;
+        }
         Relay.command("queue", {uri: entry.uri}, function (err) {
             if (!err && row.store)
                 row.store.notice("“" + name + "” added to the queue");
@@ -60,6 +67,10 @@ ListItem {
             break;
         case "episode":
             parts.push(e.artists);
+            break;
+        case "local":
+            parts.push(e.artists);
+            if (e.album) parts.push(e.album);
             break;
         case "album":
             parts.push(e.type === "single" ? "Single" : e.type === "compilation" ? "Compilation" : "Album");

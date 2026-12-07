@@ -236,6 +236,49 @@ Page {
 
             ListHeading {
                 width: parent.width
+                visible: page.store.hasNowPlaying
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "On the rest of the phone" }
+            }
+
+            Item {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                height: Math.max(popupLabel.height, popupSwitch.height)
+                visible: page.store.hasNowPlaying
+
+                Label {
+                    id: popupLabel
+                    anchors { left: parent.left; right: popupSwitch.left; rightMargin: platformStyle.paddingMedium
+                              verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Show each new song in a popup while Symspot is in the background"
+                }
+                Switch {
+                    id: popupSwitch
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    checked: page.store.hasNowPlaying && nowPlaying.popups
+                    onCheckedChanged: if (page.store.hasNowPlaying) nowPlaying.popups = checked
+                }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                visible: page.store.hasNowPlaying
+                color: platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: !page.store.hasNowPlaying ? ""
+                      : (nowPlaying.widgetAvailable
+                         ? "Home screen widget: hold the home screen, choose Add content, then Symspot."
+                         : "Home screen widget: not available on this phone.")
+                        + (nowPlaying.bluetoothInfo
+                           ? "\nCar stereos and Bluetooth headsets with a display show the song."
+                           : "")
+            }
+
+            ListHeading {
+                width: parent.width
                 ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "About" }
             }
 

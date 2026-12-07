@@ -1,0 +1,15 @@
+# Desktop Qt 5 test target. Build out of tree with qmake and run with
+# QT_QPA_PLATFORM=offscreen when a display server is unavailable.
+QT += testlib widgets network
+CONFIG += testcase c++11
+TARGET = phone_shell_tests
+INCLUDEPATH += ../shell/src
+SOURCES += tst_phone_shell.cpp \
+    ../shell/src/locallibrary.cpp \
+    ../shell/src/nowplaying.cpp \
+    ../shell/src/mediakeys.cpp \
+    ../shell/src/settings.cpp
+HEADERS += ../shell/src/locallibrary.h \
+    ../shell/src/nowplaying.h \
+    ../shell/src/mediakeys.h \
+    ../shell/src/settings.h

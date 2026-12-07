@@ -26,14 +26,14 @@ Item {
         anchors.bottomMargin: bar.gap
         radius: height / 2
         // A hint of green while the music plays on this phone.
-        color: store.phoneIsPlayer ? "#1f2b24" : "#262626"
+        color: store.onPhone ? "#1f2b24" : "#262626"
         border.width: 1
         border.color: "#14ffffff"
     }
 
-    property bool waiting: store.phoneIsPlayer && store.playing
+    property bool waiting: store.onPhone && store.playing
                            && (store.audioStatus === "connecting" || store.audioStatus === "buffering")
-    property bool elsewhere: store.device !== null && !store.phoneIsPlayer
+    property bool elsewhere: !store.localMode && store.device !== null && !store.phoneIsPlayer
 
     // Sideways movement of the song info while you swipe or skip.
     property real slide: 0
@@ -127,7 +127,7 @@ Item {
                     height: 18
                     anchors.verticalCenter: parent.verticalCenter
                     smooth: true
-                    visible: store.phoneIsPlayer
+                    visible: store.onPhone
                     source: "../images/devices_on.png"
                 }
 

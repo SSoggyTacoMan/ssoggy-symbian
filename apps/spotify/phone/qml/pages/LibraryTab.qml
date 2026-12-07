@@ -1,5 +1,6 @@
 // Library: a sliding pill picks Playlists (with Liked Songs first), saved
-// Albums, or followed Artists; the list below switches with it.
+// Albums, or followed Artists; the list below switches with it. The music
+// files on the phone itself always have a row under the pill.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
@@ -117,6 +118,16 @@ Item {
                 iconColor: "#1f3a2b"
                 subItemIndicator: true
                 onClicked: tab.store.navigate("List", {title: "Recently played", path: "/v1/history"})
+            }
+            MediaRow {
+                store: tab.store
+                entry: ({kind: "link", name: "On this phone",
+                         sub: localLibrary.total > 0 ? localLibrary.total + " songs, no relay needed"
+                                                     : "Music files on the N8"})
+                icon: Qt.resolvedUrl("../images/devices_on.png")
+                iconColor: "#1c3326"
+                subItemIndicator: true
+                onClicked: tab.store.navigate("Local", {})
             }
 
             // Minutes and top songs, artists and albums per week, month, year

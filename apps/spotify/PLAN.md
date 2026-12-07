@@ -12,7 +12,9 @@ Status (2026-12-04): M0–M3 built together, ahead of the first phone test. The 
 (sign-in, Web API, librespot, PCM/MP3 stream, pairing, discovery) has 58 passing tests; the
 phone app (C++ shell plus the full Belle QML UI) builds into a signed `.sis` on CI. Nothing
 has run on a real N8 yet: the first full phone test decides D4 (PCM vs MP3) and what M4 fixes.
-The M1 local-file player is not built yet.
+The M1 local-file player plays the phone's own MP3s (Library → On this phone): a C++ scan of
+E:, F: and C:\Data with ID3 tags and covers, played through Qt Mobility's `Audio`. It uses
+its own scan rather than `DocumentGallery`, and isn't tested on the phone yet.
 The first phone test is scripted in [phone/TESTING.md](phone/TESTING.md), with a Phone test page in
 the app and a test tone on the relay, so it doesn't depend on Spotify.
 
@@ -96,7 +98,7 @@ GET  /v1/health
 ### Phone: C++ shell (Qt 4.7.4 or 4.8.x, whichever Reborn has; confirmed in M0)
 - `AudioEngine`: `PcmStreamPlayer` (QAudioOutput + QNetworkReply + ring buffer), `MediaStreamPlayer` (QMediaPlayer), `LocalFilePlayer` (Phase 1). Exposes `position`, `state`, `buffering` and `epoch` to QML.
 - `VolumeKeys`: RemCon (`CRemConCoreApiTarget`) maps the side keys to Symspot's volume while it's in the foreground. When "N8" is active that's the stream volume; otherwise it's the Spotify device volume.
-- `Library`: `DocumentGallery` (the phone's own MdS index), with a TagLib scanner as fallback.
+- `Library`: `LocalLibrary` (`locallibrary.cpp`) walks the drives in a thread and reads ID3v1/v2 tags and covers itself, caching the result in `E:\Data\Symspot\library.dat`. (`DocumentGallery`, the phone's MdS index, was the first idea; a scan of our own avoids depending on its QML plugin.)
 - `ImageCache`: async download, 200 px decode, LRU cache in `E:\Data\Symspot\covers\`.
 - `Net`: pins the WLAN access point, reconnects quietly, and later handles the HTTPS/token logic for S6.
 
@@ -158,7 +160,7 @@ Each one ends with an installable `.sis` from CI.
 - **Done when:** 30 minutes of listening with skips and seeks, and no dropouts other than ones you cause by walking out of WLAN range.
 
 ### M4: polish and stretch
-- Belle home-screen widget (HS Widget Publisher API).
+- ~~Belle home-screen widget (HS Widget Publisher API).~~ Built, with background song popups and Bluetooth AVRCP 1.3 song info (`phone/shell/src/nowplaying.cpp`). Untested on the phone: S5 decides.
 - If S6 passed: cloud relay on a VM + HTTPS + token, so Symspot works on mobile data (MP3/AAC audio).
 - Lyrics (Spotify lyrics through the relay, LRCLIB fallback, like Spotifast).
 

@@ -33,6 +33,8 @@ Page {
     property bool busy: false
     property string fingerprint: ""  // relay's certificate (HTTPS), pinned on approval
     property string fallback: ""     // plain-HTTP address to try next (LAN only)
+    property bool away: false        // another page (Local) is on top of this one
+    property bool autoHeld: false    // the automatic connection waited for that
 
     signal paired()
     signal exitRequested()
@@ -196,6 +198,10 @@ Page {
     function maybeAutoConnect() {
         if (!relay.discovering && found.count === 0 && !autoTried && mode === "find"
                 && !busy && message === "" && Config.defaultRelay !== "") {
+            if (away) {
+                autoHeld = true;   // tried again when this page is back on top
+                return;
+            }
             autoTried = true;
             connectTo(Config.defaultRelay);
         }
@@ -366,6 +372,18 @@ Page {
                 text: "Connect"
                 enabled: !page.busy && address.text !== ""
                 onClicked: page.connectTo(address.text)
+            }
+
+            // The phone's own music needs no relay.
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Without a relay" }
+            }
+
+            Button {
+                width: parent.width
+                text: "Play music on this phone"
+                onClicked: page.store.navigate("Local", {})
             }
         }
     }
@@ -542,6 +560,22 @@ Page {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "Cancel"
                 onClicked: page.cancel("")
+            }
+        }
+    }
+
+    // Covered by the Local page: stop connecting or pairing, so a relay that
+    // answers later can't replace the page in use with the main screen.
+    onStatusChanged: {
+        if (status === PageStatus.Deactivating) {
+            away = true;
+            if (busy || mode === "pairing")
+                cancel("");
+        } else if (status === PageStatus.Activating) {
+            away = false;
+            if (autoHeld) {
+                autoHeld = false;
+                maybeAutoConnect();
             }
         }
     }

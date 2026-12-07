@@ -5,6 +5,7 @@ MediaRow MediaRow.qml
 MediaTile MediaTile.qml
 MiniPlayer MiniPlayer.qml
 Mp3Player Mp3Player.qml
+LocalPlayer LocalPlayer.qml
 Placeholder Placeholder.qml
 Scrubber Scrubber.qml
 SetupNotice SetupNotice.qml
