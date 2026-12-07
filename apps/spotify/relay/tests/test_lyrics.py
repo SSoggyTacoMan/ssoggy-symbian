@@ -97,6 +97,14 @@ def test_best_hit_prefers_synced_then_closest_length():
     assert best_hit([{"duration": 260, "syncedLyrics": "x"}], 200) is None
 
 
+def test_best_hit_takes_instrumental_last():
+    instrumental = {"duration": 200, "instrumental": True, "syncedLyrics": None, "plainLyrics": None}
+    plain = {"duration": 205, "plainLyrics": "words"}
+    assert best_hit([instrumental], 200) is instrumental
+    assert best_hit([instrumental, plain], 200) is plain
+    assert best_hit([{**instrumental, "duration": 260}], 200) is None
+
+
 # --- endpoint ---------------------------------------------------------------------
 @dataclasses.dataclass
 class FakeLrcLib:

@@ -238,8 +238,9 @@ class LrcLib:
 
 
 def best_hit(hits: list[Any], seconds: int) -> Obj | None:
-    """Synced over plain, then the closest in length (within 10 s; further
-    off is a different recording, and its timing would be useless)."""
+    """Synced over plain over instrumental, then the closest in length (within
+    10 s; further off is a different recording, and its timing would be
+    useless)."""
 
     def distance(h: Obj) -> float:
         try:
@@ -249,12 +250,17 @@ def best_hit(hits: list[Any], seconds: int) -> Obj | None:
 
     usable = [
         h for h in hits
-        if isinstance(h, dict) and (h.get("syncedLyrics") or h.get("plainLyrics"))
+        if isinstance(h, dict)
+        and (h.get("syncedLyrics") or h.get("plainLyrics") or h.get("instrumental"))
         and (not seconds or distance(h) <= 10)
     ]
     if not usable:
         return None
-    return min(usable, key=lambda h: (not h.get("syncedLyrics"), distance(h)))
+
+    def rank(h: Obj) -> int:
+        return 0 if h.get("syncedLyrics") else 1 if h.get("plainLyrics") else 2
+
+    return min(usable, key=lambda h: (rank(h), distance(h)))
 
 
 def found_from(source: str, hit: Obj) -> Found | None:
