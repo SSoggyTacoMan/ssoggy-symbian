@@ -139,17 +139,132 @@ Same markers as Phase A: `[x]` done and tested, `[~]` built but not yet tried on
 ### B9. Check on the N8
 - [ ] Backdrop fade, cover spring and scrubber look smooth; no audio stutter during them
 
-## Phase C: Small features
+## What else BitChord has, sorted by what the N8 can do
 
-| # | Feature | Notes |
+BitChord is written for phones with GPUs that blur a full screen at 120 Hz. The N8 is a 680 MHz
+ARM11 running Qt Quick 1.1: no shaders, no blur, no per-glyph drawing, and every full-screen
+repaint costs. Most of what makes BitChord *feel* smooth isn't the blur, though: it's springs
+instead of timed fades, things following the finger, small haptics with a meaning, and the
+relay-side work being done once. Those all port. The table says which bucket each idea is in.
+
+| BitChord feature (file) | N8 | Where |
 |---|---|---|
-| C1 | **Sleep timer**: 15/30/45/60 min or "end of this song" | Run it on the relay so it also works when the phone is only a remote. |
-| C2 | **Stats for nerds**: long-press the "Playing on" line | codec (PCM/MP3), bitrate, buffer ms, epoch, relay RTT. Already in diag, and useful for the M4 phone test. |
-| C3 | **Lyrics offset sheet** | See A2. |
-| C4 | Scrobbling (Last.fm / ListenBrainz) on the relay | Optional, later. |
+| Haptic vocabulary: tick, tap, select, toggle on/off, skip next/prev, resume, pause, expand (`Haptics.kt`) | **Yes**, mapped onto Belle's `ThemeEffect`s | D1 |
+| Player opens from the mini player on a critically damped spring, cover flies between them (`PlayerSheetMotion.kt`, `PlayerDock.kt`) | **Maybe**: one image moving is cheap; the whole page sliding has to be tested | D2 |
+| Drag the player down to close, past a quarter of its height (`PlayerDrawer.kt`) | **Yes** | D2 |
+| Long titles fade or scroll instead of "…"; explicit badge before the title (`SongText.kt`) | **Yes** (scroll; a fade needs a solid background) | D3 |
+| Skip button "conveyor" and play/pause morph (`PlayerSkipMotion.kt`, `PlayerPlayPauseMotion.kt`) | **Lite**: slide and cross-fade two images, no path morph | D4 |
+| Brief "Added to queue" notice just above the mini player (`QueueActionNotice.kt`) | **Yes** | D5 |
+| Shelves snap to a card instead of stopping mid-card (`ShelfRow.kt`) | **Yes**, one line per shelf | D5 |
+| Sliding pill segmented control for filters (`PillSegmentedControl.kt`) | **Yes**, flat fills only | D5 |
+| "Reduce animation" switch honoured everywhere | **Yes**, and useful as an N8 "lite mode" | D6 |
+| Artist page and header tints from the photo (`ArtworkPalette.kt`) | **Yes**, `/v1/palette` already exists | D6 |
+| Sleep timer: presets, custom up to 12 h, "end of this song", volume fades over the last 30 s (`SleepTimer.kt`) | **Yes**, on the relay | C1 |
+| Song info / stats for nerds (`SongInfoDialog.kt`) | **Yes** | C2 |
+| Recent searches | **Yes** | C3 |
+| Last.fm / ListenBrainz scrobbling | **Yes**, on the relay | C4 |
+| Word-synced lyrics from Apple-style TTML (`BetterLyrics.kt`, `LyricsPlus.kt`, `BiniLyrics.kt`, `TtmlLyrics.kt`) | **Yes, word by word**: each word its own `Text` in a `Flow`, lit as it is sung. No sweep inside a word | E1–E2 |
+| Duet sides and smaller background vocals (`LyricAlignments.kt`, `BACKING_*`) | **Yes**, comes with TTML | E3 |
+| Lyrics source picker and priority (`LyricsSourcesDialog.kt`, `LyricsSource.kt`) | **Yes**, in Settings | E4 |
+| Landscape player: cover left, lyrics right (`LandscapePlayer.kt`) | **Yes**: 640×360 suits lyrics well | E5 |
+| Replay: minutes, top song/artist/album as cards (`ReplayCard.kt`) | **Yes**: the relay sees every song change already | F1 |
+| Held item lifts into its menu over a blurred page (`HeldContextMenu.kt`) | **Lite**: lift the row and dim the page, no blur | F2 |
+| Lyrics share card (`LyricsShareCard.kt`) | **Maybe**: the relay renders the PNG; getting it off the phone is the hard part | F3 |
+| Frosted / Liquid Glass bars, live blur (`LiquidGlass.kt`, `PlayerFrost.kt`, `OptimizedHaze.kt`) | **No**: no blur in QML 1.1, and Belle draws its own toolbar | — |
+| Per-syllable sweep with glow and rising words (`PlayerLyrics.kt` sweep) | **No**: needs per-glyph clipping and blur | — |
+| Automix: beat-matching, tempo stretch, crossfade (`AutoMix*.kt`) | **No**: librespot plays one stream; no DSP on the phone | — |
+| Lossless, bit-perfect USB, playback speed, skip silence, EQ | **No**: librespot and Spotify decide the audio | — |
+| Animated album canvas, music videos | **No**: no video decoder worth using, and no Canvas API | — |
+| Lyrics translation | **Not now**: only an unofficial Google endpoint | — |
+| Discord presence, Listen Together, Drive backup, Wear OS, TV | **Out of scope** | — |
 
-**Not taking:** Automix/crossfade, lossless, Discord presence, Canvas video, lyric translation
-(unofficial Google endpoint), share cards, EQ. Either the N8 can't do them or they're out of scope.
+---
+
+## Phase C roadmap: small features
+
+### C1. Sleep timer (relay, from `SleepTimer.kt`)
+- [ ] A **deadline**, not a countdown, on the relay's monotonic clock, so it survives the phone sleeping
+- [ ] Presets 15 / 30 / 45 / 60 min, custom in 5-min steps up to 12 h, and "end of this song"
+- [ ] Volume fades linearly over the last 30 s, then pause, then volume put back
+- [ ] Works when the phone is only a remote; `sleep` in the state so every screen can show it
+- [ ] Phone: Now Playing menu item, a picker, and "Sleeps in 12 min" under "Playing on"
+- [ ] Tests: deadline, end-of-song, fade curve, cancel
+
+### C2. Song info / stats for nerds (`SongInfoDialog.kt`)
+- [ ] Hold the "Playing on" line: format (PCM/MP3), bitrate, buffer ms, epoch, relay round trip,
+      TLS or not, lyrics source and offset
+
+### C3. Recent searches
+- [ ] Last 10 queries in settings, shown under the empty search field; tap to search, hold to remove
+
+### C4. Scrobbling (relay)
+- [ ] Last.fm and ListenBrainz, set up on the relay's setup page; scrobble after half the song or 4 min
+
+## Phase D roadmap: how it feels (cheap smoothness)
+
+### D1. Haptic vocabulary (`Haptics.kt`)
+- [ ] `tick`, `tap`, `select`, `toggleOn`, `toggleOff`, `skipNext`, `skipPrev`, `resume`, `pause`,
+      `expand`, each mapped to the closest Belle `ThemeEffect`; every control says what it *meant*
+
+### D2. Player motion (`PlayerSheetMotion.kt`, `PlayerDrawer.kt`, `PlayerDock.kt`)
+- [ ] Spike first: can the N8 slide a whole Now Playing page at 30 fps?
+- [ ] Opens from the mini player on a critically damped spring (~0.45 s, no bounce)
+- [ ] Drag down anywhere above the controls to close; past ¼ of the height it closes, otherwise springs back
+- [ ] The cover travels between the mini player and its big slot
+
+### D3. Titles
+- [ ] Now Playing title scrolls (marquee) when too long, after a 1.5 s pause, instead of "…"
+- [ ] "E" explicit badge before titles everywhere, in the secondary text colour
+
+### D4. Transport motion
+- [ ] Next/previous: the triangles slide one slot along on tap (two images in a clipped box)
+- [ ] Play ↔ pause: scale-and-cross-fade between the two icons
+
+### D5. Small UX
+- [ ] "Added to queue" notice above the mini player for 2 s
+- [ ] Home shelves snap to a card (`snapMode: ListView.SnapToItem`)
+- [ ] Library filter as a sliding pill (Playlists / Albums / Artists)
+
+### D6. Settings and tints
+- [ ] "Reduce animation" switch: springs become short fades, backdrop crossfade becomes a cut
+- [ ] Artist page header tinted from the artist photo via `/v1/palette`
+
+## Phase E roadmap: lyrics, round two
+
+### E1. Word-timed lyrics on the relay (from `TtmlLyrics.kt`, `BetterLyrics.kt`, `LyricsPlus.kt`, `BiniLyrics.kt`)
+- [ ] Port the TTML parser: words, syllables joined into words, singer (`ttm:agent`), background vocals
+- [ ] Sources ahead of LRCLIB in BitChord's order; all asked at once, word-timed answer wins
+      (the `ask_all` loop already does this)
+- [ ] These hosts are unofficial mirrors of Apple Music lyrics: **off by default**, one switch to turn on
+- [ ] Shape gains `"w": [[startMs, endMs, "word"], ...]` per line; line-only sources unchanged
+
+### E2. Word-by-word lighting on the phone
+- [ ] Only the sung line is built from words: a `Flow` of `Text`s, each at 0.45 (`UNSUNG_ALPHA`)
+      until sung, then 1.0. Other lines stay one `Text` each
+- [ ] Spike: is one `Flow` rebuild per line change smooth on the N8?
+
+### E3. Duets and background vocals (`LyricAlignments.kt`)
+- [ ] Lines alternate sides when the singer changes; the whole song flips if nearly all of it lands right
+- [ ] Background vocals smaller (0.94) and dimmer (0.72) under their line
+
+### E4. Lyrics settings
+- [ ] Source list with on/off and order, like BitChord's `LyricsSourcesDialog`
+
+### E5. Landscape Now Playing (`LandscapePlayer.kt`)
+- [ ] Turn the phone: cover and controls on the left, lyrics on the right
+
+## Phase F roadmap: bigger extras
+
+### F1. Replay (`ReplayCard.kt`)
+- [ ] Relay logs each song played (librespot already tells it), kept per month
+- [ ] Phone: a Replay page with cards for minutes listened, top song, artist and album
+
+### F2. Lift-to-menu (`HeldContextMenu.kt`, lite)
+- [ ] Holding a row lifts it (scale 1.03, shadow), dims the page, and opens the menu under it
+
+### F3. Lyrics share card (`LyricsShareCard.kt`)
+- [ ] Pick lines; the relay renders a 9:16 card on the cover's colours; shown as a QR code to grab it
+      with another phone, or saved to the relay's setup page
 
 ---
 
@@ -158,4 +273,8 @@ Same markers as Phase A: `[x]` done and tested, `[~]` built but not yet tried on
 2. **A3–A5** lyric clock and the one-line strip. This proves sync on the real N8 cheaply.
 3. **A6–A8** full lyrics view, offset, phone test.
 4. **B1–B9**: relay colours first (testable), then the QML changes.
-5. **C1, C2**.
+5. **N8 test of A and B** before more motion is piled on.
+6. **C1–C3** and **D1, D3, D5**: small, cheap, no performance risk.
+7. **E1–E3** word-timed lyrics (relay first, then the N8 spike).
+8. **D2, D4, D6** motion, after the N8 shows how much it can take.
+9. **E4, E5, C4**, then **F1–F3**.
