@@ -27,6 +27,18 @@ def test_ui_case(case):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def wait_until(ui, expr, timeout_ms=3000):
+    """Poll a page expression until it is truthy, for state set by async loading.
+
+    Fixed sleeps race image loads on busy CI runners; use a short fixed wait
+    instead when checking that something does NOT happen.
+    """
+    deadline = time.monotonic() + timeout_ms / 1000
+    while not ui.pjs(expr):
+        assert time.monotonic() < deadline, f"timed out after {timeout_ms} ms waiting for: {expr}"
+        QTest.qWait(25)
+
+
 def check_empty_chat_list_states(ui):
     # Locate the EmptyState by its public properties, without relying on child order.
     state = """(function find(item) {
@@ -110,7 +122,30 @@ def check_jump_button(ui):
     assert ui.pjs("jumpButton.shown") is False
 
 
+def hold_link_state(ui):
+    """Let the link page's own relay traffic settle and stop it, so states the test sets stay put.
+
+    On activation LinkPage POSTs /link/start and writes the answer ("connecting")
+    to app.accountState; its 3 s timer then keeps calling app.refreshMe(). On a
+    slow runner either reply can land mid-check and overwrite the state the test
+    forced. Wait for the first, stop the timers and app polling, then make one
+    last /me round trip so a refresh already in flight lands before the test.
+    """
+    wait_until(ui, "app.accountState === 'connecting'")
+    ui.js("app.stopPolling()")
+    stopped = ui.pjs("""(function () {
+        var n = 0;
+        for (var i = 0; i < data.length; i++)
+            if (data[i].triggeredOnStart !== undefined && data[i].repeat) { data[i].running = false; n++; }
+        return n;
+    })()""")
+    assert stopped == 2, f"expected LinkPage's two polling timers, stopped {stopped}"
+    ui.js("app.accountState = 'harness-sync'; app.refreshMe(null)")
+    wait_until(ui, "app.accountState !== 'harness-sync'")
+
+
 def check_qr_loading_and_linked_states(ui):
+    hold_link_state(ui)
     # Use local images to control loading without relying on network timing.
     first = ui.tmp / "first-qr.png"
     second = ui.tmp / "second-qr.png"
@@ -121,8 +156,7 @@ def check_qr_loading_and_linked_states(ui):
     assert ui.pjs("qrCard.shown") is False
     assert ui.pjs("qrCard.children[1].visible") is True
     ui.pjs("app.accountState = 'linking'; qrCard.firstSource = " + json.dumps(first.as_uri()))
-    QTest.qWait(350)
-    assert ui.pjs("qrCard.readySlot") == 0
+    wait_until(ui, "qrCard.readySlot === 0")
     assert ui.pjs("qrCard.shown") is True
     assert ui.pjs("qrCard.children[1].visible") is False
 
@@ -134,8 +168,7 @@ def check_qr_loading_and_linked_states(ui):
     assert ui.pjs("qrCard.shown && qrCard.readySlot === 0") is True
     assert ui.pjs("qrCard.firstSource") == first.as_uri()
     ui.pjs("qrCard.secondSource = " + json.dumps(second.as_uri()))
-    QTest.qWait(350)
-    assert ui.pjs("qrCard.readySlot") == 1
+    wait_until(ui, "qrCard.readySlot === 1")
     slot = 1
     source = second.as_uri()
     ui.pjs("finish()")
