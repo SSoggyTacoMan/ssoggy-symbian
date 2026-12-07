@@ -51,6 +51,7 @@ Page {
             return;
         }
         switching = d.did;
+        store.leaveLocal();   // Spotify gets the phone's speaker back
         Relay.command("transfer", {device_id: d.is_phone ? "phone" : d.did, play: store.playing || d.is_phone},
                       function (err) {
             page.switching = "";

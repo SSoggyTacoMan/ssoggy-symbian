@@ -1,6 +1,7 @@
 // What's playing now and what comes next. Tap a song to jump to it; hold
 // one for its menu (playlist, like, album, artist). Spotify lets apps add
 // to the queue but not remove from it or reorder it.
+// While music files on the phone play, this shows their queue instead.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
@@ -21,6 +22,10 @@ Page {
 
     function load() {
         Pending.abort();
+        if (store.localMode) {
+            loadLocal();
+            return;
+        }
         loading = true;
         error = "";
         Pending.set(Relay.get("/v1/queue", function (err, body) {
@@ -37,6 +42,15 @@ Page {
             for (var i = 0; i < items.length; ++i)
                 add(items[i], "Next up", i);
         }));
+    }
+
+    function loadLocal() {
+        loading = false;
+        error = "";
+        rows.clear();
+        var list = store.localUpcoming(100);
+        for (var i = 0; i < list.length; ++i)
+            add(list[i].song, list[i].position < 0 ? "Now playing" : "Next up", list[i].position);
     }
 
     function add(item, section, position) {
@@ -56,6 +70,10 @@ Page {
             return;
         }
         var name = row.name;
+        if (store.localMode) {
+            store.localJump(row.position);
+            return;
+        }
         Relay.command("skip_to", {uri: row.uri, index: row.position}, function (err) {
             if (err)
                 page.load();   // relay.js said why; show the queue as it is now
@@ -114,7 +132,7 @@ Page {
             store: page.store
             entry: model
             onClicked: page.jumpTo(model)
-            onPressAndHold: trackMenu.show(model)
+            onPressAndHold: if (model.kind !== "local") trackMenu.show(model)
         }
 
         section.property: "section"

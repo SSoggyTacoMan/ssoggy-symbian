@@ -1,10 +1,14 @@
 // The app's single source of truth: the relay connection, the live player
 // state (long-polled), commands, and starting/stopping audio on the phone.
+// It also plays music files stored on the phone ("local mode"): then the
+// track, play state, position, shuffle, repeat and volume below are the
+// local player's, and the same controls drive it instead of Spotify.
 import QtQuick 1.1
 import "../js/relay.js" as Relay
 import "../js/util.js" as Util
 import "../js/pending.js" as Pending
 import "../js/haptic.js" as Haptic
+import "../js/localqueue.js" as LocalQueue
 
 Item {
     id: store
@@ -23,33 +27,36 @@ Item {
     // --- player state (from GET /v1/state) ----------------------------------
     property int rev: 0
     property variant player: ({})
-    property variant track: player.track ? player.track : null
+    property variant track: localMode ? localTrack : (player.track ? player.track : null)
     property string trackUri: track ? track.uri : ""
     property variant device: player.device ? player.device : null
     // What the relay last said, and what the UI shows: a tap on play/pause
     // shows at once (`wantPlaying`), and the relay's next state confirms it.
     property bool serverPlaying: !!player.playing
     property int wantPlaying: -1            // -1: none, 0: pause, 1: play
-    property bool playing: wantPlaying >= 0 ? wantPlaying === 1 : serverPlaying
+    property bool playing: localMode ? localPlaying : (wantPlaying >= 0 ? wantPlaying === 1 : serverPlaying)
     // A skip in flight: +1 next, -1 previous, 0 none (cleared by the new track).
     property int skipDir: 0
     // For the cover carousel: the song before this one, and the next in the queue.
     property variant lastTrack: null
     property variant heldTrack: null
     property variant upNext: null
-    property bool shuffle: !!player.shuffle
-    property string repeat: player.repeat ? player.repeat : "off"
+    property bool shuffle: localMode ? localShuffle : !!player.shuffle
+    property string repeat: localMode ? localRepeat : (player.repeat ? player.repeat : "off")
     property int epoch: player.epoch ? player.epoch : 0
     property variant setup: player.setup ? player.setup : ({})
     property variant phone: player.phone ? player.phone : ({status: "off"})
     property bool signedIn: !!(player.setup && player.setup.signed_in)
     property bool phoneIsPlayer: !!(device && device.is_phone)
-    property int volume: device && device.volume !== null && device.volume !== undefined ? device.volume : -1
+    // Sound comes out of this phone: Spotify through the relay, or a file.
+    property bool onPhone: localMode || phoneIsPlayer
+    property int volume: localMode ? Math.round(localVolume * 100)
+                         : device && device.volume !== null && device.volume !== undefined ? device.volume : -1
 
     // Local clock minus the relay's, so positions from the relay line up.
     property real clockOffset: 0
     property int positionMs: 0
-    property int durationMs: track ? track.ms : 0
+    property int durationMs: localMode ? localDurationMs : (track ? track.ms : 0)
 
     // Audio on this phone
     property string audioFormat: settings.value("audio/format", "pcm")
@@ -58,8 +65,9 @@ Item {
     property bool proxyReady: streamProxy.local("http://127.0.0.1/v1/stream") !== ""
     property bool mp3Allowed: !secure || proxyReady
     property string playFormat: mp3Allowed ? audioFormat : "pcm"
-    property string audioStatus: playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
-    property int audioLatencyMs: playFormat === "mp3" ? 0 : pcm.bufferedMs
+    property string audioStatus: localMode ? (localLoader.item ? localLoader.item.status : "stopped")
+                                 : playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
+    property int audioLatencyMs: localMode || playFormat === "mp3" ? 0 : pcm.bufferedMs
     // The phone test (PhoneTestPage) owns the speaker while it runs.
     property bool soundTest: false
 
@@ -75,12 +83,26 @@ Item {
 
     // --- helpers ----------------------------------------------------------
     function url(path) { return base + path; }
-    function cover(imageUrl, size) { return Util.coverUrl(base, imageUrl, size || 200); }
+    function cover(imageUrl, size) {
+        // Covers of music files on the phone are files already.
+        if (imageUrl && imageUrl.indexOf("file:") === 0)
+            return imageUrl;
+        return Util.coverUrl(base, imageUrl, size || 200);
+    }
 
     // Plain-data entry points for other components. Anything that needs a
     // callback goes through js/relay.js directly (see the note there).
+    // In local mode the player commands go to the local player instead;
+    // starting Spotify playback ends local mode.
     function command(op, args) {
-        Relay.command(op, args || {});
+        args = args || {};
+        if (localMode) {
+            if (localCommand(op, args))
+                return;
+            if (op === "play" || op === "transfer" || op === "skip_to")
+                leaveLocal();
+        }
+        Relay.command(op, args);
     }
 
     function reportError(code, message) {
@@ -88,6 +110,7 @@ Item {
     }
 
     function play(contextUri, offsetUri) {
+        leaveLocal();
         var args = {context_uri: contextUri};
         if (offsetUri)
             args.offset_uri = offsetUri;
@@ -96,10 +119,15 @@ Item {
 
     function playTracks(uris, index) {
         // Play a list of tracks that has no Spotify context (search results).
+        leaveLocal();
         command("play", {uris: uris.slice(index, index + 50)});
     }
 
     function togglePlay() {
+        if (localMode) {
+            localCommand(localPlaying ? "pause" : "resume", {});
+            return;
+        }
         var want = !playing;
         wantPlaying = want ? 1 : 0;
         optimisticTimer.restart();
@@ -120,6 +148,10 @@ Item {
     }
 
     function refreshUpNext() {
+        if (localMode) {
+            upNext = LocalQueue.at(localNextIndex(false));
+            return;
+        }
         if (!signedIn || !track) {
             upNext = null;
             return;
@@ -133,7 +165,9 @@ Item {
     }
 
     onTrackUriChanged: {
-        if (heldTrack && heldTrack.uri !== trackUri)
+        if (localMode)
+            lastTrack = LocalQueue.at(LocalQueue.index - 1);
+        else if (heldTrack && heldTrack.uri !== trackUri)
             lastTrack = heldTrack;
         heldTrack = track;
         skipDir = 0;
@@ -161,6 +195,9 @@ Item {
         case "track":
         case "episode":
             playTracks([e.uri], 0);
+            break;
+        case "local":
+            playLocal([localSong(e)], 0);
             break;
         }
     }
@@ -212,9 +249,16 @@ Item {
     function apply(state) {
         if (!state)
             return;
+        var wasPhonePlaying = phoneIsPlayer && serverPlaying;
         clockOffset = new Date().getTime() - state.server_ms;
         rev = state.rev;
         player = state;
+        // Spotify started playing on this phone (from another app, say):
+        // it gets the speaker, and the music file stops.
+        if (localMode && phoneIsPlayer && serverPlaying && !wasPhonePlaying) {
+            leaveLocal();
+            toast("Spotify is playing on this phone now.");
+        }
         if (wantPlaying >= 0 && serverPlaying === (wantPlaying === 1))
             wantPlaying = -1;   // the relay caught up
         updatePosition();
@@ -236,7 +280,7 @@ Item {
     // Position extrapolated from the relay's last report, minus what is still
     // buffered on the phone, so the bar matches what you hear.
     function updatePosition() {
-        if (!player.at_ms && player.at_ms !== 0)
+        if (localMode || (!player.at_ms && player.at_ms !== 0))
             return;
         var pos = player.pos_ms;
         if (serverPlaying)
@@ -262,7 +306,7 @@ Item {
     function syncAudio() {
         if (soundTest)
             return;
-        if (!phoneIsPlayer || !paired) {
+        if (!phoneIsPlayer || !paired || localMode) {
             stopAudio();
             return;
         }
@@ -310,6 +354,279 @@ Item {
         onLoaded: store.syncAudio()
     }
 
+    // --- music files on the phone ------------------------------------------------
+    // Songs from localLibrary (the C++ index of the phone's music) play
+    // through LocalPlayer.qml, with the queue in js/localqueue.js.
+    property bool localMode: false
+    property variant localTrack: null
+    property bool localPlaying: false        // what we want; the player follows
+    property bool localShuffle: false
+    property string localRepeat: "off"       // off | context | track, as Spotify's
+    property real localVolume: settings.value("local/volume", 80) / 100
+    property int localDurationMs: 0
+    property int localErrors: 0              // songs in a row that wouldn't play
+
+    // The player, loaded on first use; null if this phone can't play files.
+    function localPlayer() {
+        if (localLoader.status !== Loader.Ready)
+            localLoader.source = "LocalPlayer.qml";
+        return localLoader.item;
+    }
+
+    // Play `songs` (entries from localLibrary) from `index` on.
+    function playLocal(songs, index) {
+        if (!songs || !songs.length)
+            return;
+        if (!localPlayer()) {
+            toast("This phone can't play music files: Qt Mobility's multimedia is missing.");
+            return;
+        }
+        // Spotify playing on this phone stops; on another device it carries on.
+        if (!localMode && phoneIsPlayer && serverPlaying)
+            Relay.command("pause", {});
+        stopAudio();
+        localErrors = 0;
+        LocalQueue.set(songs, Math.max(0, Math.min(index, songs.length - 1)));
+        if (localShuffle)
+            LocalQueue.shuffle();
+        localMode = true;
+        localLoad(true);
+    }
+
+    // Start (or show, paused) the queue's current song.
+    function localLoad(play) {
+        var song = LocalQueue.current();
+        localDurationMs = song && song.ms ? song.ms : 0;
+        positionMs = 0;
+        localPlaying = play && song !== null;
+        localTrack = song;
+        var p = localLoader.item;
+        if (p) {
+            if (song)
+                p.load(song.uri, localPlaying);
+            else
+                p.stop();
+        }
+        refreshUpNext();
+    }
+
+    function localGo(i, play) {
+        LocalQueue.go(i);
+        localLoad(play);
+    }
+
+    // The queue position after this song, or -1 when nothing is left.
+    // `ended`: the song played to its end by itself (not a skip), which is
+    // when "repeat one" plays it again.
+    function localNextIndex(ended) {
+        var i = LocalQueue.index;
+        var n = LocalQueue.count();
+        if (ended && localRepeat === "track")
+            return i;
+        if (i + 1 < n)
+            return i + 1;
+        return localRepeat === "context" && n > 0 ? 0 : -1;
+    }
+
+    function localSkip(dir) {
+        if (dir > 0) {
+            var next = localNextIndex(false);
+            // Past the last song: back to the first, paused.
+            if (next < 0)
+                localGo(0, false);
+            else
+                localGo(next, localPlaying);
+            return;
+        }
+        // Previous: like Spotify, more than 3 s in it starts the song again.
+        if (positionMs > 3000 || (LocalQueue.index === 0 && localRepeat !== "context")) {
+            localSeek(0);
+            return;
+        }
+        localGo(LocalQueue.index > 0 ? LocalQueue.index - 1 : LocalQueue.count() - 1, localPlaying);
+    }
+
+    function localEnded() {
+        var next = localNextIndex(true);
+        if (next < 0)
+            localGo(0, false);           // the queue is done
+        else if (next === LocalQueue.index)
+            localLoad(true);             // repeat one
+        else
+            localGo(next, true);
+    }
+
+    function localFailed(message) {
+        localErrors += 1;
+        toast("Can't play “" + (localTrack ? localTrack.name : "") + "”: " + message);
+        if (localErrors >= 3 || !localPlaying) {
+            localPlaying = false;
+            return;
+        }
+        localFailSkip.restart();
+    }
+
+    function localSeek(ms) {
+        var p = localLoader.item;
+        if (p)
+            p.seek(ms);
+        positionMs = Math.max(0, ms);
+    }
+
+    function updateLocalPosition() {
+        var p = localLoader.item;
+        if (!p)
+            return;
+        p.poll();
+        positionMs = p.position;
+        if (p.duration > 0)
+            localDurationMs = p.duration;
+    }
+
+    // Play, pause, skip, seek, shuffle, repeat and volume for local mode.
+    // Returns false for anything else (it goes to the relay).
+    function localCommand(op, a) {
+        var p = localLoader.item;
+        switch (op) {
+        case "resume":
+            if (!localTrack)
+                return true;
+            localErrors = 0;
+            localPlaying = true;
+            if (p && (p.status === "stopped" || p.status === "error")) {
+                var at = positionMs;
+                localLoad(true);
+                if (at > 0)
+                    localSeek(at);
+            } else if (p) {
+                p.play();
+            }
+            return true;
+        case "pause":
+            localPlaying = false;
+            if (p)
+                p.pause();
+            updateLocalPosition();
+            return true;
+        case "next":
+            localSkip(1);
+            return true;
+        case "prev":
+            localSkip(-1);
+            return true;
+        case "seek":
+            localSeek(a.ms);
+            return true;
+        case "shuffle":
+            localShuffle = !!a.on;
+            if (localShuffle)
+                LocalQueue.shuffle();
+            else
+                LocalQueue.unshuffle();
+            refreshUpNext();
+            return true;
+        case "repeat":
+            localRepeat = a.mode;
+            refreshUpNext();
+            return true;
+        case "volume":
+            localVolume = Math.max(0, Math.min(100, a.pct)) / 100;
+            settings.setValue("local/volume", Math.round(localVolume * 100));
+            return true;
+        }
+        return false;
+    }
+
+    // A plain copy of a song row: a list's row object goes away with the row.
+    function localSong(e) {
+        return {kind: "local", uri: e.uri, name: e.name, artists: e.artists, album: e.album || "",
+                number: e.number || 0, ms: e.ms || 0, img: e.img || "", artist_id: "", album_id: ""};
+    }
+
+    // Add to queue, for a song on the phone.
+    function localEnqueue(song) {
+        if (!localMode) {
+            toast("Play a song from this phone first, then add more to its queue.");
+            return false;
+        }
+        LocalQueue.enqueue(localSong(song));
+        refreshUpNext();
+        return true;
+    }
+
+    // The song playing now and up to `max` after it, for the Queue page:
+    // [{song, position}], position -1 for the current song.
+    function localUpcoming(max) {
+        var out = [];
+        var cur = LocalQueue.current();
+        if (cur)
+            out.push({song: cur, position: -1});
+        for (var i = LocalQueue.index + 1; i < LocalQueue.count() && out.length <= max; ++i)
+            out.push({song: LocalQueue.at(i), position: i});
+        return out;
+    }
+
+    function localJump(position) {
+        if (position >= 0 && position < LocalQueue.count())
+            localGo(position, true);
+    }
+
+    // Back to Spotify: the file stops, and the relay's state shows again.
+    function leaveLocal() {
+        if (!localMode)
+            return;
+        if (localLoader.item)
+            localLoader.item.stop();
+        localMode = false;
+        localPlaying = false;
+        localTrack = null;
+        LocalQueue.clear();
+        updatePosition();
+        syncAudio();
+    }
+
+    onLocalVolumeChanged: if (localLoader.item) localLoader.item.volume = localVolume
+
+    Loader {
+        id: localLoader
+        onLoaded: item.volume = store.localVolume
+    }
+
+    Connections {
+        target: localLoader.item
+        onEnded: store.localEnded()
+        onFailed: store.localFailed(message)
+        onInterrupted: {
+            store.localPlaying = false;
+            store.updateLocalPosition();
+            store.toast("Paused for a call or alarm.");
+        }
+        onStatusChanged: if (localLoader.item.status === "playing") store.localErrors = 0
+    }
+
+    // A song that won't play: try the next one a moment later.
+    Timer {
+        id: localFailSkip
+        interval: 1000
+        onTriggered: {
+            if (!store.localMode || !store.localPlaying)
+                return;
+            var next = store.localNextIndex(false);
+            if (next >= 0 && next !== LocalQueue.index)
+                store.localGo(next, true);
+            else
+                store.localPlaying = false;
+        }
+    }
+
+    Timer {
+        interval: 500
+        repeat: true
+        triggeredOnStart: true
+        running: store.localMode && store.localPlaying && Qt.application.active
+        onTriggered: store.updateLocalPosition()
+    }
+
     // --- timers -----------------------------------------------------------
     // Optimistic play/pause and skips give up if the relay never confirms.
     Timer {
@@ -350,7 +667,7 @@ Item {
     Timer {
         interval: 500
         repeat: true
-        running: store.serverPlaying && Qt.application.active
+        running: store.serverPlaying && !store.localMode && Qt.application.active
         onTriggered: store.updatePosition()
     }
 
@@ -379,7 +696,7 @@ Item {
     property int shownVolume: volume
 
     function stepVolume(delta) {
-        if (!device) {
+        if (!device && !localMode) {
             toast("Nothing is playing.");
             return;
         }
@@ -405,7 +722,7 @@ Item {
 
     // The on-screen volume bar: one command when you let go.
     function setVolume(pct) {
-        if (!device)
+        if (!device && !localMode)
             return;
         volumeTimer.stop();
         volumeDelta = 0;

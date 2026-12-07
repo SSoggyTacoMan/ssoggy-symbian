@@ -47,6 +47,7 @@ PageStackWindow {
         case "Queue": target = queuePage; break;
         case "Devices": target = devicesPage; break;
         case "Settings": target = settingsPage; break;
+        case "Local": target = localPage; break;
         }
         if (!target)
             return;
@@ -68,14 +69,14 @@ PageStackWindow {
 
     // Leaving stops music that plays on this phone, so ask first then.
     function askExit() {
-        if (store.phoneIsPlayer && store.playing)
+        if (store.onPhone && store.playing)
             exitDialog.open();
         else
             Qt.quit();
     }
 
     function exitNow() {
-        if (store.phoneIsPlayer && store.playing) {
+        if (store.phoneIsPlayer && store.playing && !store.localMode) {
             Relay.command("pause", {}, function () { Qt.quit(); });
             quitTimer.start();   // don't wait forever for the relay
         } else {
@@ -188,6 +189,10 @@ PageStackWindow {
     Component {
         id: queuePage
         QueuePage { objectName: "Queue"; store: store }
+    }
+    Component {
+        id: localPage
+        LocalPage { objectName: "Local"; store: store }
     }
     Component {
         id: devicesPage

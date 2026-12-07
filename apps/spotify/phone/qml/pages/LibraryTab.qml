@@ -1,4 +1,5 @@
-// Library: Liked Songs, saved albums, followed artists, then your playlists.
+// Library: Liked Songs, saved albums, followed artists, the music files on
+// the phone itself, then your playlists.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
@@ -70,6 +71,16 @@ Item {
                 icon: Qt.resolvedUrl("../images/devices.png")
                 subItemIndicator: true
                 onClicked: tab.store.navigate("List", {title: "Artists", path: "/v1/artists", cursor: true})
+            }
+            MediaRow {
+                store: tab.store
+                entry: ({kind: "link", name: "On this phone",
+                         sub: localLibrary.total > 0 ? localLibrary.total + " songs, no relay needed"
+                                                     : "Music files on the N8"})
+                icon: Qt.resolvedUrl("../images/devices_on.png")
+                iconColor: "#1c3326"
+                subItemIndicator: true
+                onClicked: tab.store.navigate("Local", {})
             }
 
             ListHeading {

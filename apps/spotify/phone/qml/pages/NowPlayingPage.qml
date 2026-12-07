@@ -12,16 +12,18 @@ Page {
     property Item store
     property bool showMiniPlayer: false
     property variant track: store.track
+    // A music file on the phone: no like, no Spotify menu.
+    property bool local: page.store.localMode
     property bool saved: false
     property string savedFor: ""
 
     orientationLock: PageOrientation.LockPortrait
 
-    property bool waiting: store.phoneIsPlayer && store.playing
+    property bool waiting: store.onPhone && store.playing
                            && (store.audioStatus === "connecting" || store.audioStatus === "buffering")
 
     function checkSaved() {
-        if (!track || track.uri === savedFor)
+        if (!track || track.uri === savedFor || track.kind === "local")
             return;
         var uri = track.uri;
         savedFor = uri;
@@ -57,7 +59,7 @@ Page {
             onClicked: pageStack.pop()
         }
         ToolButton {
-            iconSource: page.store.phoneIsPlayer ? Qt.resolvedUrl("../images/devices_on.png")
+            iconSource: page.store.onPhone ? Qt.resolvedUrl("../images/devices_on.png")
                                                  : Qt.resolvedUrl("../images/devices.png")
             onClicked: page.store.navigate("Devices", {})
         }
@@ -68,7 +70,7 @@ Page {
         // This song: add to a playlist, queue, album, artist.
         ToolButton {
             iconSource: "toolbar-menu"
-            enabled: page.track !== null
+            enabled: page.track !== null && !page.local
             onClicked: trackMenu.show(page.track)
         }
     }
@@ -127,10 +129,11 @@ Page {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
-            color: page.store.phoneIsPlayer ? "#1db954" : platformStyle.colorNormalMid
+            color: page.store.onPhone ? "#1db954" : platformStyle.colorNormalMid
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
-            text: !page.store.device ? "Not playing on any device"
+            text: page.local ? "Playing from this phone"
+                  : !page.store.device ? "Not playing on any device"
                   : page.store.phoneIsPlayer ? "Playing on this phone"
                   : "Playing on " + page.store.device.name
         }
@@ -272,7 +275,8 @@ Page {
                     color: platformStyle.colorNormalMid
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeMedium
-                    text: page.track ? page.track.artists : ""
+                    text: page.track ? (page.local && page.track.album ? page.track.artists + " · " + page.track.album
+                                                                       : page.track.artists) : ""
 
                     MouseArea {
                         anchors.fill: parent
@@ -288,6 +292,7 @@ Page {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 source: page.saved ? "../images/heart_on.png" : "../images/heart.png"
+                visible: !page.local
                 enabled: page.track && page.track.kind === "track"
                 onClicked: page.toggleSaved()
             }
@@ -398,7 +403,7 @@ Page {
         Item {
             width: parent.width
             height: 36
-            visible: page.store.device !== null && page.store.volume >= 0
+            visible: (page.store.device !== null || page.local) && page.store.volume >= 0
 
             Image {
                 id: volLow
@@ -461,8 +466,10 @@ Page {
             font.pixelSize: platformStyle.fontSizeSmall
             visible: text !== ""
             text: {
-                if (!page.store.phoneIsPlayer)
+                if (!page.store.onPhone)
                     return "";
+                if (page.store.audioStatus === "error" && page.local)
+                    return "This file can't be played.";
                 if (page.store.audioStatus === "error")
                     return pcm.errorString !== "" ? pcm.errorString : "Sound stopped. Retrying…";
                 if (page.waiting)

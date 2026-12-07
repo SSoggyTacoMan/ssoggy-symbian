@@ -367,6 +367,18 @@ Page {
                 enabled: !page.busy && address.text !== ""
                 onClicked: page.connectTo(address.text)
             }
+
+            // The phone's own music needs no relay.
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Without a relay" }
+            }
+
+            Button {
+                width: parent.width
+                text: "Play music on this phone"
+                onClicked: page.store.navigate("Local", {})
+            }
         }
     }
 
