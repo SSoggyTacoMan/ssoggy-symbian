@@ -2,7 +2,7 @@
 name = "symspot-relay"
 version = "0.1.0"
 description = "LAN relay between a Symbian phone and Spotify (Web API + librespot)"
-license = "MIT"
+license = "GPL-3.0-only"
 requires-python = ">=3.12"
 dependencies = [
     "aiohttp>=3.10",

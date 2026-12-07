@@ -1,17 +1,35 @@
-// The bar above the toolbar on every page: what's playing, play/pause,
+// The pill above the toolbar on every page: what's playing, play/pause,
 // a thin progress line. Tap opens Now Playing; swipe sideways to skip.
+//
+// It floats: a rounded pill (radius half its height) with a gap at the sides
+// and below, the page showing around it (BitChord's MiniPlayer.kt and
+// FloatingBottomBar.kt, flat colour rather than glass).
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../js/haptic.js" as Haptic
 
-Rectangle {
+Item {
     id: bar
     property Item store
     signal clicked()
 
-    height: 64
-    // A hint of green while the music plays on this phone.
-    color: store.onPhone ? "#1c2621" : "#202020"
+    // The pill plus its gap: what pages leave free at the bottom.
+    height: 72
+    property int gap: 8
+
+    Rectangle {
+        id: pill
+        anchors.fill: parent
+        anchors.leftMargin: bar.gap
+        anchors.rightMargin: bar.gap
+        anchors.topMargin: 4
+        anchors.bottomMargin: bar.gap
+        radius: height / 2
+        // A hint of green while the music plays on this phone.
+        color: store.onPhone ? "#1f2b24" : "#262626"
+        border.width: 1
+        border.color: "#14ffffff"
+    }
 
     property bool waiting: store.onPhone && store.playing
                            && (store.audioStatus === "connecting" || store.audioStatus === "buffering")
@@ -43,31 +61,31 @@ Rectangle {
         }
     }
 
+    // Progress: a hairline along the pill's foot, kept off its round ends
+    // (QML 1.1 can't clip to a rounded shape).
     Rectangle {
-        anchors.top: parent.top
-        width: parent.width
-        height: 1
-        color: "#333333"
-    }
-
-    Rectangle {
-        anchors.top: parent.top
+        x: pill.x + pill.radius
+        y: pill.y + pill.height - 3
         height: 2
+        radius: 1
         color: "#1db954"
-        width: store.durationMs > 0 ? parent.width * Math.min(1, store.positionMs / store.durationMs) : 0
+        property real run: pill.width - 2 * pill.radius
+        width: store.durationMs > 0 ? run * Math.min(1, store.positionMs / store.durationMs) : 0
     }
 
     Item {
         id: content
-        anchors.fill: parent
-        anchors.leftMargin: 8 + bar.slide
-        anchors.rightMargin: 4 - bar.slide
+        anchors.fill: pill
+        // Wider at the ends than top and bottom: a pill's round end curves
+        // away from the cover's corner (BitChord's MiniPlayer padding note).
+        anchors.leftMargin: 10 + bar.slide
+        anchors.rightMargin: 8 - bar.slide
         opacity: 1 - Math.min(0.8, Math.abs(bar.slide) / 160)
 
         Cover {
             id: cover
-            width: 48
-            height: 48
+            width: 44
+            height: 44
             anchors.verticalCenter: parent.verticalCenter
             store: bar.store
             url: store.track ? store.track.img : ""
@@ -96,6 +114,13 @@ Rectangle {
                 width: parent.width
                 spacing: 4
 
+                ExplicitBadge {
+                    id: miniBadge
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !bar.elsewhere && store.track !== null && !!store.track.explicit
+                    size: 15
+                }
+
                 Image {
                     id: phoneIcon
                     width: 18
@@ -108,6 +133,7 @@ Rectangle {
 
                 Text {
                     width: parent.width - (phoneIcon.visible ? phoneIcon.width + parent.spacing : 0)
+                           - (miniBadge.visible ? miniBadge.width + parent.spacing : 0)
                     elide: Text.ElideRight
                     color: bar.elsewhere ? "#1db954" : platformStyle.colorNormalMid
                     font.family: platformStyle.fontFamilyRegular
@@ -124,6 +150,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: !bar.waiting
             source: store.playing ? "../images/pause.png" : "../images/play.png"
+            haptic: store.playing ? "pause" : "resume"
             onClicked: store.togglePlay()
         }
 
@@ -150,13 +177,13 @@ Rectangle {
             if (dx > 70 && bar.store.positionMs > 3000) {
                 swiped = true;            // "previous" restarts this song
                 bar.slide = 0;
-                Haptic.play("confirm");
+                Haptic.play("skipPrev");
                 bar.store.skip(-1);
             } else if (dx < -70 || dx > 70) {
                 swiped = true;
                 bar.skipFrom = bar.store.trackUri;
                 bar.slide = dx < 0 ? -140 : 140;   // off it goes, faded
-                Haptic.play("confirm");
+                Haptic.play(dx < 0 ? "skipNext" : "skipPrev");
                 bar.store.skip(dx < 0 ? 1 : -1);
             } else {
                 bar.slide = 0;

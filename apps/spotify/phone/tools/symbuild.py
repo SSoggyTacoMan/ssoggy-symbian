@@ -295,6 +295,21 @@ class Build:
             built.append((rsc, res["install"]))
         return built
 
+    def files(self) -> list[tuple[Path, str]]:
+        """Plain files to install as they are (project.json "files"): the
+        license and notices, which the GPL wants shipped with the app. Each is
+        also copied next to the .sis, so the build artifact carries it too."""
+        copied = []
+        for entry in self.cfg.get("files", []):
+            src = (self.project / entry["src"]).resolve()
+            if not src.is_file():
+                sys.exit(f"[symbuild] missing file for the package: {src}")
+            dest = entry["install"]
+            copy = self.out / dest.replace("/", "\\").rsplit("\\", 1)[-1]
+            shutil.copyfile(src, copy)
+            copied.append((copy, dest))
+        return copied
+
     def package(self, exe: Path, resources: list[tuple[Path, str]]) -> Path:
         major, minor, build = self.cfg["version"]
         lines = [
@@ -307,6 +322,7 @@ class Build:
             "({}), {}, {}, {}, {{\"Qt\"}}".format(QT_PACKAGE_UID, *QT_MIN_VERSION),
             f'"{exe.resolve()}" - "!:\\sys\\bin\\{self.target}.exe"',
             *[f'"{rsc.resolve()}" - "{dest}"' for rsc, dest in resources],
+            *[f'"{src.resolve()}" - "{dest}"' for src, dest in self.files()],
         ]
         pkg = self.out / f"{self.target}.pkg"
         pkg.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))

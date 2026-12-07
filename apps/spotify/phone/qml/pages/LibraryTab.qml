@@ -1,5 +1,6 @@
-// Library: Liked Songs, saved albums, followed artists, the music files on
-// the phone itself, then your playlists.
+// Library: a sliding pill picks Playlists (with Liked Songs first), saved
+// Albums, or followed Artists; the list below switches with it. The music
+// files on the phone itself always have a row under the pill.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
@@ -8,10 +9,42 @@ Item {
     id: tab
     property Item store
 
+    // What each pill choice lists. Artists page with a cursor (?after=).
+    property variant filters: [
+        {label: "Playlists", path: "/v1/playlists", cursor: false, empty: "No playlists yet."},
+        {label: "Albums", path: "/v1/albums", cursor: false, empty: "No saved albums yet."},
+        {label: "Artists", path: "/v1/artists", cursor: true, empty: "You don't follow any artists yet."}
+    ]
+    property int filter: Math.max(0, Math.min(2, parseInt(settings.value("library/filter", "0"), 10) || 0))
+    property variant current: filters[filter]
+
+    // Set the feed's paging before its path: a new path reloads at once.
+    function applyFilter() {
+        if (!tab.store.paired) {
+            feed.path = "";
+            return;
+        }
+        feed.cursor = current.cursor;
+        feed.path = current.path;
+    }
+
+    function setFilter(i) {
+        filter = i;
+        settings.setValue("library/filter", "" + i);
+        applyFilter();
+        list.positionViewAtBeginning();
+    }
+
     Feed {
         id: feed
         store: tab.store
-        path: tab.store.paired ? "/v1/playlists" : ""
+    }
+
+    Component.onCompleted: applyFilter()
+
+    Connections {
+        target: tab.store
+        onPairedChanged: tab.applyFilter()
     }
 
     ListView {
@@ -50,7 +83,23 @@ Item {
                 }
             }
 
+            Item {
+                width: parent.width
+                height: filterPill.height + 2 * platformStyle.paddingMedium
+
+                PillSegmented {
+                    id: filterPill
+                    x: platformStyle.paddingLarge
+                    width: parent.width - 2 * platformStyle.paddingLarge
+                    anchors.verticalCenter: parent.verticalCenter
+                    model: ["Playlists", "Albums", "Artists"]
+                    currentIndex: tab.filter
+                    onSelected: tab.setFilter(index)
+                }
+            }
+
             MediaRow {
+                visible: tab.filter === 0
                 store: tab.store
                 entry: ({kind: "liked", name: "Liked Songs", sub: "Your saved songs"})
                 icon: Qt.resolvedUrl("../images/heart_on.png")
@@ -58,19 +107,17 @@ Item {
                 subItemIndicator: true
                 onClicked: tab.store.open({kind: "liked"})
             }
+
+            // What you've listened to lately, newest first (BitChord's
+            // HistoryScreen); tapping a song plays the rest after it.
             MediaRow {
+                visible: tab.filter === 0
                 store: tab.store
-                entry: ({kind: "link", name: "Albums", sub: "Albums you saved"})
-                icon: Qt.resolvedUrl("../images/note.png")
+                entry: ({kind: "link", name: "Recently played", sub: "Songs you listened to lately"})
+                icon: Qt.resolvedUrl("../images/recent.png")
+                iconColor: "#1f3a2b"
                 subItemIndicator: true
-                onClicked: tab.store.navigate("List", {title: "Albums", path: "/v1/albums"})
-            }
-            MediaRow {
-                store: tab.store
-                entry: ({kind: "link", name: "Artists", sub: "Artists you follow"})
-                icon: Qt.resolvedUrl("../images/devices.png")
-                subItemIndicator: true
-                onClicked: tab.store.navigate("List", {title: "Artists", path: "/v1/artists", cursor: true})
+                onClicked: tab.store.navigate("List", {title: "Recently played", path: "/v1/history"})
             }
             MediaRow {
                 store: tab.store
@@ -88,7 +135,7 @@ Item {
                 ListItemText {
                     anchors.fill: parent.paddingItem
                     role: "Heading"
-                    text: feed.total > 0 ? "Playlists (" + feed.total + ")" : "Playlists"
+                    text: tab.current.label + (feed.total > 0 ? " (" + feed.total + ")" : "")
                 }
             }
         }
@@ -104,7 +151,7 @@ Item {
             loading: feed.loading
             error: feed.error
             empty: feed.finished && feed.model.count === 0
-            emptyText: "No playlists yet."
+            emptyText: tab.current.empty
             onRetry: feed.reload()
         }
     }

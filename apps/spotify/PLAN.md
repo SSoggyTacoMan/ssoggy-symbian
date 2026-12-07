@@ -231,7 +231,7 @@ The model is a Nokia first-party Belle app (the Belle Music player, Social, Noki
 
 ```
 symspot/                         (public)
-  README.md  PLAN.md  LICENSE (MIT)
+  README.md  PLAN.md  LICENSE (GPL-3.0)
   .github/workflows/build-sis.yml   windows-2025 → .sis artifact / release
   .github/workflows/relay.yml       ubuntu → pytest
   relay/  symspot_relay/{app,setup,auth,webapi,state,librespot,audio,images}.py

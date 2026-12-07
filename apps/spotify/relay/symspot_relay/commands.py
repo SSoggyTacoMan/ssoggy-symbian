@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from .librespot import Librespot
+from .sleep import MAX_MINUTES, SleepTimer
 from .state import PlayerSync, StateHub, now_ms
 from .webapi import ApiError, WebApi
 
@@ -41,6 +42,7 @@ class Commands:
         self.sync = sync
         self.player = player
         self._skip_to_lock = asyncio.Lock()
+        self.sleep: SleepTimer | None = None  # set by Account
 
     @property
     def phone_is_player(self) -> bool:
@@ -220,6 +222,18 @@ class Commands:
         await self.api.set_saved(uris, on)
         return {"saved": on}
 
+    async def op_sleep(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Sleep timer: `{"minutes": n}`, `{"end_of_track": true}` or `{"off": true}`."""
+        if self.sleep is None:
+            raise CommandError("bad_op", "no sleep timer on this relay")
+        if args.get("off"):
+            await self.sleep.cancel()
+        elif args.get("end_of_track"):
+            if not await self.sleep.start_after_track():
+                raise CommandError("bad_args", "nothing is playing")
+        else:
+            await self.sleep.start(_int(args.get("minutes"), 1, MAX_MINUTES))
+        return {"sleep": self.sleep.snapshot()}
 
     # --- playlists -----------------------------------------------------------
     async def op_playlist_add(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -284,7 +298,7 @@ def _song_uris(args: dict[str, Any]) -> list[str]:
         raise CommandError("bad_args", "uris")
     for u in uris:
         _check_uri(u)
-        if not (u.startswith("spotify:track:") or u.startswith("spotify:episode:")):
+        if not (u.startswith(("spotify:track:", "spotify:episode:"))):
             raise CommandError("bad_args", "only songs and episodes go in a playlist")
     return uris
 

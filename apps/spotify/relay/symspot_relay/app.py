@@ -30,8 +30,10 @@ from .config import Config
 from .discovery import start_discovery
 from .images import MAX_SOURCE_BYTES, ImageCache
 from .librespot import Librespot
+from .lyrics import LrcLib, Lyrics, LyricsCache
 from .pairing import Pairing
 from .setup import SetupRoutes
+from .sleep import SleepTimer
 from .state import PlayerSync, StateHub
 from .store import JsonStore
 from .webapi import WebApi
@@ -58,6 +60,8 @@ class Account:
             config, self.audio, self.hub, self.sync, f"http://127.0.0.1:{config.port}/internal/event"
         )
         self.commands = Commands(self.api, self.hub, self.sync, self.librespot)
+        self.sleep = SleepTimer(self.hub, self.commands)
+        self.commands.sleep = self.sleep
         self.cache = TtlCache()  # browse results for the phone
         self.running = False
 
@@ -67,6 +71,8 @@ class Account:
         self.running = True
 
     async def stop(self) -> None:
+        # Puts back any volume a fade took away, and ends the timer's task.
+        await self.sleep.cancel()
         if self.running:
             await self.librespot.stop()
             await self.sync.stop()
@@ -83,6 +89,7 @@ class Services:
     pairing: Pairing = field(init=False)
     accounts: Accounts = field(init=False)
     images: ImageCache = field(init=False)
+    lyrics: Lyrics = field(init=False)
     live: dict[str, Account] = field(init=False, default_factory=dict)
     # The HTTPS certificate's files and SHA-1 fingerprint (empty without TLS).
     tls_files: tuple[Path, Path] | None = field(init=False, default=None)
@@ -99,6 +106,9 @@ class Services:
         if not c.public_url:
             self.accounts.ensure_main()
         self.images = ImageCache(c.cache_dir / "img", c.image_cache_bytes)
+        self.lyrics = Lyrics(
+            LyricsCache(c.cache_dir / "lyrics"), [LrcLib(c.lrclib_base, lambda: self.session)]
+        )
         if self.fetch is None:
             self.fetch = self._fetch_image
         for account_id in self.accounts.all():

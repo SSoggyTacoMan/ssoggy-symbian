@@ -44,8 +44,15 @@ Item {
     property bool shuffle: localMode ? localShuffle : !!player.shuffle
     property string repeat: localMode ? localRepeat : (player.repeat ? player.repeat : "off")
     property int epoch: player.epoch ? player.epoch : 0
+    // Seeks sent from this phone while another device plays. The relay bumps
+    // `epoch` only for its own player, so lyrics use this to know the next
+    // position report is a jump.
+    property int seekCount: 0
     property variant setup: player.setup ? player.setup : ({})
     property variant phone: player.phone ? player.phone : ({status: "off"})
+    // The relay's sleep timer: {mode: "timer", minutes, ends_at_ms (relay
+    // clock)} or {mode: "track"}; null when none runs.
+    property variant sleep: player.sleep ? player.sleep : null
     property bool signedIn: !!(player.setup && player.setup.signed_in)
     property bool phoneIsPlayer: !!(device && device.is_phone)
     // Sound comes out of this phone: Spotify through the relay, or a file.
@@ -75,6 +82,9 @@ Item {
     property int barSpace: 0
 
     signal toast(string text)
+    // A short "it worked" note shown just above the mini player (queue
+    // adds); toast() stays for errors and everything else.
+    signal notice(string text)
     signal unpaired()
     // Ask main.qml to push a page: navigate("Collection", {uri: ...}).
     signal navigate(string page, variant props)
@@ -89,6 +99,21 @@ Item {
             return imageUrl;
         return Util.coverUrl(base, imageUrl, size || 200);
     }
+    // The cover's colours as a soft full-screen field (relay art.py, ported
+    // from BitChord's ArtworkMeshBackdrop), made at the size it is shown.
+    function mesh(imageUrl, w, h) {
+        if (!base || !imageUrl || imageUrl.indexOf("file:") === 0)
+            return "";
+        return base + "/v1/mesh?w=" + w + "&h=" + h + "&u=" + encodeURIComponent(imageUrl);
+    }
+
+    // A page header: the cover at w x h, its foot dissolving into the
+    // palette's page colour (relay art.py, from BitChord's DetailScreen).
+    function header(imageUrl, w, h) {
+        if (!base || !imageUrl || imageUrl.indexOf("file:") === 0)
+            return "";
+        return base + "/v1/header?w=" + w + "&h=" + h + "&u=" + encodeURIComponent(imageUrl);
+    }
 
     // Plain-data entry points for other components. Anything that needs a
     // callback goes through js/relay.js directly (see the note there).
@@ -102,6 +127,10 @@ Item {
             if (op === "play" || op === "transfer" || op === "skip_to")
                 leaveLocal();
         }
+        // Counted when sent: the relay records the new position before it
+        // answers, so the next report after this is the one that landed.
+        if (op === "seek" && !phoneIsPlayer)
+            seekCount++;
         Relay.command(op, args);
     }
 
@@ -253,8 +282,9 @@ Item {
             return;
         var wasPhonePlaying = phoneIsPlayer && serverPlaying;
         clockOffset = new Date().getTime() - state.server_ms;
-        rev = state.rev;
+        // player first: onRevChanged handlers read the new state.
         player = state;
+        rev = state.rev;
         // Spotify started playing on this phone (from another app, say):
         // it gets the speaker, and the music file stops.
         if (localMode && phoneIsPlayer && serverPlaying && !wasPhonePlaying) {

@@ -137,6 +137,13 @@ Item {
                         orientation: ListView.Horizontal
                         spacing: platformStyle.paddingLarge
                         boundsBehavior: Flickable.StopAtBounds
+                        // Stop on a card, not halfway through one
+                        // (BitChord's ShelfRow.kt). Snapping lines a card up
+                        // with preferredHighlightBegin, so the first one
+                        // keeps the page's left padding.
+                        snapMode: ListView.SnapToItem
+                        preferredHighlightBegin: platformStyle.paddingLarge
+                        preferredHighlightEnd: platformStyle.paddingLarge + 1
                         header: Item { width: platformStyle.paddingLarge; height: 1 }
                         footer: Item { width: platformStyle.paddingLarge; height: 1 }
                         model: parent.items

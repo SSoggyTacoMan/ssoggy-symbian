@@ -33,6 +33,12 @@ jobs:
       - name: Check QML syntax
         run: python phone/tools/qmlcheck.py phone/qml
 
+      - name: Test the lyric clock
+        run: node phone/tools/test_lyricclock.js
+
+      - name: Test the phone's text helpers
+        run: node phone/tools/test_util.js
+
       - name: Restore Symbian toolchain
         id: toolchain
         uses: actions/cache@v6
@@ -80,6 +86,8 @@ jobs:
             build/symspot.sis
             build/symspot.pkg
             build/symspot.exe.map
+            build/LICENSE.txt
+            build/NOTICE.txt
           if-no-files-found: error
 
   # Releases on a v* tag push (that tag's name) and on every push to main
@@ -123,6 +131,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          gh release create "$TAG" dist/symspot.sis \
+          gh release create "$TAG" dist/symspot.sis dist/LICENSE.txt dist/NOTICE.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Symspot $TAG" --generate-notes --latest
