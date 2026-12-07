@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, timezone
@@ -107,6 +108,12 @@ class ReplayLog:
         self._lock = asyncio.Lock()
         self._last_sync = 0.0
         self._task: asyncio.Task | None = None
+        # The worker thread filing a batch. A cancelled sync stops waiting for
+        # it but the thread runs on, so stop() waits for it before the
+        # account's folder may be deleted, and _file_lock keeps two batches
+        # from reading and writing a month at the same time.
+        self._filing: asyncio.Future | None = None
+        self._file_lock = threading.Lock()
         self._artist_imgs: dict[str, str] = {}
 
     # --- files ---------------------------------------------------------------
@@ -152,6 +159,10 @@ class ReplayLog:
     # --- filing ----------------------------------------------------------------
     def add(self, items: list[dict[str, Any]]) -> int:
         """File recently-played items not seen before; returns how many were new."""
+        with self._file_lock:
+            return self._add(items)
+
+    def _add(self, items: list[dict[str, Any]]) -> int:
         rows = sorted((r for r in map(_row, items) if r), key=lambda r: r["at"])
         if not rows:
             return 0
@@ -183,8 +194,13 @@ class ReplayLog:
             if not force and self.clock() - self._last_sync < MIN_SYNC_GAP_S:
                 return 0
             body = await self.api.get("/me/player/recently-played", limit=50) or {}
+            self._filing = asyncio.ensure_future(asyncio.to_thread(self.add, body.get("items") or []))
+            # Shielded: cancelling the sync must not leave a half-done batch
+            # behind unseen (stop() waits for it instead).
+            added = await asyncio.shield(self._filing)
+            # Only once filed: a failed write is retried on the next ask.
             self._last_sync = self.clock()
-            return await asyncio.to_thread(self.add, body.get("items") or [])
+            return added
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="replay-sync")
@@ -196,6 +212,9 @@ class ReplayLog:
             # Waits for the loop to end without catching its CancelledError
             # here, so a cancel aimed at stop() itself still gets through.
             await asyncio.gather(task, return_exceptions=True)
+        filing, self._filing = self._filing, None
+        if filing is not None:
+            await asyncio.gather(filing, return_exceptions=True)
 
     async def _run(self) -> None:
         while True:
@@ -218,7 +237,7 @@ class ReplayLog:
         all_months = self.months()
         plays = self._plays_between(all_months, period_start(period, today), today, tz)
         songs, artists, albums = _tally(plays)
-        first = all_months[0] if all_months else ""
+        first = self._first_month(all_months, tz)
         return {
             "period": period,
             "label": period_label(period, today),
@@ -237,6 +256,15 @@ class ReplayLog:
             # "MM/YY" of the first month on record (ReplayModel.memberSince).
             "since": f"{first[5:7]}/{first[2:4]}" if first else "",
         }
+
+    def _first_month(self, months: list[str], tz: timezone) -> str:
+        """"YYYY-MM" of the earliest play on record, in `tz` (files are UTC)."""
+        for month in months:
+            for play in self.read_month(month):
+                when = parse_played_at(play["at"])
+                if when is not None:
+                    return when.astimezone(tz).strftime("%Y-%m")
+        return ""
 
     def _plays_between(self, months: list[str], start: date | None, today: date,
                        tz: timezone) -> list[dict[str, Any]]:
@@ -309,6 +337,8 @@ def _top(rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
 def _song_row(song: dict[str, Any]) -> dict[str, Any]:
     """A top song in the phone's track shape, plus its plays and minutes."""
     p = song["play"]
+    # A file from the listener's own computer counts, but can't be played.
+    local = p["uri"].startswith("spotify:local:")
     artists = p.get("artists") or []
     return {
         "kind": "track", "id": p.get("id") or "", "uri": p["uri"], "name": p["name"],
@@ -316,7 +346,7 @@ def _song_row(song: dict[str, Any]) -> dict[str, Any]:
         "artist_id": (artists[0].get("id") or "") if artists else "",
         "album": p.get("album") or "", "album_id": p.get("album_id") or "",
         "img": p.get("img") or "", "ms": int(p.get("dur") or 0),
-        "explicit": bool(p.get("explicit")), "playable": True, "local": False,
+        "explicit": bool(p.get("explicit")), "playable": not local, "local": local,
         "plays": song["plays"], "listened_ms": song["ms"],
     }
 

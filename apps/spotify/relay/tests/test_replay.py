@@ -200,3 +200,63 @@ async def test_replay_endpoint_checks_input(client, auth_headers):
 
 async def test_replay_needs_pairing(client):
     assert (await client.get("/v1/replay")).status == 401
+
+
+# --- review fixes -----------------------------------------------------------------
+
+async def test_failed_filing_is_retried_at_once(tmp_path, monkeypatch):
+    log = log_at(tmp_path, items=[played(1, "2026-12-01T00:05:00Z")])
+
+    def broken(month, plays):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(log, "_write_month", broken)
+    try:
+        await log.sync()
+    except OSError:
+        pass
+    monkeypatch.undo()
+    # Not throttled: the failed batch didn't count as a sync.
+    assert await log.sync() == 1
+
+
+async def test_stop_waits_for_a_batch_being_filed(tmp_path):
+    import asyncio
+    import threading
+
+    log = log_at(tmp_path, items=[played(1, "2026-12-01T00:05:00Z")])
+    release = threading.Event()
+    real_add = log._add
+
+    def slow_add(items):
+        release.wait(5)
+        return real_add(items)
+
+    log._add = slow_add
+    syncing = asyncio.create_task(log.sync(force=True))
+    await asyncio.sleep(0.05)  # the batch is now in its worker thread
+    syncing.cancel()
+    stopping = asyncio.create_task(log.stop())
+    await asyncio.sleep(0.05)
+    assert not stopping.done()  # still waiting for the write
+    release.set()
+    await stopping
+    assert log.months() == ["2026-12"]  # written before stop() returned
+
+
+def test_since_is_in_the_phones_time_zone(tmp_path):
+    log = log_at(tmp_path)
+    log.add([played(1, "2026-11-30T23:30:00Z")])
+    assert log.summary("all", tz_minutes=0)["since"] == "11/26"
+    assert log.summary("all", tz_minutes=60)["since"] == "12/26"
+
+
+def test_local_files_count_but_are_not_playable(tmp_path):
+    log = log_at(tmp_path)
+    item = played(1, "2026-12-07T08:00:00Z")
+    item["track"].update(id=None, uri="spotify:local:Artist:Album:Song+1:200", is_local=True)
+    log.add([item, played(2, "2026-12-07T08:10:00Z")])
+    rows = {r["name"]: r for r in log.summary("month")["top_songs"]}
+    assert rows["Song 1"]["playable"] is False
+    assert rows["Song 1"]["local"] is True
+    assert rows["Song 2"]["playable"] is True

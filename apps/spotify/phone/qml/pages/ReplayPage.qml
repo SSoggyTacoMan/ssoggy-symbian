@@ -47,18 +47,32 @@ Page {
     }
 
     function pick(i) {
+        if (i === periodIndex)
+            return;
         periodIndex = i;
         settings.setValue("replay/period", "" + i);
+        // The last period's numbers must not stand in for this one's, even
+        // if this one fails to load. A refresh keeps them (load(true)).
+        summary = null;
         load(false);
     }
 
+    // Play the top songs from the one tapped. Songs that can't be played
+    // (files from the listener's computer) stay on the list but are left out
+    // of the queue: one bad URI would make Spotify refuse the whole batch.
     function playTopSongs(index) {
         var uris = [];
+        var start = 0;
         var songs = summary ? summary.top_songs : [];
-        for (var i = 0; i < songs.length; ++i)
+        for (var i = 0; i < songs.length; ++i) {
+            if (songs[i].playable === false)
+                continue;
+            if (i <= index)
+                start = uris.length;
             uris.push(songs[i].uri);
-        if (uris.length)
-            store.playTracks(uris, index);
+        }
+        if (uris.length && (index >= songs.length || songs[index].playable !== false))
+            store.playTracks(uris, Math.min(start, uris.length - 1));
     }
 
     // PageStack sets `store` just after creating the page.
