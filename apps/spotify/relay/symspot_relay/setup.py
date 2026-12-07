@@ -77,6 +77,9 @@ class SetupRoutes:
         self.public = public
         self.csrf = secrets.token_urlsafe(24)
         self._tasks: set[asyncio.Task] = set()
+        # Accounts whose phone player is being signed in with their Spotify
+        # login right now, so the page doesn't offer "Approve playback" yet.
+        self._auto_player: set[str] = set()
 
     @property
     def redirect_uri(self) -> str:
@@ -156,6 +159,9 @@ class SetupRoutes:
                 "detail": a.librespot.detail,
                 "login_url": a.librespot.login_url,
                 "device_name": a.config.device_name,
+                # Signing the player in with the Spotify login just made:
+                # nothing to approve unless that fails.
+                "auto": a.id in self._auto_player or a.librespot.signing_in_with_token,
                 # Another account's player sign-in holds librespot's callback port.
                 "busy": busy is not None and busy is not a,
             },
@@ -318,7 +324,14 @@ class SetupRoutes:
 
         task = asyncio.create_task(run(), name=f"player-sign-in-{a.id}")
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._auto_player.add(a.id)
+
+        def done(t: asyncio.Task) -> None:
+            self._tasks.discard(t)
+            if not any(o.get_name() == t.get_name() for o in self._tasks):
+                self._auto_player.discard(a.id)
+
+        task.add_done_callback(done)
 
     async def _try_player_token(self, a, *, replace: bool = False) -> bool:
         lib = a.librespot
@@ -530,16 +543,19 @@ PAGE = r"""<!doctype html>
 
 <section id="s2"><h2><span class="n"><span>2</span></span> Sign in with Spotify</h2>
   <p id="s2text">Lets Symspot show your library and control playback.</p>
+  <p id="s2play" class="muted" hidden></p>
   <div class="row"><a class="btn primary" id="signin" href="/setup/signin">Sign in with Spotify</a>
-  <button id="signout" hidden onclick="post('/setup/signout')">Sign out</button></div>
+  <button id="signout" hidden onclick="post('/setup/signout')">Sign out</button>
+  <button id="forget" hidden onclick="if(confirm('Sign the phone player out?'))post('/setup/playback/forget')">Sign out player</button></div>
 </section>
 
-<section id="s3"><h2><span class="n"><span>3</span></span> Set up playback on the phone</h2>
-  <p>A separate approval lets the relay play as the Spotify Connect device <b>{{DEVICE}}</b>, which streams to the phone.</p>
+<!-- Only shown when the phone player couldn't use the sign-in above. -->
+<section id="s3" hidden><h2><span class="n"><span>3</span></span> Approve playback on the phone</h2>
+  <p>Spotify didn't let the phone player use your sign-in, so it needs one more approval. Then the relay
+  plays as the Spotify Connect device <b>{{DEVICE}}</b>, which streams to the phone.</p>
   <p id="s3status" class="muted"></p>
   <div class="row"><button class="primary" id="playback" onclick="startPlayback()">Approve playback</button>
-  <a id="playlink" class="btn" target="_blank" rel="noopener" hidden>Open the Spotify sign-in</a>
-  <button id="forget" hidden onclick="if(confirm('Sign the phone player out?'))post('/setup/playback/forget')">Sign out player</button></div>
+  <a id="playlink" class="btn" target="_blank" rel="noopener" hidden>Open the Spotify sign-in</a></div>
   <div id="pastebox" hidden>
     <p>After you approve, Spotify sends you to a page that <b>won't load</b> (its address starts with
     <code>http://127.0.0.1:{{OAUTHPORT}}/login</code>). That's expected: copy the whole address from that tab and paste it here.</p>
@@ -665,13 +681,25 @@ async function refresh() {
     ? "Signed in" + (s.account ? " as " + s.account : "") + "."
     : (s.client_id ? "Lets Symspot show your library and control playback, and sets up playback on the phone too."
                  : "Save a Client ID first.");
+  const p = s.playback;
+  // Signing in with Spotify signs the phone player in too, so playback only
+  // gets a step of its own when that didn't work.
+  const approve = s.signed_in && !p.auto && ["needs_login", "error", "missing", "logging_in"].includes(p.status);
+  const s3 = document.getElementById("s3"); s3.hidden = !approve;
+  let num = 0;
+  for (const sec of ["s1", "s2", "s3", "s4"].map(id => document.getElementById(id)))
+    if (!sec.hidden) sec.querySelector(".n span").textContent = ++num;
+  const stepOf = id => document.querySelector("#" + id + " .n span").textContent;
   const left = !s.client_id ? "Next: register Symspot with Spotify (step 1)."
-    : !s.signed_in ? "Next: sign in with Spotify (step 2). That's the last thing to do."
-    : ["needs_login", "error"].includes(s.playback.status) ? "Next: approve playback (step 3)."
-    : s.playback.status === "ready" && s.phones.length ? "All set. Open Symspot on your phone and play something."
+    : !s.signed_in ? "Next: sign in with Spotify (step 2)." + (s.phones.length ? " That's the last thing to do." : "")
+    : approve && p.status !== "logging_in" ? "Next: approve playback (step " + stepOf("s3") + ")."
+    : p.status === "ready" && s.phones.length ? "All set. Open Symspot on your phone and play something."
     : "";
   const ns = document.getElementById("nextstep"); ns.textContent = left; ns.hidden = !left;
-  const p = s.playback;
+  const s2play = document.getElementById("s2play");
+  s2play.hidden = !s.signed_in || approve;
+  s2play.textContent = p.auto ? "Setting up playback on the phone with this sign-in…"
+    : "Playback on the phone: " + (STATUS[p.status] || p.status);
   document.getElementById("s3status").textContent = (p.busy && p.status !== "logging_in"
     ? "Someone else on this relay is approving playback right now; if you click below, wait a minute first. " : "")
     + (STATUS[p.status] || p.status) + (p.status === "error" ? p.detail : (p.detail ? " (" + p.detail + ")" : ""));

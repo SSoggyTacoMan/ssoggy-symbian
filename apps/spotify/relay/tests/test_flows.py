@@ -3,11 +3,13 @@
 import asyncio
 import dataclasses
 import json
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from symspot_relay.auth import AuthError
+from symspot_relay.setup import SetupRoutes
 
 from .conftest import CLIENT_ID, ME, csrf_of
 
@@ -303,3 +305,119 @@ async def test_player_sign_in_reconciles_library_account(
     assert lib.credential_username == (ME if outcome in ("match", "success") else None)
     if outcome == "spawn_error":
         assert "Approve playback" in lib.detail and not lib.login_url
+
+
+# --- one sign-in: the phone player uses it too ------------------------------------------
+async def test_page_skips_the_playback_step_while_the_player_uses_the_sign_in(services, signed_in, monkeypatch):
+    """Right after "Sign in with Spotify" the player signs in with that same
+    login; until that has failed, the page must not ask for an approval."""
+    a = signed_in
+    a.auth.tokens.update(scope="streaming")
+    monkeypatch.setattr(a, "config", dataclasses.replace(a.config, librespot="/usr/bin/true"))
+    a.librespot.status = "needs_login"
+    release = asyncio.Event()
+
+    async def login_with_token(token, *, replace=False):
+        await release.wait()
+        return False  # Spotify said no
+
+    monkeypatch.setattr(a.librespot, "login_with_token", login_with_token)
+    routes = SetupRoutes(services)
+    routes._start_player_sign_in(a, None)
+    assert routes.snapshot(a)["playback"]["auto"] is True
+    release.set()
+    for _ in range(50):
+        if not routes._tasks:
+            break
+        await asyncio.sleep(0.01)
+    assert routes.snapshot(a)["playback"]["auto"] is False
+
+
+async def test_auto_playback_stays_pending_until_the_last_attempt_finishes(
+    services, signed_in, monkeypatch,
+):
+    account = signed_in
+    account.auth.tokens.update(scope="streaming")
+    monkeypatch.setattr(account, "config", dataclasses.replace(account.config, librespot="librespot"))
+    account.librespot.status = "needs_login"
+    routes = SetupRoutes(services)
+    loop = asyncio.get_running_loop()
+    first_result, second_result = loop.create_future(), loop.create_future()
+    results = iter((first_result, second_result))
+
+    async def try_player_token(account, *, replace=False):
+        return await next(results)
+
+    monkeypatch.setattr(routes, "_try_player_token", try_player_token)
+    routes._start_player_sign_in(account, None)
+    first, = routes._tasks
+    routes._start_player_sign_in(account, None)
+    second, = routes._tasks - {first}
+    try:
+        first_result.set_result(False)
+        await first
+        assert routes.snapshot(account)["playback"]["auto"] is True
+
+        second.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await second
+        assert routes.snapshot(account)["playback"]["auto"] is False
+    finally:
+        for task in (first, second):
+            task.cancel()
+        await asyncio.gather(first, second, return_exceptions=True)
+
+
+@pytest.mark.parametrize("outcome", ["rejected", "spawn_error", "cancelled"])
+async def test_status_reports_an_active_token_login_without_a_scheduled_attempt(
+    client, signed_in, monkeypatch, outcome,
+):
+    lib = signed_in.librespot
+    monkeypatch.setattr(lib, "config", dataclasses.replace(lib.config, librespot="librespot"))
+    spawning = asyncio.Event()
+    release = asyncio.Event()
+
+    async def spawn(*args, **kwargs):
+        spawning.set()
+        await release.wait()
+        if outcome == "spawn_error":
+            raise OSError("player unavailable")
+        stderr = asyncio.StreamReader()
+        stderr.feed_eof()
+        return SimpleNamespace(returncode=1, stderr=stderr)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+
+    async def playback_status():
+        response = await client.get("/setup/status")
+        assert response.status == 200
+        return (await response.json())["playback"]
+
+    task = asyncio.create_task(lib.login_with_token("test-token"))
+    try:
+        await asyncio.wait_for(spawning.wait(), timeout=2)
+        busy = await playback_status()
+        assert (busy["status"], busy["auto"]) == ("logging_in", True)
+
+        if outcome == "cancelled":
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            release.set()
+            if outcome == "spawn_error":
+                with pytest.raises(OSError, match="player unavailable"):
+                    await task
+            else:
+                assert await task is False
+        finished = await playback_status()
+        assert finished["status"] == ("needs_login" if outcome == "rejected" else "error")
+        assert finished["auto"] is False
+
+        # Manual OAuth also uses logging_in, but the page still needs approval.
+        lib.status = "logging_in"
+        assert (await playback_status())["auto"] is False
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
