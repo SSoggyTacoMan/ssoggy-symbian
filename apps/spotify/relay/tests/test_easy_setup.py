@@ -3,6 +3,9 @@ with its code filled in."""
 
 import io
 import re
+import shutil
+import subprocess
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -76,7 +79,18 @@ async def test_sign_in_uses_the_accounts_own_app_and_asks_to_edit_playlists(clie
 
 # --- the playback step, only when it's needed -----------------------------------------
 
-async def test_page_numbers_the_playback_step_only_when_shown(site):
+async def test_playback_approval_is_hidden_before_the_first_poll(site):
     page = await (await site.get("/setup")).text()
     assert '<section id="s3" hidden>' in page
-    assert 'sec.querySelector(".n span").textContent = ++num' in page
+
+
+async def test_playback_setup_page_follows_polled_status(site):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required to run the setup page script")
+    page = await (await site.get("/setup")).text()
+    result = subprocess.run(
+        [node, str(Path(__file__).with_name("setup_playback.test.cjs"))],
+        input=page, capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
