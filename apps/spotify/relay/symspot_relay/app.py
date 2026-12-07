@@ -30,6 +30,7 @@ from .config import Config
 from .discovery import start_discovery
 from .images import MAX_SOURCE_BYTES, ImageCache
 from .librespot import Librespot
+from .lyrics import LrcLib, Lyrics, LyricsCache
 from .pairing import Pairing
 from .setup import SetupRoutes
 from .state import PlayerSync, StateHub
@@ -83,6 +84,7 @@ class Services:
     pairing: Pairing = field(init=False)
     accounts: Accounts = field(init=False)
     images: ImageCache = field(init=False)
+    lyrics: Lyrics = field(init=False)
     live: dict[str, Account] = field(init=False, default_factory=dict)
     # The HTTPS certificate's files and SHA-1 fingerprint (empty without TLS).
     tls_files: tuple[Path, Path] | None = field(init=False, default=None)
@@ -99,6 +101,9 @@ class Services:
         if not c.public_url:
             self.accounts.ensure_main()
         self.images = ImageCache(c.cache_dir / "img", c.image_cache_bytes)
+        self.lyrics = Lyrics(
+            LyricsCache(c.cache_dir / "lyrics"), [LrcLib(c.lrclib_base, lambda: self.session)]
+        )
         if self.fetch is None:
             self.fetch = self._fetch_image
         for account_id in self.accounts.all():

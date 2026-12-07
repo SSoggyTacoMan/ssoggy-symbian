@@ -1,5 +1,5 @@
-// Now Playing: big cover (swipe it to skip), like, position bar, controls,
-// and where the music is playing.
+// Now Playing: big cover (swipe it to skip, tap it for lyrics), like,
+// position bar, controls, and where the music is playing.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
@@ -14,6 +14,13 @@ Page {
     property variant track: store.track
     property bool saved: false
     property string savedFor: ""
+    // Lyrics in place of the cover (remembered between songs and runs).
+    property bool lyricsMode: settings.value("lyrics/show", "false") === "true"
+
+    function setLyricsMode(on) {
+        lyricsMode = on;
+        settings.setValue("lyrics/show", on ? "true" : "false");
+    }
 
     orientationLock: PageOrientation.LockPortrait
 
@@ -65,6 +72,11 @@ Page {
             iconSource: Qt.resolvedUrl("../images/queue.png")
             onClicked: page.store.navigate("Queue", {})
         }
+        ToolButton {
+            iconSource: page.lyricsMode ? Qt.resolvedUrl("../images/lyrics_on.png")
+                                        : Qt.resolvedUrl("../images/lyrics.png")
+            onClicked: page.setLyricsMode(!page.lyricsMode)
+        }
         // This song: add to a playlist, queue, album, artist.
         ToolButton {
             iconSource: "toolbar-menu"
@@ -76,6 +88,13 @@ Page {
     TrackMenu {
         id: trackMenu
         store: page.store
+    }
+
+    // Fetched and timed only while this page is showing.
+    Lyrics {
+        id: lyricsModel
+        store: page.store
+        active: page.status === PageStatus.Active
     }
 
     // Soft dark backdrop
@@ -179,12 +198,61 @@ Page {
                 id: art
                 width: parent.height
                 height: parent.height
+                opacity: page.lyricsMode ? 0 : 1
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 250 } }
                 x: (artBox.width - width) / 2 + artBox.offset
                 // Shrinks a little as it leaves, like Belle's photo viewer.
                 scale: 1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08)
                 store: page.store
                 url: page.track ? page.track.img : ""
                 size: 300
+
+                // The line being sung, like a subtitle on the cover
+                // (BitChord's CurrentLyricStrip). Tap the cover for all of them.
+                Item {
+                    id: strip
+                    property string line: lyricsModel.synced && lyricsModel.status === "ready" ? lyricsModel.currentText : ""
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: shown.paintedHeight + 28
+                    visible: shown.text !== "" && artBox.offset === 0
+                    opacity: shown.opacity
+
+                    onLineChanged: swap.restart()
+
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: "#00000000" }
+                            GradientStop { position: 1; color: "#cc000000" }
+                        }
+                    }
+
+                    Text {
+                        id: shown
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 10
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        color: "#ffffff"
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: 18
+                        font.bold: true
+                    }
+
+                    SequentialAnimation {
+                        id: swap
+                        NumberAnimation { target: shown; property: "opacity"; to: 0; duration: 120 }
+                        ScriptAction { script: shown.text = strip.line }
+                        NumberAnimation { target: shown; property: "opacity"; to: 1; duration: 200 }
+                    }
+                }
             }
 
             Cover {
@@ -200,6 +268,7 @@ Page {
             MouseArea {
                 id: swipe
                 anchors.fill: parent
+                enabled: !page.lyricsMode
                 property int startX: 0
                 onPressed: startX = mouse.x
                 onPositionChanged: {
@@ -211,6 +280,12 @@ Page {
                 }
                 onReleased: {
                     var dx = mouse.x - startX;
+                    // A tap, not a swipe: show the lyrics.
+                    if (dx > -10 && dx < 10) {
+                        artBox.offset = 0;
+                        page.setLyricsMode(true);
+                        return;
+                    }
                     if (dx < -70 || dx > 70)
                         Haptic.play("confirm");
                     if (dx < -70) {
@@ -230,6 +305,16 @@ Page {
                     }
                 }
                 onCanceled: artBox.offset = 0
+            }
+
+            LyricsView {
+                anchors.fill: parent
+                lyrics: lyricsModel
+                store: page.store
+                opacity: page.lyricsMode ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 250 } }
+                onBackgroundClicked: page.setLyricsMode(false)
             }
 
             Connections {

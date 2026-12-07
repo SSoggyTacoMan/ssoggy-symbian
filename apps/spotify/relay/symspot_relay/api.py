@@ -18,11 +18,12 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__, diag, qr
+from . import API_VERSION, __version__, diag, qr, shapes
 from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClosed
 from .commands import CommandError
 from .images import clamp_size, is_allowed_image_url, resize_to_jpeg
+from .lyrics import LyricsUnavailable, Query
 from .setup import is_local
 from .webapi import ApiError
 
@@ -160,6 +161,7 @@ class PhoneApi:
         r.add_get("/v1/queue", self.queue)
         r.add_get("/v1/saved", self.saved)
         r.add_get("/v1/img", self.image)
+        r.add_get("/v1/lyrics/{id}", self.lyrics)
         r.add_get("/v1/stream", self.stream)
         r.add_post("/v1/diag", self.diag_report)
         r.add_post("/internal/event", self.librespot_event)
@@ -341,6 +343,34 @@ class PhoneApi:
         except ApiError as exc:
             return _error(exc)
         return web.json_response({"saved": dict(zip(uris, flags, strict=False))})
+
+    # --- lyrics ------------------------------------------------------------
+    async def lyrics(self, request: web.Request) -> web.Response:
+        track_id = _spotify_id(request)
+        a = request[ACCOUNT_KEY]
+
+        async def query() -> Query | None:
+            # The song playing now is already known; anything else is one
+            # Web API call (only made when the lyrics aren't cached).
+            track = a.hub.state.get("track") or {}
+            if track.get("id") != track_id:
+                track = shapes.track(await a.api.get(f"/tracks/{track_id}")) or {}
+            if not track.get("name"):
+                return None
+            return Query(track["name"], track.get("artists", ""), track.get("album", ""),
+                         int(track.get("ms") or 0))
+
+        try:
+            body = await self.s.lyrics.get(track_id, query)
+        except ApiError as exc:
+            return _error(exc)
+        except LyricsUnavailable:
+            return web.json_response(
+                {"error": "lyrics_unavailable", "message": "The lyrics service didn't answer."},
+                status=502,
+            )
+        # Lyrics for a track never change; the phone may keep them a day.
+        return web.json_response(body, headers={"Cache-Control": "private, max-age=86400"})
 
     # --- covers ------------------------------------------------------------
     async def image(self, request: web.Request) -> web.Response:

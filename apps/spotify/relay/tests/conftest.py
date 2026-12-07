@@ -125,6 +125,9 @@ class FakeSpotify:
             return web.json_response(
                 {"total": 2, "items": [{"item": sp_track(1)}, {"item": sp_track(2)}]}
             )
+        m = re.fullmatch(r"/tracks/(\d{22})", path)
+        if m:
+            return web.json_response(sp_track(int(m.group(1))))
         if path == "/search":
             return web.json_response(
                 {"tracks": {"total": 25, "items": [sp_track(i) for i in range(int(q.get("limit", 5)))]}}

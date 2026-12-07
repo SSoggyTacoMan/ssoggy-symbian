@@ -33,6 +33,9 @@ jobs:
       - name: Check QML syntax
         run: python phone/tools/qmlcheck.py phone/qml
 
+      - name: Test the lyric clock
+        run: node phone/tools/test_lyricclock.js
+
       - name: Restore Symbian toolchain
         id: toolchain
         uses: actions/cache@v6
