@@ -16,6 +16,7 @@ Item {
     signal retry
     signal reply            // swiped far enough to the right
     signal reactionsTapped
+    signal linkTapped(string url)   // a web address, e-mail address or phone number in the text
 
     property real swipe: 0  // how far the bubble is pulled right
     property real swipeAt: 60
@@ -27,6 +28,9 @@ Item {
     property string type: model.type
     property bool sticker: type === "sticker"
     property bool hasText: (type === "text" || type === "other" || type === "image") && model.body !== ""
+    // Rich text only when the body has something to tap; "" keeps the cheap plain-text path.
+    property string richBody: hasText && type !== "other"
+                              ? Util.linkify(model.body, "" + (mine ? "#9DE1FE" : platformStyle.colorNormalLink)) : ""
     property real maxW: width * 0.8
     property real pad: 9
     property real textW: Math.min(maxW - 2 * pad, measure.paintedWidth + 2)
@@ -137,9 +141,10 @@ Item {
                 id: body
                 visible: row.hasText
                 width: row.textW
-                text: model.body
+                text: row.richBody !== "" ? row.richBody : model.body
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                textFormat: Text.PlainText
+                textFormat: row.richBody !== "" ? Text.RichText : Text.PlainText
+                onLinkActivated: row.linkTapped(link)
                 color: row.mine ? "white" : platformStyle.colorNormalLight
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeMedium

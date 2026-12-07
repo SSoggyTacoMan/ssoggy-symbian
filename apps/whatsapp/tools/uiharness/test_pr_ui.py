@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from tools.uiharness.run import Harness, MILA, QTest, QUrl
+from tools.uiharness.run import CREW, Harness, MILA, QTest, QUrl, Qt
 
 
 @pytest.mark.parametrize("case", [
     "empty", "jump", "link", "welcome", "composer-actions", "reaction-preview",
-    "message-tone-setting", "message-tone-eligibility",
+    "message-tone-setting", "message-tone-eligibility", "native-links",
 ])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
@@ -312,6 +312,62 @@ def check_message_tone_eligibility(ui):
     ]
 
 
+def check_native_links_and_calls(ui):
+    def opened(action):
+        start = len(ui.log)
+        action()
+        QTest.qWait(50)
+        return [e for e in ui.log[start:] if e.startswith("OPEN")]
+
+    def green_key():
+        QTest.keyClick(ui.view, Qt.Key.Key_Call)
+
+    # On the chat list the green key is the phone's: nothing claims it.
+    assert ui.js("platform.callKeyEnabled") is False
+    assert opened(green_key) == []
+
+    ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
+          + "{chatId: " + json.dumps(MILA) + ", chatName: 'Mila', loaded: true})")
+    QTest.qWait(400)
+    assert ui.pjs("callNumber") == "+31611111111"
+    assert ui.js("platform.callKeyEnabled") is True
+    assert opened(green_key) == ["OPEN tel:+31611111111"]
+    assert opened(lambda: ui.pjs("app.call(callNumber)")) == ["OPEN tel:+31611111111"]
+
+    body = "Menu at www.example.com/menu, or call +31 20 123 4567"
+    ui.pjs("msgs.append(toRow(" + json.dumps({"id": "lnk", "me": False, "type": "text", "ts": 5, "body": body}) + "))")
+    ui.pjs("msgs.append(toRow(" + json.dumps({"id": "plain", "me": False, "type": "text", "ts": 6, "body": "See you at 8"}) + "))")
+    QTest.qWait(200)
+    ui.pjs("list.positionViewAtEnd()")
+    QTest.qWait(200)
+    assert ui.pjs("lastMessage.richBody") == ""  # nothing to tap: stays plain text
+    ui.pjs("list.positionViewAtIndex(indexOf('lnk'), 0)")
+    QTest.qWait(200)
+    find = """(function find(item) {
+        if (item.richBody !== undefined && item.richBody !== "") return item;
+        for (var i = 0; i < item.children.length; i++) { var f = find(item.children[i]); if (f) return f; }
+        return null;
+    })(list.contentItem)"""
+    rich = ui.pjs(find + ".richBody")
+    assert 'href="http://www.example.com/menu"' in rich and 'href="tel:+31201234567"' in rich
+    assert opened(lambda: ui.pjs(find + ".linkTapped('http://www.example.com/menu')")) == [
+        "OPEN http://www.example.com/menu"]
+
+    # A refused link says so instead of failing silently.
+    ui.js("toast.text = ''")
+    assert opened(lambda: ui.js("app.openLink('file:///c:/data/x')")) == ["OPEN-REFUSED file:///c:/data/x"]
+    assert ui.js("toast.text") == "Couldn't open file:///c:/data/x"
+
+    # Groups have no number to call, and give the green key back to the phone.
+    ui.js("app.pageStack.pop()")
+    ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
+          + "{chatId: " + json.dumps(CREW) + ", chatName: 'Crew', isGroup: true, loaded: true})")
+    QTest.qWait(400)
+    assert ui.pjs("callNumber") == ""
+    assert ui.js("platform.callKeyEnabled") is False
+    assert opened(green_key) == []
+
+
 if __name__ == "__main__":
     cases = {"empty": ("main", check_empty_chat_list_states),
              "jump": ("main", check_jump_button),
@@ -320,7 +376,8 @@ if __name__ == "__main__":
              "composer-actions": ("main", check_composer_actions),
              "reaction-preview": ("main", check_reaction_preview),
              "message-tone-setting": ("main", check_message_tone_setting),
-             "message-tone-eligibility": ("main", check_message_tone_eligibility)}
+             "message-tone-eligibility": ("main", check_message_tone_eligibility),
+             "native-links": ("main", check_native_links_and_calls)}
     scenario, check = cases[sys.argv[1]]
     os.environ["HARNESS_LIVE"] = "1"
     with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:

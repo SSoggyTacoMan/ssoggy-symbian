@@ -175,6 +175,7 @@ class Config(QObject):
 class Platform(QObject):
     activeChanged = Signal()
     composerEnter = Signal()
+    callKey = Signal()
 
     def __init__(self, log):
         super().__init__()
@@ -185,12 +186,21 @@ class Platform(QObject):
                                    lambda self, enabled: setattr(self, "_composer_enter_enabled", enabled))
 
     def eventFilter(self, obj, event):
+        if (self._call_key_enabled and event.type() == QEvent.Type.KeyPress
+                and event.key() == Qt.Key.Key_Call):
+            if not event.isAutoRepeat():
+                self.callKey.emit()
+            return True
         if self._composer_enter_enabled:
             if ((event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter))
                     or (event.type() == QEvent.Type.InputMethod and event.commitString() in ("\r", "\n"))):
                 self.composerEnter.emit()
                 return True
         return super().eventFilter(obj, event)
+
+    _call_key_enabled = False
+    callKeyEnabled = Property(bool, lambda self: self._call_key_enabled,
+                              lambda self, enabled: setattr(self, "_call_key_enabled", enabled))
 
     active = Property(bool, lambda s: True, notify=activeChanged)
 
@@ -213,6 +223,12 @@ class Platform(QObject):
     @Slot(str)
     def copy(self, t):
         self.log.append(f"COPY {t}")
+
+    @Slot(str, result=bool)
+    def openUrl(self, url):  # mirrors Platform::openUrl's scheme allow-list
+        ok = url.split(":", 1)[0].lower() in ("http", "https", "mailto", "tel")
+        self.log.append(f"OPEN {url}" if ok else f"OPEN-REFUSED {url}")
+        return ok
 
 
 class AudioCache(QObject):

@@ -3,9 +3,11 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDebug>
+#include <QDesktopServices>
 #include <QEvent>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
+#include <QUrl>
 
 #ifdef Q_OS_SYMBIAN
 #include <akndiscreetpopup.h>
@@ -118,7 +120,7 @@ private:
 #endif
 
 Platform::Platform(QObject *parent)
-    : QObject(parent), m_active(true), m_composerEnterEnabled(false), m_vibra(0), m_tone(0)
+    : QObject(parent), m_active(true), m_composerEnterEnabled(false), m_callKeyEnabled(false), m_vibra(0), m_tone(0)
 {
     qApp->installEventFilter(this);
 }
@@ -139,6 +141,13 @@ bool Platform::eventFilter(QObject *obj, QEvent *event)
             m_active = now;
             emit activeChanged();
         }
+    }
+    // The green key (EKeyYes) arrives as Key_Call. Unhandled, the phone opens its call log.
+    if (m_active && m_callKeyEnabled && event->type() == QEvent::KeyPress
+            && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Call) {
+        if (!static_cast<QKeyEvent *>(event)->isAutoRepeat())
+            emit callKey();
+        return true;
     }
     // The Symbian TextArea's inner editor consumes Return before its QML wrapper sees it.
     if (m_active && m_composerEnterEnabled) {
@@ -213,4 +222,17 @@ void Platform::minimize()
 void Platform::copy(const QString &text)
 {
     QApplication::clipboard()->setText(text);
+}
+
+bool Platform::openUrl(const QString &url)
+{
+    const QUrl u(url, QUrl::TolerantMode);
+    const QString scheme = u.scheme().toLower();
+    // Only what a message link can sensibly be: never file:, javascript: or app-specific schemes.
+    if (scheme != QLatin1String("http") && scheme != QLatin1String("https")
+            && scheme != QLatin1String("mailto") && scheme != QLatin1String("tel"))
+        return false;
+    // Qt's Symbian backend: http(s) to the Web browser, mailto to the Messaging editor, and
+    // everything else to the platform scheme handler, which asks "Call <number>?" for tel.
+    return QDesktopServices::openUrl(u);
 }

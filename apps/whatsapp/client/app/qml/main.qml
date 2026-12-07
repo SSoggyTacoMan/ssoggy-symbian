@@ -83,6 +83,25 @@ PageStackWindow {
         value: !!pageStack.currentPage && !!pageStack.currentPage.composerEnterEnabled
     }
 
+    // The green Call key belongs to the page while it offers someone to call (ChatPage.callNumber).
+    Binding {
+        target: platform
+        property: "callKeyEnabled"
+        value: !!pageStack.currentPage && !!pageStack.currentPage.callNumber
+    }
+
+    // A tapped link, e-mail address or phone number opens in the phone's own app, like in Messages.
+    function openLink(url) {
+        if (!platform.openUrl(url))
+            statusMessage("Couldn't open " + url.replace(/^(tel|mailto):/, ""));
+    }
+
+    // An ordinary phone call through the phone's dialler; WhatsApp calls aren't supported.
+    function call(number) {
+        if (number !== "")
+            openLink("tel:" + number);
+    }
+
     ListModel { id: chatModel }
     property alias chats: chatModel
 

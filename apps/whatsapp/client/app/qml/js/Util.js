@@ -136,3 +136,69 @@ function messagePreview(type, body) {
         return "Sticker";
     return body;
 }
+
+// ------------------------------------------------------------ links in messages
+// Like the phone's own Messages app: web addresses, e-mail addresses and phone numbers in a message
+// can be tapped, and open in the Web browser, the mail editor or the dialler (Platform.openUrl).
+
+function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// The phone number to call for a chat: one-to-one chats only, and only ids that are a number.
+// "31611111111@c.us" -> "+31611111111"; groups and privacy ids (@lid) give "".
+function phoneOf(chatId) {
+    var m = /^(\d{6,15})@(c\.us|s\.whatsapp\.net)$/.exec(chatId || "");
+    return m ? "+" + m[1] : "";
+}
+
+// Whether a run of digits, spaces, dashes and brackets found in a message is worth offering as a
+// phone number. `raw` is the text as written, `digits` the same without the punctuation.
+function looksLikePhone(raw, digits) {
+    if (raw.charAt(0) === "+")
+        return digits.length >= 8 && digits.length <= 15;  // international: always a number
+    // National numbers: long enough not to be a price, a year or a short code.
+    return digits.length >= 9 && digits.length <= 12 && raw.charAt(0) === "0";
+}
+
+var LINK_RE = /(https?:\/\/[^\s<>"]+|www\.[^\s<>"]+)|([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})|(\+?\d[\d \-()]{5,}\d)/g;
+
+// The URL a link opens, or "" when the match isn't one we offer.
+function linkTarget(m) {
+    if (m[1])
+        return m[1].indexOf("www.") === 0 ? "http://" + m[1] : m[1];
+    if (m[2])
+        return "mailto:" + m[2];
+    var digits = m[3].replace(/[^\d]/g, "");
+    return looksLikePhone(m[3], digits) ? "tel:" + (m[3].charAt(0) === "+" ? "+" : "") + digits : "";
+}
+
+// Rich text for a message body with its links made tappable, or "" when it has none
+// (the delegate then keeps cheap plain text: rich text costs layout time on a 680 MHz phone).
+function linkify(text, color) {
+    if (!text || text.length > 4000)
+        return "";
+    var out = "", last = 0, found = false, m;
+    LINK_RE.lastIndex = 0;
+    while ((m = LINK_RE.exec(text)) !== null) {
+        var shown = m[0];
+        if (m[1]) {  // a sentence's closing punctuation isn't part of the address
+            var trail = /[.,!?:;'")\]]+$/.exec(shown);
+            if (trail) {
+                shown = shown.substring(0, shown.length - trail[0].length);
+                m[1] = shown;
+                LINK_RE.lastIndex -= trail[0].length;
+            }
+        }
+        var target = linkTarget(m);
+        if (target === "")
+            continue;
+        out += escapeHtml(text.substring(last, m.index))
+             + "<a href=\"" + escapeHtml(target) + "\" style=\"color:" + color + "\">" + escapeHtml(shown) + "</a>";
+        last = m.index + shown.length;
+        found = true;
+    }
+    if (!found)
+        return "";
+    return "<span style=\"white-space:pre-wrap\">" + out + escapeHtml(text.substring(last)) + "</span>";
+}

@@ -47,12 +47,15 @@ Page {
     property string typingText: ""         // theirs: "typing", "Bob is typing", "recording audio"
     property real typingSentAt: 0          // ours: when we last told WhatsApp we're typing
     property bool restoringDraft: false     // the composer is being filled by us, not typed in
+    // "+31611111111" for a one-to-one chat with a known number: Options -> Call and the green key dial it.
+    property string callNumber: isGroup ? "" : Util.phoneOf(chatId)
     property bool composerEnterEnabled: status === PageStatus.Active && composer.visible
                                         && composer.activeFocus && app.enterSendsPref && !restoringDraft
 
     Connections {
         target: platform
         onComposerEnter: if (page.composerEnterEnabled) page.send()
+        onCallKey: if (page.status === PageStatus.Active) app.call(page.callNumber)
     }
 
     ListModel { id: msgs }
@@ -832,6 +835,7 @@ Page {
             }
             onOpenImage: pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), { msgId: msgId, localPath: model.localPath })
             onRetry: page.retry(index)
+            onLinkTapped: app.openLink(url)
         }
         onContentYChanged: if (page.loaded && atYBeginning && moving) page.loadOlder()
         onMovementEnded: if (atYBeginning) page.loadOlder()
@@ -1220,6 +1224,11 @@ Page {
     ContextMenu {
         id: chatOptions
         MenuLayout {
+            MenuItem {
+                text: "Call " + page.callNumber
+                visible: page.callNumber !== ""
+                onClicked: app.call(page.callNumber)
+            }
             MenuItem {
                 text: page.muted ? "Unmute notifications" : "Mute notifications"
                 onClicked: {
