@@ -830,14 +830,18 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         if e is None:
             raise err(404, "not found")
         size = next((a for a in emoji.SIZES if s <= a), emoji.SIZES[-1])
+        cache = {"Cache-Control": "public, max-age=31536000"}
         out = settings.media_dir / "emoji" / f"{name}.{size}.png"
-        if not out.exists():
-            png = await asyncio.to_thread(emoji.render, e, size)
-            if png is None:
-                raise err(404, "no picture for that emoji")
-            out.parent.mkdir(parents=True, exist_ok=True)
+        if out.exists():
+            return FileResponse(out, media_type="image/png", headers=cache)
+        png = await asyncio.to_thread(emoji.render, e, size)
+        if png is None:
+            raise err(404, "no picture for that emoji")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        # canonical names with a picture are a few thousand; the cap keeps the disk bounded regardless
+        if sum(1 for _ in out.parent.iterdir()) < emoji.CACHE_MAX:
             out.write_bytes(png)
-        return FileResponse(out, media_type="image/png", headers={"Cache-Control": "public, max-age=31536000"})
+        return Response(png, media_type="image/png", headers=cache)
 
     @app.get("/avatar/{chat}")
     async def avatar(chat: str, s: int = Query(48, ge=16, le=200), u=Depends(user)):

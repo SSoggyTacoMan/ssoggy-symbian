@@ -18,7 +18,8 @@ FONT_PATHS = (
 )
 SIZES = (16, 24, 32, 40, 48)
 NATIVE = 109  # CBDT bitmap strike in Noto Color Emoji
-KEY_RE = re.compile(r"^[0-9a-f]{2,6}(-[0-9a-f]{2,6}){0,9}$")
+KEY_RE = re.compile(r"[0-9a-f]{2,6}(-[0-9a-f]{2,6}){0,9}")
+CACHE_MAX = 4000  # pictures kept on disk; past that they are drawn per request (all of Unicode's emoji fit)
 VS16 = 0xFE0F
 
 
@@ -29,7 +30,9 @@ def key(emoji: str) -> str:
 
 
 def from_key(k: str) -> str | None:
-    if not KEY_RE.match(k):
+    """Only the canonical spelling: lower-case hex, no leading zeros, no U+FE0F. So each emoji has
+    one name, and the disk cache can't be filled with spellings of the same picture."""
+    if not KEY_RE.fullmatch(k):
         return None
     try:
         cps = [int(p, 16) for p in k.split("-")]
@@ -37,7 +40,12 @@ def from_key(k: str) -> str | None:
         return None
     if any(cp > 0x10FFFF or 0xD800 <= cp <= 0xDFFF or cp < 0x20 for cp in cps):
         return None
-    return "".join(chr(cp) for cp in cps)
+    e = "".join(chr(cp) for cp in cps)
+    if key(e) != k or cps.count(0x200D) > 4:  # ZWJ: real sequences join at most 4 times (families)
+        return None
+    if any(a == b == 0x200D for a, b in zip(cps, cps[1:])) or cps[0] == 0x200D or cps[-1] == 0x200D:
+        return None
+    return e
 
 
 @lru_cache(maxsize=1)
