@@ -53,6 +53,7 @@ Config::Config(QObject *parent)
     m_key = s.value("relay/key").toString();
     m_notifications = s.value("ui/notifications", true).toBool();
     m_vibrate = s.value("ui/vibrate", true).toBool();
+    m_tone = s.value("ui/tone", true).toBool();
     {
         QMutexLocker l(&g_lock);
         g_pin = s.value("relay/pin").toByteArray();
@@ -91,6 +92,7 @@ bool Config::configured() const { return !relayUrl().isEmpty() && !m_key.isEmpty
 QString Config::keyHint() const { return m_key.isEmpty() ? QString() : QString::fromLatin1("...") + m_key.right(4); }
 bool Config::notifications() const { return m_notifications; }
 bool Config::vibrate() const { return m_vibrate; }
+bool Config::tone() const { return m_tone; }
 QString Config::version() const { return QString::fromLatin1(BELLE_VERSION); }
 QString Config::defaultServer() const { return QString::fromLatin1(BELLE_DEFAULT_SERVER); }
 
@@ -121,6 +123,15 @@ void Config::setVibrate(bool on)
         return;
     m_vibrate = on;
     QSettings().setValue("ui/vibrate", on);
+    emit changed();
+}
+
+void Config::setTone(bool on)
+{
+    if (on == m_tone)
+        return;
+    m_tone = on;
+    QSettings().setValue("ui/tone", on);
     emit changed();
 }
 

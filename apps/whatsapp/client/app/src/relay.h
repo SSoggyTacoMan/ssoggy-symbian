@@ -20,6 +20,7 @@ class Config : public QObject
     Q_PROPERTY(QString keyHint READ keyHint NOTIFY changed)
     Q_PROPERTY(bool notifications READ notifications WRITE setNotifications NOTIFY changed)
     Q_PROPERTY(bool vibrate READ vibrate WRITE setVibrate NOTIFY changed)
+    Q_PROPERTY(bool tone READ tone WRITE setTone NOTIFY changed)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString certHint READ certHint NOTIFY changed)
     Q_PROPERTY(QString defaultServer READ defaultServer CONSTANT)
@@ -35,6 +36,8 @@ public:
     void setNotifications(bool on);
     bool vibrate() const;
     void setVibrate(bool on);
+    bool tone() const;
+    void setTone(bool on);
     QString version() const;
     QString defaultServer() const;
     // Short form of the pinned server certificate ("" for plain http or not yet seen).
@@ -66,6 +69,7 @@ private:
     QString m_key;
     bool m_notifications;
     bool m_vibrate;
+    bool m_tone;
 };
 
 class RelayNam : public QNetworkAccessManager
