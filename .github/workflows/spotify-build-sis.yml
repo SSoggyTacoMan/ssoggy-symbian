@@ -39,6 +39,9 @@ jobs:
       - name: Test the phone's text helpers
         run: node phone/tools/test_util.js
 
+      - name: Test Back and Exit on the root page
+        run: node phone/tools/test_root_back.js
+
       - name: Restore Symbian toolchain
         id: toolchain
         uses: actions/cache@v6
