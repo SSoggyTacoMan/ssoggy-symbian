@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__, diag, qr, shapes
+from . import API_VERSION, __version__, art, diag, qr, shapes
 from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClosed
 from .commands import CommandError
@@ -128,6 +128,7 @@ def _error(exc: ApiError) -> web.Response:
 class PhoneApi:
     def __init__(self, services) -> None:
         self.s = services
+        self.art = art.Lru()
         self.diag_limit = diag.RateLimits()
         # All unpaired senders together, so new addresses can't get around
         # the per-sender limit (disk use is capped anyway: KEEP_REPORTS).
@@ -162,6 +163,8 @@ class PhoneApi:
         r.add_get("/v1/saved", self.saved)
         r.add_get("/v1/img", self.image)
         r.add_get("/v1/lyrics/{id}", self.lyrics)
+        r.add_get("/v1/mesh", self.mesh)
+        r.add_get("/v1/palette", self.palette)
         r.add_get("/v1/stream", self.stream)
         r.add_post("/v1/diag", self.diag_report)
         r.add_post("/internal/event", self.librespot_event)
@@ -373,14 +376,10 @@ class PhoneApi:
         return web.json_response(body, headers={"Cache-Control": "private, max-age=86400"})
 
     # --- covers ------------------------------------------------------------
-    async def image(self, request: web.Request) -> web.Response:
-        url = request.query.get("u", "")
+    async def _cover(self, url: str, size: int) -> bytes:
+        """The cover at `url` fitted in size x size, from disk or fetched once."""
         if not is_allowed_image_url(url):
             raise web.HTTPBadRequest(text="u must be an https Spotify image URL")
-        try:
-            size = clamp_size(request.query.get("s"))
-        except ValueError:
-            raise web.HTTPBadRequest(text="s must be a number") from None
         cache = self.s.images
         jpeg = await asyncio.to_thread(cache.get, url, size)
         if jpeg is None:
@@ -393,11 +392,54 @@ class PhoneApi:
             except Exception:
                 raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
             await asyncio.to_thread(cache.put, url, size, jpeg)
+        return jpeg
+
+    async def image(self, request: web.Request) -> web.Response:
+        url = request.query.get("u", "")
+        try:
+            size = clamp_size(request.query.get("s"))
+        except ValueError:
+            raise web.HTTPBadRequest(text="s must be a number") from None
+        jpeg = await self._cover(url, size)
         return web.Response(
             body=jpeg,
             content_type="image/jpeg",
             headers={"Cache-Control": "public, max-age=604800"},
         )
+
+    # --- colours from the cover (art.py) ------------------------------------
+    async def mesh(self, request: web.Request) -> web.Response:
+        url = request.query.get("u", "")
+        try:
+            width = int(request.query.get("w", "72"))
+            height = int(request.query.get("h", "128"))
+        except ValueError:
+            raise web.HTTPBadRequest(text="w and h must be numbers") from None
+        key = f"mesh:{width}x{height}:{url}"
+        body = self.art.get(key)
+        if body is None:
+            cover = await self._cover(url, art.MESH_PX)
+            try:
+                body = await asyncio.to_thread(art.mesh_jpeg, cover, art.seed_of(url), width, height)
+            except Exception:
+                raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
+            self.art.put(key, body)
+        return web.Response(
+            body=body, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"}
+        )
+
+    async def palette(self, request: web.Request) -> web.Response:
+        url = request.query.get("u", "")
+        key = f"palette:{url}"
+        body = self.art.get(key)
+        if body is None:
+            cover = await self._cover(url, art.PALETTE_PX)
+            try:
+                body = await asyncio.to_thread(art.palette, cover)
+            except Exception:
+                raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
+            self.art.put(key, body)
+        return web.json_response(body, headers={"Cache-Control": "public, max-age=604800"})
 
     # --- live audio --------------------------------------------------------
     async def stream(self, request: web.Request) -> web.StreamResponse:

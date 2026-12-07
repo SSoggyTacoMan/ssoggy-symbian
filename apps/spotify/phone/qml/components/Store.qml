@@ -76,6 +76,13 @@ Item {
     // --- helpers ----------------------------------------------------------
     function url(path) { return base + path; }
     function cover(imageUrl, size) { return Util.coverUrl(base, imageUrl, size || 200); }
+    // The cover's colours as a soft full-screen field (relay art.py, ported
+    // from BitChord's ArtworkMeshBackdrop), made at the size it is shown.
+    function mesh(imageUrl, w, h) {
+        if (!base || !imageUrl)
+            return "";
+        return base + "/v1/mesh?w=" + w + "&h=" + h + "&u=" + encodeURIComponent(imageUrl);
+    }
 
     // Plain-data entry points for other components. Anything that needs a
     // callback goes through js/relay.js directly (see the note there).

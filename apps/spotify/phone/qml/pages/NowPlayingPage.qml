@@ -13,6 +13,9 @@ Page {
     property bool showMiniPlayer: false
     property variant track: store.track
     property bool saved: false
+    // Secondary text over the backdrop: white at 0.73 (BitChord's
+    // CHROME_FULL_ALPHA), so the cover's colour shows through it.
+    property color chromeDim: "#baffffff"
     property string savedFor: ""
     // Lyrics in place of the cover (remembered between songs and runs).
     property bool lyricsMode: settings.value("lyrics/show", "false") === "true"
@@ -107,28 +110,66 @@ Page {
         }
     }
 
-    // The cover's colours behind everything: the same (cached) cover decoded
-    // at 6 x 6 pixels and stretched smoothly, which reads as a soft blur
-    // without any effects QML 1.1 doesn't have.
-    Image {
+    // The cover's colours behind everything: a mesh the relay averages out of
+    // the cover (BitChord's ArtworkMeshBackdrop), made at this page's size so
+    // the N8 doesn't have to scale it. A new song's mesh fades in over the
+    // last one rather than cutting through black.
+    Item {
+        id: backdrop
         anchors.fill: parent
-        asynchronous: true
-        smooth: true
-        fillMode: Image.Stretch
-        sourceSize.width: 6
-        sourceSize.height: 6
-        source: page.track && page.track.img ? page.store.cover(page.track.img, 300) : ""
-        opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 400 } }
+        // Rounded so small layout changes don't fetch a new image.
+        property int w: page.width > 0 ? Math.round(page.width / 8) * 8 : 360
+        property int h: page.height > 0 ? Math.round(page.height / 8) * 8 : 640
+        property string want: page.track && page.track.img ? page.store.mesh(page.track.img, w, h) : ""
+        property bool aOnTop: true
+        property int fadeMs: 900   // MESH_FADE_MS
+
+        function arrived(img) {
+            if (img.wanted !== want || img.status !== Image.Ready)
+                return;
+            aOnTop = img === meshA;
+        }
+
+        onWantChanged: {
+            if (want === "")
+                return;
+            var next = aOnTop ? meshB : meshA;
+            next.wanted = want;
+            next.source = want;
+            arrived(next);   // already cached: no status change will come
+        }
+
+        Image {
+            id: meshA
+            property string wanted: ""
+            anchors.fill: parent
+            asynchronous: true
+            fillMode: Image.Stretch
+            opacity: backdrop.aOnTop && status === Image.Ready ? 1 : 0
+            onStatusChanged: backdrop.arrived(meshA)
+            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+        }
+
+        Image {
+            id: meshB
+            property string wanted: ""
+            anchors.fill: parent
+            asynchronous: true
+            fillMode: Image.Stretch
+            opacity: !backdrop.aOnTop && status === Image.Ready ? 1 : 0
+            onStatusChanged: backdrop.arrived(meshB)
+            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+        }
     }
 
-    // Dark towards the bottom, so the white text and controls stay readable.
+    // The shade over it, deepening towards the controls (BitChord's
+    // FullArtworkScrim, a little darker at the foot for white text).
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: "#66000000" }
-            GradientStop { position: 0.45; color: "#b3000000" }
-            GradientStop { position: 1; color: "#f2000000" }
+            GradientStop { position: 0; color: "#57000000" }
+            GradientStop { position: 0.55; color: "#7a000000" }
+            GradientStop { position: 1; color: "#b8000000" }
         }
     }
 
@@ -146,7 +187,7 @@ Page {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
-            color: page.store.phoneIsPlayer ? "#1db954" : platformStyle.colorNormalMid
+            color: page.store.phoneIsPlayer ? "#1db954" : page.chromeDim
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
             text: !page.store.device ? "Not playing on any device"
@@ -172,6 +213,10 @@ Page {
             property bool restarts: page.store.positionMs > 3000
             property variant prevTrack: restarts ? null : page.store.lastTrack
             property variant nextTrack: page.store.upNext
+            // The sleeve shrinks back while paused (BitChord's artScale: 0.86
+            // on a low-bouncy spring).
+            property real breathe: page.store.playing || page.waiting ? 1 : 0.86
+            Behavior on breathe { SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 } }
 
             Behavior on offset {
                 enabled: !swipe.pressed && !artBox.snapping
@@ -203,7 +248,7 @@ Page {
                 Behavior on opacity { NumberAnimation { duration: 250 } }
                 x: (artBox.width - width) / 2 + artBox.offset
                 // Shrinks a little as it leaves, like Belle's photo viewer.
-                scale: 1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08)
+                scale: artBox.breathe * (1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08))
                 store: page.store
                 url: page.track ? page.track.img : ""
                 size: 300
@@ -335,11 +380,32 @@ Page {
             height: 56
 
             Column {
+                id: titleBlock
                 anchors.left: parent.left
                 anchors.right: heart.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
+                // Carried along with the cover swipe at half the distance and
+                // fading as it goes (BitChord's SongInfoTransition); the new
+                // song's text fades in when it arrives.
+                property real arrive: 1
+                transform: Translate { x: artBox.offset / 2 }
+                opacity: arrive * Math.max(0, 1 - Math.abs(artBox.offset) / (artBox.step * 0.6))
+
+                NumberAnimation {
+                    id: arriveAnim
+                    target: titleBlock
+                    property: "arrive"
+                    from: 0
+                    to: 1
+                    duration: 220
+                }
+
+                Connections {
+                    target: page.store
+                    onTrackUriChanged: arriveAnim.restart()
+                }
 
                 Text {
                     width: parent.width
@@ -354,7 +420,7 @@ Page {
                 Text {
                     width: parent.width
                     elide: Text.ElideRight
-                    color: platformStyle.colorNormalMid
+                    color: page.chromeDim
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeMedium
                     text: page.track ? page.track.artists : ""
@@ -397,7 +463,7 @@ Page {
 
                 Text {
                     anchors.left: parent.left
-                    color: platformStyle.colorNormalMid
+                    color: page.chromeDim
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeSmall - 2
                     text: Util.formatTime(scrubber.shown)
@@ -405,7 +471,7 @@ Page {
 
                 Text {
                     anchors.right: parent.right
-                    color: platformStyle.colorNormalMid
+                    color: page.chromeDim
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeSmall - 2
                     text: Util.formatTime(page.store.durationMs)
@@ -438,9 +504,13 @@ Page {
                 anchors.centerIn: parent
                 width: 76
                 height: 76
+                scale: bigPlay.pressed ? 0.9 : 1
+                Behavior on scale { SpringAnimation { spring: 4; damping: 0.25; epsilon: 0.002 } }
 
                 IconButton {
+                    id: bigPlay
                     anchors.fill: parent
+                    pressScale: 1
                     visible: !page.waiting
                     source: page.store.playing ? "../images/big_pause.png" : "../images/big_play.png"
                     onClicked: page.store.togglePlay()

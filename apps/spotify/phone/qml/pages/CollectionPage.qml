@@ -19,6 +19,18 @@ Page {
     property bool isLiked: kind === "liked"
     property bool isAlbum: kind === "album"
     property bool playingHere: store.player.context_uri === uri && uri !== ""
+    // Colours from the cover (relay art.py, from BitChord's ArtworkPalette).
+    property variant pal: null
+
+    onImgChanged: {
+        var want = img;
+        if (!want || isLiked)
+            return;
+        Relay.get("/v1/palette?u=" + encodeURIComponent(want), function (err, body) {
+            if (!err && body && page.img === want)
+                page.pal = body;
+        });
+    }
 
     orientationLock: PageOrientation.LockPortrait
 
@@ -117,7 +129,24 @@ Page {
             width: list.width
             spacing: platformStyle.paddingMedium
 
-            Item { width: 1; height: platformStyle.paddingLarge }
+            Item {
+                width: parent.width
+                height: platformStyle.paddingLarge
+
+                // The cover's colour washing down into the page behind the
+                // header (drawn under the rest of the header: siblings paint
+                // on top).
+                Rectangle {
+                    width: parent.width
+                    height: 420
+                    opacity: page.pal ? 1 : 0
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: page.pal ? page.pal.wash : "#000000" }
+                        GradientStop { position: 1; color: "#00000000" }
+                    }
+                    Behavior on opacity { NumberAnimation { duration: 260 } }
+                }
+            }
 
             Item {
                 width: parent.width
@@ -170,7 +199,7 @@ Page {
                 width: parent.width - 2 * x
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
-                color: platformStyle.colorNormalMid
+                color: page.pal ? page.pal.textDim : platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.subtitle()

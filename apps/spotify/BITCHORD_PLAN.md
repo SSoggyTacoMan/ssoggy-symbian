@@ -83,18 +83,61 @@ Ported from BitChord `LyricClock.kt` (all of it: anchors, learned rate, suspect 
 - [ ] Sync looks right with PCM, with MP3, and as a remote
 - [ ] Scrolling stays smooth; no stutter in the audio while the lyrics run
 
-## Phase B: Now Playing design polish
+## Phase B roadmap: Now Playing design polish
 
-| # | Idea (BitChord file) | On the N8 |
-|---|---|---|
-| B1 | **Artwork mesh backdrop** (`ArtworkMeshBackdrop.kt`) | We already stretch a 6×6 cover, which is the same idea. Improve it on the relay: average to a 4×4 grid, then **flip and rotate the lower part** so the backdrop never reads as a mirror of the cover, and keep the cover's real colour proportions (a mostly-black sleeve stays mostly black). Serve it as a tiny PNG from `/v1/img?mesh=1`. |
-| B2 | **Crossfade on skip** (`MeshGradient.kt`, about 1.4 s) | Two backdrop `Image`s and swap opacity. Today it only fades in on load. |
-| B3 | **Artwork palette** (`ArtworkPalette.kt`) | The relay (Pillow is already there) computes `{bg, accent, text, textDim}` with the accent **contrast-checked against bg**. Use it for album/playlist/artist page headers. Belle lists stay Belle below them (D7). |
-| B4 | **Hairline scrubber** (`ThinSlider.kt`) | No knob. A 3 px bar that grows to 8 px under the finger and eases back. Small change to `Scrubber.qml`. |
-| B5 | **Cover breathes with play state** | Cover scales to about 0.88 when paused and 1.0 when playing, using `SpringAnimation` (it exists in QtQuick 1.1). Press on play/pause: dip to 0.9, then spring. |
-| B6 | **Title/artist slide with the cover swipe** (`SongInfoTransition.kt`) | Our cover carousel already exists. Have the text row follow `artBox.offset` and swap on commit. |
-| B7 | **Softer chrome** (`PlayerChrome.kt`) | Secondary text and icons at about 0.6–0.7 white opacity, so the backdrop tints them. |
-| B8 | **Skeleton rows instead of spinners** (`Skeletons.kt`) | Grey rounded bars in list pages while loading. Feels faster. |
+Same markers as Phase A: `[x]` done and tested, `[~]` built but not yet tried on the N8.
+
+### B1. Artwork mesh backdrop (relay `art.py`, from `ArtworkMeshBackdrop.kt`)
+- [x] Average the cover (read at 120 px) into a 6×6 grid, **flipped top to bottom** as it is read,
+      so row 0 is the cover's bottom edge
+- [x] Rows below the seam **rotated sideways** by a seeded amount (and mirrored half the time),
+      seeded by the URL, so the same cover always lands the same way and never reads as a reflection
+- [x] `lifted()`: saturation ×1.12 to undo the averaging's greying, lightness floored at 0.045
+- [x] Resampled to 32×32 with smoothstep (no creases), 3 box-blur passes of radius 1
+- [x] `GET /v1/mesh?u=<cover>&w=&h=`: baseline JPEG at the page's own size (a smooth gradient
+      compresses badly as PNG, and the N8 then needn't scale it), cached in memory
+- [x] Tests: proportions kept (a mostly-black cover stays mostly black), same URL gives the same mesh,
+      rejects non-Spotify URLs, needs pairing
+
+### B2. Backdrop crossfade (Now Playing)
+- [~] Two backdrop images; a new song's mesh fades in over the old one (900 ms, `MESH_FADE_MS`)
+      instead of cutting through black
+- [~] Scrim lightened to BitChord's `FullArtworkScrim` (0.34 → 0.48 → 0.64), a touch darker at the
+      foot for the N8's white controls
+
+### B3. Artwork palette (relay `art.py`, from `ArtworkPalette.kt`, dark theme)
+- [x] Quantise to 24 swatches; **dominant** = most pixels (near-black and near-white included),
+      **vibrant** = max saturation × √population (near-black and near-white excluded)
+- [x] Bottom-edge colour = flat mean of the bottom 18 %
+- [x] Dark palette: `bg` (L 0.13), `wash` (edge, L 0.14–0.24), `elevated` (L 0.22),
+      `accent` (L 0.62–0.78), `textDim` (L 0.80); greys stay grey (`adaptedArtworkSaturation`)
+- [x] `GET /v1/palette?u=<cover>`: `{"bg", "wash", "elevated", "accent", "text", "textDim"}` as `#rrggbb`
+- [x] Tests: grey cover stays grey, red cover gets a red accent, values are valid colours
+- [~] Phone: album/playlist header washes from the cover's colour into the page; subtitle in `textDim`
+
+### B4. Hairline scrubber (`ThinSlider.kt`)
+- [~] No knob; 4 px bar (`idleHeight` 7 dp on a ~2× screen) that grows to 8 px under the finger
+- [~] Played part white, the rest white at 20 %; times in softer white
+
+### B5. Cover breathes with play state (`NowPlayingScreen.kt` `artScale`)
+- [~] Cover at 0.86 while paused, 1.0 while playing, on a low-bouncy spring (`SpringAnimation`)
+- [~] Play/pause button dips to 0.9 on press and springs back (`SpringAnimation`)
+
+### B6. Title and artist slide with the cover swipe (`SongInfoTransition.kt`)
+- [~] The title block moves with `artBox.offset` (at half the distance) and fades as it goes
+- [~] On commit it settles with the new song's text
+
+### B7. Softer chrome (`PlayerChrome.kt`)
+- [~] Secondary text in white at 0.73 (`CHROME_FULL_ALPHA`) instead of grey, so the backdrop
+      tints it. Icons stay the grey PNGs for now
+
+### B8. Skeleton rows instead of the spinner (`Skeletons.kt`)
+- [~] `Placeholder` loading state draws song-row skeletons: 52 px block + two bars at BitChord's
+      title/subtitle widths (`0.68, 0.46, …` / `0.34, 0.44, …`)
+- [~] One slow opacity pulse on the whole group (not a moving shimmer per row: too costly on the N8)
+
+### B9. Check on the N8
+- [ ] Backdrop fade, cover spring and scrubber look smooth; no audio stutter during them
 
 ## Phase C: Small features
 
@@ -114,6 +157,5 @@ Ported from BitChord `LyricClock.kt` (all of it: anchors, learned rate, suspect 
 1. **A0–A2** relay lyrics endpoint plus tests. No phone build needed.
 2. **A3–A5** lyric clock and the one-line strip. This proves sync on the real N8 cheaply.
 3. **A6–A8** full lyrics view, offset, phone test.
-4. **B4, B5, B7**: quick visual wins, QML only (hot-reloads from the Mac).
-5. **B1, B2, B3** on the relay plus backdrop swap.
-6. **C1, C2**, then B6, B8.
+4. **B1–B9**: relay colours first (testable), then the QML changes.
+5. **C1, C2**.

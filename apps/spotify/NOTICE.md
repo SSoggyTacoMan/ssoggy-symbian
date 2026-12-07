@@ -21,6 +21,10 @@ which BitChord file it comes from in its header.
 | `relay/symspot_relay/lyrics.py` | `shared/.../data/lyrics/LrcLib.kt`, `LyricGaps.kt`, `LyricSections.kt`, `LyricsRepository.kt` |
 | `phone/qml/js/lyricclock.js` | `sharedUi/.../ui/player/LyricClock.kt`, `LyricFocus.kt` |
 | `phone/qml/components/LyricsView.qml` | `sharedUi/.../ui/player/PlayerLyrics.kt` (constants and behaviour) |
+| `relay/symspot_relay/art.py` | `sharedUi/.../ui/player/ArtworkMeshBackdrop.kt`, `sharedUi/.../ui/theme/ArtworkPalette.kt` |
+| `phone/qml/components/Scrubber.qml` | `sharedUi/.../ui/player/ThinSlider.kt` (shape and behaviour) |
+| `phone/qml/components/Placeholder.qml` | `sharedUi/.../ui/components/Skeletons.kt` (row skeletons) |
+| `phone/qml/pages/NowPlayingPage.qml` | `NowPlayingScreen.kt` (`artScale`), `PlayerChrome.kt`, `SongInfoTransition.kt`, `ArtworkMeshBackdrop.kt` (scrim, fade) |
 
 ## Lyrics data
 

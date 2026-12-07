@@ -20,35 +20,28 @@ Item {
         return Math.round(Math.max(0, Math.min(1, x / width)) * maximum);
     }
 
+    // BitChord's ThinSlider: a hairline capsule with no knob, which thickens
+    // under your finger and settles back when you let go.
+    property int thickness: dragging ? 8 : 4
+
     Rectangle {
         id: groove
         width: parent.width
-        height: 4
-        radius: 2
+        height: bar.thickness
+        radius: height / 2
         anchors.verticalCenter: parent.verticalCenter
-        color: "#4d4d4d"
+        color: "#33ffffff"
+
+        Behavior on height { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
     }
 
     Rectangle {
-        height: 4
-        radius: 2
+        height: groove.height
+        radius: height / 2
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(4, bar.fraction * bar.width)
-        color: bar.dragging ? "#1db954" : "#ffffff"
-    }
-
-    Rectangle {
-        id: knob
-        width: 14
-        height: 14
-        radius: 7
+        width: Math.max(height, bar.fraction * bar.width)
         color: "#ffffff"
-        anchors.verticalCenter: parent.verticalCenter
-        x: bar.fraction * bar.width - width / 2
-        scale: bar.dragging ? 1.4 : 1
         visible: bar.maximum > 0
-
-        Behavior on scale { NumberAnimation { duration: 100 } }
     }
 
     MouseArea {
