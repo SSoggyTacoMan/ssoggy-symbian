@@ -1,0 +1,6 @@
+# What the ui-tests workflow installs. Lock it with:
+#   uv pip compile tools/uiharness/requirements-ci.in --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_39 -o tools/uiharness/requirements-ci.txt
+-r ../../relay/requirements.txt
+PySide6-Essentials==6.12.1
+pytest==8.3.5

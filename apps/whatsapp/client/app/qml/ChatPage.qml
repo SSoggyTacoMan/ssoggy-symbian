@@ -47,12 +47,15 @@ Page {
     property string typingText: ""         // theirs: "typing", "Bob is typing", "recording audio"
     property real typingSentAt: 0          // ours: when we last told WhatsApp we're typing
     property bool restoringDraft: false     // the composer is being filled by us, not typed in
+    // "+31611111111" for a one-to-one chat with a known number: Options -> Call and the green key dial it.
+    property string callNumber: isGroup ? "" : Util.phoneOf(chatId)
     property bool composerEnterEnabled: status === PageStatus.Active && composer.visible
                                         && composer.activeFocus && app.enterSendsPref && !restoringDraft
 
     Connections {
         target: platform
         onComposerEnter: if (page.composerEnterEnabled) page.send()
+        onCallKey: if (page.status === PageStatus.Active) app.call(page.callNumber)
     }
 
     ListModel { id: msgs }
@@ -832,6 +835,7 @@ Page {
             }
             onOpenImage: pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), { msgId: msgId, localPath: model.localPath })
             onRetry: page.retry(index)
+            onLinksTapped: page.openLinks(links)
         }
         onContentYChanged: if (page.loaded && atYBeginning && moving) page.loadOlder()
         onMovementEnded: if (atYBeginning) page.loadOlder()
@@ -1217,9 +1221,38 @@ Page {
         }
     }
 
+    // A tapped bubble opens its one link straight away, or asks which of several.
+    function openLinks(links) {
+        if (links.length === 1) {
+            app.openLink(links[0].target);
+        } else if (links.length > 1) {
+            linkMenu.links = links;
+            linkMenu.open();
+        }
+    }
+
+    ContextMenu {
+        id: linkMenu
+        property variant links: []
+        MenuLayout {
+            Repeater {
+                model: linkMenu.links
+                MenuItem {
+                    text: (modelData.target.indexOf("tel:") === 0 ? "Call " : "Open ") + modelData.shown
+                    onClicked: app.openLink(modelData.target)
+                }
+            }
+        }
+    }
+
     ContextMenu {
         id: chatOptions
         MenuLayout {
+            MenuItem {
+                text: "Call " + page.callNumber
+                visible: page.callNumber !== ""
+                onClicked: app.call(page.callNumber)
+            }
             MenuItem {
                 text: page.muted ? "Unmute notifications" : "Mute notifications"
                 onClicked: {

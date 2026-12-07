@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -50,7 +51,14 @@ from belle_relay.db import DB  # noqa: E402
 from belle_relay.openwa import OpenWA  # noqa: E402
 from tests import fake_openwa  # noqa: E402
 
-PORT = 18765
+def _free_port():
+    """A port nothing listens on now, so several harness runs (other checkouts, other cases) can run at once."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+PORT = int(os.environ.get("UIHARNESS_PORT") or _free_port())
 BASE = f"http://127.0.0.1:{PORT}"
 STATE = {"key": ""}
 
@@ -175,6 +183,7 @@ class Config(QObject):
 class Platform(QObject):
     activeChanged = Signal()
     composerEnter = Signal()
+    callKey = Signal()
 
     def __init__(self, log):
         super().__init__()
@@ -185,12 +194,21 @@ class Platform(QObject):
                                    lambda self, enabled: setattr(self, "_composer_enter_enabled", enabled))
 
     def eventFilter(self, obj, event):
+        if (self._call_key_enabled and event.type() == QEvent.Type.KeyPress
+                and event.key() in (Qt.Key.Key_Yes, Qt.Key.Key_Call)):
+            if not event.isAutoRepeat():
+                self.callKey.emit()
+            return True
         if self._composer_enter_enabled:
             if ((event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter))
                     or (event.type() == QEvent.Type.InputMethod and event.commitString() in ("\r", "\n"))):
                 self.composerEnter.emit()
                 return True
         return super().eventFilter(obj, event)
+
+    _call_key_enabled = False
+    callKeyEnabled = Property(bool, lambda self: self._call_key_enabled,
+                              lambda self, enabled: setattr(self, "_call_key_enabled", enabled))
 
     active = Property(bool, lambda s: True, notify=activeChanged)
 
@@ -213,6 +231,12 @@ class Platform(QObject):
     @Slot(str)
     def copy(self, t):
         self.log.append(f"COPY {t}")
+
+    @Slot(str, result=bool)
+    def openUrl(self, url):  # mirrors Platform::openUrl's scheme allow-list
+        ok = url.split(":", 1)[0].lower() in ("http", "https", "mailto", "tel")
+        self.log.append(f"OPEN {url}" if ok else f"OPEN-REFUSED {url}")
+        return ok
 
 
 class AudioCache(QObject):

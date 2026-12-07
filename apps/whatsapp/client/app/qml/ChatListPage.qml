@@ -1,5 +1,6 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "js/Util.js" as Util
 
 Page {
     id: page
@@ -8,6 +9,7 @@ Page {
     property string menuChatId: ""
     property bool menuUnread: false
     property bool menuMuted: false
+    property string menuNumber: ""         // the long-pressed chat's phone number, "" for groups
     property bool refreshing: false
     property bool needsLink: app.accountState === "unlinked" || app.accountState === "linking"
 
@@ -295,6 +297,7 @@ Page {
                 if (!c)
                     return;
                 page.menuChatId = c.chatId;
+                page.menuNumber = c.group ? "" : Util.phoneOf(c.chatId);
                 page.menuUnread = c.unread > 0;
                 page.menuMuted = c.muted;
                 chatMenu.open();
@@ -327,6 +330,11 @@ Page {
     ContextMenu {
         id: chatMenu
         MenuLayout {
+            MenuItem {
+                text: "Call"
+                visible: page.menuNumber !== ""
+                onClicked: app.call(page.menuNumber)
+            }
             MenuItem {
                 text: page.menuUnread ? "Mark as read" : "Mark as unread"
                 onClicked: {

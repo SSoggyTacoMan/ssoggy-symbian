@@ -1,0 +1,76 @@
+name: ui-tests
+
+# The phone app's QML and JS, checked off-device: unit tests for the shared JS helpers, then the desktop
+# harness (real QML on Qt 6 against the real relay and a fake gateway). The harness imports the relay,
+# so relay changes run it too.
+on:
+  push:
+    paths:
+      - "client/app/qml/**"
+      - "client/app/images/**"
+      - "tools/uiharness/**"
+      - "relay/**"
+      - ".github/workflows/ui-tests.yml"
+  pull_request:
+    paths:
+      - "client/app/qml/**"
+      - "client/app/images/**"
+      - "tools/uiharness/**"
+      - "relay/**"
+      - ".github/workflows/ui-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+
+jobs:
+  unit:
+    name: Util.js unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Qt's runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1
+      - name: Install
+        # Every package, transitive ones too, is pinned with hashes; wheels only, so no setup script runs.
+        # Regenerate the lock with the command at the top of tools/uiharness/requirements-ci.in.
+        run: "pip install --only-binary :all: --require-hashes -r tools/uiharness/requirements-ci.txt"
+      - name: Test
+        run: python -m pytest -q tools/uiharness/test_util_js.py
+
+  harness:
+    name: UI harness
+    runs-on: ubuntu-24.04
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ffmpeg, fonts and Qt's runtime libraries
+        # ffmpeg fakes voice notes; the emoji font is what the relay renders stickers and reactions with
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          ffmpeg fonts-noto-color-emoji fonts-dejavu-core libegl1 libgl1 libxkbcommon0 libfontconfig1
+      - name: Install
+        # Every package, transitive ones too, is pinned with hashes; wheels only, so no setup script runs.
+        # Regenerate the lock with the command at the top of tools/uiharness/requirements-ci.in.
+        run: "pip install --only-binary :all: --require-hashes -r tools/uiharness/requirements-ci.txt"
+      - name: Behaviour checks
+        run: python -m pytest -q tools/uiharness/test_pr_ui.py
+      - name: Every screen renders without QML errors
+        run: python tools/uiharness/run.py --out dist/ui
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: dist/ui
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,6 +1,8 @@
 - Run relay tests with `python -m pytest -q` from the `relay` directory.
 - Install ffmpeg before running relay tests, since the conversion tests depend on it.
 - Check UI changes with `python tools/uiharness/run.py` after installing ffmpeg, `relay/requirements.txt` and `PySide6-Essentials`; the harness calls ffmpeg to fake voice notes.
+- Run the `Util.js` unit tests with `python -m pytest -q tools/uiharness/test_util_js.py` (needs only `PySide6-Essentials`, no relay or ffmpeg).
 - Never tell the user to forward ports 8080 or 2785 on their router.
 - Never commit the Qt SDK into the repository; the build downloads it at build time.
 - Regenerate the PNG glyphs with `python tools/make_icons.py` rather than editing them by hand. It rewrites every glyph in `client/app/images` (ticks, clock, send, reply, attach, mic and more), so commit or set aside unrelated icon edits before running it.
+- After changing `relay/requirements.txt`, regenerate the CI lock `tools/uiharness/requirements-ci.txt` with the command at the top of `tools/uiharness/requirements-ci.in`; the ui-tests workflow installs only what the lock lists.

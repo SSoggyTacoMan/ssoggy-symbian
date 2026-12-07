@@ -16,6 +16,7 @@ Item {
     signal retry
     signal reply            // swiped far enough to the right
     signal reactionsTapped
+    signal linksTapped(variant links)   // the bubble's web addresses, e-mail addresses and phone numbers (Util.findLinks)
 
     property real swipe: 0  // how far the bubble is pulled right
     property real swipeAt: 60
@@ -27,6 +28,10 @@ Item {
     property string type: model.type
     property bool sticker: type === "sticker"
     property bool hasText: (type === "text" || type === "other" || type === "image") && model.body !== ""
+    // Rich text only when the body has links to colour; "" keeps the cheap plain-text path.
+    // The links aren't anchors: a tap anywhere on the bubble opens them, so hold and swipe still work.
+    property string richBody: hasText && type !== "other"
+                              ? Util.linkify(model.body, "" + (mine ? "#9DE1FE" : platformStyle.colorNormalLink)) : ""
     property real maxW: width * 0.8
     property real pad: 9
     property real textW: Math.min(maxW - 2 * pad, measure.paintedWidth + 2)
@@ -137,9 +142,9 @@ Item {
                 id: body
                 visible: row.hasText
                 width: row.textW
-                text: model.body
+                text: row.richBody !== "" ? row.richBody : model.body
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                textFormat: Text.PlainText
+                textFormat: row.richBody !== "" ? Text.RichText : Text.PlainText
                 color: row.mine ? "white" : platformStyle.colorNormalLight
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeMedium
@@ -182,7 +187,7 @@ Item {
             }
         }
 
-        MouseArea {  // tap, hold for the menu, or drag right to reply
+        MouseArea {  // tap (retry, or open the links), hold for the menu, or drag right to reply
             id: touch
             anchors.fill: parent
             z: -1
@@ -225,7 +230,14 @@ Item {
             }
             onCanceled: resetSwipe()
             onPressAndHold: if (!swiped) row.longPressed()
-            onClicked: if (!swiped && row.mine && model.ack === "failed") row.retry()
+            onClicked: {
+                if (swiped)
+                    return;
+                if (row.mine && model.ack === "failed")
+                    row.retry();
+                else if (row.richBody !== "")
+                    row.linksTapped(Util.findLinks(model.body));
+            }
             function resetSwipe() {
                 swiping = armed = false;
                 preventStealing = false;
