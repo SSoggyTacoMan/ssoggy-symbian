@@ -303,3 +303,35 @@ async def test_player_sign_in_reconciles_library_account(
     assert lib.credential_username == (ME if outcome in ("match", "success") else None)
     if outcome == "spawn_error":
         assert "Approve playback" in lib.detail and not lib.login_url
+
+
+# --- one sign-in: the phone player uses it too ------------------------------------------
+async def test_page_skips_the_playback_step_while_the_player_uses_the_sign_in(services, signed_in, monkeypatch):
+    """Right after "Sign in with Spotify" the player signs in with that same
+    login; until that has failed, the page must not ask for an approval."""
+    import asyncio
+    from dataclasses import replace
+
+    from symspot_relay.setup import SetupRoutes
+
+    a = signed_in
+    a.auth.tokens.update(scope="streaming")
+    monkeypatch.setattr(a, "config", replace(a.config, librespot="/usr/bin/true"))
+    a.librespot.status = "needs_login"
+    release = asyncio.Event()
+
+    async def login_with_token(token, *, replace=False):
+        await release.wait()
+        return False  # Spotify said no
+
+    monkeypatch.setattr(a.librespot, "login_with_token", login_with_token)
+    routes = SetupRoutes(services)
+    routes._start_player_sign_in(a, None)
+    assert routes.snapshot(a)["playback"]["auto"] is True
+    release.set()
+    for _ in range(50):
+        if not routes._tasks:
+            break
+        await asyncio.sleep(0.01)
+    assert routes.snapshot(a)["playback"]["auto"] is False
+

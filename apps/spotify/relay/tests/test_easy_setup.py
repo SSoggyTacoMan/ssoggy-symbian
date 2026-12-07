@@ -72,3 +72,11 @@ async def test_sign_in_uses_the_accounts_own_app_and_asks_to_edit_playlists(clie
     assert query["client_id"] == [CLIENT_ID]
     assert query["redirect_uri"] == [SITE + "/login"]
     assert {"playlist-modify-private", "playlist-modify-public", "streaming"} <= set(query["scope"][0].split())
+
+
+# --- the playback step, only when it's needed -----------------------------------------
+
+async def test_page_numbers_the_playback_step_only_when_shown(site):
+    page = await (await site.get("/setup")).text()
+    assert '<section id="s3" hidden>' in page
+    assert 'sec.querySelector(".n span").textContent = ++num' in page
