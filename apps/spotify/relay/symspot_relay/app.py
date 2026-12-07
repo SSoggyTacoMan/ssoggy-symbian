@@ -33,6 +33,7 @@ from .librespot import Librespot
 from .lyrics import LrcLib, Lyrics, LyricsCache
 from .pairing import Pairing
 from .setup import SetupRoutes
+from .sleep import SleepTimer
 from .state import PlayerSync, StateHub
 from .store import JsonStore
 from .webapi import WebApi
@@ -59,6 +60,8 @@ class Account:
             config, self.audio, self.hub, self.sync, f"http://127.0.0.1:{config.port}/internal/event"
         )
         self.commands = Commands(self.api, self.hub, self.sync, self.librespot)
+        self.sleep = SleepTimer(self.hub, self.commands)
+        self.commands.sleep = self.sleep
         self.cache = TtlCache()  # browse results for the phone
         self.running = False
 
@@ -68,6 +71,8 @@ class Account:
         self.running = True
 
     async def stop(self) -> None:
+        # Puts back any volume a fade took away, and ends the timer's task.
+        await self.sleep.cancel()
         if self.running:
             await self.librespot.stop()
             await self.sync.stop()

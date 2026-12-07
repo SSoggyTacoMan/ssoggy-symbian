@@ -28,7 +28,7 @@ ListItem {
     // How far the row is dragged to the right, and whether letting go now adds it.
     property real slide: 0
     property bool armed: slide > Math.min(140, width * 0.38)
-    onArmedChanged: if (armed) Haptic.play("light")
+    onArmedChanged: if (armed) Haptic.play("tick")
 
     Behavior on slide {
         enabled: !swipeArea.dragging
@@ -37,10 +37,10 @@ ListItem {
 
     function addToQueue() {
         var name = entry.name;
-        Haptic.play("confirm");
+        Haptic.play("select");
         Relay.command("queue", {uri: entry.uri}, function (err) {
             if (!err && row.store)
-                row.store.toast("“" + name + "” added to the queue");
+                row.store.notice("“" + name + "” added to the queue");
         });
     }
 
@@ -55,8 +55,7 @@ ListItem {
         var parts = [];
         switch (e.kind) {
         case "track":
-            if (e.explicit)
-                parts.push("E");
+            // Explicit songs get the badge in front of this line instead.
             parts.push(e.artists);
             break;
         case "episode":
@@ -199,13 +198,26 @@ ListItem {
                 color: row.current || row.isMore ? "#1db954" : platformStyle.colorNormalLight
             }
 
-            ListItemText {
+            Row {
                 width: parent.width
-                mode: row.mode
-                role: "SubTitle"
-                elide: Text.ElideRight
-                text: row.subtitle()
-                visible: text !== ""
+                spacing: 5
+                visible: subtitleText.text !== ""
+
+                ExplicitBadge {
+                    id: badge
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: row.isTrack && !!row.entry.explicit
+                    size: 15
+                }
+
+                ListItemText {
+                    id: subtitleText
+                    width: parent.width - (badge.visible ? badge.width + parent.spacing : 0)
+                    mode: row.mode
+                    role: "SubTitle"
+                    elide: Text.ElideRight
+                    text: row.subtitle()
+                }
             }
         }
 
@@ -259,14 +271,14 @@ ListItem {
         }
         onClicked: {
             if (!dragging && !held) {
-                Haptic.play("light");
+                Haptic.play("tick");
                 row.clicked();
             }
         }
         onPressAndHold: {
             if (!dragging) {
                 held = true;
-                Haptic.play("long");
+                Haptic.play("expand");
                 row.pressAndHold();
             }
         }

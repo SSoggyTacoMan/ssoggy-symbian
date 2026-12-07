@@ -114,7 +114,9 @@ class SleepTimer:
         if remaining <= 0:
             if playing:
                 try:
-                    await self.commands.op_pause({})
+                    # Through run(), not op_pause(): run() also nudges the poller,
+                    # so every screen sees the pause at once.
+                    await self.commands.run("pause", {})
                 except Exception as exc:  # noqa: BLE001 - keep going: restore the volume
                     log.info("sleep timer couldn't pause: %s", exc)
             await self.cancel()
@@ -128,10 +130,10 @@ class SleepTimer:
                 self.start_volume = int(device["volume"])
                 self.faded_to = self.start_volume
             target = fade_volume(self.start_volume, remaining)
-            if self.faded_to is None or abs(target - self.faded_to) >= VOLUME_STEP or target == 0:
-                if target != self.faded_to:
-                    self.faded_to = target
-                    await self._set_volume(target)
+            moved = self.faded_to is None or abs(target - self.faded_to) >= VOLUME_STEP or target == 0
+            if moved and target != self.faded_to:
+                self.faded_to = target
+                await self._set_volume(target)
 
     # --- internals --------------------------------------------------------------
     def _run(self) -> None:
@@ -142,13 +144,19 @@ class SleepTimer:
         try:
             while self.mode is not None:
                 await self.tick()
-                await asyncio.sleep(TICK_S)
+                # Wake right at the deadline rather than up to a tick late: in
+                # "end of this song" mode a late wake lets the next song start.
+                remaining = self.remaining_ms()
+                if remaining is None or not self.hub.state.get("playing"):
+                    await asyncio.sleep(TICK_S)
+                else:
+                    await asyncio.sleep(min(TICK_S, max(0.05, remaining / 1000)))
         except asyncio.CancelledError:
             pass
 
     async def _set_volume(self, pct: int) -> None:
         try:
-            await self.commands.op_volume({"pct": pct})
+            await self.commands.run("volume", {"pct": pct})
         except Exception as exc:  # noqa: BLE001 - a missed step only makes the fade coarser
             log.info("sleep timer couldn't set the volume: %s", exc)
 

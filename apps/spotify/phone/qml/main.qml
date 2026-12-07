@@ -22,6 +22,7 @@ PageStackWindow {
         id: store
         barSpace: miniPlayer.visible ? miniPlayer.height : 0
         onToast: window.toast(text)
+        onNotice: queueNotice.show(text)
         onUnpaired: {
             window.showWelcome(window.unpairedByUser ? ""
                                : "This phone isn't paired any more. Pair it again to continue.");
@@ -123,6 +124,60 @@ PageStackWindow {
             font.pixelSize: platformStyle.fontSizeSmall
             text: store.certChanged ? "The relay's certificate changed. Not connecting."
                                     : "Can't reach the relay. Retrying…"
+        }
+    }
+
+    // "Added to the queue": a small dark pill just above the mini player
+    // (or the toolbar), from BitChord's QueueActionNotice.kt. Slides up
+    // and fades in, stays 2 s, fades out; a new one replaces the text and
+    // starts the 2 s again.
+    Rectangle {
+        id: queueNotice
+        property real lift: 0
+        property real baseY: (miniPlayer.visible ? miniPlayer.y : window.pagesBottom) - height - 8
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: baseY + lift
+        width: Math.min(parent.width - 32, noticeText.paintedWidth + 36)
+        height: 36
+        radius: 18
+        color: "#ee282828"
+        opacity: 0
+        visible: opacity > 0
+
+        function show(text) {
+            noticeText.text = text;
+            // Already up: just hold it longer, don't slide it in again.
+            noticeIn.from = opacity > 0.5 ? 0 : 12;
+            noticeAnim.restart();
+        }
+
+        Text {
+            id: noticeText
+            anchors.centerIn: parent
+            width: window.width - 68
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            color: "#ffffff"
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeSmall
+        }
+
+        SequentialAnimation {
+            id: noticeAnim
+            ParallelAnimation {
+                NumberAnimation { target: queueNotice; property: "opacity"; to: 1; duration: 150 }
+                NumberAnimation {
+                    id: noticeIn
+                    target: queueNotice
+                    property: "lift"
+                    from: 12
+                    to: 0
+                    duration: 150
+                    easing.type: Easing.OutCubic
+                }
+            }
+            PauseAnimation { duration: 2000 }
+            NumberAnimation { target: queueNotice; property: "opacity"; to: 0; duration: 250 }
         }
     }
 

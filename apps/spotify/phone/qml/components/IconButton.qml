@@ -10,6 +10,9 @@ Item {
     // How far the icon shrinks while pressed (1: not at all, for a caller
     // that animates the whole button itself).
     property real pressScale: 0.88
+    // What a press means, for the buzz (see js/haptic.js): a play button
+    // says "resume", a heart "toggleOn", and so on.
+    property string haptic: "tap"
     signal clicked()
 
     width: 52
@@ -32,7 +35,7 @@ Item {
         anchors.margins: -4
         enabled: root.enabled
         onClicked: {
-            Haptic.play("tap");
+            Haptic.play(root.haptic);
             root.clicked();
         }
     }

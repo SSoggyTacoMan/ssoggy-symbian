@@ -24,7 +24,15 @@ which BitChord file it comes from in its header.
 | `relay/symspot_relay/art.py` | `sharedUi/.../ui/player/ArtworkMeshBackdrop.kt`, `sharedUi/.../ui/theme/ArtworkPalette.kt` |
 | `phone/qml/components/Scrubber.qml` | `sharedUi/.../ui/player/ThinSlider.kt` (shape and behaviour) |
 | `phone/qml/components/Placeholder.qml` | `sharedUi/.../ui/components/Skeletons.kt` (row skeletons) |
-| `phone/qml/pages/NowPlayingPage.qml` | `NowPlayingScreen.kt` (`artScale`), `PlayerChrome.kt`, `SongInfoTransition.kt`, `ArtworkMeshBackdrop.kt` (scrim, fade) |
+| `phone/qml/pages/NowPlayingPage.qml` | `NowPlayingScreen.kt` (`artScale`), `PlayerChrome.kt`, `SongInfoTransition.kt`, `ArtworkMeshBackdrop.kt` (scrim, fade), `SongText.kt` (title marquee) |
+| `relay/symspot_relay/sleep.py` | `shared/.../playback/SleepTimer.kt` (deadline, end of song, `calculateFadeVolume`) |
+| `phone/qml/components/SleepPicker.qml` | `SleepTimer.kt` (presets, custom up to 12 h, end of song) |
+| `phone/qml/components/SongInfo.qml` | `sharedUi/.../ui/player/SongInfoDialog.kt` (idea and layout) |
+| `phone/qml/js/haptic.js`, `phone/qml/components/Haptic.qml` | `Haptics.kt` (the names and what each is for) |
+| `phone/qml/components/ExplicitBadge.qml` | `SongText.kt` (explicit badge) |
+| `phone/qml/components/PillSegmented.qml` | `PillSegmentedControl.kt` |
+| `phone/qml/main.qml` (queue notice) | `QueueActionNotice.kt` |
+| `phone/qml/pages/HomeTab.qml` (shelf snapping) | `ShelfRow.kt` |
 
 ## Lyrics data
 

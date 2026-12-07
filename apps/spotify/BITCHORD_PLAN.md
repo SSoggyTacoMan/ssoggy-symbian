@@ -183,19 +183,20 @@ relay-side work being done once. Those all port. The table says which bucket eac
 ## Phase C roadmap: small features
 
 ### C1. Sleep timer (relay, from `SleepTimer.kt`)
-- [ ] A **deadline**, not a countdown, on the relay's monotonic clock, so it survives the phone sleeping
-- [ ] Presets 15 / 30 / 45 / 60 min, custom in 5-min steps up to 12 h, and "end of this song"
-- [ ] Volume fades linearly over the last 30 s, then pause, then volume put back
-- [ ] Works when the phone is only a remote; `sleep` in the state so every screen can show it
-- [ ] Phone: Now Playing menu item, a picker, and "Sleeps in 12 min" under "Playing on"
-- [ ] Tests: deadline, end-of-song, fade curve, cancel
+- [x] A **deadline**, not a countdown, on the relay's monotonic clock, so it survives the phone sleeping
+- [x] Presets 15 / 30 / 45 / 60 min, custom in 5-min steps up to 12 h, and "end of this song"
+- [x] Volume fades linearly over the last 30 s, then pause, then volume put back
+- [x] Works when the phone is only a remote; `sleep` in the state so every screen can show it
+- [~] Phone: Now Playing menu item, a picker, and "Sleeps in 12 min" under "Playing on" (tap it to change)
+- [x] Tests: deadline, end-of-song, fade curve, cancel (`relay/tests/test_sleep.py`)
 
 ### C2. Song info / stats for nerds (`SongInfoDialog.kt`)
-- [ ] Hold the "Playing on" line: format (PCM/MP3), bitrate, buffer ms, epoch, relay round trip,
+- [~] Hold the "Playing on" line: format (PCM/MP3), bitrate, buffer ms, epoch, relay round trip,
       TLS or not, lyrics source and offset
 
 ### C3. Recent searches
-- [ ] Last 10 queries in settings, shown under the empty search field; tap to search, hold to remove
+- [~] Last 10 queries in settings, shown under the empty search field; tap to search, hold to remove
+      (a query is remembered when you pick one of its results, so half-typed words don't pile up)
 
 ### C4. Scrobbling (relay)
 - [ ] Last.fm and ListenBrainz, set up on the relay's setup page; scrobble after half the song or 4 min
@@ -203,7 +204,7 @@ relay-side work being done once. Those all port. The table says which bucket eac
 ## Phase D roadmap: how it feels (cheap smoothness)
 
 ### D1. Haptic vocabulary (`Haptics.kt`)
-- [ ] `tick`, `tap`, `select`, `toggleOn`, `toggleOff`, `skipNext`, `skipPrev`, `resume`, `pause`,
+- [~] `tick`, `tap`, `select`, `toggleOn`, `toggleOff`, `skipNext`, `skipPrev`, `resume`, `pause`,
       `expand`, each mapped to the closest Belle `ThemeEffect`; every control says what it *meant*
 
 ### D2. Player motion (`PlayerSheetMotion.kt`, `PlayerDrawer.kt`, `PlayerDock.kt`)
@@ -213,17 +214,18 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [ ] The cover travels between the mini player and its big slot
 
 ### D3. Titles
-- [ ] Now Playing title scrolls (marquee) when too long, after a 1.5 s pause, instead of "…"
-- [ ] "E" explicit badge before titles everywhere, in the secondary text colour
+- [~] Now Playing title scrolls (marquee) when too long, after a 1.5 s pause, instead of "…"
+- [~] "E" explicit badge everywhere, in the secondary text colour (before the artist line, where
+      the plain "E" was, so the scrolling title stays one piece)
 
 ### D4. Transport motion
 - [ ] Next/previous: the triangles slide one slot along on tap (two images in a clipped box)
 - [ ] Play ↔ pause: scale-and-cross-fade between the two icons
 
 ### D5. Small UX
-- [ ] "Added to queue" notice above the mini player for 2 s
-- [ ] Home shelves snap to a card (`snapMode: ListView.SnapToItem`)
-- [ ] Library filter as a sliding pill (Playlists / Albums / Artists)
+- [~] "Added to queue" notice above the mini player for 2 s
+- [~] Home shelves snap to a card (`snapMode: ListView.SnapToItem`)
+- [~] Library filter as a sliding pill (Playlists / Albums / Artists)
 
 ### D6. Settings and tints
 - [ ] "Reduce animation" switch: springs become short fades, backdrop crossfade becomes a cut

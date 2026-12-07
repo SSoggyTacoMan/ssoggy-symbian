@@ -222,7 +222,7 @@ Item {
                                 id: nudge
                                 anchors.fill: parent
                                 onClicked: {
-                                    Haptic.play("tap");
+                                    Haptic.play("tick");
                                     view.lyrics.setOffset(view.lyrics.offsetMs + modelData.step);
                                 }
                                 onPressAndHold: view.lyrics.setOffset(0)

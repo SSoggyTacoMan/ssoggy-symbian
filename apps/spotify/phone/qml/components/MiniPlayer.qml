@@ -96,6 +96,13 @@ Rectangle {
                 width: parent.width
                 spacing: 4
 
+                ExplicitBadge {
+                    id: miniBadge
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !bar.elsewhere && store.track !== null && !!store.track.explicit
+                    size: 15
+                }
+
                 Image {
                     id: phoneIcon
                     width: 18
@@ -108,6 +115,7 @@ Rectangle {
 
                 Text {
                     width: parent.width - (phoneIcon.visible ? phoneIcon.width + parent.spacing : 0)
+                           - (miniBadge.visible ? miniBadge.width + parent.spacing : 0)
                     elide: Text.ElideRight
                     color: bar.elsewhere ? "#1db954" : platformStyle.colorNormalMid
                     font.family: platformStyle.fontFamilyRegular
@@ -124,6 +132,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: !bar.waiting
             source: store.playing ? "../images/pause.png" : "../images/play.png"
+            haptic: store.playing ? "pause" : "resume"
             onClicked: store.togglePlay()
         }
 
@@ -150,13 +159,13 @@ Rectangle {
             if (dx > 70 && bar.store.positionMs > 3000) {
                 swiped = true;            // "previous" restarts this song
                 bar.slide = 0;
-                Haptic.play("confirm");
+                Haptic.play("skipPrev");
                 bar.store.skip(-1);
             } else if (dx < -70 || dx > 70) {
                 swiped = true;
                 bar.skipFrom = bar.store.trackUri;
                 bar.slide = dx < 0 ? -140 : 140;   // off it goes, faded
-                Haptic.play("confirm");
+                Haptic.play(dx < 0 ? "skipNext" : "skipPrev");
                 bar.store.skip(dx < 0 ? 1 : -1);
             } else {
                 bar.slide = 0;

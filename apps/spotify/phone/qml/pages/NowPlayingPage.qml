@@ -91,6 +91,49 @@ Page {
     TrackMenu {
         id: trackMenu
         store: page.store
+        showSleep: true
+        onSleepRequested: sleepPicker.open()
+    }
+
+    SleepPicker {
+        id: sleepPicker
+        store: page.store
+    }
+
+    SongInfo {
+        id: songInfo
+        store: page.store
+        lyrics: lyricsModel
+    }
+
+    // "Sleeps in 12 min": the relay holds the deadline; the phone only
+    // works out what's left, every 30 s and only while this page shows.
+    property real nowMs: new Date().getTime()
+
+    function sleepText() {
+        var s = store.sleep;
+        if (!s)
+            return "";
+        if (s.mode === "track")
+            return "Sleeps after this song";
+        // ends_at_ms is relay time; clockOffset is local minus relay.
+        var left = s.ends_at_ms - (nowMs - store.clockOffset);
+        if (left < 60000)
+            return "Sleeps in under a minute";
+        return "Sleeps in " + sleepPicker.label(Math.ceil(left / 60000));
+    }
+
+    Timer {
+        interval: 30000
+        repeat: true
+        triggeredOnStart: true
+        running: page.store.sleep !== null && page.status === PageStatus.Active && Qt.application.active
+        onTriggered: page.nowMs = new Date().getTime()
+    }
+
+    Connections {
+        target: page.store
+        onSleepChanged: page.nowMs = new Date().getTime()
     }
 
     // Fetched and timed only while this page is showing.
@@ -182,17 +225,46 @@ Page {
         spacing: 12
         visible: page.track !== null
 
-        // Where it plays
-        Text {
+        // Where it plays, and the sleep timer if one runs. Hold for the
+        // song info; tap the sleep line to change the timer.
+        Column {
             width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            color: page.store.phoneIsPlayer ? "#1db954" : page.chromeDim
-            font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: platformStyle.fontSizeSmall
-            text: !page.store.device ? "Not playing on any device"
-                  : page.store.phoneIsPlayer ? "Playing on this phone"
-                  : "Playing on " + page.store.device.name
+            spacing: 2
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                color: page.store.phoneIsPlayer ? "#1db954" : page.chromeDim
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: !page.store.device ? "Not playing on any device"
+                      : page.store.phoneIsPlayer ? "Playing on this phone"
+                      : "Playing on " + page.store.device.name
+
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -8
+                    onPressAndHold: songInfo.open()
+                }
+            }
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                visible: page.store.sleep !== null
+                color: page.chromeDim
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall - 2
+                text: page.sleepText()
+
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -6
+                    onClicked: sleepPicker.open()
+                }
+            }
         }
 
         // Cover carousel: swipe left for the next song, right for the one
@@ -331,8 +403,10 @@ Page {
                         page.setLyricsMode(true);
                         return;
                     }
-                    if (dx < -70 || dx > 70)
-                        Haptic.play("confirm");
+                    if (dx < -70)
+                        Haptic.play("skipNext");
+                    else if (dx > 70)
+                        Haptic.play("skipPrev");
                     if (dx < -70) {
                         artBox.skipFrom = page.store.trackUri;
                         artBox.offset = -artBox.step;
@@ -407,29 +481,84 @@ Page {
                     onTrackUriChanged: arriveAnim.restart()
                 }
 
-                Text {
+                // A long title scrolls to show its end instead of "…"
+                // (BitChord's SongText.kt): wait 1.5 s, glide left at about
+                // 40 px/s, wait, slide back, again. Only the clipped title
+                // repaints, and only while someone can see it.
+                Item {
+                    id: titleClip
                     width: parent.width
-                    elide: Text.ElideRight
-                    color: "#ffffff"
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: 24
-                    font.bold: true
-                    text: page.track ? page.track.name : ""
+                    height: titleText.paintedHeight
+                    clip: true
+                    property bool overflows: titleText.paintedWidth > width + 1
+                    property bool run: overflows && page.status === PageStatus.Active
+                                       && Qt.application.active && artBox.offset === 0
+                    onRunChanged: if (!run) titleText.x = 0
+
+                    Text {
+                        id: titleText
+                        color: "#ffffff"
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: 24
+                        font.bold: true
+                        text: page.track ? page.track.name : ""
+                        // A new song starts from its first letter.
+                        onTextChanged: {
+                            x = 0;
+                            if (titleClip.run)
+                                marquee.restart();
+                        }
+                    }
+
+                    SequentialAnimation {
+                        id: marquee
+                        running: titleClip.run
+                        loops: Animation.Infinite
+                        PauseAnimation { duration: 1500 }
+                        NumberAnimation {
+                            target: titleText
+                            property: "x"
+                            from: 0
+                            to: titleClip.width - titleText.paintedWidth
+                            duration: Math.max(1, (titleText.paintedWidth - titleClip.width) * 25)   // 40 px/s
+                        }
+                        PauseAnimation { duration: 1500 }
+                        NumberAnimation {
+                            target: titleText
+                            property: "x"
+                            to: 0
+                            duration: 400
+                            easing.type: Easing.OutCubic
+                        }
+                    }
                 }
 
-                Text {
+                Row {
                     width: parent.width
-                    elide: Text.ElideRight
-                    color: page.chromeDim
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: platformStyle.fontSizeMedium
-                    text: page.track ? page.track.artists : ""
+                    spacing: 6
 
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: page.track && page.track.artist_id !== ""
-                        onClicked: page.store.open({kind: "artist", uri: "spotify:artist:" + page.track.artist_id,
-                                                    name: page.track.artists, img: ""})
+                    ExplicitBadge {
+                        id: npBadge
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: page.track !== null && !!page.track.explicit
+                        tint: page.chromeDim
+                        size: 17
+                    }
+
+                    Text {
+                        width: parent.width - (npBadge.visible ? npBadge.width + parent.spacing : 0)
+                        elide: Text.ElideRight
+                        color: page.chromeDim
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: platformStyle.fontSizeMedium
+                        text: page.track ? page.track.artists : ""
+
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: page.track && page.track.artist_id !== ""
+                            onClicked: page.store.open({kind: "artist", uri: "spotify:artist:" + page.track.artist_id,
+                                                        name: page.track.artists, img: ""})
+                        }
                     }
                 }
             }
@@ -439,6 +568,7 @@ Page {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 source: page.saved ? "../images/heart_on.png" : "../images/heart.png"
+                haptic: page.saved ? "toggleOff" : "toggleOn"
                 enabled: page.track && page.track.kind === "track"
                 onClicked: page.toggleSaved()
             }
@@ -488,6 +618,7 @@ Page {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 source: page.store.shuffle ? "../images/shuffle_on.png" : "../images/shuffle.png"
+                haptic: page.store.shuffle ? "toggleOff" : "toggleOn"
                 onClicked: page.store.command("shuffle", {on: !page.store.shuffle})
             }
 
@@ -496,6 +627,7 @@ Page {
                 anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
                 source: "../images/prev.png"
+                haptic: "skipPrev"
                 onClicked: page.store.skip(-1)
             }
 
@@ -513,6 +645,7 @@ Page {
                     pressScale: 1
                     visible: !page.waiting
                     source: page.store.playing ? "../images/big_pause.png" : "../images/big_play.png"
+                    haptic: page.store.playing ? "pause" : "resume"
                     onClicked: page.store.togglePlay()
                 }
 
@@ -536,6 +669,7 @@ Page {
                 anchors.leftMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
                 source: "../images/next.png"
+                haptic: "skipNext"
                 onClicked: page.store.skip(1)
             }
 
@@ -545,6 +679,8 @@ Page {
                 source: page.store.repeat === "track" ? "../images/repeat_one.png"
                         : page.store.repeat === "context" ? "../images/repeat_on.png"
                         : "../images/repeat.png"
+                // Off → all → one → off: only the last step turns it off.
+                haptic: page.store.repeat === "track" ? "toggleOff" : "toggleOn"
                 onClicked: page.cycleRepeat()
             }
         }

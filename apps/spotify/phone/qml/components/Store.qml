@@ -46,6 +46,9 @@ Item {
     property int seekCount: 0
     property variant setup: player.setup ? player.setup : ({})
     property variant phone: player.phone ? player.phone : ({status: "off"})
+    // The relay's sleep timer: {mode: "timer", minutes, ends_at_ms (relay
+    // clock)} or {mode: "track"}; null when none runs.
+    property variant sleep: player.sleep ? player.sleep : null
     property bool signedIn: !!(player.setup && player.setup.signed_in)
     property bool phoneIsPlayer: !!(device && device.is_phone)
     property int volume: device && device.volume !== null && device.volume !== undefined ? device.volume : -1
@@ -71,6 +74,9 @@ Item {
     property int barSpace: 0
 
     signal toast(string text)
+    // A short "it worked" note shown just above the mini player (queue
+    // adds); toast() stays for errors and everything else.
+    signal notice(string text)
     signal unpaired()
     // Ask main.qml to push a page: navigate("Collection", {uri: ...}).
     signal navigate(string page, variant props)

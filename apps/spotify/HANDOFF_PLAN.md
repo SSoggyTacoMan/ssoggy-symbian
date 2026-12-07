@@ -166,6 +166,14 @@ tests. You can't run the N8 build locally in a useful way; CI does it.
   `HANDOFF_PLAN.md`. When you open a PR for C/D, base it on `claude/beautiful-ramanujan-7200d5`
   while PR #3 is still open (a stacked PR), or on `main` once PR #3 is merged. Ask the owner first.
 
+### Update: step 6 is built
+Step 6 (C1, C2, C3, D1, D3, D5) was finished on `claude/stoic-ardinghelli-afde8e`, branched from
+`21587b7` (the tip of `claude/bitchord-c-d`). Relay parts are tested (`test_sleep.py`); phone parts
+are `[~]` until tried on the N8. Two small departures from the brief below: the explicit badge sits
+before the artist line (not the title) so the marquee title stays one piece, and a search is
+remembered when you pick one of its results (not when results arrive) so half-typed words don't
+fill the list. Next is the owner's N8 test of A, B and step 6, then steps 7 to 9.
+
 ### Roadmap status (`BITCHORD_PLAN.md`)
 - Phase A (lyrics): relay parts `[x]`; phone parts `[~]`; **A8 N8 check `[ ]`** (owner).
 - Phase B (design polish): relay parts `[x]`; phone parts `[~]`; **B9 N8 check `[ ]`** (owner).

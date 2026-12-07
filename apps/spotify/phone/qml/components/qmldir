@@ -16,3 +16,7 @@ PlaylistPicker PlaylistPicker.qml
 Haptic Haptic.qml
 Lyrics Lyrics.qml
 LyricsView LyricsView.qml
+ExplicitBadge ExplicitBadge.qml
+SleepPicker SleepPicker.qml
+SongInfo SongInfo.qml
+PillSegmented PillSegmented.qml
