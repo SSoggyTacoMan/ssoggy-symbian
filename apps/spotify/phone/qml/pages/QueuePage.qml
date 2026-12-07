@@ -71,7 +71,8 @@ Page {
         }
         var name = row.name;
         if (store.localMode) {
-            store.localJump(row.position);
+            if (!store.localJump(row.position, row.uri))
+                page.load();   // it played or left the queue: show it as it is now
             return;
         }
         Relay.command("skip_to", {uri: row.uri, index: row.position}, function (err) {

@@ -124,6 +124,7 @@ private slots:
 private:
     QVariantMap entry(const LocalTrack &t) const;
     void rebuildView();
+    void filterView();
     void load();
     void save() const;
 

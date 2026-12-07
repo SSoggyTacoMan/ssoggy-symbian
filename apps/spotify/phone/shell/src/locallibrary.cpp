@@ -297,6 +297,22 @@ void readId3v1(QFile &file, Tags &tags)
         tags.number = uchar(d[126]);
 }
 
+// A cover file QML can decode without running out of heap. Lists ask for
+// it at a small size, and JPEGs are scaled down while they are decoded, so
+// they may be large; PNGs and the rest are decoded in full first.
+bool coverFits(const QString &path)
+{
+    QImageReader reader(path);
+    const QSize size = reader.size();
+    if (!size.isValid() || size.isEmpty())
+        return false;
+    const qint64 pixels = qint64(size.width()) * size.height();
+    const QByteArray format = reader.format().toLower();
+    if (format == "jpeg" || format == "jpg")
+        return pixels <= qint64(4096) * 4096;
+    return pixels <= qint64(1024) * 1024;
+}
+
 QString folderArt(const QDir &dir)
 {
     static const char *names[] = {"folder.jpg", "cover.jpg", "front.jpg", "albumart.jpg",
@@ -304,8 +320,11 @@ QString folderArt(const QDir &dir)
     const QStringList files = dir.entryList(QStringList() << "*.jpg" << "*.png", QDir::Files);
     for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
         foreach (const QString &f, files) {
-            if (f.compare(QLatin1String(names[i]), Qt::CaseInsensitive) == 0)
-                return dir.filePath(f);
+            if (f.compare(QLatin1String(names[i]), Qt::CaseInsensitive) == 0) {
+                const QString path = dir.filePath(f);
+                if (coverFits(path))
+                    return path;
+            }
         }
     }
     return QString();
@@ -401,10 +420,13 @@ void LibraryScanner::addFile(const QString &path, const QString &folderArtFile)
     QFileInfo fi(path);
     const qint64 mtime = fi.lastModified().toMSecsSinceEpoch();
 
-    // Unchanged since the last scan: keep what we read then.
+    // Unchanged since the last scan: keep what we read then. Its cover must
+    // be one of ours (saved small) or this folder's checked one; a folder
+    // cover from an older scan is read again, so it gets checked too.
     QHash<QString, LocalTrack>::const_iterator known = m_known.constFind(path);
     if (known != m_known.constEnd() && known->size == fi.size() && known->mtime == mtime
-            && (known->art.isEmpty() || QFile::exists(known->art))) {
+            && (known->art.isEmpty() || known->art == folderArtFile
+                || (known->art.startsWith(m_artDir + QLatin1Char('/')) && QFile::exists(known->art)))) {
         m_result.append(*known);
         if (!known->art.isEmpty())
             m_albumArt.insert(albumKey(path, known->album), known->art);
@@ -603,6 +625,14 @@ void LocalLibrary::setFilter(const QString &text)
 void LocalLibrary::rebuildView()
 {
     beginResetModel();
+    filterView();
+    endResetModel();
+    emit countChanged();
+}
+
+// Fill m_view from m_all; call between beginResetModel() and endResetModel().
+void LocalLibrary::filterView()
+{
     m_view.clear();
     for (int i = 0; i < m_all.size(); ++i) {
         const LocalTrack &t = m_all.at(i);
@@ -611,8 +641,6 @@ void LocalLibrary::rebuildView()
                 || t.album.contains(m_filter, Qt::CaseInsensitive))
             m_view.append(i);
     }
-    endResetModel();
-    emit countChanged();
 }
 
 void LocalLibrary::scan()
@@ -637,6 +665,17 @@ void LocalLibrary::scan()
     m_scanner->setStackSize(64 * 1024);
     // Below the UI thread, so lists keep scrolling smoothly.
     m_scanner->start(QThread::LowPriority);
+    if (!m_scanner->isRunning() && !m_scanner->isFinished()) {
+        // The thread couldn't be made (out of memory): finished() will never
+        // come. Keep the library as it is and let Refresh try again.
+        LibraryScanner *scanner = m_scanner;
+        m_scanner = 0;
+        scanner->deleteLater();
+        m_found = m_all.size();
+        emit foundChanged();
+        emit scanningChanged();
+        return;
+    }
     emit scanningChanged();
 }
 
@@ -650,12 +689,17 @@ void LocalLibrary::onScanFinished()
 {
     LibraryScanner *scanner = m_scanner;
     m_scanner = 0;
+    // m_view indexes m_all: replace both inside one reset, so nothing reads
+    // the old rows against the new list.
+    beginResetModel();
     m_all = scanner->result();
+    filterView();
+    endResetModel();
+    emit countChanged();
     scanner->deleteLater();
     m_found = m_all.size();
     m_scanned = true;
     save();
-    rebuildView();
     emit foundChanged();
     emit scanningChanged();
     emit scanFinished(m_all.size());

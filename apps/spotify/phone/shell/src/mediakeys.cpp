@@ -67,9 +67,15 @@ public:
         iValues[ENameOfArtist - 1] = artist.toUtf8();
         iValues[ENameOfAlbum - 1] = album.toUtf8();
         iValues[EPlayingTime - 1] = QByteArray::number(qMax(0, durationMs));
+        const int oldDuration = iDurationMs;
         iDurationMs = qMax(0, durationMs);
-        if (id == iTrackId)
+        if (id == iTrackId) {
+            // Same song, new length (it was unknown until the file loaded):
+            // TrackChanged is the only call that carries the length.
+            if (iEvents && id && iDurationMs != oldDuration)
+                iEvents->TrackChanged(TUint64(id), TUint32(iDurationMs));
             return;
+        }
         iTrackId = id;
         if (iEvents) {
             TUint64 track = id ? TUint64(id) : MPlayerEventsObserver::KNoTrackSelected;

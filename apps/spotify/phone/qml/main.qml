@@ -167,7 +167,7 @@ PageStackWindow {
             objectName: "Welcome"
             store: store
             onPaired: window.showMain()
-            onExitRequested: Qt.quit()
+            onExitRequested: window.askExit()
         }
     }
     Component {

@@ -388,11 +388,18 @@ void NowPlaying::publish()
     if (ok != m_widgetOk) {
         m_widgetOk = ok;
         emit widgetChanged();
+        // The widget came back (added to the home screen, say): fetchCover()
+        // skipped this song's cover while it was away.
+        if (ok && !m_coverReply && m_coverFile.isEmpty() && !m_coverUrl.isEmpty())
+            fetchCover();
     }
 }
 
 void NowPlaying::fetchCover()
 {
+    // Already on its way (publish() asked for it when the widget came back).
+    if (m_coverReply && m_widgetOk && m_coverReply->request().url() == QUrl(m_coverUrl))
+        return;
     if (m_coverReply) {
         // Clear first: abort() emits finished() at once.
         QNetworkReply *old = m_coverReply;

@@ -142,6 +142,8 @@ Item {
     // Next (dir 1) or previous (dir -1) song. Like Spotify, "previous" more
     // than 3 s into a song starts it again instead.
     function skip(dir) {
+        if (localMode)
+            updateLocalPosition();   // the 500 ms poll stops in the background
         skipDir = dir < 0 && positionMs > 3000 ? 0 : dir;
         skipTimer.restart();
         command(dir < 0 ? "prev" : "next");
@@ -275,7 +277,9 @@ Item {
     function publishNowPlaying() {
         if (!hasNowPlaying)
             return;
-        nowPlaying.setPlayback(serverPlaying, positionMs);
+        // Track, play state and position from the same player: the file
+        // in local mode, else the relay.
+        nowPlaying.setPlayback(localMode ? localPlaying : serverPlaying, positionMs);
         if (track)
             nowPlaying.setTrack(track.uri, track.name || "", track.artists || "",
                                 track.album || "", track.ms || 0,
@@ -409,13 +413,17 @@ Item {
         localErrors = 0;
         LocalQueue.set(songs, Math.max(0, Math.min(index, songs.length - 1)));
         if (localShuffle)
-            LocalQueue.shuffle();
+            LocalQueue.shuffleFromStart();
+        flushVolume();
         localMode = true;
+        shownVolume = volume;
         localLoad(true);
     }
 
     // Start (or show, paused) the queue's current song.
     function localLoad(play) {
+        // A skip planned for the song before (it failed) is for that song.
+        localFailSkip.stop();
         var song = LocalQueue.current();
         localDurationMs = song && song.ms ? song.ms : 0;
         positionMs = 0;
@@ -429,6 +437,7 @@ Item {
                 p.stop();
         }
         refreshUpNext();
+        publishNowPlaying();
     }
 
     function localGo(i, play) {
@@ -460,6 +469,7 @@ Item {
             return;
         }
         // Previous: like Spotify, more than 3 s in it starts the song again.
+        updateLocalPosition();
         if (positionMs > 3000 || (LocalQueue.index === 0 && localRepeat !== "context")) {
             localSeek(0);
             return;
@@ -492,6 +502,7 @@ Item {
         if (p)
             p.seek(ms);
         positionMs = Math.max(0, ms);
+        publishNowPlaying();
     }
 
     function updateLocalPosition() {
@@ -587,24 +598,36 @@ Item {
         return out;
     }
 
-    function localJump(position) {
-        if (position >= 0 && position < LocalQueue.count())
-            localGo(position, true);
+    // Jump to a song the Queue page showed at `position`. The queue may
+    // have changed since (a song ended, one was added, shuffle), so find
+    // it again by uri, as the relay does for skip_to. False if it's gone.
+    function localJump(position, uri) {
+        var i = LocalQueue.find(uri, position);
+        if (i < 0)
+            return false;
+        localGo(i, true);
+        return true;
     }
 
     // Back to Spotify: the file stops, and the relay's state shows again.
     function leaveLocal() {
         if (!localMode)
             return;
+        localFailSkip.stop();
         if (localLoader.item)
             localLoader.item.stop();
+        flushVolume();
         localMode = false;
         localPlaying = false;
         localTrack = null;
         LocalQueue.clear();
+        shownVolume = volume;
         updatePosition();
         syncAudio();
     }
+
+    onLocalTrackChanged: publishNowPlaying()
+    onLocalPlayingChanged: publishNowPlaying()
 
     onLocalVolumeChanged: if (localLoader.item) localLoader.item.volume = localVolume
 
@@ -740,6 +763,17 @@ Item {
     }
 
     onVolumeChanged: if (!volumeTimer.running) shownVolume = volume
+
+    // Send a volume change still waiting in volumeTimer now, to the player
+    // it was meant for, before local mode starts or ends.
+    function flushVolume() {
+        if (!volumeTimer.running)
+            return;
+        volumeTimer.stop();
+        if (volumeDelta !== 0)
+            command("volume", {pct: shownVolume});
+        volumeDelta = 0;
+    }
 
     // The on-screen volume bar: one command when you let go.
     function setVolume(pct) {

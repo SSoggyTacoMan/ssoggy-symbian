@@ -84,7 +84,9 @@ Item {
         onStatusChanged: {
             if (status === Audio.EndOfMedia && root.wanted && !root.switching) {
                 root.ended();
-            } else if (status === Audio.InvalidMedia) {
+            } else if (status === Audio.InvalidMedia && root.errorString === "") {
+                // Some files report only this, some only onError, some both:
+                // errorString (cleared by load()) lets one failed() through.
                 root.errorString = "This file can't be played.";
                 root.failed(root.errorString);
             }
@@ -101,7 +103,8 @@ Item {
                 interruptCheck.restart();
         }
         onError: {
-            if (root.errorString === "") {
+            // `error` here is the signal's argument.
+            if (error !== Audio.NoError && root.errorString === "") {
                 root.errorString = audio.errorString !== "" ? audio.errorString : "This file can't be played.";
                 root.failed(root.errorString);
             }
