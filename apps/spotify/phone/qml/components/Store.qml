@@ -94,6 +94,14 @@ Item {
         return base + "/v1/mesh?w=" + w + "&h=" + h + "&u=" + encodeURIComponent(imageUrl);
     }
 
+    // A page header: the cover at w x h, its foot dissolving into the
+    // palette's page colour (relay art.py, from BitChord's DetailScreen).
+    function header(imageUrl, w, h) {
+        if (!base || !imageUrl)
+            return "";
+        return base + "/v1/header?w=" + w + "&h=" + h + "&u=" + encodeURIComponent(imageUrl);
+    }
+
     // Plain-data entry points for other components. Anything that needs a
     // callback goes through js/relay.js directly (see the note there).
     function command(op, args) {

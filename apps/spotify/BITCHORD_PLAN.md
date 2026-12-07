@@ -268,6 +268,60 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [ ] Pick lines; the relay renders a 9:16 card on the cover's colours; shown as a QR code to grab it
       with another phone, or saved to the relay's setup page
 
+
+## Phase G roadmap: the second look at BitChord (looks and feel)
+
+From a second pass over BitChord (same commit, `a085ac6`) for UI and UX the first table missed.
+Same markers: `[x]` done and tested, `[~]` built but not yet tried on the N8, `[ ]` not started.
+
+### Started now (picked by the owner)
+
+#### G1. Album / playlist header (`DetailScreen.kt`)
+- [x] Relay `GET /v1/header?u=<cover>&w=&h=&fade=`: the cover at the page width, its foot dissolving
+      into the palette's `bg` along a smootherstep (BitChord's `FadeCurve.kt`), one baseline JPEG
+- [x] Tests: top rows keep the cover, bottom row is the page colour, sizes clamped, Spotify covers only
+- [~] Phone: the header image fills the width; the title rides up into the dissolve; the page is painted `bg`
+- [~] White **Play** pill with round **Shuffle** and **Save** buttons either side (`DetailScreen.kt` action row);
+      Save hidden on your own playlists and Liked Songs
+
+#### G2. Artist header (`DetailScreen.kt`)
+- [~] Photo a little taller than wide (1 : 0.95, BitChord's `ARTIST_PHOTO_RATIO`), dissolving into the page
+- [~] The name hangs below the photo on the dissolved colour, not on the busy picture
+- [~] Same Play pill and Shuffle (no Save: following artists needs a permission Symspot doesn't ask for)
+
+#### G4. Floating mini player (`MiniPlayer.kt`, `BottomFadeScrim.kt`)
+- [~] The mini player as a rounded pill (radius = half its height) with a gap at the sides and below
+- [~] Lists fade out just above it: a short flat ramp into the page's own colour (`pageColor`), no blur
+
+#### U1. Lyrics full screen (`LyricsControlsGesture.kt`)
+- [~] In lyrics mode the controls fade away after a few seconds without a touch; tap the lower part
+      of the screen to bring them back. Seeking from a line still works
+- [ ] Check on the N8: does the lyrics area growing (one relayout) look smooth?
+
+#### U2. Listening history (`HistoryScreen.kt`)
+- [x] Relay `GET /v1/history`: Spotify's recently played songs (newest first, back-to-back repeats folded)
+- [x] Tests: shape, folding, needs pairing
+- [~] Phone: a "Recently played" page from Library; tapping a song plays it with the rest after it
+
+#### U4. Find a playlist (`PlaylistFilter.kt`)
+- [~] A filter box in "Add to playlist…": every word must appear, any order, case and accents ignored
+      (`Util.matchesWords`, tested by `phone/tools/test_util.js`)
+
+### Later
+- [ ] **G3** "Top picks" portrait cards on Home: cover on top, its foot blurred behind the caption (relay blurs once) (`TopPicksShelf.kt`)
+- [ ] **G5** Empty-cover placeholder: soft diagonal gradient plus a glyph (`CoverPlaceholder.kt`)
+- [ ] **G6** Welcome / pairing screens on the colour mesh with white capsule buttons (`OnboardingScreen.kt`)
+- [ ] **U3** Reorder your own playlists: drag handles, saved once (`ReorderPlaylistPage.kt`)
+- [ ] **U5** Volume slider on the Devices page, the playing device lit (`AudioOutputSheet.kt`)
+- [ ] **U6** Swipe up on Now Playing for the queue, down to close (goes with D2's spike)
+- [ ] **U7** Quick tiles (Like, Queue, Playlist) across the top of the song menu (goes with F2)
+- [ ] **U8** Replay as tap-through story cards (goes with F1) (`ReplayStories.kt`)
+
+### Not possible
+- Frosted menus and bars, motion covers, fading text edges: the N8 can't draw them.
+- Removing or reordering the *queue*, search suggestions, mood/category pages: Spotify's Web API
+  doesn't offer them to Symspot.
+
 ---
 
 ## Order
@@ -280,3 +334,4 @@ relay-side work being done once. Those all port. The table says which bucket eac
 7. **E1–E3** word-timed lyrics (relay first, then the N8 spike).
 8. **D2, D4, D6** motion, after the N8 shows how much it can take.
 9. **E4, E5, C4**, then **F1–F3**.
+10. **G1, G2, G4, U1, U2, U4** (owner's pick, started), then the rest of Phase G.

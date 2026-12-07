@@ -2,6 +2,9 @@
 //
 // Spotify only lets Symspot change playlists you made or collaborate on,
 // so only those are listed. pick(uri, name) opens it for one song.
+//
+// A box at the top finds a playlist by name: every word you type, in any
+// order, case and accents ignored (BitChord's PlaylistFilter.kt).
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../js/relay.js" as Relay
@@ -17,15 +20,45 @@ Item {
     // Tell pages showing that playlist to load it again.
     signal changed(string changedId)
 
+    // Every playlist you can add to, and the ones the filter lets through
+    // (with "New playlist…" always first).
+    ListModel { id: everything }
     ListModel { id: lists }
 
     function pick(songUri, name) {
         uri = songUri;
         songName = name || "";
-        lists.clear();
-        lists.append({id: "", name: "New playlist…"});
+        everything.clear();
+        filterField.text = "";
+        refilter();
         load(0);
         dialog.open();
+    }
+
+    function refilter() {
+        var q = filterField.text;
+        var blank = q.replace(/\s+/g, "") === "";
+        lists.clear();
+        lists.append({id: "", name: blank ? "New playlist…" : "New playlist “" + q + "”…"});
+        for (var i = 0; i < everything.count; ++i) {
+            var row = everything.get(i);
+            if (Util.matchesWords(row.name, q))
+                lists.append({id: row.id, name: row.name});
+        }
+    }
+
+    function choose(index) {
+        if (index < 0 || index >= lists.count)
+            return;
+        var row = lists.get(index);
+        dialog.close();
+        if (row.id === "") {
+            var q = filterField.text.replace(/^\s+|\s+$/g, "");
+            nameField.text = q !== "" ? q : picker.songName;
+            nameDialog.open();
+        } else {
+            picker.addTo(row.id, row.name, picker.uri, picker.songName);
+        }
     }
 
     // Up to 200 playlists, 50 at a time.
@@ -41,8 +74,9 @@ Item {
             var items = body.items || [];
             for (var i = 0; i < items.length; ++i) {
                 if (items[i].mine)
-                    lists.append({id: items[i].id, name: items[i].name || "Untitled"});
+                    everything.append({id: items[i].id, name: items[i].name || "Untitled"});
             }
+            picker.refilter();
             if (body.next !== null && body.next !== undefined && body.next < 200)
                 load(body.next);
             else
@@ -88,28 +122,57 @@ Item {
         });
     }
 
-    SelectionDialog {
+    CommonDialog {
         id: dialog
         titleText: "Add to playlist"
-        model: lists
+        buttonTexts: ["Cancel"]
 
-        delegate: MenuItem {
-            text: model.name
-            onClicked: {
-                dialog.selectedIndex = index;
-                dialog.accept();
+        content: Column {
+            width: parent.width
+            spacing: platformStyle.paddingSmall
+
+            Item { width: 1; height: platformStyle.paddingSmall }
+
+            TextField {
+                id: filterField
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * platformStyle.paddingLarge
+                placeholderText: "Find a playlist"
+                onTextChanged: picker.refilter()
             }
-        }
 
-        onAccepted: {
-            if (selectedIndex < 0 || selectedIndex >= lists.count)
-                return;
-            var row = lists.get(selectedIndex);
-            if (row.id === "") {
-                nameField.text = picker.songName;
-                nameDialog.open();
-            } else {
-                picker.addTo(row.id, row.name, picker.uri, picker.songName);
+            ListView {
+                id: choices
+                width: parent.width
+                // Room for about five rows; more scroll.
+                height: Math.min(lists.count, 5) * 56
+                clip: true
+                model: lists
+
+                delegate: ListItem {
+                    height: 56
+                    ListItemText {
+                        anchors.left: parent.paddingItem.left
+                        anchors.right: parent.paddingItem.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "Title"
+                        elide: Text.ElideRight
+                        color: model.id === "" ? "#1db954" : platformStyle.colorNormalLight
+                        text: model.name
+                    }
+                    onClicked: picker.choose(index)
+                }
+            }
+
+            Text {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                visible: lists.count === 1 && filterField.text !== "" && !picker.loading
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalMid
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "No playlist has all of those words."
             }
         }
     }

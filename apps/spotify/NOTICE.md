@@ -21,7 +21,7 @@ which BitChord file it comes from in its header.
 | `relay/symspot_relay/lyrics.py` | `shared/.../data/lyrics/LrcLib.kt`, `LyricGaps.kt`, `LyricSections.kt`, `LyricsRepository.kt` |
 | `phone/qml/js/lyricclock.js` | `sharedUi/.../ui/player/LyricClock.kt`, `LyricFocus.kt` |
 | `phone/qml/components/LyricsView.qml` | `sharedUi/.../ui/player/PlayerLyrics.kt` (constants and behaviour) |
-| `relay/symspot_relay/art.py` | `sharedUi/.../ui/player/ArtworkMeshBackdrop.kt`, `sharedUi/.../ui/theme/ArtworkPalette.kt` |
+| `relay/symspot_relay/art.py` | `sharedUi/.../ui/player/ArtworkMeshBackdrop.kt`, `sharedUi/.../ui/theme/ArtworkPalette.kt`, `DetailScreen.kt` (full-bleed sleeve), `graphics/FadeCurve.kt` |
 | `phone/qml/components/Scrubber.qml` | `sharedUi/.../ui/player/ThinSlider.kt` (shape and behaviour) |
 | `phone/qml/components/Placeholder.qml` | `sharedUi/.../ui/components/Skeletons.kt` (row skeletons) |
 | `phone/qml/pages/NowPlayingPage.qml` | `NowPlayingScreen.kt` (`artScale`), `PlayerChrome.kt`, `SongInfoTransition.kt`, `ArtworkMeshBackdrop.kt` (scrim, fade), `SongText.kt` (title marquee) |
@@ -33,6 +33,11 @@ which BitChord file it comes from in its header.
 | `phone/qml/components/PillSegmented.qml` | `PillSegmentedControl.kt` |
 | `phone/qml/main.qml` (queue notice) | `QueueActionNotice.kt` |
 | `phone/qml/pages/HomeTab.qml` (shelf snapping) | `ShelfRow.kt` |
+| `phone/qml/components/HeroHeader.qml`, `PlayActions.qml` | `app/.../ui/screens/DetailScreen.kt` (header, action row) |
+| `phone/qml/components/MiniPlayer.qml`, `phone/qml/main.qml` (fade) | `app/.../ui/components/MiniPlayer.kt`, `FloatingBottomBar.kt`, `BottomFadeScrim.kt` |
+| `phone/qml/pages/NowPlayingPage.qml` (lyrics full screen) | `sharedUi/.../ui/player/LyricsControlsGesture.kt` (the idea) |
+| `relay/symspot_relay/webapi.py` (`history`) | `app/.../ui/screens/HistoryScreen.kt` (the idea) |
+| `phone/qml/js/util.js` (`fold`, `matchesWords`) | `app/.../ui/components/PlaylistFilter.kt` |
 
 ## Lyrics data
 

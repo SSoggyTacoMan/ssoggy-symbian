@@ -4,7 +4,8 @@ has to draw a small image or a few hex colours.
 Ported from BitChord (GPL-3.0, https://github.com/kushagrasinghx/BitChord):
 `ArtworkMeshBackdrop.kt` (`meshOf`, `rotatedBelowSeam`, `resampled`, `lifted`)
 and `ArtworkPalette.kt` (`seedOf`, the dark `toPalette`,
-`adaptedArtworkSaturation`). See NOTICE.md.
+`adaptedArtworkSaturation`), and the full-bleed header of `DetailScreen.kt`
+with its `FadeCurve.kt` dissolve. See NOTICE.md.
 """
 
 from __future__ import annotations
@@ -238,3 +239,65 @@ class Lru:
         self.items.move_to_end(key)
         while len(self.items) > self.size:
             self.items.popitem(last=False)
+
+
+# --- header: the cover dissolving into the page --------------------------------
+# A release or artist page opens on the picture at the page's full width,
+# its foot dissolving into the page's own colour (BitChord's full-bleed
+# sleeve in DetailScreen.kt). Done here once, so the N8 draws one flat image
+# and no gradient over it.
+#
+# How much of the header's height the dissolve takes: BitChord's
+# FULL_BLEED_FADE_FRACTION.
+HEADER_FADE = 0.42
+# The cover is read at this size; big enough for a 360-px-wide N8 page at
+# any height up to MAX_OUT.
+HEADER_PX = 640
+
+
+def smoother_step(t: float) -> float:
+    """6t^5 - 15t^4 + 10t^3 (BitChord's FadeCurve.kt): flat at both ends, so a
+    fade along it has no visible line where it starts or where it finishes."""
+    x = min(1.0, max(0.0, t))
+    return x * x * x * (x * (x * 6 - 15) + 10)
+
+
+def hex_rgb(value: str) -> RGB:
+    value = value.lstrip("#")
+    return (int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16))
+
+
+def header_jpeg(cover: bytes, width: int, height: int, bg: str, fade: float = HEADER_FADE) -> bytes:
+    """The cover cropped to width x height (centred), its bottom `fade` of the
+    height running into `bg` (the palette's page colour) along smoother_step.
+    The last row is exactly `bg`, so the page below continues it seamlessly."""
+    width = max(MIN_OUT, min(MAX_OUT, width))
+    height = max(MIN_OUT, min(MAX_OUT, height))
+    fade = max(0.0, min(1.0, fade))
+    with Image.open(io.BytesIO(cover)) as src:
+        img = src.convert("RGB")
+    # Crop the (square) cover to the header's shape, keeping the middle.
+    sw, sh = img.size
+    if width * sh > height * sw:   # wider than the cover: lose top and bottom
+        keep = round(sw * height / width)
+        top = (sh - keep) // 2
+        img = img.crop((0, top, sw, top + keep))
+    else:                           # taller: lose the sides
+        keep = round(sh * width / height)
+        left = (sw - keep) // 2
+        img = img.crop((left, 0, left + keep, sh))
+    img = img.resize((width, height), Image.Resampling.LANCZOS)
+
+    start = height * (1 - fade)
+    span = max(1.0, height - 1 - start)
+    column = Image.new("L", (1, height), 0)
+    for y in range(height):
+        if y >= start:
+            column.putpixel((0, y), round(255 * smoother_step((y - start) / span)))
+    mask = column.resize((width, height), Image.Resampling.NEAREST)
+    out_img = Image.composite(Image.new("RGB", (width, height), hex_rgb(bg)), img, mask)
+    out = io.BytesIO()
+    # No chroma subsampling: the flat foot must come out as the page colour,
+    # not a level or two off it.
+    out_img.save(out, "JPEG", quality=90, optimize=True, progressive=False, subsampling=0)
+    return out.getvalue()

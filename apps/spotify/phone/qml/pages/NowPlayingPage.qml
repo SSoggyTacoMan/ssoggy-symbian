@@ -23,6 +23,50 @@ Page {
     function setLyricsMode(on) {
         lyricsMode = on;
         settings.setValue("lyrics/show", on ? "true" : "false");
+        showControls();
+    }
+
+    // Lyrics full screen (BitChord's LyricsControlsGesture): while the
+    // lyrics show and the music plays, the controls fade away after a few
+    // seconds without a touch and the lyrics take their room. Tap the band
+    // at the bottom to bring them back.
+    property bool controlsAway: false
+    // The controls have finished fading: the lyrics may grow into their room.
+    property bool chromeGone: controlsAway && titleRow.opacity === 0
+
+    function showControls() {
+        controlsAway = false;
+        idle.restart();
+    }
+
+    Timer {
+        id: idle
+        interval: 4000
+        running: page.lyricsMode && page.store.playing && !page.controlsAway
+                 && page.status === PageStatus.Active && Qt.application.active
+        onTriggered: {
+            // Not while a finger is on the scrubber or the volume.
+            if (scrubber.dragging || volSlider.pressed)
+                restart();
+            else
+                page.controlsAway = true;
+        }
+    }
+
+    // Anything that shows a control was just used starts the wait again.
+    Connections {
+        target: page.store
+        onPlayingChanged: {
+            // Paused: the controls come back and stay.
+            if (!page.store.playing)
+                page.controlsAway = false;
+            else
+                idle.restart();
+        }
+        onTrackUriChanged: idle.restart()
+        onShuffleChanged: idle.restart()
+        onRepeatChanged: idle.restart()
+        onShownVolumeChanged: idle.restart()
     }
 
     orientationLock: PageOrientation.LockPortrait
@@ -274,8 +318,10 @@ Page {
         Item {
             id: artBox
             width: parent.width
-            // What's left after the text, bar, controls and volume.
-            height: Math.max(150, Math.min(width, 290, page.height - 310))
+            // What's left after the text, bar, controls and volume; with the
+            // controls away, nearly the whole page (the tap band stays free).
+            height: page.chromeGone ? page.height - 150
+                    : Math.max(150, Math.min(width, 290, page.height - 310))
 
             property real step: height + 28        // centre to centre
             property real offset: 0
@@ -450,8 +496,14 @@ Page {
 
         // Title, artists, like
         Item {
+            id: titleRow
             width: parent.width
             height: 56
+
+            opacity: page.controlsAway ? 0 : 1
+            visible: opacity > 0
+            enabled: !page.controlsAway
+            Behavior on opacity { NumberAnimation { duration: 250 } }
 
             Column {
                 id: titleBlock
@@ -579,6 +631,11 @@ Page {
             width: parent.width
             spacing: 0
 
+            opacity: page.controlsAway ? 0 : 1
+            visible: opacity > 0
+            enabled: !page.controlsAway
+            Behavior on opacity { NumberAnimation { duration: 250 } }
+
             Scrubber {
                 id: scrubber
                 width: parent.width
@@ -613,6 +670,11 @@ Page {
         Item {
             width: parent.width
             height: 76
+
+            opacity: page.controlsAway ? 0 : 1
+            visible: opacity > 0
+            enabled: !page.controlsAway
+            Behavior on opacity { NumberAnimation { duration: 250 } }
 
             IconButton {
                 anchors.left: parent.left
@@ -689,7 +751,10 @@ Page {
         Item {
             width: parent.width
             height: 36
-            visible: page.store.device !== null && page.store.volume >= 0
+            opacity: page.controlsAway ? 0 : 1
+            visible: opacity > 0 && page.store.device !== null && page.store.volume >= 0
+            enabled: !page.controlsAway
+            Behavior on opacity { NumberAnimation { duration: 250 } }
 
             Image {
                 id: volLow
@@ -759,6 +824,44 @@ Page {
                 if (page.waiting)
                     return "Buffering…";
                 return "";
+            }
+        }
+    }
+
+    // With the controls away: the bottom band brings them back, with a
+    // hairline of the song's progress so there's still a sense of where it is.
+    Item {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 110
+        visible: page.chromeGone
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.leftMargin: 24
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 34
+            width: page.store.durationMs > 0
+                   ? (parent.width - 48) * Math.min(1, page.store.positionMs / page.store.durationMs) : 0
+            height: 2
+            color: "#ffffff"
+        }
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 24
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 34
+            height: 2
+            color: "#33ffffff"
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                Haptic.play("tap");
+                page.showControls();
             }
         }
     }

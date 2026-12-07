@@ -106,6 +106,26 @@ PageStackWindow {
         onClicked: store.navigate("NowPlaying", {})
     }
 
+    // Lists fade out just above the floating mini player instead of ending
+    // in a hard line (BitChord's BottomFadeScrim.kt): a short ramp into the
+    // page's own colour, flat, no blur. Pages painted in a cover's colour
+    // say so with `pageColor`.
+    Rectangle {
+        id: scrim
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 28
+        y: miniPlayer.y - height
+        visible: miniPlayer.visible
+        property color base: window.current && window.current.pageColor !== undefined
+                             ? window.current.pageColor : "#000000"
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.rgba(scrim.base.r, scrim.base.g, scrim.base.b, 0) }
+            GradientStop { position: 0.6; color: Qt.rgba(scrim.base.r, scrim.base.g, scrim.base.b, 0.6) }
+            GradientStop { position: 1; color: scrim.base }
+        }
+    }
+
     Rectangle {
         id: reconnectBar
         y: window.pagesTop

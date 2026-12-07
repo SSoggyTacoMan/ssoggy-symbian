@@ -36,6 +36,9 @@ jobs:
       - name: Test the lyric clock
         run: node phone/tools/test_lyricclock.js
 
+      - name: Test the phone's text helpers
+        run: node phone/tools/test_util.js
+
       - name: Restore Symbian toolchain
         id: toolchain
         uses: actions/cache@v6

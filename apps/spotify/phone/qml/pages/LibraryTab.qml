@@ -107,6 +107,18 @@ Item {
                 onClicked: tab.store.open({kind: "liked"})
             }
 
+            // What you've listened to lately, newest first (BitChord's
+            // HistoryScreen); tapping a song plays the rest after it.
+            MediaRow {
+                visible: tab.filter === 0
+                store: tab.store
+                entry: ({kind: "link", name: "Recently played", sub: "Songs you listened to lately"})
+                icon: Qt.resolvedUrl("../images/recent.png")
+                iconColor: "#1f3a2b"
+                subItemIndicator: true
+                onClicked: tab.store.navigate("List", {title: "Recently played", path: "/v1/history"})
+            }
+
             ListHeading {
                 width: parent.width
                 ListItemText {

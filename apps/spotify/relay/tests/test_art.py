@@ -7,6 +7,7 @@ import io
 import re
 
 from PIL import Image, ImageDraw
+
 from symspot_relay import art
 
 COVER = "https://i.scdn.co/image/abc"
@@ -135,3 +136,61 @@ async def test_art_endpoints_need_pairing_and_spotify_urls(client, auth_headers)
     assert (await client.get("/v1/mesh?u=https://evil.example/x.jpg", headers=auth_headers)).status == 400
     assert (await client.get("/v1/palette?u=http://i.scdn.co/x", headers=auth_headers)).status == 400
     assert (await client.get(f"/v1/mesh?u={COVER}&w=big", headers=auth_headers)).status == 400
+
+
+# --- header (DetailScreen.kt's full-bleed sleeve, FadeCurve.kt) -------------------
+def test_smoother_step_is_flat_at_both_ends():
+    assert art.smoother_step(0) == 0
+    assert art.smoother_step(1) == 1
+    assert art.smoother_step(0.5) == 0.5
+    assert art.smoother_step(-3) == 0 and art.smoother_step(7) == 1
+    # Flat ends: barely moves over the first and last 5 %.
+    assert art.smoother_step(0.05) < 0.002
+    assert art.smoother_step(0.95) > 0.998
+
+
+def test_header_keeps_the_top_and_ends_in_the_page_colour():
+    data = art.header_jpeg(solid((200, 30, 30)), 120, 120, "#102030")
+    with Image.open(io.BytesIO(data)) as img:
+        assert img.size == (120, 120)
+        top = img.getpixel((60, 5))
+        foot = img.getpixel((60, 119))
+    assert top[0] > 180 and top[1] < 60  # still the red cover
+    assert all(abs(a - b) <= 3 for a, b in zip(foot, (0x10, 0x20, 0x30), strict=True))
+
+
+def test_header_crops_to_its_shape():
+    # Left half black, right half white: a tall header keeps the middle.
+    img = Image.new("RGB", (100, 100), (0, 0, 0))
+    ImageDraw.Draw(img).rectangle((50, 0, 99, 99), fill=(255, 255, 255))
+    data = art.header_jpeg(jpeg(img), 50, 100, "#000000", fade=0)
+    with Image.open(io.BytesIO(data)) as out:
+        assert out.size == (50, 100)
+        assert max(out.getpixel((2, 50))) < 40      # left edge from the black half
+        assert min(out.getpixel((47, 50))) > 215    # right edge from the white half
+
+
+def test_header_size_is_clamped():
+    data = art.header_jpeg(solid((10, 120, 200)), 99999, 1, "#000000")
+    with Image.open(io.BytesIO(data)) as img:
+        assert img.size == (art.MAX_OUT, art.MIN_OUT)
+
+
+async def test_header_endpoint_matches_the_palette(client, auth_headers, fetch_calls):
+    pal = await (await client.get(f"/v1/palette?u={COVER}", headers=auth_headers)).json()
+    resp = await client.get(f"/v1/header?u={COVER}&w=90&h=99", headers=auth_headers)
+    assert resp.status == 200 and resp.content_type == "image/jpeg"
+    with Image.open(io.BytesIO(await resp.read())) as img:
+        assert img.size == (90, 99)
+        foot = img.getpixel((45, 98))
+    bg = art.hex_rgb(pal["bg"])
+    assert all(abs(a - b) <= 3 for a, b in zip(foot, bg, strict=True))
+    calls = len(fetch_calls)
+    await client.get(f"/v1/header?u={COVER}&w=90&h=99", headers=auth_headers)
+    assert len(fetch_calls) == calls  # cached
+
+
+async def test_header_endpoint_checks_its_input(client, auth_headers):
+    assert (await client.get(f"/v1/header?u={COVER}")).status == 401
+    assert (await client.get("/v1/header?u=https://evil.example/x.jpg", headers=auth_headers)).status == 400
+    assert (await client.get(f"/v1/header?u={COVER}&w=wide", headers=auth_headers)).status == 400

@@ -42,6 +42,7 @@ class FakeSpotify:
     player: dict[str, Any] | None = None
     devices: list[dict[str, Any]] = field(default_factory=list)
     queue: list[dict[str, Any]] = field(default_factory=list)
+    recent: list[dict[str, Any]] = field(default_factory=list)
     token_count: int = 0
     fail_next: dict[str, tuple[int, dict]] = field(default_factory=dict)
     base: str = ""
@@ -132,7 +133,9 @@ class FakeSpotify:
             return web.json_response(
                 {"tracks": {"total": 25, "items": [sp_track(i) for i in range(int(q.get("limit", 5)))]}}
             )
-        if path in ("/me/player/recently-played", "/me/top/artists", "/me/albums"):
+        if path == "/me/player/recently-played":
+            return web.json_response({"items": self.recent})
+        if path in ("/me/top/artists", "/me/albums"):
             return web.json_response({"items": []})
         return web.json_response({"error": {"status": 404, "message": "nope"}}, status=404)
 

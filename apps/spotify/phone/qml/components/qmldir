@@ -20,3 +20,5 @@ ExplicitBadge ExplicitBadge.qml
 SleepPicker SleepPicker.qml
 SongInfo SongInfo.qml
 PillSegmented PillSegmented.qml
+HeroHeader HeroHeader.qml
+PlayActions PlayActions.qml

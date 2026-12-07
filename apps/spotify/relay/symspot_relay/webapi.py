@@ -269,6 +269,20 @@ class WebApi:
         rows = [a for a in (shapes.album(x.get("album")) for x in body.get("items") or []) if a]
         return shapes.paging(rows, body.get("total"), offset, limit)
 
+    async def history(self, limit: int = 50) -> dict[str, Any]:
+        """Songs played lately, newest first (BitChord's HistoryScreen). A song
+        played twice in a row is listed once: a repeat isn't news, and the
+        list doubles as a queue to play again."""
+        body = await self.get("/me/player/recently-played", limit=limit) or {}
+        rows: list[dict[str, Any]] = []
+        for item in body.get("items") or []:
+            row = shapes.track(item.get("track"))
+            if not row or (rows and rows[-1]["uri"] == row["uri"]):
+                continue
+            row["played_at"] = item.get("played_at") or ""
+            rows.append(row)
+        return {"items": rows, "total": len(rows), "next": None}
+
     async def followed_artists(self, after: str | None = None, limit: int = 50) -> dict[str, Any]:
         body = (await self.get("/me/following", type="artist", limit=limit, after=after) or {}).get(
             "artists"

@@ -47,6 +47,8 @@ TTL = {
     "albums": 120,
     "artists": 300,
     "search": 120,
+    # Short: a song just played should be on the list when the page opens.
+    "history": 30,
 }
 
 
@@ -165,6 +167,8 @@ class PhoneApi:
         r.add_get("/v1/lyrics/{id}", self.lyrics)
         r.add_get("/v1/mesh", self.mesh)
         r.add_get("/v1/palette", self.palette)
+        r.add_get("/v1/header", self.header)
+        r.add_get("/v1/history", self.browse("history", lambda q, a: a.api.history()))
         r.add_get("/v1/stream", self.stream)
         r.add_post("/v1/diag", self.diag_report)
         r.add_post("/internal/event", self.librespot_event)
@@ -428,8 +432,7 @@ class PhoneApi:
             body=body, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"}
         )
 
-    async def palette(self, request: web.Request) -> web.Response:
-        url = request.query.get("u", "")
+    async def _palette(self, url: str) -> dict[str, str]:
         key = f"palette:{url}"
         body = self.art.get(key)
         if body is None:
@@ -439,7 +442,38 @@ class PhoneApi:
             except Exception:
                 raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
             self.art.put(key, body)
+        return body
+
+    async def palette(self, request: web.Request) -> web.Response:
+        body = await self._palette(request.query.get("u", ""))
         return web.json_response(body, headers={"Cache-Control": "public, max-age=604800"})
+
+    async def header(self, request: web.Request) -> web.Response:
+        """A page header: the cover at `w` x `h`, its foot dissolving into the
+        page colour `/v1/palette` gives for the same cover (`bg`), so the
+        page painted in that colour continues it without a seam."""
+        url = request.query.get("u", "")
+        try:
+            width = int(request.query.get("w", "360"))
+            height = int(request.query.get("h", "360"))
+            fade = float(request.query.get("fade", str(art.HEADER_FADE)))
+        except ValueError:
+            raise web.HTTPBadRequest(text="w, h and fade must be numbers") from None
+        key = f"header:{width}x{height}:{fade:.2f}:{url}"
+        body = self.art.get(key)
+        if body is None:
+            # The same palette the phone paints the page with, not one worked
+            # out afresh from the bigger picture: they must match exactly.
+            bg = (await self._palette(url))["bg"]
+            cover = await self._cover(url, art.HEADER_PX)
+            try:
+                body = await asyncio.to_thread(art.header_jpeg, cover, width, height, bg, fade)
+            except Exception:  # noqa: BLE001 - Pillow fails many ways on a bad image
+                raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
+            self.art.put(key, body)
+        return web.Response(
+            body=body, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"}
+        )
 
     # --- live audio --------------------------------------------------------
     async def stream(self, request: web.Request) -> web.StreamResponse:

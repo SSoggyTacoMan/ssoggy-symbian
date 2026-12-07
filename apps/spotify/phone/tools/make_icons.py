@@ -135,6 +135,15 @@ def lyrics(d, u):
     line(d, u, [26, 50, 58, 50], 7)
 
 
+def plus(d, u):
+    line(d, u, [50, 16, 50, 84], 9)
+    line(d, u, [16, 50, 84, 50], 9)
+
+
+def check(d, u):
+    line(d, u, [16, 52, 40, 76, 84, 26], 9)
+
+
 def clock(d, u):
     """A clock face with its hands at ten past: recent searches."""
     d.ellipse(P(u, 8, 8, 92, 92), outline=255, width=int(8 * u))
@@ -190,6 +199,12 @@ def main() -> None:
     icon(32, queue, "queue", {"": GREY})
     icon(32, lyrics, "lyrics", toggles)
     icon(24, clock, "recent", {"": GREY})
+    # The white Play pill on album, playlist and artist pages, and its
+    # round Save button (BitChord's DetailScreen action row).
+    icon(24, play, "play_dark", {"": BLACK})
+    icon(24, pause, "pause_dark", {"": BLACK})
+    icon(24, plus, "add", {"": WHITE})
+    icon(24, check, "added", {"": GREEN})
     icon(48, note, "note", {"": (110, 110, 110)})
     icon(24, speaker, "volume_low", {"": GREY})
     icon(24, lambda d, u: speaker(d, u, 2), "volume_high", {"": GREY})
