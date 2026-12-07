@@ -77,6 +77,20 @@ PageStackWindow {
             Qt.quit();
     }
 
+    // Back on the root page. Belle's own Music player keeps playing when you
+    // press Back: it goes behind the other apps and stays in the task
+    // switcher, and only Options > Exit closes it. Symspot does the same
+    // while music plays (here or on another Spotify device, so the home
+    // screen widget and Bluetooth song info keep following it). With nothing
+    // playing, Back closes the app as other Belle apps do.
+    function backFromRoot() {
+        if (store.playing && typeof nowPlaying !== "undefined") {
+            nowPlaying.sendToBackground();
+            return;
+        }
+        askExit();
+    }
+
     function exitNow() {
         if (store.phoneIsPlayer && store.playing && !store.localMode) {
             Relay.command("pause", {}, function () { Qt.quit(); });
@@ -235,6 +249,7 @@ PageStackWindow {
             objectName: "Main"
             store: store
             onExitRequested: window.askExit()
+            onBackRequested: window.backFromRoot()
         }
     }
     Component {

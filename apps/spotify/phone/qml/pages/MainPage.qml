@@ -8,13 +8,15 @@ Page {
     property Item store
     property bool showMiniPlayer: true
     signal exitRequested()
+    // Back on the root page: main.qml decides between background and exit.
+    signal backRequested()
 
     orientationLock: PageOrientation.LockPortrait
 
     tools: ToolBarLayout {
         ToolButton {
             iconSource: "toolbar-back"
-            onClicked: page.exitRequested()
+            onClicked: page.backRequested()
         }
         ButtonRow {
             TabButton {

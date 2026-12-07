@@ -50,6 +50,11 @@ public:
     // Nothing is playing (signed out, unpaired).
     Q_INVOKABLE void clear();
 
+    // Hide Symspot behind the other apps and keep it running, the way Back
+    // does in Belle's own Music player while a song plays. It stays in the
+    // task switcher; the widget or a popup brings it back.
+    Q_INVOKABLE void sendToBackground();
+
     // At exit: leave the widget saying "tap to open" instead of a song that
     // is no longer being followed.
     void shutdown();
