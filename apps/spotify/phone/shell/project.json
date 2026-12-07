@@ -14,7 +14,8 @@
     "src/relaynet.cpp",
     "src/pcmplayer.cpp",
     "src/mediakeys.cpp",
-    "src/streamproxy.cpp"
+    "src/streamproxy.cpp",
+    "src/locallibrary.cpp"
   ],
   "moc_headers": [
     "src/settings.h",
@@ -22,7 +23,8 @@
     "src/pcmplayer.h",
     "src/mediakeys.h",
     "src/loader.h",
-    "src/streamproxy.h"
+    "src/streamproxy.h",
+    "src/locallibrary.h"
   ],
   "qt_modules": [
     "QtCore",
