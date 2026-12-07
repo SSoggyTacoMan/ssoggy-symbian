@@ -1,5 +1,3 @@
-<!-- coderabbit-ai-generated:v1 -->
-
 # Root Back and Exit: Belle acceptance tests
 
 Use a Belle phone with a shell built from the revision under test. Pair with the relay, enable song popups, and add the Symspot home screen widget. These checks exercise the real task switch, which the host tests can't observe.
