@@ -203,6 +203,10 @@ class Platform(QObject):
         self.log.append(f"VIBRATE {ms}")
 
     @Slot()
+    def playTone(self):
+        self.log.append("TONE")
+
+    @Slot()
     def minimize(self):
         self.log.append("MINIMIZE")
 
