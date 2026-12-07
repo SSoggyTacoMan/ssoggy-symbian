@@ -140,6 +140,24 @@ class Build:
 
     # ---- steps -------------------------------------------------------------
 
+    def compat_include_dirs(self) -> list[Path]:
+        # Belle omits throw() on HsException's destructor, but STLport
+        # requires it on overrides of std::exception's destructor. Keep the
+        # SDK's imported class and RTTI intact for typed exception catches.
+        header = self.epoc / "include" / "platform" / "mw" / "hsexception.h"
+        if not header.is_file():
+            return []
+        contents = header.read_bytes()
+        old = b"IMPORT_C virtual ~HsException();"
+        if contents.count(old) != 1:
+            return []
+        overlay = self.out / "sdk-include"
+        overlay.mkdir(parents=True, exist_ok=True)
+        (overlay / header.name).write_bytes(
+            contents.replace(old, b"IMPORT_C virtual ~HsException() throw();")
+        )
+        return [overlay]
+
     def moc(self) -> list[Path]:
         self.moc_dir.mkdir(parents=True, exist_ok=True)
         moc = self.sdk / "bin" / "moc.exe"
@@ -188,7 +206,7 @@ class Build:
             "-x", "c++", "-c",
             *[f"-D{d}" for d in self.defines()],
             "-include", p(self.epoc / "include" / "gcce" / "gcce.h"),
-            *[f"-I{p(d)}" for d in self.include_dirs()],
+            *[f"-I{p(d)}" for d in self.compat_include_dirs() + self.include_dirs()],
         ]
         objects = []
         for src in sources:
