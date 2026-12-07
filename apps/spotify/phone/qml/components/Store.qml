@@ -263,11 +263,32 @@ Item {
             wantPlaying = -1;   // the relay caught up
         updatePosition();
         syncAudio();
+        publishNowPlaying();
+    }
+
+    // --- the phone's own "now playing" ------------------------------------
+    // Home screen widget, background popups and Bluetooth song info (C++,
+    // see nowplaying.h). Guarded so QML from a newer checkout still loads in
+    // an older shell (developer mode).
+    property bool hasNowPlaying: typeof nowPlaying !== "undefined"
+
+    function publishNowPlaying() {
+        if (!hasNowPlaying)
+            return;
+        nowPlaying.setPlayback(serverPlaying, positionMs);
+        if (track)
+            nowPlaying.setTrack(track.uri, track.name || "", track.artists || "",
+                                track.album || "", track.ms || 0,
+                                track.img ? cover(track.img, 120) : "");
+        else
+            nowPlaying.clear();
     }
 
     function handleUnpaired() {
         stop();
         stopAudio();
+        if (hasNowPlaying)
+            nowPlaying.clear();
         connected = false;
         relay.token = "";
         relay.pin = "";
