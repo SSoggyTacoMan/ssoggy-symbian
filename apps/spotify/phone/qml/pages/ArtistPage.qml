@@ -1,4 +1,5 @@
-// An artist: picture, Play, albums and singles.
+// An artist: the photo dissolving into its colour with the name hung below
+// it (BitChord's DetailScreen), Play/Shuffle, albums and singles.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
@@ -17,6 +18,27 @@ Page {
     property bool loading: false
     property string error: ""
     property bool playingHere: store.player.context_uri === uri && uri !== ""
+    // Colours from the photo (relay art.py), for the page and its header.
+    property variant pal: null
+    // The page's colour, for the fade above the mini player (main.qml).
+    property color pageColor: pal ? pal.bg : "#000000"
+
+    onImgChanged: {
+        var want = img;
+        pal = null;   // the old cover's colours: fall back until the new ones load
+        if (!want)
+            return;
+        Relay.get("/v1/palette?u=" + encodeURIComponent(want), function (err, body) {
+            if (!err && body && page.img === want)
+                page.pal = body;
+        });
+    }
+
+    function playAll(shuffled) {
+        Relay.command("shuffle", {on: shuffled}, function () {
+            page.store.play(page.uri, "");
+        });
+    }
 
     orientationLock: PageOrientation.LockPortrait
 
@@ -73,6 +95,13 @@ Page {
         }
     }
 
+    // The page in the photo's colour, which the header's dissolve ends in.
+    Rectangle {
+        anchors.fill: parent
+        color: page.pal ? page.pal.bg : "#000000"
+        Behavior on color { ColorAnimation { duration: 300 } }
+    }
+
     ListView {
         id: list
         anchors.fill: parent
@@ -81,78 +110,34 @@ Page {
         model: rows
         cacheBuffer: 600
 
-        header: Item {
+        header: Column {
             width: list.width
-            height: 260
+            spacing: platformStyle.paddingMedium
 
-            Cover {
-                anchors.fill: parent
+            // A photo a little taller than wide (BitChord's ARTIST_PHOTO_RATIO
+            // 0.95), and the name below its busy part, on the dissolved colour.
+            HeroHeader {
+                width: parent.width
                 store: page.store
-                url: page.img
-                size: 360
+                img: page.img
+                ratio: 1 / 0.95
+                maxArtHeight: Math.round(page.height * 0.62)
+                overlap: 24
+                title: page.name
+                subtitle: page.genres
+                subtitleColor: page.pal ? page.pal.textDim : "#d0d0d0"
             }
 
-            // Darken the bottom so the name stays readable on any picture.
-            Rectangle {
-                anchors.fill: parent
-                gradient: Gradient {
-                    GradientStop { position: 0.35; color: "#00000000" }
-                    GradientStop { position: 1.0; color: "#e6000000" }
-                }
+            PlayActions {
+                width: parent.width
+                playing: page.playingHere && page.store.playing
+                // Following an artist needs a permission Symspot doesn't ask for.
+                showSave: false
+                onPlayClicked: page.playingHere ? page.store.togglePlay() : page.playAll(false)
+                onShuffleClicked: page.playAll(true)
             }
 
-            Column {
-                anchors.left: parent.left
-                anchors.right: playButton.left
-                anchors.bottom: parent.bottom
-                anchors.margins: platformStyle.paddingLarge
-
-                Text {
-                    width: parent.width
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    color: "#ffffff"
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: 32
-                    font.bold: true
-                    text: page.name
-                }
-
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    color: "#d0d0d0"
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: platformStyle.fontSizeSmall
-                    text: page.genres
-                    visible: text !== ""
-                }
-            }
-
-            Rectangle {
-                id: playButton
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.margins: platformStyle.paddingLarge
-                width: 60
-                height: 60
-                radius: 30
-                color: playMouse.pressed ? "#169c46" : "#1db954"
-
-                Image {
-                    anchors.centerIn: parent
-                    anchors.horizontalCenterOffset: page.playingHere && page.store.playing ? 0 : 2
-                    source: page.playingHere && page.store.playing ? "../images/pause.png" : "../images/play.png"
-                    smooth: true
-                }
-
-                MouseArea {
-                    id: playMouse
-                    anchors.fill: parent
-                    onClicked: page.playingHere ? page.store.togglePlay() : page.store.play(page.uri, "")
-                }
-            }
+            Item { width: 1; height: platformStyle.paddingSmall }
         }
 
         delegate: MediaRow {

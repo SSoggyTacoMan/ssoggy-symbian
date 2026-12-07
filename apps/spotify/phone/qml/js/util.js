@@ -91,3 +91,32 @@ function hostOf(url) {
     var m = /^[a-z]+:[\/]{2}([^:\/]+)/.exec(url || "");
     return m ? m[1] : "";
 }
+
+// Lower case with accents dropped, so "Beyoncé" is found by "beyonce".
+// ES5 has no String.normalize, so the common Latin letters are mapped by hand.
+var FOLDS = [
+    [/[àáâãäåāą]/g, "a"], [/[çćč]/g, "c"], [/[ďđ]/g, "d"], [/[èéêëēėęě]/g, "e"],
+    [/[ìíîïīį]/g, "i"], [/[ł]/g, "l"], [/[ñńň]/g, "n"], [/[òóôõöøō]/g, "o"],
+    [/[řŕ]/g, "r"], [/[śšş]/g, "s"], [/[ťţ]/g, "t"], [/[ùúûüūůű]/g, "u"],
+    [/[ýÿ]/g, "y"], [/[źżž]/g, "z"], [/ß/g, "ss"], [/æ/g, "ae"], [/œ/g, "oe"]
+];
+
+function fold(text) {
+    var out = ("" + (text || "")).toLowerCase();
+    for (var i = 0; i < FOLDS.length; ++i)
+        out = out.replace(FOLDS[i][0], FOLDS[i][1]);
+    return out;
+}
+
+// Does `name` hold every word of `query`, in any order, ignoring case and
+// accents? A blank query matches everything. From BitChord (GPL-3.0)
+// `PlaylistFilter.kt` (filterPlaylists); see NOTICE.md.
+function matchesWords(name, query) {
+    var words = fold(query).split(/\s+/);
+    var title = fold(name);
+    for (var i = 0; i < words.length; ++i) {
+        if (words[i] !== "" && title.indexOf(words[i]) < 0)
+            return false;
+    }
+    return true;
+}

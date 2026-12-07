@@ -1,5 +1,5 @@
-// Now Playing: big cover (swipe it to skip), like, position bar, controls,
-// and where the music is playing.
+// Now Playing: big cover (swipe it to skip, tap it for lyrics), like,
+// position bar, controls, and where the music is playing.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
@@ -13,7 +13,61 @@ Page {
     property bool showMiniPlayer: false
     property variant track: store.track
     property bool saved: false
+    // Secondary text over the backdrop: white at 0.73 (BitChord's
+    // CHROME_FULL_ALPHA), so the cover's colour shows through it.
+    property color chromeDim: "#baffffff"
     property string savedFor: ""
+    // Lyrics in place of the cover (remembered between songs and runs).
+    property bool lyricsMode: settings.value("lyrics/show", "false") === "true"
+
+    function setLyricsMode(on) {
+        lyricsMode = on;
+        settings.setValue("lyrics/show", on ? "true" : "false");
+        showControls();
+    }
+
+    // Lyrics full screen (BitChord's LyricsControlsGesture): while the
+    // lyrics show and the music plays, the controls fade away after a few
+    // seconds without a touch and the lyrics take their room. Tap the band
+    // at the bottom to bring them back.
+    property bool controlsAway: false
+    // The controls have finished fading: the lyrics may grow into their room.
+    property bool chromeGone: controlsAway && titleRow.opacity === 0
+
+    function showControls() {
+        controlsAway = false;
+        idle.restart();
+    }
+
+    Timer {
+        id: idle
+        interval: 4000
+        running: page.lyricsMode && page.store.playing && !page.controlsAway
+                 && page.status === PageStatus.Active && Qt.application.active
+        onTriggered: {
+            // Not while a finger is on the scrubber or the volume.
+            if (scrubber.dragging || volSlider.pressed)
+                restart();
+            else
+                page.controlsAway = true;
+        }
+    }
+
+    // Anything that shows a control was just used starts the wait again.
+    Connections {
+        target: page.store
+        onPlayingChanged: {
+            // Paused: the controls come back and stay.
+            if (!page.store.playing)
+                page.controlsAway = false;
+            else
+                idle.restart();
+        }
+        onTrackUriChanged: idle.restart()
+        onShuffleChanged: idle.restart()
+        onRepeatChanged: idle.restart()
+        onShownVolumeChanged: idle.restart()
+    }
 
     orientationLock: PageOrientation.LockPortrait
 
@@ -65,6 +119,11 @@ Page {
             iconSource: Qt.resolvedUrl("../images/queue.png")
             onClicked: page.store.navigate("Queue", {})
         }
+        ToolButton {
+            iconSource: page.lyricsMode ? Qt.resolvedUrl("../images/lyrics_on.png")
+                                        : Qt.resolvedUrl("../images/lyrics.png")
+            onClicked: page.setLyricsMode(!page.lyricsMode)
+        }
         // This song: add to a playlist, queue, album, artist.
         ToolButton {
             iconSource: "toolbar-menu"
@@ -76,6 +135,56 @@ Page {
     TrackMenu {
         id: trackMenu
         store: page.store
+        showSleep: true
+        onSleepRequested: sleepPicker.open()
+    }
+
+    SleepPicker {
+        id: sleepPicker
+        store: page.store
+    }
+
+    SongInfo {
+        id: songInfo
+        store: page.store
+        lyrics: lyricsModel
+    }
+
+    // "Sleeps in 12 min": the relay holds the deadline; the phone only
+    // works out what's left, every 30 s and only while this page shows.
+    property real nowMs: new Date().getTime()
+
+    function sleepText() {
+        var s = store.sleep;
+        if (!s)
+            return "";
+        if (s.mode === "track")
+            return "Sleeps after this song";
+        // ends_at_ms is relay time; clockOffset is local minus relay.
+        var left = s.ends_at_ms - (nowMs - store.clockOffset);
+        if (left < 60000)
+            return "Sleeps in under a minute";
+        return "Sleeps in " + sleepPicker.label(Math.ceil(left / 60000));
+    }
+
+    Timer {
+        interval: 30000
+        repeat: true
+        triggeredOnStart: true
+        running: page.store.sleep !== null && page.status === PageStatus.Active && Qt.application.active
+        onTriggered: page.nowMs = new Date().getTime()
+    }
+
+    Connections {
+        target: page.store
+        onSleepChanged: page.nowMs = new Date().getTime()
+    }
+
+    // Fetched and timed only while this page is showing.
+    Lyrics {
+        id: lyricsModel
+        store: page.store
+        active: page.status === PageStatus.Active
     }
 
     // Soft dark backdrop
@@ -88,28 +197,66 @@ Page {
         }
     }
 
-    // The cover's colours behind everything: the same (cached) cover decoded
-    // at 6 x 6 pixels and stretched smoothly, which reads as a soft blur
-    // without any effects QML 1.1 doesn't have.
-    Image {
+    // The cover's colours behind everything: a mesh the relay averages out of
+    // the cover (BitChord's ArtworkMeshBackdrop), made at this page's size so
+    // the N8 doesn't have to scale it. A new song's mesh fades in over the
+    // last one rather than cutting through black.
+    Item {
+        id: backdrop
         anchors.fill: parent
-        asynchronous: true
-        smooth: true
-        fillMode: Image.Stretch
-        sourceSize.width: 6
-        sourceSize.height: 6
-        source: page.track && page.track.img ? page.store.cover(page.track.img, 300) : ""
-        opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 400 } }
+        // Rounded so small layout changes don't fetch a new image.
+        property int w: page.width > 0 ? Math.round(page.width / 8) * 8 : 360
+        property int h: page.height > 0 ? Math.round(page.height / 8) * 8 : 640
+        property string want: page.track && page.track.img ? page.store.mesh(page.track.img, w, h) : ""
+        property bool aOnTop: true
+        property int fadeMs: 900   // MESH_FADE_MS
+
+        function arrived(img) {
+            if (img.wanted !== want || img.status !== Image.Ready)
+                return;
+            aOnTop = img === meshA;
+        }
+
+        onWantChanged: {
+            if (want === "")
+                return;
+            var next = aOnTop ? meshB : meshA;
+            next.wanted = want;
+            next.source = want;
+            arrived(next);   // already cached: no status change will come
+        }
+
+        Image {
+            id: meshA
+            property string wanted: ""
+            anchors.fill: parent
+            asynchronous: true
+            fillMode: Image.Stretch
+            opacity: backdrop.aOnTop && status === Image.Ready ? 1 : 0
+            onStatusChanged: backdrop.arrived(meshA)
+            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+        }
+
+        Image {
+            id: meshB
+            property string wanted: ""
+            anchors.fill: parent
+            asynchronous: true
+            fillMode: Image.Stretch
+            opacity: !backdrop.aOnTop && status === Image.Ready ? 1 : 0
+            onStatusChanged: backdrop.arrived(meshB)
+            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+        }
     }
 
-    // Dark towards the bottom, so the white text and controls stay readable.
+    // The shade over it, deepening towards the controls (BitChord's
+    // FullArtworkScrim, a little darker at the foot for white text).
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: "#66000000" }
-            GradientStop { position: 0.45; color: "#b3000000" }
-            GradientStop { position: 1; color: "#f2000000" }
+            GradientStop { position: 0; color: "#57000000" }
+            GradientStop { position: 0.55; color: "#7a000000" }
+            GradientStop { position: 1; color: "#b8000000" }
         }
     }
 
@@ -122,17 +269,46 @@ Page {
         spacing: 12
         visible: page.track !== null
 
-        // Where it plays
-        Text {
+        // Where it plays, and the sleep timer if one runs. Hold for the
+        // song info; tap the sleep line to change the timer.
+        Column {
             width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            color: page.store.phoneIsPlayer ? "#1db954" : platformStyle.colorNormalMid
-            font.family: platformStyle.fontFamilyRegular
-            font.pixelSize: platformStyle.fontSizeSmall
-            text: !page.store.device ? "Not playing on any device"
-                  : page.store.phoneIsPlayer ? "Playing on this phone"
-                  : "Playing on " + page.store.device.name
+            spacing: 2
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                color: page.store.phoneIsPlayer ? "#1db954" : page.chromeDim
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: !page.store.device ? "Not playing on any device"
+                      : page.store.phoneIsPlayer ? "Playing on this phone"
+                      : "Playing on " + page.store.device.name
+
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -8
+                    onPressAndHold: songInfo.open()
+                }
+            }
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                visible: page.store.sleep !== null
+                color: page.chromeDim
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall - 2
+                text: page.sleepText()
+
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -6
+                    onClicked: sleepPicker.open()
+                }
+            }
         }
 
         // Cover carousel: swipe left for the next song, right for the one
@@ -142,8 +318,10 @@ Page {
         Item {
             id: artBox
             width: parent.width
-            // What's left after the text, bar, controls and volume.
-            height: Math.max(150, Math.min(width, 290, page.height - 310))
+            // What's left after the text, bar, controls and volume; with the
+            // controls away, nearly the whole page (the tap band stays free).
+            height: page.chromeGone ? page.height - 150
+                    : Math.max(150, Math.min(width, 290, page.height - 310))
 
             property real step: height + 28        // centre to centre
             property real offset: 0
@@ -153,6 +331,10 @@ Page {
             property bool restarts: page.store.positionMs > 3000
             property variant prevTrack: restarts ? null : page.store.lastTrack
             property variant nextTrack: page.store.upNext
+            // The sleeve shrinks back while paused (BitChord's artScale: 0.86
+            // on a low-bouncy spring).
+            property real breathe: page.store.playing || page.waiting ? 1 : 0.86
+            Behavior on breathe { SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 } }
 
             Behavior on offset {
                 enabled: !swipe.pressed && !artBox.snapping
@@ -179,12 +361,61 @@ Page {
                 id: art
                 width: parent.height
                 height: parent.height
+                opacity: page.lyricsMode ? 0 : 1
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 250 } }
                 x: (artBox.width - width) / 2 + artBox.offset
                 // Shrinks a little as it leaves, like Belle's photo viewer.
-                scale: 1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08)
+                scale: artBox.breathe * (1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08))
                 store: page.store
                 url: page.track ? page.track.img : ""
                 size: 300
+
+                // The line being sung, like a subtitle on the cover
+                // (BitChord's CurrentLyricStrip). Tap the cover for all of them.
+                Item {
+                    id: strip
+                    property string line: lyricsModel.synced && lyricsModel.status === "ready" ? lyricsModel.currentText : ""
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: shown.paintedHeight + 28
+                    visible: shown.text !== "" && artBox.offset === 0
+                    opacity: shown.opacity
+
+                    onLineChanged: swap.restart()
+
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: "#00000000" }
+                            GradientStop { position: 1; color: "#cc000000" }
+                        }
+                    }
+
+                    Text {
+                        id: shown
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 10
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        color: "#ffffff"
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: 18
+                        font.bold: true
+                    }
+
+                    SequentialAnimation {
+                        id: swap
+                        NumberAnimation { target: shown; property: "opacity"; to: 0; duration: 120 }
+                        ScriptAction { script: shown.text = strip.line }
+                        NumberAnimation { target: shown; property: "opacity"; to: 1; duration: 200 }
+                    }
+                }
             }
 
             Cover {
@@ -200,6 +431,7 @@ Page {
             MouseArea {
                 id: swipe
                 anchors.fill: parent
+                enabled: !page.lyricsMode
                 property int startX: 0
                 onPressed: startX = mouse.x
                 onPositionChanged: {
@@ -211,8 +443,16 @@ Page {
                 }
                 onReleased: {
                     var dx = mouse.x - startX;
-                    if (dx < -70 || dx > 70)
-                        Haptic.play("confirm");
+                    // A tap, not a swipe: show the lyrics.
+                    if (dx > -10 && dx < 10) {
+                        artBox.offset = 0;
+                        page.setLyricsMode(true);
+                        return;
+                    }
+                    if (dx < -70)
+                        Haptic.play("skipNext");
+                    else if (dx > 70)
+                        Haptic.play("skipPrev");
                     if (dx < -70) {
                         artBox.skipFrom = page.store.trackUri;
                         artBox.offset = -artBox.step;
@@ -232,6 +472,16 @@ Page {
                 onCanceled: artBox.offset = 0
             }
 
+            LyricsView {
+                anchors.fill: parent
+                lyrics: lyricsModel
+                store: page.store
+                opacity: page.lyricsMode ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 250 } }
+                onBackgroundClicked: page.setLyricsMode(false)
+            }
+
             Connections {
                 target: page.store
                 // The new song arrived: it is the cover now in the middle.
@@ -246,39 +496,121 @@ Page {
 
         // Title, artists, like
         Item {
+            id: titleRow
             width: parent.width
             height: 56
 
+            opacity: page.controlsAway ? 0 : 1
+            visible: opacity > 0
+            enabled: !page.controlsAway
+            Behavior on opacity { NumberAnimation { duration: 250 } }
+
             Column {
+                id: titleBlock
                 anchors.left: parent.left
                 anchors.right: heart.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
+                // Carried along with the cover swipe at half the distance and
+                // fading as it goes (BitChord's SongInfoTransition); the new
+                // song's text fades in when it arrives.
+                property real arrive: 1
+                transform: Translate { x: artBox.offset / 2 }
+                opacity: arrive * Math.max(0, 1 - Math.abs(artBox.offset) / (artBox.step * 0.6))
 
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    color: "#ffffff"
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: 24
-                    font.bold: true
-                    text: page.track ? page.track.name : ""
+                NumberAnimation {
+                    id: arriveAnim
+                    target: titleBlock
+                    property: "arrive"
+                    from: 0
+                    to: 1
+                    duration: 220
                 }
 
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    color: platformStyle.colorNormalMid
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: platformStyle.fontSizeMedium
-                    text: page.track ? page.track.artists : ""
+                Connections {
+                    target: page.store
+                    onTrackUriChanged: arriveAnim.restart()
+                }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: page.track && page.track.artist_id !== ""
-                        onClicked: page.store.open({kind: "artist", uri: "spotify:artist:" + page.track.artist_id,
-                                                    name: page.track.artists, img: ""})
+                // A long title scrolls to show its end instead of "…"
+                // (BitChord's SongText.kt): wait 1.5 s, glide left at about
+                // 40 px/s, wait, slide back, again. Only the clipped title
+                // repaints, and only while someone can see it.
+                Item {
+                    id: titleClip
+                    width: parent.width
+                    height: titleText.paintedHeight
+                    clip: true
+                    property bool overflows: titleText.paintedWidth > width + 1
+                    property bool run: overflows && page.status === PageStatus.Active
+                                       && Qt.application.active && artBox.offset === 0
+                    onRunChanged: if (!run) titleText.x = 0
+
+                    Text {
+                        id: titleText
+                        color: "#ffffff"
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: 24
+                        font.bold: true
+                        text: page.track ? page.track.name : ""
+                        // A new song starts from its first letter.
+                        onTextChanged: {
+                            x = 0;
+                            if (titleClip.run)
+                                marquee.restart();
+                        }
+                    }
+
+                    SequentialAnimation {
+                        id: marquee
+                        running: titleClip.run
+                        loops: Animation.Infinite
+                        PauseAnimation { duration: 1500 }
+                        NumberAnimation {
+                            target: titleText
+                            property: "x"
+                            from: 0
+                            to: titleClip.width - titleText.paintedWidth
+                            duration: Math.max(1, (titleText.paintedWidth - titleClip.width) * 25)   // 40 px/s
+                        }
+                        PauseAnimation { duration: 1500 }
+                        NumberAnimation {
+                            target: titleText
+                            property: "x"
+                            to: 0
+                            duration: 400
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    spacing: 6
+
+                    ExplicitBadge {
+                        id: npBadge
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: page.track !== null && !!page.track.explicit
+                        tint: page.chromeDim
+                        size: 17
+                    }
+
+                    Text {
+                        width: parent.width - (npBadge.visible ? npBadge.width + parent.spacing : 0)
+                        elide: Text.ElideRight
+                        color: page.chromeDim
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: platformStyle.fontSizeMedium
+                        text: page.track ? page.track.artists : ""
+
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: page.track && page.track.artist_id !== ""
+                            onClicked: page.store.open({kind: "artist", uri: "spotify:artist:" + page.track.artist_id,
+                                                        name: page.track.artists, img: ""})
+                        }
                     }
                 }
             }
@@ -288,6 +620,7 @@ Page {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 source: page.saved ? "../images/heart_on.png" : "../images/heart.png"
+                haptic: page.saved ? "toggleOff" : "toggleOn"
                 enabled: page.track && page.track.kind === "track"
                 onClicked: page.toggleSaved()
             }
@@ -297,6 +630,11 @@ Page {
         Column {
             width: parent.width
             spacing: 0
+
+            opacity: page.controlsAway ? 0 : 1
+            visible: opacity > 0
+            enabled: !page.controlsAway
+            Behavior on opacity { NumberAnimation { duration: 250 } }
 
             Scrubber {
                 id: scrubber
@@ -312,7 +650,7 @@ Page {
 
                 Text {
                     anchors.left: parent.left
-                    color: platformStyle.colorNormalMid
+                    color: page.chromeDim
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeSmall - 2
                     text: Util.formatTime(scrubber.shown)
@@ -320,7 +658,7 @@ Page {
 
                 Text {
                     anchors.right: parent.right
-                    color: platformStyle.colorNormalMid
+                    color: page.chromeDim
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeSmall - 2
                     text: Util.formatTime(page.store.durationMs)
@@ -333,10 +671,16 @@ Page {
             width: parent.width
             height: 76
 
+            opacity: page.controlsAway ? 0 : 1
+            visible: opacity > 0
+            enabled: !page.controlsAway
+            Behavior on opacity { NumberAnimation { duration: 250 } }
+
             IconButton {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 source: page.store.shuffle ? "../images/shuffle_on.png" : "../images/shuffle.png"
+                haptic: page.store.shuffle ? "toggleOff" : "toggleOn"
                 onClicked: page.store.command("shuffle", {on: !page.store.shuffle})
             }
 
@@ -345,6 +689,7 @@ Page {
                 anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
                 source: "../images/prev.png"
+                haptic: "skipPrev"
                 onClicked: page.store.skip(-1)
             }
 
@@ -353,11 +698,16 @@ Page {
                 anchors.centerIn: parent
                 width: 76
                 height: 76
+                scale: bigPlay.pressed ? 0.9 : 1
+                Behavior on scale { SpringAnimation { spring: 4; damping: 0.25; epsilon: 0.002 } }
 
                 IconButton {
+                    id: bigPlay
                     anchors.fill: parent
+                    pressScale: 1
                     visible: !page.waiting
                     source: page.store.playing ? "../images/big_pause.png" : "../images/big_play.png"
+                    haptic: page.store.playing ? "pause" : "resume"
                     onClicked: page.store.togglePlay()
                 }
 
@@ -381,6 +731,7 @@ Page {
                 anchors.leftMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
                 source: "../images/next.png"
+                haptic: "skipNext"
                 onClicked: page.store.skip(1)
             }
 
@@ -390,6 +741,8 @@ Page {
                 source: page.store.repeat === "track" ? "../images/repeat_one.png"
                         : page.store.repeat === "context" ? "../images/repeat_on.png"
                         : "../images/repeat.png"
+                // Off → all → one → off: only the last step turns it off.
+                haptic: page.store.repeat === "track" ? "toggleOff" : "toggleOn"
                 onClicked: page.cycleRepeat()
             }
         }
@@ -398,7 +751,10 @@ Page {
         Item {
             width: parent.width
             height: 36
-            visible: page.store.device !== null && page.store.volume >= 0
+            opacity: page.controlsAway ? 0 : 1
+            visible: opacity > 0 && page.store.device !== null && page.store.volume >= 0
+            enabled: !page.controlsAway
+            Behavior on opacity { NumberAnimation { duration: 250 } }
 
             Image {
                 id: volLow
@@ -468,6 +824,44 @@ Page {
                 if (page.waiting)
                     return "Buffering…";
                 return "";
+            }
+        }
+    }
+
+    // With the controls away: the bottom band brings them back, with a
+    // hairline of the song's progress so there's still a sense of where it is.
+    Item {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 110
+        visible: page.chromeGone
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.leftMargin: 24
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 34
+            width: page.store.durationMs > 0
+                   ? (parent.width - 48) * Math.min(1, page.store.positionMs / page.store.durationMs) : 0
+            height: 2
+            color: "#ffffff"
+        }
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 24
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 34
+            height: 2
+            color: "#33ffffff"
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                Haptic.play("tap");
+                page.showControls();
             }
         }
     }

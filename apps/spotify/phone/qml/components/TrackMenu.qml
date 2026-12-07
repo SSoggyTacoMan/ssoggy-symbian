@@ -15,10 +15,13 @@ Item {
     // Set by a page showing one of your own playlists: offers "Remove".
     property string playlistId: ""
     property string playlistName: ""
+    // Now Playing adds "Sleep timer…" at the end (the page owns the picker).
+    property bool showSleep: false
 
     // A song was taken out of `playlistId`, or a playlist changed.
     signal removed(string uri)
     signal playlistChanged(string changedId)
+    signal sleepRequested()
 
     function show(e) {
         entry = {
@@ -48,7 +51,7 @@ Item {
                     var name = menu.entry.name;
                     Relay.command("queue", {uri: menu.entry.uri}, function (err) {
                         if (!err)
-                            menu.store.toast("“" + name + "” added to the queue");
+                            menu.store.notice("“" + name + "” added to the queue");
                     });
                 }
             }
@@ -83,6 +86,11 @@ Item {
                 visible: menu.entry.artist_id !== undefined && menu.entry.artist_id !== ""
                 onClicked: menu.store.open({kind: "artist", uri: "spotify:artist:" + menu.entry.artist_id,
                                             name: menu.entry.artists, img: ""})
+            }
+            MenuItem {
+                text: menu.store && menu.store.sleep ? "Sleep timer (on)…" : "Sleep timer…"
+                visible: menu.showSleep
+                onClicked: menu.sleepRequested()
             }
         }
     }

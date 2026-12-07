@@ -33,6 +33,8 @@ class Config:
     # Overridable so tests can point the relay at a fake Spotify.
     accounts_base: str = "https://accounts.spotify.com"
     api_base: str = "https://api.spotify.com/v1"
+    # Where lyrics come from (see lyrics.py).
+    lrclib_base: str = "https://lrclib.net/api"
     # The public setup site, e.g. "https://symspot.example.com" ("" = none).
     # nginx (with a real certificate) forwards it to `public_port`, which the
     # relay opens on 127.0.0.1 only. See deploy/README.md.
@@ -71,4 +73,5 @@ class Config:
             public_url=env("SYMSPOT_PUBLIC_URL", base.public_url).rstrip("/"),
             public_port=int(env("SYMSPOT_PUBLIC_PORT", base.public_port)),
             max_accounts=int(env("SYMSPOT_MAX_ACCOUNTS", base.max_accounts)),
+            lrclib_base=env("SYMSPOT_LRCLIB_BASE", base.lrclib_base),
         )

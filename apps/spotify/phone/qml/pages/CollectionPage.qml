@@ -1,4 +1,5 @@
-// A playlist, an album, or Liked Songs: big cover, Play/Shuffle, songs.
+// A playlist, an album, or Liked Songs: the cover across the page dissolving
+// into its colour (BitChord's DetailScreen), Play/Shuffle/Save, songs.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
@@ -19,6 +20,47 @@ Page {
     property bool isLiked: kind === "liked"
     property bool isAlbum: kind === "album"
     property bool playingHere: store.player.context_uri === uri && uri !== ""
+    // Colours from the cover (relay art.py, from BitChord's ArtworkPalette).
+    property variant pal: null
+    // The page's colour, for the fade above the mini player (main.qml).
+    property color pageColor: pal ? pal.bg : "#000000"
+    // In your library (an album you saved, a playlist you follow)?
+    property bool saved: false
+    property bool canSave: !isLiked && uri !== "" && !(head && head.mine)
+
+    function checkSaved() {
+        if (!canSave)
+            return;
+        var want = uri;
+        Relay.get("/v1/saved?uris=" + encodeURIComponent(want), function (err, body) {
+            if (!err && body && body.saved && page.uri === want)
+                page.saved = !!body.saved[want];
+        });
+    }
+
+    function toggleSaved() {
+        var on = !saved;
+        saved = on;   // at once; undone if Spotify refuses
+        Relay.command("save", {uri: uri, on: on}, function (err) {
+            if (err)
+                page.saved = !on;
+            else
+                page.store.notice(on ? "Added to your library" : "Removed from your library");
+        });
+    }
+
+    onReadyChanged: if (ready) checkSaved()
+
+    onImgChanged: {
+        var want = img;
+        pal = null;   // the old cover's colours: fall back until the new ones load
+        if (!want || isLiked)
+            return;
+        Relay.get("/v1/palette?u=" + encodeURIComponent(want), function (err, body) {
+            if (!err && body && page.img === want)
+                page.pal = body;
+        });
+    }
 
     orientationLock: PageOrientation.LockPortrait
 
@@ -104,6 +146,14 @@ Page {
         }
     }
 
+    // The page in the cover's own colour: the header image's dissolve ends
+    // in exactly this, so the two meet without a seam.
+    Rectangle {
+        anchors.fill: parent
+        color: page.pal ? page.pal.bg : "#000000"
+        Behavior on color { ColorAnimation { duration: 300 } }
+    }
+
     ListView {
         id: list
         anchors.fill: parent
@@ -117,27 +167,33 @@ Page {
             width: list.width
             spacing: platformStyle.paddingMedium
 
-            Item { width: 1; height: platformStyle.paddingLarge }
+            HeroHeader {
+                width: parent.width
+                visible: !page.isLiked
+                store: page.store
+                img: page.img
+                maxArtHeight: Math.round(page.height * 0.62)
+                title: page.name
+                subtitle: page.subtitle()
+                subtitleColor: page.pal ? page.pal.textDim : platformStyle.colorNormalMid
+            }
+
+            // Liked Songs has no cover: its own tile, as before.
+            Item {
+                width: parent.width
+                height: platformStyle.paddingLarge
+                visible: page.isLiked
+            }
 
             Item {
                 width: parent.width
                 height: 200
-
-                Cover {
-                    anchors.centerIn: parent
-                    width: 200
-                    height: 200
-                    store: page.store
-                    url: page.img
-                    size: 300
-                    visible: !page.isLiked
-                }
+                visible: page.isLiked
 
                 Rectangle {
                     anchors.centerIn: parent
                     width: 200
                     height: 200
-                    visible: page.isLiked
                     gradient: Gradient {
                         GradientStop { position: 0; color: "#4a3ccf" }
                         GradientStop { position: 1; color: "#8fb8c9" }
@@ -154,6 +210,7 @@ Page {
             Text {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
+                visible: page.isLiked
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
@@ -168,9 +225,10 @@ Page {
             Text {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
+                visible: page.isLiked
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
-                color: platformStyle.colorNormalMid
+                color: page.pal ? page.pal.textDim : platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.subtitle()
@@ -184,49 +242,25 @@ Page {
                 maximumLineCount: 3
                 elide: Text.ElideRight
                 visible: text !== ""
-                color: platformStyle.colorNormalMid
+                color: page.pal ? page.pal.textDim : platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.head && page.head.desc ? page.head.desc : ""
             }
 
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: platformStyle.paddingLarge * 2
-
-                IconButton {
-                    anchors.verticalCenter: parent.verticalCenter
-                    source: page.store.shuffle ? "../images/shuffle_on.png" : "../images/shuffle.png"
-                    onClicked: page.playAll(true)
+            PlayActions {
+                width: parent.width
+                playing: page.playingHere && page.store.playing
+                showSave: page.canSave
+                saved: page.saved
+                onPlayClicked: {
+                    if (page.playingHere)
+                        page.store.togglePlay();
+                    else
+                        page.playAll(false);
                 }
-
-                // Big green play button
-                Rectangle {
-                    width: 64
-                    height: 64
-                    radius: 32
-                    color: playMouse.pressed ? "#169c46" : "#1db954"
-
-                    Image {
-                        anchors.centerIn: parent
-                        anchors.horizontalCenterOffset: page.playingHere && page.store.playing ? 0 : 2
-                        source: page.playingHere && page.store.playing ? "../images/pause.png" : "../images/play.png"
-                        smooth: true
-                    }
-
-                    MouseArea {
-                        id: playMouse
-                        anchors.fill: parent
-                        onClicked: {
-                            if (page.playingHere)
-                                page.store.togglePlay();
-                            else
-                                page.playAll(false);
-                        }
-                    }
-                }
-
-                Item { width: 52; height: 52 }
+                onShuffleClicked: page.playAll(true)
+                onSaveClicked: page.toggleSaved()
             }
 
             Item { width: 1; height: platformStyle.paddingSmall }

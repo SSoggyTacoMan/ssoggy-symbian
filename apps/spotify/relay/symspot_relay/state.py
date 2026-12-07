@@ -45,6 +45,8 @@ class StateHub:
             "phone": {"status": "off", "detail": ""},
             "signed_in": False,
             "error": "",
+            # The sleep timer, if one runs: see sleep.SleepTimer.snapshot().
+            "sleep": None,
         }
         self._cond = asyncio.Condition()
         self.last_watch = 0.0
@@ -76,7 +78,7 @@ class StateHub:
         try:
             async with self._cond:
                 await asyncio.wait_for(self._cond.wait_for(lambda: self.rev > since), timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
         self.last_watch = time.monotonic()
         return self.snapshot()
@@ -128,7 +130,7 @@ class PlayerSync:
                 await asyncio.wait_for(self._nudge.wait(), self.interval())
                 # Spotify needs a moment before /me/player reflects a command.
                 await asyncio.sleep(0.35)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             self._nudge.clear()
 
