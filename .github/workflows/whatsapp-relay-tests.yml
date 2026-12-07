@@ -6,6 +6,7 @@ on:
   pull_request:
     paths: ["relay/**"]
   workflow_dispatch:
+  workflow_call: # deploy-relay.yml runs this first and deploys only if it passes
 
 permissions:
   contents: read

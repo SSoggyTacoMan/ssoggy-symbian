@@ -1,0 +1,59 @@
+name: deploy-relay
+
+# Ships the relay + gateway to the a1 server whenever main changes them.
+# Setup (deploy key, secrets, forced command): gateway/README.md, "Auto-deploy from GitHub".
+on:
+  push:
+    branches: [main]
+    paths:
+      - "relay/**"
+      - "gateway/docker-compose.yml"
+      - "gateway/deploy.sh"
+      - ".github/workflows/deploy-relay.yml"
+      - ".github/workflows/relay-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Queue deploys in push order; never kill one halfway through a docker build.
+concurrency:
+  group: deploy-relay
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/relay-tests.yml
+
+  deploy:
+    needs: test
+    # Belt and braces: the a1 environment's branch policy already admits only main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment:
+      name: a1
+      url: https://belle.ssoggy.com:9445/health
+    timeout-minutes: 20
+    steps:
+      - name: Load deploy key
+        env:
+          SSH_KEY: ${{ secrets.A1_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.A1_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The key is pinned server-side to gateway/deploy.sh, so the only "command" we can send is the
+      # commit to deploy. The script fast-forwards to it, rebuilds, waits for health, rolls back on failure.
+      - name: Deploy ${{ github.sha }}
+        env:
+          HOST: ${{ secrets.A1_HOST }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 -o ConnectTimeout=20 \
+              "ubuntu@$HOST" "$GITHUB_SHA"
+
+      - name: Forget deploy key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

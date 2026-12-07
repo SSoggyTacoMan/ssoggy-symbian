@@ -91,3 +91,30 @@ docker compose up -d --build
 ```
 
 Keys, links and the message cache live in the `relay-data` and `openwa-data` volumes and survive updates.
+
+`./deploy.sh` does the same with a lock, a health wait and a rollback if the new version comes up unhealthy.
+
+## Auto-deploy from GitHub
+
+[deploy-relay.yml](../.github/workflows/deploy-relay.yml) runs the relay tests on every push to `main` that touches `relay/` or the gateway, then SSHes into the server and runs `deploy.sh` with the commit. Only services whose image or config changed are recreated, so OpenWA and the linked WhatsApp sessions stay up across relay-only deploys.
+
+One-time setup, assuming the checkout lives in `~/belle-chat` on the server:
+
+1. Make a key for CI only (on your own machine):
+   ```bash
+   ssh-keygen -t ed25519 -N '' -C belle-relay-deploy -f belle-deploy
+   ```
+2. On the server, append `belle-deploy.pub` to `~/.ssh/authorized_keys`, pinned to the script, so the key can do nothing but deploy a commit that is already on `origin/main`:
+   ```
+   command="/home/ubuntu/belle-chat/gateway/deploy.sh",restrict ssh-ed25519 AAAA... belle-relay-deploy
+   ```
+3. Add the secrets to a GitHub environment named `a1` (Settings → Environments; add required reviewers there if you want to approve each deploy):
+   ```bash
+   gh secret set A1_SSH_KEY --env a1 < belle-deploy
+   gh secret set A1_HOST --env a1 --body <server address>
+   ssh-keyscan -t ed25519 <server address> | gh secret set A1_KNOWN_HOSTS --env a1
+   rm belle-deploy belle-deploy.pub
+   ```
+   Check the scanned host key against `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server.
+
+Run it by hand from the Actions tab (*deploy-relay → Run workflow*). The server checkout must stay clean: `deploy.sh` only fast-forwards, so a hand edit there makes the deploy fail instead of being overwritten.
