@@ -27,7 +27,7 @@ function test(name, fn) {
     }
 }
 function near(actual, expected, slack, what) {
-    if (Math.abs(actual - expected) > slack)
+    if (!isFinite(actual) || Math.abs(actual - expected) > slack)
         throw new Error((what || "value") + ": expected " + expected + " ± " + slack + ", got " + actual);
 }
 function ok(cond, what) {
