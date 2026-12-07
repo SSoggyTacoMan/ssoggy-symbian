@@ -1,0 +1,6 @@
+- Run relay tests with `python -m pytest -q` from the `relay` directory.
+- Install ffmpeg before running relay tests, since the conversion tests depend on it.
+- Check UI changes with `python tools/uiharness/run.py` after installing `relay/requirements.txt` and `PySide6-Essentials`.
+- Never tell the user to forward ports 8080 or 2785 on their router.
+- Never commit the Qt SDK into the repository; the build downloads it at build time.
+- Regenerate tick and clock PNG icons with `python tools/make_icons.py` rather than editing them by hand.
