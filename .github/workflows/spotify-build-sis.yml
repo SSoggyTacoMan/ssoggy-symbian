@@ -39,6 +39,9 @@ jobs:
       - name: Test the phone's text helpers
         run: node phone/tools/test_util.js
 
+      - name: Test the Now Playing layout
+        run: node phone/tools/test_nowplayinglayout.js
+
       - name: Restore Symbian toolchain
         id: toolchain
         uses: actions/cache@v6

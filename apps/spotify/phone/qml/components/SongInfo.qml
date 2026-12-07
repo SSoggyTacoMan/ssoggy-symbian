@@ -101,7 +101,9 @@ Item {
 
         content: Flickable {
             width: parent.width
-            height: Math.min(table.height + 2 * platformStyle.paddingMedium, 340)
+            // 340 in portrait; Now Playing can turn, and a landscape screen
+            // has room for less once the title and button are in.
+            height: Math.min(table.height + 2 * platformStyle.paddingMedium, 340, screen.height - 200)
             contentHeight: table.height + 2 * platformStyle.paddingMedium
             clip: true
             flickableDirection: Flickable.VerticalFlick
