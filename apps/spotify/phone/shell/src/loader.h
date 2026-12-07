@@ -33,6 +33,9 @@ private slots:
             lines << e.toString();
         m_view->rootContext()->setContextProperty("loadErrors", lines.join(QLatin1String("\n\n")));
         m_view->rootContext()->setContextProperty("loadSource", m_source.toString());
+        // The window itself isn't locked (pages set their own orientation),
+        // and the fallback is a plain item, not a page: keep it portrait.
+        m_view->setAttribute(Qt::WA_LockPortraitOrientation);
         m_view->setSource(m_fallback);
     }
 

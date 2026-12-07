@@ -89,7 +89,8 @@ int main(int argc, char *argv[])
     // No lock on the window: each page sets its own orientationLock. All of
     // them are portrait-only (designed for 360 x 640) except Now Playing,
     // which also turns to landscape like Belle's Music player. Locking the
-    // view here would keep that page portrait too.
+    // view here would keep that page portrait too. The load-error screen
+    // isn't a page; QmlLoader locks the view portrait before showing it.
     view.setAttribute(Qt::WA_OpaquePaintEvent);
     view.setAttribute(Qt::WA_NoSystemBackground);
     view.viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
