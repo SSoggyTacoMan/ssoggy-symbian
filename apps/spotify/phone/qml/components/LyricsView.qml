@@ -62,6 +62,7 @@ Item {
         onLeadIndexChanged: view.follow(true)
         onLinesChanged: {
             view.browsing = false;
+            scroll.stop();
             flick.contentY = 0;
             view.follow(false);
         }
