@@ -25,6 +25,7 @@ Page {
 
     onImgChanged: {
         var want = img;
+        pal = null;   // the old cover's colours: fall back until the new ones load
         if (!want)
             return;
         Relay.get("/v1/palette?u=" + encodeURIComponent(want), function (err, body) {

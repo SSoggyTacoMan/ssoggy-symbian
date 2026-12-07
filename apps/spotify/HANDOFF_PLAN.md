@@ -21,7 +21,7 @@ infrastructure plainly. Look at the machine and the code before you ask them any
    especially the design ui, but also some cool features maybe and for lyrics too, make a plan".
 2. On the licence: "we can copy their code, we just can't make a PR [to BitChord]. And Symspot,
    you can make it GPL-3, I don't care." They want BitChord's code **ported**, not only its ideas.
-   So Symspot was relicensed from MIT to GPL-3.0-or-later, and every ported file credits BitChord.
+   So Symspot was relicensed from MIT to GPL-3.0-only (BitChord grants no "or later"), and every ported file credits BitChord.
 3. "Start with phase A, and make a detailed roadmap/plan before you do it, to tick off stuff."
    They like checkbox roadmaps.
 4. "Continue with phase B."
@@ -136,7 +136,7 @@ tests. You can't run the N8 build locally in a useful way; CI does it.
 
 ## 3. Rules for this work
 
-- **Licence and credit.** Symspot is GPL-3.0-or-later. When you port code from BitChord, put a
+- **Licence and credit.** Symspot is GPL-3.0-only. When you port code from BitChord, put a
   header in the file saying so and naming the BitChord source file (see `lyrics.py`, `art.py`,
   `sleep.py` for the style), and add the file to the table in `NOTICE.md`. BitChord was read at
   commit `a085ac6fa7690f017f10ad49a22992c68061cd5f`. Never open a PR or issue on BitChord.
