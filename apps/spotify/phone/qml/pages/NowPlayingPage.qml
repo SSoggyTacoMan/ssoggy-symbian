@@ -6,6 +6,7 @@ import "../components"
 import "../js/util.js" as Util
 import "../js/relay.js" as Relay
 import "../js/haptic.js" as Haptic
+import "../js/nowplayinglayout.js" as Layout
 
 Page {
     id: page
@@ -74,14 +75,8 @@ Page {
     // The one page that turns: sideways it lays out like Belle's Music
     // player, cover on the left and the song and controls on the right.
     orientationLock: PageOrientation.Automatic
-    property bool landscape: width > height
-    property int landscapeMargin: 20
-    // The square cover in landscape: the page's height, less the margins,
-    // and never more than half the width.
-    property int landscapeArt: Math.max(120, Math.min(height - 2 * landscapeMargin,
-                                                      width / 2 - 2 * landscapeMargin, 300))
-    // The tap band that brings the controls back (see the end of the page).
-    property int bandHeight: landscape ? 60 : 110
+    // Where the cover and the column go: js/nowplayinglayout.js.
+    property bool landscape: Layout.isLandscape(width, height)
 
     property bool waiting: store.onPhone && store.playing
                            && (store.audioStatus === "connecting" || store.audioStatus === "buffering")
@@ -278,9 +273,9 @@ Page {
         anchors.right: parent.right
         anchors.margins: 24
         // Landscape: the column takes the room right of the cover.
-        anchors.leftMargin: page.landscape ? page.landscapeMargin + page.landscapeArt + 24 : 24
+        anchors.leftMargin: Layout.columnLeftMargin(page.width, page.height)
         anchors.verticalCenter: parent.verticalCenter
-        spacing: page.landscape ? 6 : 12
+        spacing: Layout.columnSpacing(page.width, page.height)
         visible: page.track !== null
 
         // Where it plays, and the sleep timer if one runs. Hold for the
@@ -690,19 +685,12 @@ Page {
         // Portrait: over its slot in the column. Landscape (Belle Music's
         // layout): a square on the left, the rest of the page to its right;
         // the lyrics take the whole width once the controls have gone.
-        x: !page.landscape ? column.x : page.landscapeMargin
-        y: !page.landscape ? column.y + artSlot.y
-           : page.chromeGone ? page.landscapeMargin
-           : (page.height - height) / 2
-        width: !page.landscape ? column.width
-               : page.chromeGone ? page.width - 2 * page.landscapeMargin
-               : page.landscapeArt
+        x: Layout.artX(page.width, page.height, column.x)
+        y: Layout.artY(page.width, page.height, page.chromeGone, column.y, artSlot.y, height)
+        width: Layout.artWidth(page.width, page.height, page.chromeGone, column.width)
         // What's left after the text, bar, controls and volume; with the
         // controls away, nearly the whole page (the tap band stays free).
-        height: page.landscape ? (page.chromeGone ? page.height - page.bandHeight - page.landscapeMargin
-                                                  : page.landscapeArt)
-                : page.chromeGone ? page.height - 150
-                : Math.max(150, Math.min(width, 290, page.height - 310))
+        height: Layout.artHeight(page.width, page.height, page.chromeGone, width)
         // In landscape the neighbouring covers would slide in over the
         // title and controls: keep them inside the square.
         clip: page.landscape
@@ -884,14 +872,14 @@ Page {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: page.bandHeight
+        height: Layout.bandHeight(page.width, page.height)
         visible: page.chromeGone
 
         Rectangle {
             anchors.left: parent.left
             anchors.leftMargin: 24
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: page.landscape ? 20 : 34
+            anchors.bottomMargin: Layout.hairlineMargin(page.width, page.height)
             width: page.store.durationMs > 0
                    ? (parent.width - 48) * Math.min(1, page.store.positionMs / page.store.durationMs) : 0
             height: 2
@@ -902,7 +890,7 @@ Page {
             anchors.right: parent.right
             anchors.margins: 24
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: page.landscape ? 20 : 34
+            anchors.bottomMargin: Layout.hairlineMargin(page.width, page.height)
             height: 2
             color: "#33ffffff"
         }
