@@ -238,6 +238,11 @@ class Platform(QObject):
         self.log.append(f"OPEN {url}" if ok else f"OPEN-REFUSED {url}")
         return ok
 
+    @Slot(str)
+    def mark(self, name):
+        """Harness only: lets a QML callback tell the test it ran."""
+        self.log.append(f"MARK {name}")
+
 
 class AudioCache(QObject):
     ready = Signal(str, str, arguments=["messageId", "url"])

@@ -13,6 +13,7 @@ Page {
     property string code: ""
     property bool codeBusy: false
     property bool done: false
+    property int startReplies: 0  // /link/start answers handled so far, success or not
 
     // Linked: a moment of green tick, then on to the chats.
     function finish() {
@@ -61,6 +62,7 @@ Page {
             } else {
                 error = Util.friendlyError(status, data);
             }
+            startReplies++;
         });
     }
 

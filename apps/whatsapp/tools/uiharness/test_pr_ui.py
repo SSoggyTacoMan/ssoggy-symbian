@@ -122,16 +122,25 @@ def check_jump_button(ui):
     assert ui.pjs("jumpButton.shown") is False
 
 
+def wait_for_mark(ui, name, timeout_ms=3000):
+    """Wait for a QML callback to report in through platform.mark(name)."""
+    deadline = time.monotonic() + timeout_ms / 1000
+    while f"MARK {name}" not in ui.log:
+        assert time.monotonic() < deadline, f"timed out after {timeout_ms} ms waiting for mark: {name}"
+        QTest.qWait(25)
+
+
 def hold_link_state(ui):
     """Let the link page's own relay traffic settle and stop it, so states the test sets stay put.
 
-    On activation LinkPage POSTs /link/start and writes the answer ("connecting")
-    to app.accountState; its 3 s timer then keeps calling app.refreshMe(). On a
+    On activation LinkPage POSTs /link/start and applies the answer to
+    app.accountState; its 3 s timer then keeps calling app.refreshMe(). On a
     slow runner either reply can land mid-check and overwrite the state the test
-    forced. Wait for the first, stop the timers and app polling, then make one
-    last /me round trip so a refresh already in flight lands before the test.
+    forced. Wait until LinkPage has handled the /link/start answer (whatever
+    state it carried), stop the timers and app polling, then make one last /me
+    round trip and wait for that very call's callback so nothing is left in flight.
     """
-    wait_until(ui, "app.accountState === 'connecting'")
+    wait_until(ui, "typeof startReplies === 'number' && startReplies >= 1")
     ui.js("app.stopPolling()")
     stopped = ui.pjs("""(function () {
         var n = 0;
@@ -140,8 +149,8 @@ def hold_link_state(ui):
         return n;
     })()""")
     assert stopped == 2, f"expected LinkPage's two polling timers, stopped {stopped}"
-    ui.js("app.accountState = 'harness-sync'; app.refreshMe(null)")
-    wait_until(ui, "app.accountState !== 'harness-sync'")
+    ui.js("app.refreshMe(function () { platform.mark('link-synced') })")
+    wait_for_mark(ui, "link-synced")
 
 
 def check_qr_loading_and_linked_states(ui):
