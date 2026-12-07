@@ -51,9 +51,14 @@ main() {
     return 0
   fi
 
-  echo "deploy: unhealthy after update, logs follow" >&2
-  docker compose ps >&2 || true
-  docker compose logs --tail 80 relay >&2 || true
+  # The repo is public, so its Actions logs are too: container logs (phone numbers, IPs) stay on the
+  # server and only health state goes back over the CI channel.
+  local log
+  log="$HOME/belle-deploy-logs/$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD).log"
+  mkdir -p "$(dirname "$log")" && chmod 700 "$(dirname "$log")"
+  docker compose logs --tail 200 relay openwa >"$log" 2>&1 || true
+  echo "deploy: unhealthy after update, container logs saved on the server in $log" >&2
+  docker compose ps --format '{{.Name}}: {{.Status}}' >&2 || true
   rollback "$before"
   exit 1
 }

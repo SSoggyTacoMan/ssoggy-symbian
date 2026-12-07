@@ -27,6 +27,8 @@ jobs:
 
   deploy:
     needs: test
+    # Belt and braces: the a1 environment's branch policy already admits only main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment:
       name: a1
