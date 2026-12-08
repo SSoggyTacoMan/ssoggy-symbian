@@ -61,6 +61,7 @@ ACTIVITY_LABELS = {  # slacklet InternalClientMappers.activityLabel
     "quietly_added_to_channel": "added you to a channel",
 }
 MENTION_ID_RE = re.compile(r"<@([UW][A-Z0-9]+)")
+ALIAS_PREFIX = "alias:"  # custom-emoji values that point at another emoji
 WS_FAILS_BEFORE_POLL = 3
 ROSTER_EVENTS = {"channel_created", "channel_rename", "channel_archive", "channel_unarchive", "channel_deleted",
                  "channel_joined", "channel_left", "group_joined", "group_left", "group_rename", "group_archive",
@@ -68,6 +69,15 @@ ROSTER_EVENTS = {"channel_created", "channel_rename", "channel_archive", "channe
                  "mpim_joined", "mpim_open", "mpim_close", "member_joined_channel"}
 SECTION_EVENTS = {"channel_sections_upserted", "channel_section_upserted", "channel_sections_channels_upserted",
                   "channel_sections_channels_removed", "channel_section_deleted"}  # VERIFY-LIVE names
+
+
+def _slim_user(u: dict) -> dict:
+    """The few users.info fields the relay keeps (and caches in SQLite)."""
+    profile = u.get("profile") or {}
+    return {"id": u["id"], "name": u.get("name"), "real_name": u.get("real_name"),
+            "is_bot": bool(u.get("is_bot")), "deleted": bool(u.get("deleted")),
+            "profile": {k: profile.get(k)
+                        for k in ("display_name", "real_name", "image_48", "image_72", "status_text")}}
 
 
 def _s(v) -> str:
@@ -444,18 +454,20 @@ class Bridge:
 
         return Names(me=self._me["id"] or "", user=user, channel=channel)
 
+    def _load_cached_user(self, uid: str) -> bool:
+        """True when `uid` is already known, in memory or in the SQLite cache."""
+        if uid in self.users:
+            return True
+        cached = self.store.user(uid) if self.store else None
+        if cached:
+            self.users[uid] = cached
+        return bool(cached)
+
     async def ensure_users(self, ids) -> None:
         """users.info for ids we don't know yet (slacklet UserResolution: bounded concurrency,
         at most 100 lookups at once); the SQLite cache keeps them across restarts."""
-        missing = []
-        for uid in dict.fromkeys(i for i in ids if i and isinstance(i, str)):
-            if uid in self.users:
-                continue
-            cached = self.store.user(uid) if self.store else None
-            if cached:
-                self.users[uid] = cached
-            else:
-                missing.append(uid)
+        missing = [uid for uid in dict.fromkeys(i for i in ids if i and isinstance(i, str))
+                   if not self._load_cached_user(uid)]
 
         async def one(uid: str) -> None:
             async with self._user_sem:
@@ -467,10 +479,7 @@ class Bridge:
                     return
                 u = data.get("user")
                 if isinstance(u, dict) and u.get("id"):
-                    slim = {"id": u["id"], "name": u.get("name"), "real_name": u.get("real_name"),
-                            "is_bot": bool(u.get("is_bot")), "deleted": bool(u.get("deleted")),
-                            "profile": {k: (u.get("profile") or {}).get(k)
-                                        for k in ("display_name", "real_name", "image_48", "image_72", "status_text")}}
+                    slim = _slim_user(u)
                     self.users[u["id"]] = slim
                     if self.store:
                         self.store.put_user(slim)
@@ -560,8 +569,8 @@ class Bridge:
     def emoji_url(self, name: str) -> str | None:
         seen = 0
         v = self.emoji.get(name)
-        while v and v.startswith("alias:") and seen < 5:
-            v = self.emoji.get(v[len("alias:"):])
+        while v and v.startswith(ALIAS_PREFIX) and seen < 5:
+            v = self.emoji.get(v[len(ALIAS_PREFIX):])
             seen += 1
         return v if v and v.startswith("https://") else None
 
@@ -915,7 +924,13 @@ class Bridge:
                  "files": "file", "file": "file"}
 
         def flatten(kind: str, raw) -> None:
-            for r in (raw if isinstance(raw, list) else [raw] if isinstance(raw, dict) else []):
+            if isinstance(raw, list):
+                items = raw
+            elif isinstance(raw, dict):
+                items = [raw]
+            else:
+                items = []
+            for r in items:
                 if not isinstance(r, dict):
                     continue
                 if kind == "message" and "messages" in r and isinstance(r.get("channel"), dict):
@@ -982,7 +997,7 @@ class Bridge:
     async def emoji_list(self) -> list[dict]:
         out = []
         for name, v in sorted(self.emoji.items()):
-            out.append({"name": name, "custom": True, "alias_for": v[len("alias:"):] if v.startswith("alias:") else "",
+            out.append({"name": name, "custom": True, "alias_for": v[len(ALIAS_PREFIX):] if v.startswith(ALIAS_PREFIX) else "",
                         "img": emoji_img(name, 32)})
         return out
 
@@ -1095,7 +1110,10 @@ class Bridge:
             if u is not None and ts:
                 u.last_read = ts_max(u.last_read, ts)
                 disp = ev.get("unread_count_display")
-                u.unread = int(disp) if isinstance(disp, int) else (0 if not u.latest or ts_cmp(ts, u.latest) >= 0 else u.unread)
+                if isinstance(disp, int):
+                    u.unread = int(disp)
+                elif not u.latest or ts_cmp(ts, u.latest) >= 0:
+                    u.unread = 0
                 if isinstance(ev.get("mention_count_display"), int):
                     u.mentions = int(ev["mention_count_display"])
                 elif u.unread == 0:
@@ -1305,7 +1323,10 @@ class Bridge:
             try:
                 polling = self.live_mode == "poll"
                 idle = self.relay.hub.idle
-                counts_every = (15 if idle else 8) if polling else 60
+                if not polling:
+                    counts_every = 60
+                else:
+                    counts_every = 15 if idle else 8
                 if tick % counts_every == 0:
                     await self._counts_tick()
                 if polling and tick % 3 == 0:

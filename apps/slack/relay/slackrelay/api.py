@@ -29,6 +29,7 @@ log = logging.getLogger("slackrelay.api")
 
 RELAY = web.AppKey("relay", Relay)
 MEDIA = web.AppKey("media", MediaCache)
+JSON_TYPE = "application/json"
 OPEN_PATHS = {"/health"}
 OPEN_PREFIXES = ("/auth/",)   # the sign-in hand-off page: its one-time code is the key
 LONGPOLL_MAX = 30.0
@@ -38,7 +39,7 @@ UPLOAD_FIELDS = ("channel", "content", "nonce", "reply_to", "thread_ts", "filena
 
 def jresp(data, status: int = 200, headers: dict | None = None) -> web.Response:
     body = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
-    return web.Response(text=body, status=status, content_type="application/json",
+    return web.Response(text=body, status=status, content_type=JSON_TYPE,
                         headers={"Cache-Control": "no-store", **(headers or {})})
 
 
@@ -56,7 +57,7 @@ def err(status: int, code: str, detail: str = "", **extra) -> web.Response:
 
 
 def _bad(code: str, detail: str) -> web.HTTPBadRequest:
-    return web.HTTPBadRequest(text=json.dumps({"error": code, "detail": detail}), content_type="application/json")
+    return web.HTTPBadRequest(text=json.dumps({"error": code, "detail": detail}), content_type=JSON_TYPE)
 
 
 def _q(request: web.Request, name: str, required: bool = False, limit: int = 200) -> str | None:
@@ -107,9 +108,9 @@ async def _body(request: web.Request) -> dict:
     try:
         data = await request.json(loads=json.loads)
     except (json.JSONDecodeError, UnicodeDecodeError):
-        raise web.HTTPBadRequest(text='{"error":"bad_json"}', content_type="application/json")
+        raise web.HTTPBadRequest(text='{"error":"bad_json"}', content_type=JSON_TYPE)
     if not isinstance(data, dict):
-        raise web.HTTPBadRequest(text='{"error":"bad_json"}', content_type="application/json")
+        raise web.HTTPBadRequest(text='{"error":"bad_json"}', content_type=JSON_TYPE)
     return data
 
 
@@ -466,13 +467,13 @@ async def events(request: web.Request) -> web.Response:
 def _account(request: web.Request):
     acc = request.app[RELAY].account
     if acc is None:
-        raise web.HTTPNotFound(text='{"error":"no_sign_in","detail":"demo mode"}', content_type="application/json")
+        raise web.HTTPNotFound(text='{"error":"no_sign_in","detail":"demo mode"}', content_type=JSON_TYPE)
     return acc
 
 
 def _not_signed_in(acc) -> None:
     if acc.signed_in:
-        raise web.HTTPConflict(text='{"error":"already_signed_in"}', content_type="application/json")
+        raise web.HTTPConflict(text='{"error":"already_signed_in"}', content_type=JSON_TYPE)
 
 
 async def login_status(request: web.Request) -> web.Response:

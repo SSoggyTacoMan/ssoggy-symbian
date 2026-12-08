@@ -126,38 +126,52 @@ class _Entity:
     broadcast: bool = False
 
 
+def _font(color: str, inner: str) -> str:
+    return '<font color="%s">%s</font>' % (color, inner)
+
+
+def _user_entity(body: str, names: Names) -> _Entity:
+    uid, _, label = body.partition("|")
+    if names.me and uid == names.me:
+        name = names.user(uid) or label or "you"
+        return _Entity("@" + name, _font(MENTION_ME_COLOR, "<b>@%s</b>" % esc(name)), mentions_me=True)
+    name = label or names.user(uid) or "someone"
+    return _Entity("@" + name, _font(MENTION_COLOR, "@" + esc(name)))
+
+
+def _channel_entity(body: str, names: Names) -> _Entity:
+    cid, _, label = body.partition("|")
+    name = label or names.channel(cid) or "channel"
+    return _Entity("#" + name, _font(MENTION_COLOR, "#" + esc(name)))
+
+
+def _special_entity(body: str) -> _Entity:
+    inner, _, label = body.partition("|")
+    if inner in ("here", "channel", "everyone"):
+        return _Entity("@" + inner, _font(MENTION_ME_COLOR, "<b>@%s</b>" % inner), broadcast=True)
+    if inner.startswith("subteam^"):
+        name = label or "@group"
+        if not name.startswith("@"):
+            name = "@" + name
+        return _Entity(name, _font(MENTION_COLOR, esc(name)))
+    if inner.startswith("date^"):
+        text = label or inner.split("^")[-1]
+        return _Entity(text, esc(text))
+    return _Entity(label or "", esc(label or ""))
+
+
 def _entity(body: str, names: Names) -> _Entity | None:
     if body.startswith("@"):
-        uid, _, label = body[1:].partition("|")
-        if names.me and uid == names.me:
-            name = names.user(uid) or label or "you"
-            return _Entity("@" + name, '<font color="%s"><b>@%s</b></font>' % (MENTION_ME_COLOR, esc(name)),
-                           mentions_me=True)
-        name = label or names.user(uid) or "someone"
-        return _Entity("@" + name, '<font color="%s">@%s</font>' % (MENTION_COLOR, esc(name)))
+        return _user_entity(body[1:], names)
     if body.startswith("#"):
-        cid, _, label = body[1:].partition("|")
-        name = label or names.channel(cid) or "channel"
-        return _Entity("#" + name, '<font color="%s">#%s</font>' % (MENTION_COLOR, esc(name)))
+        return _channel_entity(body[1:], names)
     if body.startswith("!"):
-        inner, _, label = body[1:].partition("|")
-        if inner in ("here", "channel", "everyone"):
-            return _Entity("@" + inner, '<font color="%s"><b>@%s</b></font>' % (MENTION_ME_COLOR, inner),
-                           broadcast=True)
-        if inner.startswith("subteam^"):
-            name = label or "@group"
-            if not name.startswith("@"):
-                name = "@" + name
-            return _Entity(name, '<font color="%s">%s</font>' % (MENTION_COLOR, esc(name)))
-        if inner.startswith("date^"):
-            text = label or inner.split("^")[-1]
-            return _Entity(text, esc(text))
-        return _Entity(label or "", esc(label or ""))
+        return _special_entity(body[1:])
     m = re.match(r"^((?:https?://|mailto:|tel:)[^|]+)(?:\|(.*))?$", body, re.S)
     if m:
         url, label = m.group(1), m.group(2)
         shown = label if label else short_url(url)
-        return _Entity(shown, '<font color="%s"><u>%s</u></font>' % (LINK_COLOR, esc(shown)), url=url)
+        return _Entity(shown, _font(LINK_COLOR, "<u>%s</u>" % esc(shown)), url=url)
     return None
 
 
@@ -177,7 +191,7 @@ def short_url(url: str, n: int = LINK_LABEL_MAX) -> str:
 def dim_shortcodes(html: str) -> str:
     """Grey out :shortcodes: in already-escaped html: Symbian fonts have no colour emoji, so
     they stay text, but quiet text that doesn't fight the words around it."""
-    return SHORTCODE_RE.sub(lambda m: '<font color="%s">%s</font>' % (EMOJI_COLOR, m.group(0)), html)
+    return SHORTCODE_RE.sub(lambda m: _font(EMOJI_COLOR, m.group(0)), html)
 
 
 def jumbo(text: str) -> list[str]:
@@ -478,6 +492,13 @@ def file_info(f: dict) -> dict:
     return out
 
 
+def _embed_color(raw_color) -> str:
+    color = str(raw_color or "")
+    if color and not color.startswith("#"):
+        color = "#" + color if re.match(r"^[0-9a-fA-F]{6}$", color) else ""
+    return color
+
+
 def _embeds(raw: dict, names: Names) -> list[dict]:
     out = []
     for a in raw.get("attachments") or []:
@@ -487,9 +508,7 @@ def _embeds(raw: dict, names: Names) -> list[dict]:
         text = a.get("text") or a.get("fallback") or ""
         if not (title or text):
             continue
-        color = str(a.get("color") or "")
-        if color and not color.startswith("#"):
-            color = "#" + color if re.match(r"^[0-9a-fA-F]{6}$", color) else ""
+        color = _embed_color(a.get("color"))
         out.append({"title": snippet(plain(title, names), 120), "text": snippet(plain(text, names), 300),
                     "color": color, "url": a.get("title_link") or a.get("from_url") or ""})
     return out[:3]
@@ -524,6 +543,31 @@ class MessageContext:
     words: list[str] = field(default_factory=list)
 
 
+def _highlighted(r: Rendered, text: str, words: list[str]) -> bool:
+    if r.mentions_me or r.broadcast:
+        return True
+    if not words:
+        return False
+    low = text.lower()
+    return any(re.search(r"\b" + re.escape(w) + r"\b", low) for w in words)
+
+
+def _thread_info(raw: dict, ts: str, thread_ts: str) -> dict | None:
+    if not (raw.get("reply_count") and thread_ts == ts):
+        return None
+    latest = raw.get("latest_reply") or ""
+    last_read = raw.get("last_read") or ""
+    following = bool(raw.get("subscribed"))
+    return {
+        "ts": ts,
+        "replies": int(raw.get("reply_count") or 0),
+        "latest": latest,
+        "following": following,
+        "unread": following and bool(latest) and (not last_read or ts_cmp(latest, last_read) > 0),
+        "users": list(raw.get("reply_users") or [])[:5],
+    }
+
+
 def build_message(raw: dict, ctx: MessageContext) -> dict:
     """A Slack message object (conversations.history / replies / gateway `message`) -> the
     protocol's message object (docs/PROTOCOL.md)."""
@@ -537,27 +581,9 @@ def build_message(raw: dict, ctx: MessageContext) -> dict:
         text = system_text(raw, author["name"]) or text
         body_html = esc(text)
     mine = bool(ctx.me) and raw.get("user") == ctx.me
-    highlight = False
-    if not mine and not system:
-        highlight = r.mentions_me or r.broadcast
-        if not highlight and ctx.words:
-            low = text.lower()
-            highlight = any(re.search(r"\b" + re.escape(w) + r"\b", low) for w in ctx.words)
-
-    thread = None
+    highlight = not mine and not system and _highlighted(r, text, ctx.words)
     thread_ts = raw.get("thread_ts") or ""
-    if raw.get("reply_count") and thread_ts == ts:
-        latest = raw.get("latest_reply") or ""
-        last_read = raw.get("last_read") or ""
-        following = bool(raw.get("subscribed"))
-        thread = {
-            "ts": ts,
-            "replies": int(raw.get("reply_count") or 0),
-            "latest": latest,
-            "following": following,
-            "unread": following and bool(latest) and (not last_read or ts_cmp(latest, last_read) > 0),
-            "users": list(raw.get("reply_users") or [])[:5],
-        }
+    thread = _thread_info(raw, ts, thread_ts)
     files = [file_info(f) for f in (raw.get("files") or []) if f.get("mode") != "tombstone"]
     if not text and files and not system:
         text = files[0]["name"]

@@ -99,7 +99,7 @@ class Native(QObject):
 
     @Slot(str)
     def setRelayUrl(self, url):
-        pass
+        pass  # the harness has a fixed relay; the phone's Setup page is what calls this
 
     @Slot(str, "QVariantMap", "QVariantMap", str, str, result=str)
     def uploadPhoto(self, url, headers, fields, name, path):

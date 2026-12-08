@@ -112,7 +112,7 @@ class DemoBackend:
                 "id": cid, "name": label, "kind": kind, "guild": DM_GUILD if kind in ("dm", "group") else TEAM["id"],
                 "private": kind != "text", "muted": cid in self.muted, "topic": "", "purpose": "",
                 "member_count": 5, "user": name if kind == "dm" else "", "section": section,
-                "category": dict((s[0], s[1]) for s in SECTIONS)[section], "position": i,
+                "category": {s[0]: s[1] for s in SECTIONS}[section], "position": i,
                 "icon": letter_avatar_path(name, label, 40) if kind == "dm" else None,
                 "presence": "active" if name == "U0AINO" else ("away" if kind == "dm" else ""),
                 "preview": "", "preview_ts": "",

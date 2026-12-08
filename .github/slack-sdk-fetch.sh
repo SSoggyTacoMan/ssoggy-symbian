@@ -6,10 +6,10 @@ set -euo pipefail
 : "${IMAGE_REPO:?}" "${SDK_LAYER:?}"
 TAR=/c/sdk-layer.tar.gz
 
-token=$(curl -fsS "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${IMAGE_REPO}:pull" \
+token=$(curl -fsS --proto '=https' --tlsv1.2 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${IMAGE_REPO}:pull" \
         | sed -E 's/.*"token":"([^"]+)".*/\1/')
 echo "==> downloading layer ${SDK_LAYER}"
-curl -fL --retry 3 -o "$TAR" -H "Authorization: Bearer ${token}" \
+curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 -o "$TAR" -H "Authorization: Bearer ${token}" \
      "https://registry-1.docker.io/v2/${IMAGE_REPO}/blobs/${SDK_LAYER}"
 ls -l "$TAR"
 
