@@ -12,7 +12,8 @@ flowchart LR
 
 The phone stays thin and fast: the relay renders Slack's mrkdwn to the phone's text markup,
 resolves mentions and permalinks, draws emoji and shrinks pictures, and keeps the TLS and
-WebSocket work off the N8's 680 MHz CPU.
+WebSocket work off the N8's 680 MHz CPU. On a Reborn CFW phone with TLS 1.2 there is also a
+**direct mode** with no relay at all (beta, [DIRECT-MODE.md](docs/DIRECT-MODE.md)).
 
 | Folder | What |
 |---|---|
@@ -29,7 +30,8 @@ WebSocket work off the N8's 680 MHz CPU.
 2. **See the UI on a computer:** add `PySide6-Essentials` to `relay/.venv`, then
    `relay/.venv/bin/python tools/uiharness/run.py --scenario all` and open `dist/ui/`.
 3. **On the N8:** build the `.sis` (the manual **Build .sis** workflow, or Qt SDK 1.2.1), install,
-   enter the relay's address and key, sign in with Email code, SSO or a token.
+   enter the relay's address and key (or pick **Directly** on a Reborn CFW phone), sign in with
+   Email code, SSO or a token.
 4. **Real Slack:** run the relay as a service ([relay/README.md](relay/README.md),
    `relay/symbslack.service`). Keep it on your LAN.
 
@@ -59,10 +61,10 @@ WebSocket work off the N8's 680 MHz CPU.
 | Part | State |
 |---|---|
 | Relay, relay mode (Phase 1) | Feature-complete against the plan. 112 tests, incl. a fake Slack server, sign-in flows, 429 handling, render vectors, token redaction |
-| Phone UI | Every screen built. Checked by 35 JS tests, the QML structure check and the desktop harness (37 screenshots, 0 QML errors) |
+| Phone UI | Every screen built. Checked by 35 JS tests, the QML structure check and the desktop harness (42 screenshots in relay and direct mode, 0 QML errors) |
 | Real Slack | **Not tried yet.** Endpoint shapes come from slacklet; guesses are marked in [VERIFY-LIVE.md](docs/VERIFY-LIVE.md) |
 | On an N8 | **Never run.** The C++ is only compiled by CI; see [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) |
-| Direct mode (Phase 2) | **Not started.** See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |
+| Direct mode (Phase 2) | **Built, never run on an N8.** Polling only, no photo upload yet. Tested in Node against a fake Slack and in the harness. See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |
 | CI | `tests` on every push (relay, phone JS, UI harness); `Build .sis` by hand |
 
 ## Terms of Service and risk (read this)
@@ -71,8 +73,10 @@ WebSocket work off the N8's 680 MHz CPU.
   slacklet does. Slack's terms don't allow unofficial clients; your workspace admins can see the
   sessions, and the account may be signed out or flagged. The relay sends at human pace only and
   never automates anything.
-- The session (`xoxc-` token and `d` cookie) lives only in the relay's owner-only token file. It is
-  never on the phone, in git or in logs (log output is redacted and tested for it).
+- In relay mode the session (`xoxc-` token and `d` cookie) lives only in the relay's owner-only
+  token file. It is never on the phone, in git or in logs (log output is redacted and tested for it).
+- In **direct mode** the session is stored on the phone, in the app's private settings database.
+  On a custom firmware anyone who can read the phone's files can copy it. Signing out deletes it.
 - The relay listens on your home network. **Do not forward its port on your router**; reach it
   over a VPN if you need it away from home. The relay key guards your whole account.
 - If Slack ends the session (password change, admin sign-out), the relay deletes it and the phone

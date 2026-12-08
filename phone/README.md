@@ -36,7 +36,8 @@ relay/.venv/bin/python tools/uiharness/run.py --scenario all    # needs PySide6-
 ```
 
 The harness runs this QML on Qt 6 with stand-ins for the Symbian components, against the demo
-relay, fails on any QML error and writes a screenshot of every screen to `dist/ui/`. It is not the
+relay (and, for `--scenario direct`, direct mode against a fake slack.com on localhost), fails on
+any QML error and writes a screenshot of every screen to `dist/ui/`. It is not the
 phone: fonts, the Belle theme and Qt 4.7 quirks differ.
 
 ## Build the .sis
@@ -67,6 +68,9 @@ Nothing here has run on an N8 yet. Checked on a computer: JS unit tests, the QML
 check, and the desktop harness (bindings, layout, every screen). Unproven until it runs on the
 phone:
 
+- **Direct mode** ([DIRECT-MODE.md](../docs/DIRECT-MODE.md#hardware-checklist-reborn-cfw-tls-12-patch)):
+  TLS 1.2 to slack.com, the session headers in `pinning.h`, the `image://symbslack` provider and
+  polling speed on a 680 MHz CPU. Follow its own checklist.
 - **Native C++** (`native/`, `main.cpp`): only compiled by the CI `.sis` build, never run. The
   discreet popup (`CAknDiscreetPopup`) and minimize come from Symchat, where they work.
 - **Background alerts**: Back on Home hides the app instead of quitting, so the long-poll keeps

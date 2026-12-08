@@ -5,12 +5,19 @@
 - M0 scaffold, M1 read, M2 write, M3 live and unread, M4 activity / threads / search / sign-in
   flows / polish, M5 packaging and docs. See the status table in the [README](../README.md#status-honest).
 
+## Done (direct mode, Phase 2, not yet on hardware)
+
+- `js/direct.js` and `js/render.js` answer the relay protocol in the app; `DirectBackend.qml`,
+  the Setup mode chooser with a reachability probe, Slack session headers in `pinning.h`, and the
+  `image://symbslack` provider. Node tests against a fake Slack; harness `--scenario direct`.
+
 ## Next
 
 1. **Real-Slack run** of [VERIFY-LIVE.md](VERIFY-LIVE.md), then fix what it finds.
 2. **First N8 run**: the hardware list in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm),
    especially swipe feel, the keyboard lift, background alerts and battery over a day.
-3. **Direct mode** (Phase 2, [DIRECT-MODE.md](DIRECT-MODE.md)), starting with the probe `.sis`.
+3. **Direct mode on hardware** (Phase 2, [DIRECT-MODE.md](DIRECT-MODE.md)): built and wired;
+   run its hardware checklist on a Reborn CFW phone. Then the WebSocket tier and photo upload.
 4. Bundle the ~200 most used emoji PNGs in the `.sis` so the picker works offline and instantly
    (the relay serves them today).
 
@@ -23,4 +30,5 @@
 - Photo upload on by default, given the account-flag risk [on, documented].
 - Alert kinds by default [mentions, DMs and thread replies on; all activity off].
 - Back on Home hides the app so alerts keep coming [hide; Exit in the menu quits].
-- Direct mode as the first-launch default once it exists [direct, as Symbiscord].
+- Direct mode as the first-launch choice when the probe reaches Slack [direct, as Symbiscord;
+  `SetupPage.chooseMode`].
