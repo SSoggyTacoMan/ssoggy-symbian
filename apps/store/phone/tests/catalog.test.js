@@ -170,3 +170,22 @@ test("ago", () => {
     assert.equal(C.ago(now - 30 * 3600_000, now), "yesterday");
     assert.equal(C.ago(now - 5 * 86400_000, now), "5 days ago");
 });
+
+test("releaseNumber reads store/build-N and nothing else", () => {
+    assert.equal(C.releaseNumber("store/build-12"), 12);
+    assert.equal(C.releaseNumber("store/build-0"), 0);
+    for (const bad of ["", undefined, null, "build-3", "store/build-", "store/build-1x", "x/store/build-2", "store/build--4"])
+        assert.equal(C.releaseNumber(bad), 0, String(bad));
+});
+
+test("startFrom: the newer release wins, the fetched copy wins a tie", () => {
+    assert.equal(C.startFrom("", "", false, false), "none");
+    assert.equal(C.startFrom("store/build-5", "", true, false), "cache");
+    assert.equal(C.startFrom("", "store/build-5", false, true), "bundle");
+    // A plain Symstore.sis installed over a full one, or the reverse: whichever is newer is shown.
+    assert.equal(C.startFrom("store/build-4", "store/build-6", true, true), "bundle");
+    assert.equal(C.startFrom("store/build-9", "store/build-6", true, true), "cache");
+    assert.equal(C.startFrom("store/build-6", "store/build-6", true, true), "cache");
+    // A catalog without a release name never beats one with it.
+    assert.equal(C.startFrom("store/build-2", "", true, true), "cache");
+});

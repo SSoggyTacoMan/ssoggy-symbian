@@ -191,6 +191,10 @@ def notes_for(tag: str, entries: list[dict], changed: list[str], extras: list[st
         "**First install:** put `Symstore.sis` on the phone and open it (Settings > Application manager >"
         " Installation settings > Software installation: *All*). Everything else installs from inside Symstore.",
         "",
+        "No network on the phone, or no working TLS to GitHub yet? `Symstore-full.sis` (attached a few minutes"
+        " after the release) is the same manager with these apps inside it: it installs them from itself and goes"
+        " online only to look for something newer.",
+        "",
         "Each app's `.sis` is attached unchanged for anyone who wants one by itself; `catalog.json` is what"
         " Symstore reads (sha256 of every file is in it).",
     ]

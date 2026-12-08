@@ -243,6 +243,21 @@ class RepoConsistencyTests(unittest.TestCase):
             if f.suffix in (".qml", ".js"):
                 self.assertIn(f.relative_to(self.REPO / "apps/store/phone").as_posix(), qrc)
 
+    def test_bundle_folder_in_the_pro_file_is_the_one_bundle_cpp_reads(self):
+        import re
+        pro = (self.REPO / "apps/store/phone/Symstore.pro").read_text()
+        cpp = (self.REPO / "apps/store/phone/src/bundle.cpp").read_text()
+        dest = re.search(r"bundle_files\.path = !:/(\S+)", pro).group(1)
+        self.assertEqual(re.search(r'BundleSubdir\[\] = "([^"]+)"', cpp).group(1), dest)
+        # the folder is named after the manager's own UID3
+        self.assertIn(re.search(r"TARGET\.UID3 = 0x([0-9A-Fa-f]{8})", pro).group(1).lower(), dest)
+
+    def test_bundle_workflow_follows_the_release_and_checks_what_it_packs(self):
+        wf = (self.REPO / ".github/workflows/store-bundle-sis.yml").read_text()
+        self.assertIn('workflows: ["store / release"]', wf)
+        for needed in ("sign_catalog.py verify", "Get-FileHash", "sis_version.py", "Symstore-full.sis"):
+            self.assertIn(needed, wf)
+
     def test_pro_file_lists_every_source(self):
         pro = (self.REPO / "apps/store/phone/Symstore.pro").read_text()
         for f in (self.REPO / "apps/store/phone/src").iterdir():
