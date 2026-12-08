@@ -1,0 +1,14 @@
+# CodeRabbit review settings (moved here from the old symbiscord repo; CodeRabbit reads only the repo root).
+#
+# apps/discord/phone/3rdparty holds vendored upstream libraries (mbedtls, qrcodegen), kept
+# as released (see apps/discord/phone/3rdparty/README.md). Review our own code only; this
+# also keeps PRs that touch the vendored tree under the review file limit.
+reviews:
+  path_filters:
+    - "!apps/discord/phone/3rdparty/**"
+  tools:
+    # The phone's JS is QML JavaScript: `.pragma library` on line 1 is valid there but
+    # a syntax error to Biome, so it can't lint those files. `node --test` covers them.
+    # (Applies to the whole repo: spotify and whatsapp phone apps are QML too.)
+    biome:
+      enabled: false

@@ -81,14 +81,16 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^VERSION *= *//p' apps/whatsapp/client/app/Symchat.pro | tr -d '[:space:]')
           [ -n "$version" ] || { echo "no VERSION in apps/whatsapp/client/app/Symchat.pro"; exit 1; }
-          tag="whatsapp/v${version}-build${GITHUB_RUN_NUMBER}"
+          # Continues the numbering of the old belle-chat repo (last build there: 31).
+          build=$((GITHUB_RUN_NUMBER + 31))
+          tag="whatsapp/v${version}-build${build}"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "$tag already released (re-run): nothing to do"
             exit 0
           fi
           ls -l dist/*.sis
           cat > notes.md <<NOTES
-          Symchat ${version}, build ${GITHUB_RUN_NUMBER} from \`${GITHUB_SHA::7}\`.
+          Symchat ${version}, build ${build} from \`${GITHUB_SHA::7}\`.
 
           **Install:** download \`Symchat.sis\` on the phone (or copy it over) and open it. The phone must allow
           self-signed apps: Settings > Application manager > Installation settings > Software installation: *All*.
@@ -96,16 +98,9 @@ jobs:
 
           Unofficial client, not affiliated with WhatsApp or Meta. Linking it can get a number restricted or banned.
           NOTES
-          # runs can finish out of order: only a build newer than the current latest becomes "latest"
-          current=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
-          current_build=${current##*-build}
-          latest=true
-          if [[ "$current_build" =~ ^[0-9]+$ ]] && [ "$current_build" -gt "$GITHUB_RUN_NUMBER" ]; then
-            latest=false
-            echo "build ${current_build} is newer: publishing ${tag} without marking it latest"
-          fi
+          # Three apps share this repo and GitHub allows one "latest" release, so none claims it.
           gh release create "$tag" dist/*.sis \
             --target "$GITHUB_SHA" \
-            --title "Symchat ${version} (build ${GITHUB_RUN_NUMBER})" \
+            --title "Symchat ${version} (build ${build})" \
             --notes-file notes.md \
-            --latest="$latest"
+            --latest=false

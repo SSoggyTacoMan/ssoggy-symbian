@@ -93,10 +93,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: discord/build-${{ github.run_number }}
+          RUN_NUMBER: ${{ github.run_number }}
           SHA: ${{ github.sha }}
         run: |
           shopt -s nullglob
+          # Continues the numbering of the old symbiscord repo (last build there: 28).
+          build=$((RUN_NUMBER + 28))
+          TAG="discord/build-$build"
           files=(dist/out/*.sis dist/out/*.sisx dist/*.sis dist/*.sisx)
           if [ ${#files[@]} -eq 0 ]; then echo "No .sis in the build artifact"; ls -R dist; exit 1; fi
           short=${SHA:0:7}
@@ -111,6 +114,7 @@ jobs:
           } > notes.md
           gh release create "$TAG" "${files[@]}" \
             --target "$SHA" \
-            --title "Symbiscord build ${{ github.run_number }} ($short)" \
+            --title "Symbiscord build $build ($short)" \
             --notes-file notes.md \
-            --generate-notes
+            --generate-notes \
+            --latest=false

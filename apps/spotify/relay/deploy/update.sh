@@ -2,10 +2,10 @@
 # Updates the relay on a server to the latest main, restarts it and checks
 # that it answers. If it doesn't, goes back to the commit it ran before.
 #
-# GitHub Actions runs this over SSH (.github/workflows/relay.yml): the
+# GitHub Actions runs this over SSH (.github/workflows/spotify-relay.yml): the
 # deploy key in ~/.ssh/authorized_keys may run only this script, e.g.
-#   command="/home/ubuntu/symspot/relay/deploy/update.sh",restrict ssh-ed25519 AAAA... github-actions-symspot
-# It also works by hand: ~/symspot/relay/deploy/update.sh
+#   command="/home/ubuntu/symspot/apps/spotify/relay/deploy/update.sh",restrict ssh-ed25519 AAAA... github-actions-symspot
+# It also works by hand: ~/symspot/apps/spotify/relay/deploy/update.sh
 #
 # Everything is inside main(), which bash reads whole before running it:
 # the git checkout below rewrites this very file.
@@ -49,7 +49,7 @@ main() {
 install_and_restart() {
     local commit=$1 service=$2
     git checkout --quiet --force -B main "$commit"
-    .venv/bin/pip install --quiet -e ./relay
+    .venv/bin/pip install --quiet -e ./apps/spotify/relay
     sudo systemctl restart "$service"
 }
 

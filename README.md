@@ -10,6 +10,18 @@ Three hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML
 
 Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the three relays are separate Python packages.
 
+## Licenses
+
+Each app is licensed on its own, and they share no code:
+
+| App | License |
+|---|---|
+| `apps/whatsapp` | MIT |
+| `apps/spotify` | GPL-3.0-only (parts ported from BitChord, see its `NOTICE.md`) |
+| `apps/discord` | no license file yet |
+
+Vendored third-party code, such as mbedtls in `apps/discord/phone/3rdparty`, keeps its own license.
+
 ## CI
 
 Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`). Each one only runs when files under its own `apps/<name>/` change.
@@ -19,5 +31,7 @@ Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `s
 Tags are prefixed by app so they don't collide: `whatsapp/v1.1.0-build31`, `spotify/v0.3.0-b60`, `discord/build-28`.
 
 ## History
+
+Moving from the three old repos, including server deploys and secrets: [docs/MIGRATION.md](docs/MIGRATION.md).
 
 Imported with `git filter-repo` from the original `belle-chat`, `symspot` and `symbiscord` repos, so `git log` and `git blame` work on the new paths.

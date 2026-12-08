@@ -97,7 +97,7 @@ jobs:
           if-no-files-found: error
 
   # Releases on a v* tag push (that tag's name) and on every push to main
-  # that builds (v<project.json version>-b<run number>, marked latest).
+  # that builds (spotify/v<project.json version>-b<run number + 60>).
   release:
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/spotify/v') || github.ref == 'refs/heads/main')
     needs: sis
@@ -124,7 +124,8 @@ jobs:
             echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
             ver=$(jq -r '.version | map(tostring) | join(".")' apps/spotify/phone/shell/project.json)
-            echo "tag=spotify/v$ver-b$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+            # Continues the numbering of the old symspot repo (last build there: 60).
+            echo "tag=spotify/v$ver-b$((GITHUB_RUN_NUMBER + 60))" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/download-artifact@v8
         with:
@@ -139,4 +140,4 @@ jobs:
         run: |
           gh release create "$TAG" dist/symspot.sis dist/LICENSE.txt dist/NOTICE.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Symspot $TAG" --generate-notes --latest
+            --title "Symspot $TAG" --generate-notes --latest=false

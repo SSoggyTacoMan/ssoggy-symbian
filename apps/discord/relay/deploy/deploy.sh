@@ -1,9 +1,9 @@
 #!/bin/bash
 # Deploys one commit of main to the relay. Installed once on the server as
 # ~/symbiscord/deploy.sh and run ONLY through the deploy key's forced command
-# (see relay/deploy/README.md): GitHub Actions can ask for "deploy <sha>", nothing else.
+# (see apps/discord/relay/deploy/README.md): GitHub Actions can ask for "deploy <sha>", nothing else.
 #
-# What it does: fetch the public repo, check the commit is on main, copy relay/ over the
+# What it does: fetch the public repo, check the commit is on main, copy apps/discord/relay/ over the
 # running copy (keeping .env, the database, the token, the venv and the media cache),
 # reinstall dependencies if pyproject.toml changed, restart `symbiscord`, and check
 # /health. If the relay doesn't come back, the previous code is put back and restarted.
@@ -13,7 +13,7 @@ BASE="$HOME/symbiscord"
 LIVE="$BASE/relay"
 SRC="$BASE/src"                      # a plain clone of the public repo, used only here
 PREV="$BASE/relay-prev"              # the code before this deploy, for the rollback
-REPO="https://github.com/SSoggyTacoMan/symbiscord.git"
+REPO="https://github.com/SSoggyTacoMan/symbian-apps.git"
 UNIT="symbiscord"
 # Runtime files that live next to the code and must survive a deploy.
 KEEP=(--exclude .venv --exclude .env --exclude 'relay.db*' --exclude '*.token'
@@ -36,6 +36,7 @@ flock -w 600 9 || { log "another deploy is still running"; exit 3; }
 if [ ! -d "$SRC/.git" ]; then
     git clone -q --no-checkout "$REPO" "$SRC"
 fi
+git -C "$SRC" remote set-url origin "$REPO"   # follows the repo if it ever moves (it did: symbiscord -> symbian-apps)
 git -C "$SRC" fetch -q origin main
 if ! git -C "$SRC" merge-base --is-ancestor "$SHA" origin/main; then
     log "refused: $SHA is not on main"
@@ -44,7 +45,7 @@ fi
 
 NEW="$(mktemp -d)"
 trap 'rm -rf "$NEW"' EXIT
-git -C "$SRC" archive "$SHA" relay | tar -x -C "$NEW"
+git -C "$SRC" archive "$SHA" apps/discord/relay | tar -x -C "$NEW"
 
 health() {
     local port
@@ -57,11 +58,11 @@ health() {
 }
 
 deps_changed=0
-cmp -s "$NEW/relay/pyproject.toml" "$LIVE/pyproject.toml" || deps_changed=1
+cmp -s "$NEW/apps/discord/relay/pyproject.toml" "$LIVE/pyproject.toml" || deps_changed=1
 
 log "deploying $SHA (dependencies changed: $deps_changed)"
 rsync -a --delete "${KEEP[@]}" "$LIVE/" "$PREV/"
-rsync -a --delete "${KEEP[@]}" "$NEW/relay/" "$LIVE/"
+rsync -a --delete "${KEEP[@]}" "$NEW/apps/discord/relay/" "$LIVE/"
 if [ "$deps_changed" = 1 ]; then
     (cd "$LIVE" && .venv/bin/pip install -q -e .)
 fi

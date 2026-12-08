@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Server-side deploy for the relay + gateway, run by .github/workflows/deploy-relay.yml.
+# Server-side deploy for the relay + gateway, run by .github/workflows/whatsapp-deploy-relay.yml.
 #
 # The CI key in ~/.ssh/authorized_keys is pinned to this script with a forced command, so a leaked
 # key can only ever deploy a commit that is already on origin/main:
 #
-#   command="$HOME/belle-chat/gateway/deploy.sh",restrict ssh-ed25519 AAAA... belle-relay-deploy
+#   command="$HOME/belle-chat/apps/whatsapp/gateway/deploy.sh",restrict ssh-ed25519 AAAA... belle-relay-deploy
 #
 # The workflow passes the commit to deploy as the ssh "command"; it arrives in SSH_ORIGINAL_COMMAND.
-# Run by hand as:  gateway/deploy.sh <sha>   (no sha: latest origin/main)
+# Run by hand as:  apps/whatsapp/gateway/deploy.sh <sha>   (no sha: latest origin/main)
 #
 # Everything sits inside main() so bash parses the whole file before running it: the git merge below
 # rewrites this very file, and bash otherwise keeps reading a script from disk as it executes.
@@ -41,7 +41,7 @@ main() {
   git merge --ff-only --quiet "$target"
   echo "deploy: $(git rev-parse --short "$before") -> $(git rev-parse --short HEAD)"
 
-  cd gateway
+  cd apps/whatsapp/gateway
   # Only services whose image or config changed are recreated, so OpenWA (and everyone's linked
   # WhatsApp session) stays up across relay-only deploys. --wait blocks until healthchecks pass.
   if docker compose up -d --build --wait --wait-timeout 180; then

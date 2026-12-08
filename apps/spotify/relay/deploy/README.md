@@ -44,7 +44,7 @@ git clone https://github.com/SSoggyTacoMan/symspot.git ~/symspot
 python3 -m venv ~/symspot/.venv
 ~/symspot/.venv/bin/pip install -e ~/symspot/relay
 
-sudo cp ~/symspot/relay/deploy/symspot-relay.service /etc/systemd/system/
+sudo cp ~/symspot/apps/spotify/relay/deploy/symspot-relay.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now symspot-relay
 journalctl -u symspot-relay -f      # its log
@@ -60,7 +60,7 @@ journalctl -u symspot-relay -f      # its log
 
    ```sh
    sudo apt-get install -y nginx certbot python3-certbot-nginx
-   sudo cp ~/symspot/relay/deploy/nginx-symspot.conf /etc/nginx/sites-available/symspot.conf
+   sudo cp ~/symspot/apps/spotify/relay/deploy/nginx-symspot.conf /etc/nginx/sites-available/symspot.conf
    sudo nano /etc/nginx/sites-available/symspot.conf        # server_name
    sudo ln -s /etc/nginx/sites-available/symspot.conf /etc/nginx/sites-enabled/
    sudo nginx -t && sudo systemctl reload nginx
@@ -129,7 +129,7 @@ link, the code itself (`KQ7M-4HXT`) and the relay's key, such as
 ## Updating
 
 ```sh
-~/symspot/relay/deploy/update.sh
+~/symspot/apps/spotify/relay/deploy/update.sh
 ```
 
 It checks out the latest `main`, installs it (with any new dependencies),
@@ -152,7 +152,7 @@ after the relay tests pass on a push to `main` that changes `relay/` (or from
    with a forced command, so the key can't open a shell:
 
    ```
-   command="/home/ubuntu/symspot/relay/deploy/update.sh",restrict ssh-ed25519 AAAA... github-actions-symspot
+   command="/home/ubuntu/symspot/apps/spotify/relay/deploy/update.sh",restrict ssh-ed25519 AAAA... github-actions-symspot
    ```
 
 3. Three repository secrets (Settings → Secrets and variables → Actions),
