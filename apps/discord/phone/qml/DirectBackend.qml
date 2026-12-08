@@ -27,7 +27,7 @@ Item {
             if (entry.owner !== backend) continue;
             clearTimeout(entry.guard);
             delete Pending.calls[id];
-            native.httpAbort(Number(id));
+            nativeApi.httpAbort(Number(id));
         }
     }
 
@@ -103,7 +103,7 @@ Item {
         var hs = {};
         for (var k in headers)
             if (headers.hasOwnProperty(k) && headers[k] !== null && headers[k] !== undefined) hs[k] = String(headers[k]);
-        track(native.httpCustom(method, url, hs, body === null || body === undefined ? "" : String(body)), cb, 20000);
+        track(nativeApi.httpCustom(method, url, hs, body === null || body === undefined ? "" : String(body)), cb, 20000);
     }
 
     // A photo as multipart/form-data (native: XHR can't send binary). Two minutes:
@@ -112,13 +112,13 @@ Item {
         var hs = {};
         for (var k in headers)
             if (headers.hasOwnProperty(k) && headers[k] !== null && headers[k] !== undefined) hs[k] = String(headers[k]);
-        track(native.uploadPhoto(url, hs, fields, fileField, path), cb, 120000);
+        track(nativeApi.uploadPhoto(url, hs, fields, fileField, path), cb, 120000);
     }
     function uploadVoice(url, headers, fields, fileField, path, cb) {
         var hs = {};
         for (var k in headers)
             if (headers.hasOwnProperty(k) && headers[k] !== null && headers[k] !== undefined) hs[k] = String(headers[k]);
-        track(native.uploadVoice(url, hs, fields, fileField, path), cb, 120000);
+        track(nativeApi.uploadVoice(url, hs, fields, fileField, path), cb, 120000);
     }
 
     // Answers native request `id` through httpDone, or gives up after `ms`.
@@ -131,14 +131,14 @@ Item {
         entry.guard = setTimeout(function () {
             if (Pending.calls[id] !== entry) return;
             delete Pending.calls[id];
-            native.httpAbort(id);
+            nativeApi.httpAbort(id);
             cb(0, "", null);
         }, ms);
         Pending.calls[id] = entry;
     }
 
     Connections {
-        target: native
+        target: nativeApi
         onHttpDone: {
             var entry = Pending.calls[id];
             if (!entry || entry.owner !== backend) return;
@@ -171,7 +171,7 @@ Item {
 
     // ---- QR sign-in key (RSA-2048 on a worker thread: tens of seconds on an N8)
     Connections {
-        target: native
+        target: nativeApi
         onRaReady: D.cryptoDone(true, "")
         onRaFailed: D.cryptoDone(false, reason)
     }
@@ -198,17 +198,17 @@ Item {
             },
             kvGet: function (k) { return backend.kvGet(k); },
             kvSet: function (k, v) { backend.kvSet(k, v); },
-            randomHex: function (n) { return native.randomHex(n); },
-            setDiscordHeaders: function (h) { native.setDiscordHeaders(h); },
-            setQrText: function (t) { native.setQrText(t); },
+            randomHex: function (n) { return nativeApi.randomHex(n); },
+            setDiscordHeaders: function (h) { nativeApi.setDiscordHeaders(h); },
+            setQrText: function (t) { nativeApi.setQrText(t); },
             crypto: {
-                prepare: function () { native.raPrepare(); },
-                hasKey: function () { return native.raHasKey(); },
-                publicKey: function () { return native.raPublicKey(); },
-                fingerprint: function () { return native.raFingerprint(); },
-                decryptB64Url: function (b) { return native.raDecryptBase64Url(b); },
-                decryptText: function (b) { return native.raDecryptText(b); },
-                forget: function () { native.raForget(); }
+                prepare: function () { nativeApi.raPrepare(); },
+                hasKey: function () { return nativeApi.raHasKey(); },
+                publicKey: function () { return nativeApi.raPublicKey(); },
+                fingerprint: function () { return nativeApi.raFingerprint(); },
+                decryptB64Url: function (b) { return nativeApi.raDecryptBase64Url(b); },
+                decryptText: function (b) { return nativeApi.raDecryptText(b); },
+                forget: function () { nativeApi.raForget(); }
             },
             emoji: { TABLE: Emoji.TABLE, LONGEST: Emoji.LONGEST }
         });

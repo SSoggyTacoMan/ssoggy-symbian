@@ -44,6 +44,9 @@ PRESENCE_RENEW = 60             # re-subscribe a chat's typing updates at most o
 TYPING_GAP = 4.0                # the same typing state for the same chat at most every 4 s
 TYPING_MIN_GAP = 1.0            # per-user gap for typing and recording; paused can clear immediately
 MAX_SEARCH = 64
+STATE_RECHECKS = (5, 15, 30, 60, 120)  # seconds after a disconnect to look at the session again
+STATE_POLL = 30                 # a waiting phone re-checks a not-ready account at most this often
+EARLY_ACK_TTL = 120             # an ack that beats its send's answer is kept this long
 
 STATE_OF = {
     "ready": "ready",
@@ -95,6 +98,9 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     presence_subs: dict[tuple[int, str], float] = {}
     typing_sent: dict[int, tuple[str, str, float]] = {}
     hooks_pending: set[int] = set()
+    state_checked: dict[int, float] = {}       # uid -> when the gateway was last asked for its state
+    recheck_pending: set[int] = set()          # uids with a post-disconnect recheck running
+    early_acks: dict[tuple[int, str], tuple[str, float]] = {}  # acks that arrived before their row
 
     def spawn(coro, what: str) -> None:
         """Fire and forget, with the error logged: for gateway calls the phone shouldn't wait on."""
@@ -232,6 +238,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     async def refresh_state(u) -> str:
         if not u["session_id"]:
             return "unlinked"
+        state_checked[u["id"]] = time.monotonic()
         s = await wa.session(u["session_id"])
         state = STATE_OF.get(s.get("status", ""), "unlinked")
         remember_phone(u["id"], s)
@@ -241,6 +248,42 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             state = "connecting"
         set_state(u["id"], state)
         return state
+
+    async def linked_now(u) -> bool:
+        """Whether the account can send right now. The stored state can be stale: OpenWA announces
+        session.disconnected for a socket drop that Baileys recovers from without the session row
+        ever leaving `ready`, and it never repeats an unchanged status, so no `ready` follows. Ask
+        the gateway before refusing."""
+        if u["state"] == "ready":
+            return True
+        try:
+            return await refresh_state(u) == "ready"
+        except OpenWAError as e:
+            log.info("state check before send: %s", e)
+            return False
+
+    def recheck_state_later(uid: int) -> None:
+        """After a disconnect, look at the session again a few times until it is back."""
+        if uid in recheck_pending:
+            return
+        recheck_pending.add(uid)
+
+        async def run() -> None:
+            try:
+                for delay in STATE_RECHECKS:
+                    await asyncio.sleep(delay)
+                    u = db.user(uid)
+                    if not u or u["state"] == "ready" or not u["session_id"]:
+                        return
+                    try:
+                        if await refresh_state(u) == "ready":
+                            return
+                    except OpenWAError as e:
+                        log.info("state recheck: %s", e)
+            finally:
+                recheck_pending.discard(uid)
+
+        spawn(run(), "state recheck")
 
     def reactor_number(sender: str) -> str:
         return sender.split("@", 1)[0].split(":", 1)[0]
@@ -296,13 +339,31 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             (uid, row["id"], row["chat_id"], row["from_me"], row["author"], row["author_name"], row["type"],
              row["body"], row["ts"], row["ack"], client_id, row["mime"], row["quoted"]),
         )
+        early = early_acks.pop((uid, row["id"]), None)
+        if early:  # its ack came first; the caller reads the row back and sends it with this tick
+            bump_ack(uid, row["id"], early[0])
         return not existed
 
     def bump_ack(uid: int, mid: str, status: str) -> dict | None:
         m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))
-        if not m or status not in convert.ACK_ORDER:
+        if status not in convert.ACK_ORDER:
             return None
-        if status == "failed" or convert.ACK_ORDER[status] > convert.ACK_ORDER.get(m["ack"], 0):
+        if not m:
+            # The ack can arrive before the send call returns and the row exists: keep it.
+            now = time.monotonic()
+            for k in [k for k, (_, t) in early_acks.items() if now - t > EARLY_ACK_TTL]:
+                del early_acks[k]
+            prev = early_acks.get((uid, mid))
+            if not prev or convert.ACK_ORDER[status] > convert.ACK_ORDER[prev[0]]:
+                early_acks[(uid, mid)] = (status, now)
+            return None
+        current = convert.ACK_ORDER.get(m["ack"], 0)
+        if status == "failed":
+            # A late failure must not undo a delivered or read message.
+            advance = m["ack"] != "failed" and current < convert.ACK_ORDER["delivered"]
+        else:
+            advance = m["ack"] == "failed" or convert.ACK_ORDER[status] > current
+        if advance:
             db.x("UPDATE messages SET ack=? WHERE user_id=? AND id=?", (status, uid, mid))
             return {"id": mid, "chat": m["chat_id"], "ack": status}
         return None
@@ -557,7 +618,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     async def chat_read(chat: str, u=Depends(user)):
         own_chat(u["id"], chat)
         db.x("UPDATE chats SET unread=0, marked_unread=0 WHERE user_id=? AND id=?", (u["id"], chat))
-        if u["state"] == "ready":
+        if await linked_now(u):
             try:
                 await wa.mark_read(u["session_id"], chat)
             except OpenWAError as e:
@@ -570,7 +631,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         """Mark as unread: the dot stays until the chat is opened again, here and in WhatsApp."""
         own_chat(u["id"], chat)
         db.x("UPDATE chats SET marked_unread=1 WHERE user_id=? AND id=?", (u["id"], chat))
-        if u["state"] == "ready":
+        if await linked_now(u):
             spawn(wa.mark_unread(u["session_id"], chat), "mark_unread")
         chat_event(u["id"], chat)
         return {"ok": True}
@@ -738,8 +799,9 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         if not isinstance(cid, str) or not CLIENT_ID_RE.match(cid):
             raise err(400, "client_id required")
         own_chat(uid, chat)  # only chats that already exist: no messaging new numbers
-        if u["state"] != "ready":
+        if not await linked_now(u):
             raise err(409, "account not linked")
+        u = db.user(uid)
 
         async with send_locks[uid]:
             dup = db.one("SELECT * FROM messages WHERE user_id=? AND client_id=?", (uid, cid))
@@ -999,7 +1061,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     async def act(u, m, call) -> None:
         """A reaction, edit or delete: linked accounts only, and it counts against the send limits."""
         uid = u["id"]
-        if u["state"] != "ready":
+        if not await linked_now(u):
             raise err(409, "account not linked")
         require_gateway_id(m)
         async with send_locks[uid]:
@@ -1077,6 +1139,17 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     @app.get("/events")
     async def events(since: int = Query(0, ge=0), u=Depends(user)):
         uid = u["id"]
+        if (u["state"] == "connecting" and u["session_id"] and uid not in recheck_pending
+                and time.monotonic() - state_checked.get(uid, -1e9) > STATE_POLL):
+            state_checked[uid] = time.monotonic()
+
+            async def check() -> None:
+                try:
+                    await refresh_state(db.user(uid))
+                except OpenWAError as e:
+                    log.info("state check: %s", e)
+
+            spawn(check(), "state check")
         deadline = time.monotonic() + settings.poll_timeout
         while True:
             last = db.last_seq(uid)
@@ -1213,11 +1286,15 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         elif event == "presence.update":
             typing_event(uid, data)
         elif event == "session.status":
-            set_state(uid, STATE_OF.get(data.get("status", ""), "unlinked"))
+            state = STATE_OF.get(data.get("status", ""), "unlinked")
+            set_state(uid, state)
+            if state == "connecting":
+                recheck_state_later(uid)
         elif event == "session.authenticated":
             set_state(uid, "ready")
         elif event == "session.disconnected":
             set_state(uid, "connecting")
+            recheck_state_later(uid)
 
     def typing_event(uid: int, data: dict) -> None:
         """presence.update -> a short-lived `typing` event: {chat, state: typing|recording|"", who}."""

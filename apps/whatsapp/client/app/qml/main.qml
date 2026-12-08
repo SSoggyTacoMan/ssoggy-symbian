@@ -153,7 +153,10 @@ PageStackWindow {
         refreshMe(function (state) {
             if (state === "ready") {
                 loadChats();
-            } else if (state === "linking" || state === "unlinked") {
+            } else if ((state === "linking" || state === "unlinked") && !everLinked()) {
+                // Only a first link opens the QR page by itself. An account that was linked here
+                // before keeps its chats on screen; the banner offers to link again. (A reconnect
+                // right after linking used to bounce the phone from "Linked!" back to the QR.)
                 showLink();
             }
         });
@@ -165,6 +168,8 @@ PageStackWindow {
             if (status === 200 && data) {
                 gatewayDown = data.gateway === "down";
                 accountState = data.state;
+                if (data.state === "ready")
+                    markEverLinked();
                 if (seq === 0 || seq > data.last_seq)
                     seq = data.last_seq;  // nothing to replay from before we knew this relay
                 if (done) done(data.state);
@@ -204,6 +209,15 @@ PageStackWindow {
         Store.setJson("chats:" + config.relayUrl, list);
     }
 
+    function everLinked() {
+        return Store.get("linked:" + config.relayUrl, "") === "1";
+    }
+
+    function markEverLinked() {
+        if (!everLinked())
+            Store.set("linked:" + config.relayUrl, "1");
+    }
+
     function showLink() {
         if (pageStack.currentPage && pageStack.currentPage.objectName === "linkPage")
             return;
@@ -214,6 +228,7 @@ PageStackWindow {
         if (!pageStack.currentPage || pageStack.currentPage.objectName !== "linkPage")
             return;  // already handled
         accountState = "ready";
+        markEverLinked();
         start();
     }
 
@@ -419,6 +434,8 @@ PageStackWindow {
         } else if (e.kind === "session") {
             var was = accountState;
             accountState = d.state;
+            if (d.state === "ready")
+                markEverLinked();
             if (d.state === "ready" && was !== "ready")
                 loadChats();
         }

@@ -157,7 +157,7 @@ Item {
 
     function scanGallery() {
         galleryScanning = true;
-        native.galleryScan(240);
+        nativeApi.galleryScan(240);
     }
 
     // ======================================================================
@@ -197,7 +197,7 @@ Item {
         mode = setting("mode", "relay") === "direct" ? "direct" : "relay";
         relayUrl = setting("relayUrl", "");
         relayKey = setting("relayKey", "");
-        native.setRelayUrl(relayUrl);   // the only host whose certificate may be pinned
+        nativeApi.setRelayUrl(relayUrl);   // the only host whose certificate may be pinned
         var d = setting("drafts", "");
         try { S.drafts = d ? (JSON.parse(d) || {}) : {}; } catch (e) { S.drafts = {}; }
         var c = setting("collapsed", "");
@@ -281,7 +281,7 @@ Item {
         relayKey = key;
         setSetting("relayUrl", relayUrl);
         setSetting("relayKey", relayKey);
-        native.setRelayUrl(relayUrl);
+        nativeApi.setRelayUrl(relayUrl);
     }
 
     function lastChannel() {
@@ -444,7 +444,7 @@ Item {
         if (url.indexOf("://") < 0) url = "https://" + url;
         url = url.replace(/\/+$/, "");
         var previous = relayUrl;
-        native.setRelayUrl(url);        // its certificate is remembered on this first contact
+        nativeApi.setRelayUrl(url);        // its certificate is remembered on this first contact
         request("GET", "/health", null, function (status, d) {
             var ok = false, msg;
             if (status === 0) msg = "Can't reach " + url + ". Same Wi-Fi? Is the relay running?";
@@ -452,7 +452,7 @@ Item {
             else if (!d.authed) msg = "Wrong relay key.";
             else if (d.demo) { ok = true; msg = "Connected to a demo relay."; }
             else { ok = true; msg = "Connected."; }
-            native.setRelayUrl(previous);
+            nativeApi.setRelayUrl(previous);
             cb(ok, msg);
         }, 8000, url, key);
     }
@@ -1364,7 +1364,7 @@ Item {
     function followThread(on) {
         var cid = threadChannel, ts = threadTs;
         threadFollowing = on;
-        messageAction(on ? "/threads/follow" : "/threads/unfollow", { channel: cid, thread_ts: ts, on: on }, function (ok, why) {
+        messageAction(on ? "/threads/follow" : "/threads/unfollow", { channel: cid, thread_ts: ts, "on": on }, function (ok, why) {
             if (ok) return;
             if (client.threadTs === ts) client.threadFollowing = !on;
             client.notice("Couldn't change that: " + why + ".");
@@ -1425,7 +1425,7 @@ Item {
         var was = c.muted;
         c.muted = on;
         rebuildHomeModel();
-        messageAction("/mute", { channel: cid, on: on }, function (ok, why) {
+        messageAction("/mute", { channel: cid, "on": on }, function (ok, why) {
             if (ok) { client.notice(on ? "Muted. It won't show as unread." : "Unmuted"); return; }
             c.muted = was;
             rebuildHomeModel();
@@ -1575,7 +1575,7 @@ Item {
     function relayUpload(fields, path, cb) {
         var f = {};
         for (var k in fields) if (fields.hasOwnProperty(k)) f[k] = String(fields[k]);
-        var id = native.uploadPhoto(relayUrl + "/upload", { "X-Relay-Key": relayKey }, f, "file", path);
+        var id = nativeApi.uploadPhoto(relayUrl + "/upload", { "X-Relay-Key": relayKey }, f, "file", path);
         if (!id) {
             later(0, function () { cb(0, { error: "bad_photo", detail: "sending photos needs the relay's https address" }); });
             return;
@@ -1584,14 +1584,14 @@ Item {
         entry.guard = later(130000, function () {
             if (Pending.uploads[id] !== entry) return;
             delete Pending.uploads[id];
-            native.httpAbort(id);
+            nativeApi.httpAbort(id);
             cb(0, null);
         });
         Pending.uploads[id] = entry;
     }
 
     Connections {
-        target: native
+        target: nativeApi
         onHttpDone: {
             var entry = Pending.uploads[id];
             if (!entry) return;
@@ -1632,7 +1632,7 @@ Item {
             if (i >= 0) models[k].setProperty(i, "reactions", toggledReactions(models[k].get(i).reactions, key, on));
         }
         bumpEmoji(key);
-        messageAction("/react", { channel: cid, message: mid, emoji: key, on: on }, function (ok, why) {
+        messageAction("/react", { channel: cid, message: mid, emoji: key, "on": on }, function (ok, why) {
             if (ok) return;
             for (var k2 = 0; k2 < models.length; k2++) {
                 var j = client.indexIn(models[k2], mid);

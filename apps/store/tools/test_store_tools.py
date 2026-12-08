@@ -282,7 +282,7 @@ class MakeMetaTests(unittest.TestCase):
     def test_real_project_files_have_readable_versions(self):
         repo = Path(__file__).resolve().parents[3]
         for rel in ("apps/whatsapp/client/app/Symchat.pro", "apps/discord/phone/symbiscord.pro",
-                    "apps/spotify/phone/shell/project.json", "apps/store/phone/Symstore.pro"):
+                    "apps/spotify/phone/shell/project.json", "apps/store/phone/Symstore.pro", "apps/slack/phone/symbslack.pro"):
             self.assertRegex(mm.read_version(repo / rel), r"^\d+\.\d+\.\d+$", rel)
 
     def test_make_meta_validates(self):

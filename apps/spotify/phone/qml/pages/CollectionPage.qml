@@ -41,7 +41,7 @@ Page {
     function toggleSaved() {
         var on = !saved;
         saved = on;   // at once; undone if Spotify refuses
-        Relay.command("save", {uri: uri, on: on}, function (err) {
+        Relay.command("save", {uri: uri, "on": on}, function (err) {
             if (err)
                 page.saved = !on;
             else
@@ -105,7 +105,7 @@ Page {
 
     function playAll(shuffled) {
         // Shuffle is a player setting: set it first, then start.
-        Relay.command("shuffle", {on: shuffled}, function () {
+        Relay.command("shuffle", {"on": shuffled}, function () {
             if (page.isLiked) {
                 var uris = page.trackUris();
                 if (uris.length)

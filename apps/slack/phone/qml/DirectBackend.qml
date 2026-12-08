@@ -23,7 +23,7 @@ Item {
         if (stopped) return;
         stopped = true;
         D.shutdown();
-        native.setSlackSession("", "");
+        nativeApi.setSlackSession("", "");
     }
 
     // ---- timers: a handle object, so a fired (destroyed) Timer is never touched again
@@ -109,10 +109,10 @@ Item {
             http: function (m, u, h, b, cb) { backend.http(m, u, h, b, cb); },
             kvGet: function (k) { return backend.kvGet(k); },
             kvSet: function (k, v) { backend.kvSet(k, v); },
-            setSession: function (token, d) { native.setSlackSession(token || "", d || ""); },
-            signInCookie: function () { return native.signInCookie(); },
-            clearSignInCookie: function () { native.clearSignInCookie(); },
-            randomHex: function (n) { return native.randomHex(n); },
+            setSession: function (token, d) { nativeApi.setSlackSession(token || "", d || ""); },
+            signInCookie: function () { return nativeApi.signInCookie(); },
+            clearSignInCookie: function () { nativeApi.clearSignInCookie(); },
+            randomHex: function (n) { return nativeApi.randomHex(n); },
             active: function () { return backend.active; },
             render: R,
             emoji: Emoji,

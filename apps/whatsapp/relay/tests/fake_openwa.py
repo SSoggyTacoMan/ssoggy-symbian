@@ -30,6 +30,7 @@ class FakeState:
         self.chat_states: list[tuple[str, str, str]] = []
         self.unread: list[tuple[str, str]] = []
         self.actions: list[dict] = []   # react / edit / delete calls
+        self.before_send_reply = None   # async fn(message_id), run before send-text answers
 
 
 def build(state: FakeState) -> FastAPI:
@@ -202,6 +203,8 @@ def build(state: FakeState) -> FastAPI:
         body = await request.json()
         mid = f"true_{body['chatId']}_OUT{next(_ids)}"
         state.sent.append({**body, "idem": idempotency_key, "id": mid})
+        if state.before_send_reply:
+            await state.before_send_reply(mid)
         return {"messageId": mid, "timestamp": int(time.time())}
 
     @app.post("/api/sessions/{sid}/messages/forward")

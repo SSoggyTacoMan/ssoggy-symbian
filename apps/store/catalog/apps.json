@@ -75,6 +75,20 @@
       "legacyTagPrefix": "discord/build-",
       "legacyCodeRegex": "build-([0-9]+)$",
       "versionFrom": "apps/discord/phone/symbiscord.pro"
+    },
+    {
+      "id": "symbslack",
+      "name": "Symbslack",
+      "uid3": "0xE51AC500",
+      "workflow": "slack-build-sis.yml",
+      "artifact": "Symbslack-sis",
+      "sisFile": "Symbslack.sis",
+      "extras": [],
+      "minFirmware": "Symbian Belle (Nokia N8, E7, ...)",
+      "paths": [
+        "apps/slack/phone"
+      ],
+      "versionFrom": "apps/slack/phone/symbslack.pro"
     }
   ]
 }

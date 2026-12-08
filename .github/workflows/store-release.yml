@@ -20,6 +20,7 @@ on:
       - "whatsapp / build-sis"
       - "spotify / build-sis"
       - "discord / Build .sis"
+      - "slack / Build .sis"
       - "store / build-sis"
     types: [completed]
     branches: [main]

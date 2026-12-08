@@ -26,6 +26,7 @@ Item {
         wanted = play;
         errorString = "";
         position = 0;
+        pendingSeek = -1;
         audio.stop();
         audio.source = url;
         if (play)
@@ -53,18 +54,42 @@ Item {
         audio.source = "";
         switching = false;
         position = 0;
+        pendingSeek = -1;
         status = "stopped";
     }
 
+    // A seek waits here until the file is loaded and playing. On Belle, writing
+    // Audio.position while the player is loading, stopped or paused can raise
+    // KErrMMAudioDevice (-12014) and leave all sound broken until the phone restarts.
+    property int pendingSeek: -1
+
     function seek(ms) {
-        if (audio.seekable)
-            audio.position = Math.max(0, ms);
-        position = Math.max(0, ms);
+        if (!audio.seekable)
+            return;
+        pendingSeek = Math.max(0, ms);
+        position = pendingSeek;
+        applySeek();
+    }
+
+    function canSeekNow() {
+        return audio.seekable && audio.playing && !audio.paused
+            && (audio.status === Audio.Loaded || audio.status === Audio.Buffered);
+    }
+
+    function applySeek() {
+        if (pendingSeek < 0 || !canSeekNow())
+            return;
+        var ms = pendingSeek;
+        pendingSeek = -1;
+        if (audio.duration > 0 && ms >= audio.duration)
+            ms = audio.duration - 1;
+        audio.position = ms;
     }
 
     // Read the play position (Store does this twice a second while playing).
     function poll() {
-        position = audio.position;
+        if (pendingSeek < 0)
+            position = audio.position;
     }
 
     function update() {
@@ -91,14 +116,17 @@ Item {
                 root.failed(root.errorString);
             }
             root.update();
+            seekLater.restart();
         }
         onPlayingChanged: {
             root.update();
+            seekLater.restart();
             if ((!playing || paused) && root.wanted && !root.switching)
                 interruptCheck.restart();
         }
         onPausedChanged: {
             root.update();
+            seekLater.restart();
             if (paused && root.wanted && !root.switching)
                 interruptCheck.restart();
         }
@@ -110,6 +138,13 @@ Item {
             }
             root.update();
         }
+    }
+
+    // Lets the player settle into its new state before a waiting seek goes in.
+    Timer {
+        id: seekLater
+        interval: 250
+        onTriggered: root.applySeek()
     }
 
     // The sound stopped but Symspot didn't stop it: a call or an alarm took
