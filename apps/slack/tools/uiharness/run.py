@@ -73,8 +73,8 @@ def prepare_qml(dst: Path, slack: str) -> Path:
         # Qt 6 dropped Qt.application.active; the harness app is always in front.
         t = t.replace("Qt.application.active", "(Qt.application.state === Qt.ApplicationActive)")
         # Qt 6 dropped TextInput's open/closeSoftwareInputPanel(); Qt.inputMethod does the same.
-        t = re.sub(r"[\w.]+\.openSoftwareInputPanel\(\)", "Qt.inputMethod.show()", t)
-        t = re.sub(r"[\w.]+\.closeSoftwareInputPanel\(\)", "Qt.inputMethod.hide()", t)
+        t = re.sub(r"\b(?:\w+\.)+openSoftwareInputPanel\(\)", "Qt.inputMethod.show()", t)
+        t = re.sub(r"\b(?:\w+\.)+closeSoftwareInputPanel\(\)", "Qt.inputMethod.hide()", t)
         # slack.com is the local fake (direct mode's API base and the Setup page's probe).
         t = t.replace('"https://slack.com/api/api.test"', json.dumps(slack + "/api/api.test"))
         if f.name == "DirectBackend.qml":
@@ -582,22 +582,24 @@ def start_relay(port: int, tmp: Path) -> subprocess.Popen:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
-    ap.add_argument("--scenario", default="all")
+    ap.add_argument("--scenario", default="all", choices=["all", "setup", "main", "chat", "login", "direct"])
     # The plan's second screen: 360x360 (E6-like square phones). Use another --out folder.
     ap.add_argument("--size", default="360x640", help="window size, WIDTHxHEIGHT")
     # The light theme: e.g. --theme light --out dist/ui-light
     ap.add_argument("--theme", default="", choices=["", "dark", "light", "auto"])
     a = ap.parse_args()
     size = tuple(int(v) for v in a.size.lower().split("x"))
-    out = Path(a.out)
+    out = Path(a.out).resolve()
+    if ROOT not in out.parents and out != ROOT:
+        ap.error("--out must be inside %s" % ROOT)
     out.mkdir(parents=True, exist_ok=True)
     scenarios = ["setup", "main", "chat", "login", "direct"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:
-            bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s,
-                                   # why: dev tool, args validated above
-                                   "--size", "%dx%d" % size, "--theme", a.theme]).returncode  # NOSONAR
+            # why: dev tool; scenario is one of a fixed list, size is parsed, --out is inside the app folder
+            bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s,  # NOSONAR
+                                   "--size", "%dx%d" % size, "--theme", a.theme]).returncode
         sys.exit(bad)
     port = free_port()
     tmp = Path(tempfile.mkdtemp(prefix="symbslack-relay-"))

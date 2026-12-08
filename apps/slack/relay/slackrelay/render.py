@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import html as _html
 import re
+from itertools import islice
 from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import quote as _quote
@@ -565,7 +566,7 @@ def _thread_info(raw: dict, ts: str, thread_ts: str) -> dict | None:
         "latest": latest,
         "following": following,
         "unread": following and bool(latest) and (not last_read or ts_cmp(latest, last_read) > 0),
-        "users": list(raw.get("reply_users") or [])[:5],
+        "users": list(islice(raw.get("reply_users") or [], 5)),
     }
 
 

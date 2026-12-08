@@ -144,7 +144,7 @@ def _font(px: int):
 def letter_avatar(name: str, size: int, uid: str = "") -> bytes:
     """A round letter avatar in slacklet's AvatarPalette, the colour chosen by user id."""
     name = name.strip() or "?"
-    color = avatar_color(uid) if uid else AVATAR_PALETTE[int(hashlib.md5(name.encode()).hexdigest(), 16) % 10]
+    color = avatar_color(uid) if uid else AVATAR_PALETTE[int(hashlib.md5(name.encode(), usedforsecurity=False).hexdigest(), 16) % 10]
     rgb = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
     big = size * 4
     img = Image.new("RGB", (big, big), BG)
@@ -219,7 +219,7 @@ class MediaCache:
             await self._session.close()
 
     def _path(self, key: str, ext: str = ".jpg") -> Path:
-        h = hashlib.sha1(key.encode()).hexdigest()
+        h = hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()
         return self.root / h[:2] / (h + ext)
 
     async def _cached(self, key: str, produce, ext: str = ".jpg") -> bytes:
