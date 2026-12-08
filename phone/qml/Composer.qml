@@ -1,4 +1,4 @@
-// The message box: [+] rounded field [send]. Slack's shape on Belle: a pill-shaped field on
+// The message box: [+] rounded field [send]; the field grows to four lines. Slack's shape on Belle: a pill-shaped field on
 // the dark bar, a green round send button that lights up when there is something to send.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
@@ -151,13 +151,13 @@ Rectangle {
         id: row
         y: extra.height + strip.height + 8
         width: parent.width
-        height: 48
+        height: Math.max(48, box.height + 2)
 
         Rectangle {
             id: attachBtn
             visible: bar.canAttach
             x: 8
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 4
             width: 40; height: 40; radius: 20
             smooth: true
             color: attachMouse.pressed ? T.pressed : T.elevated
@@ -166,37 +166,59 @@ Rectangle {
             MouseArea { id: attachMouse; anchors.fill: parent; anchors.margins: -4; onClicked: bar.attach() }
         }
 
+        // One line of the field's font, to cap the field at four lines.
+        Text { id: metric; visible: false; text: "Ag"; font.pixelSize: input.font.pixelSize }
+
         Rectangle {
             id: box
             anchors.left: bar.canAttach ? attachBtn.right : parent.left
             anchors.leftMargin: bar.canAttach ? 8 : T.pad
             anchors.right: sendBtn.left; anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            height: 46
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+            // A pill for one line; grows upward to four lines, then the text scrolls.
+            height: Math.max(46, flick.height + 22)
             radius: 23
             smooth: true
             color: T.container
             border.width: 1
             border.color: input.activeFocus ? "#5E6064" : T.lineStrong
 
-            // A bare TextInput, not TextField: the platform field frame would sit inside
-            // the pill. Pressing it opens the virtual keyboard (activeFocusOnPress).
-            TextInput {
-                id: input
+            Flickable {
+                id: flick
                 anchors.left: parent.left; anchors.leftMargin: 18
                 anchors.right: parent.right; anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
-                color: T.textBright
-                selectionColor: T.blue
-                selectedTextColor: "white"
-                font.pixelSize: T.fontSmall + 1
-                onTextChanged: { bar.edited(); bar.suggest(); }
-                onCursorPositionChanged: bar.suggest()
-                Keys.onReturnPressed: bar.send()
-                Keys.onEnterPressed: bar.send()
+                height: Math.min(Math.max(input.paintedHeight, metric.paintedHeight), 4 * metric.paintedHeight)
+                contentWidth: width
+                contentHeight: input.paintedHeight
+                flickableDirection: Flickable.VerticalFlick
+                interactive: contentHeight > height
+                clip: true
+
+                // Keep the cursor's line in view as the text scrolls inside the box.
+                function ensureVisible(r) {
+                    if (contentY >= r.y) contentY = r.y;
+                    else if (contentY + height <= r.y + r.height) contentY = r.y + r.height - height;
+                }
+
+                // A bare TextEdit, not TextArea: the platform frame would sit inside the
+                // pill. Return is a new line; the send button sends.
+                TextEdit {
+                    id: input
+                    width: flick.width
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    color: T.textBright
+                    selectionColor: T.blue
+                    selectedTextColor: "white"
+                    font.pixelSize: T.fontSmall + 1
+                    onTextChanged: { bar.edited(); bar.suggest(); }
+                    onCursorPositionChanged: bar.suggest()
+                    onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
+                }
             }
             Text {
-                anchors.left: input.left; anchors.right: input.right
+                anchors.left: flick.left; anchors.right: flick.right
                 anchors.verticalCenter: parent.verticalCenter
                 visible: input.text === ""
                 textFormat: Text.PlainText
@@ -206,7 +228,7 @@ Rectangle {
                 font.pixelSize: T.fontSmall + 1
             }
             MouseArea {
-                // Extra press area round the one-line input (the pill is taller than the text).
+                // Extra press area round the text (the pill is taller than one line).
                 anchors.fill: parent
                 z: -1
                 onClicked: { input.forceActiveFocus(); input.openSoftwareInputPanel(); }
@@ -216,7 +238,7 @@ Rectangle {
         Rectangle {
             id: sendBtn
             anchors.right: parent.right; anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 4
             width: bar.sendLabel !== "" ? saveText.paintedWidth + 28 : 40
             height: 40; radius: 20
             smooth: true

@@ -41,6 +41,8 @@ Item {
     property string teamDomain: ""
     property bool dndActive: false         // notifications paused (snooze or schedule)
     property string dndUntil: ""           // unix seconds as a string, "" = no end
+    property variant customEmoji: []      // the workspace's own emoji names, for the picker
+    property bool customEmojiLoaded: false
     property variant topEmoji: ["+1", "joy", "heart", "eyes", "fire", "pray", "white_check_mark", "raised_hands"]
 
     // Unread totals for the tab badges.
@@ -315,6 +317,22 @@ Item {
     function userAvatar(uid, size) {
         return mediaUrl("/avatar?s=" + size + "&id=" + encodeURIComponent(uid) + "&name=" + encodeURIComponent(S.userNames[uid] || "?"));
     }
+    // Custom emoji, fetched once, the first time the picker opens (a big workspace has
+    // thousands; names only, capped, drawn by the relay on demand).
+    function loadCustomEmoji() {
+        if (customEmojiLoaded || !signedIn) return;
+        customEmojiLoaded = true;
+        request("GET", "/emoji/list", null, function (status, d) {
+            if (status !== 200 || !d || !d.emoji) { customEmojiLoaded = false; return; }
+            var out = [];
+            for (var i = 0; i < d.emoji.length && out.length < 400; i++) {
+                var e = d.emoji[i];
+                if (e.custom && !e.alias_for) out.push(String(e.name));
+            }
+            customEmoji = out;
+        }, 20000);
+    }
+
     // Slack's own message link, which opens in the official app or browser.
     function permalink(cid, ts) {
         return "https://" + teamDomain + ".slack.com/archives/" + cid + "/p" + String(ts).replace(".", "");
@@ -410,6 +428,8 @@ Item {
     }
 
     function forgetAccount() {
+        customEmoji = [];
+        customEmojiLoaded = false;
         S.guilds = [];
         S.channels = {};
         S.order = {};
@@ -1313,6 +1333,24 @@ Item {
         for (var j = 0; j < S.outbox.length; j++) {
             if (S.outbox[j].nonce === nonce) { S.outbox.splice(j, 1); return; }
         }
+    }
+
+    // A reply in a thread that isn't open (Quick reply from the message menu): sent straight
+    // away rather than through the outbox, so the sheet can say if it failed and keep the text.
+    function quickReply(cid, rootTs, text, cb) {
+        text = U.trim(text);
+        if (text === "" || cid === "" || rootTs === "") return false;
+        if (cid === threadChannel && rootTs === threadTs) {
+            var ok = send(text, rootTs);
+            if (ok) cb(true, "");
+            return ok;
+        }
+        request("POST", "/messages", { channel: cid, content: text, nonce: U.nonce(), thread_ts: rootTs },
+                function (status, d) {
+                    if (status === 200 && d && d.message) { cb(true, ""); return; }
+                    cb(false, status === 0 ? "No connection" : (d && d.detail ? d.detail : (d && d.error ? d.error : "error " + status)));
+                }, 20000);
+        return true;
     }
 
     // threadTs: reply in that thread ("" = the channel). broadcast: also send to the channel.

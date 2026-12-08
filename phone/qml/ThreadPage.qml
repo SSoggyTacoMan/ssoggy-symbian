@@ -126,6 +126,7 @@ Page {
     ReactionPicker {
         id: picker
         client: page.client
+        lift: page.kbHeight
         onPicked: { page.reactTo(picker.mid, key); picker.close(); }
     }
 

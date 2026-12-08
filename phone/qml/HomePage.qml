@@ -149,6 +149,7 @@ Page {
     ListView {
         id: homeList
         anchors.top: header.bottom
+        anchors.topMargin: homePull.busy ? homePull.height : 0     // the spinner sits in the gap
         anchors.bottom: parent.bottom
         width: parent.width
         visible: page.tab === "home" && !page.failed
@@ -266,6 +267,13 @@ Page {
         }
     }
     ScrollDecorator { flickableItem: homeList; visible: homeList.visible }
+    PullRefresh {
+        id: homePull
+        anchors.top: header.bottom
+        flick: homeList
+        z: 2
+        onRefresh: page.client.bootstrap(function () { homePull.busy = false; })
+    }
 
     // ================================================================== DMs
     ListView {
@@ -278,9 +286,44 @@ Page {
         cacheBuffer: 480
         model: page.client ? page.client.dmModel : null
 
+        // All / Unread, as Slack's DM filter. Rows are hidden (height 0), not removed, so
+        // switching is instant and the model stays the one Client keeps current.
+        property bool unreadOnly: false
+        header: Column {
+            width: dmList.width
+            Row {
+                x: T.pad
+                spacing: 8
+                Item { width: 1; height: 50 }
+                FilterChip {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "All"
+                    on: !dmList.unreadOnly
+                    onClicked: { page.app.tap(); dmList.unreadOnly = false; }
+                }
+                FilterChip {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: page.client && page.client.dmUnread > 0 ? "Unread  " + page.client.dmUnread : "Unread"
+                    on: dmList.unreadOnly
+                    onClicked: { page.app.tap(); dmList.unreadOnly = true; }
+                }
+            }
+            Text {
+                visible: dmList.unreadOnly && page.client && page.client.dmUnread === 0
+                x: T.pad
+                height: visible ? 64 : 0
+                verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
+                text: "You’re all caught up"
+                color: T.text2
+                font.pixelSize: T.fontSmall
+            }
+        }
+
         delegate: Item {
             width: dmList.width
-            height: 72
+            visible: !dmList.unreadOnly || model.hasUnread
+            height: visible ? 72 : 0
             Rectangle { anchors.fill: parent; color: dmMouse.pressed ? T.pressed : "transparent" }
             Avatar {
                 id: dmAvatar
@@ -364,26 +407,10 @@ Page {
                     ListElement { vid: "threads"; label: "Threads" }
                     ListElement { vid: "reactions"; label: "Reactions" }
                 }
-                delegate: Rectangle {
-                    property bool on: page.client && page.client.activityView === vid
-                    width: chipText.paintedWidth + 26
-                    height: 34
-                    radius: 17
-                    smooth: true
-                    color: on ? T.textBright : (chipMouse.pressed ? T.pressed : T.bg)
-                    border.width: on ? 0 : 1
-                    border.color: T.lineStrong
-                    Text {
-                        id: chipText
-                        anchors.centerIn: parent
-                        textFormat: Text.PlainText
-                        text: label
-                        color: parent.on ? "#000000" : T.text
-                        font.pixelSize: T.fontTiny + 1
-                        font.bold: parent.on
-                    }
-                    MouseArea { id: chipMouse; anchors.fill: parent; anchors.margins: -4
-                                onClicked: { page.app.tap(); page.client.loadActivity(false, vid); } }
+                delegate: FilterChip {
+                    text: label
+                    on: page.client && page.client.activityView === vid
+                    onClicked: { page.app.tap(); page.client.loadActivity(false, vid); }
                 }
             }
         }

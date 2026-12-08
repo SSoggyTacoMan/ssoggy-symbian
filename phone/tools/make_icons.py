@@ -126,6 +126,17 @@ def thread_glyph(c, n=22):
     return im
 
 
+def reply_glyph(c, n=22):
+    """Quick reply: an arrow pointing left whose tail bends down (the usual reply mark)."""
+    im, d = canvas(n)
+    k = n / 22
+    d.polygon(p(2 * k, 8 * k, 9 * k, 2.5 * k, 9 * k, 13.5 * k), fill=c)
+    line(d, p(8 * k, 8 * k, 12 * k, 8 * k), c, 2.4 * k)
+    d.arc([5 * k * S, 6.8 * k * S, 19.4 * k * S, 21 * k * S], start=270, end=360, fill=c, width=int(2.4 * k * S))
+    line(d, p(18.2 * k, 14 * k, 18.2 * k, 19.5 * k), c, 2.4 * k)
+    return im
+
+
 def chevron(c, n, down):
     im, d = canvas(n)
     k = n / 16
@@ -247,6 +258,7 @@ def main():
     save(hash_glyph(DIM, 64), "hash-big.png", 64)
     save(thread_glyph(DIM), "thread.png", 22)
     save(thread_glyph(WHITE), "thread-on.png", 22)
+    save(reply_glyph(DIM), "reply.png", 22)
     save(chevron(DIM, 16, True), "chevron-down.png", 16)
     save(chevron(DIM, 16, False), "chevron-right.png", 16)
     save(chevron(GREY, 20, False), "chevron-next.png", 20)

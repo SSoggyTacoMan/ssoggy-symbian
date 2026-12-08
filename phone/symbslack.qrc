@@ -10,6 +10,7 @@
         <file>qml/EmojiCell.qml</file>
         <file>qml/EmptyState.qml</file>
         <file>qml/Field.qml</file>
+        <file>qml/FilterChip.qml</file>
         <file>qml/Haptics.qml</file>
         <file>qml/HomePage.qml</file>
         <file>qml/HomeShortcut.qml</file>
@@ -18,6 +19,7 @@
         <file>qml/MessageDelegate.qml</file>
         <file>qml/PhotoPickerPage.qml</file>
         <file>qml/PrimaryButton.qml</file>
+        <file>qml/PullRefresh.qml</file>
         <file>qml/ReactionPicker.qml</file>
         <file>qml/SearchPage.qml</file>
         <file>qml/SectionLabel.qml</file>
@@ -61,6 +63,7 @@
         <file>qml/images/presence-active.png</file>
         <file>qml/images/presence-away.png</file>
         <file>qml/images/react-add.png</file>
+        <file>qml/images/reply.png</file>
         <file>qml/images/search-dim.png</file>
         <file>qml/images/send-off.png</file>
         <file>qml/images/send.png</file>

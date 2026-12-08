@@ -225,3 +225,13 @@ function rank(items, query, recent) {
     for (var j = 0; j < out.length; j++) res.push(out[j].item);
     return res;
 }
+
+// One line of a rendered (StyledText) body, for previews: tags dropped, entities decoded.
+function snippet(html, max) {
+    var t = String(html || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, "")
+        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
+        .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+    t = trim(t);
+    max = max || 120;
+    return t.length > max ? t.substring(0, max - 1) + "…" : t;
+}

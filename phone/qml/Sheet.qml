@@ -8,6 +8,7 @@ Item {
     default property alias content: holder.children
     property bool shown: false
     property string title: ""
+    property int lift: 0                    // the split-screen keyboard's height: sit above it
     signal closed
 
     anchors.fill: parent
@@ -28,8 +29,8 @@ Item {
     Rectangle {
         id: panel
         width: parent.width
-        height: Math.min(sheet.height - 40, col.height + 8)
-        y: sheet.shown ? sheet.height - height + 12 : sheet.height
+        height: Math.min(sheet.height - 40 - sheet.lift, col.height + 8)
+        y: sheet.shown ? sheet.height - height + 12 - sheet.lift : sheet.height
         Behavior on y { NumberAnimation { duration: 170; easing.type: Easing.OutQuad } }
         radius: 12
         smooth: true

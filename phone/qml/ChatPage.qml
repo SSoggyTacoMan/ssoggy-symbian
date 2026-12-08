@@ -57,6 +57,72 @@ Page {
         }
     }
 
+    // ---- Quick reply: a thread reply without leaving the channel ------------------------
+    Sheet {
+        id: quick
+        property string rootTs: ""
+        property string author: ""
+        property string snippet: ""
+        property bool busy: false
+        property string error: ""
+        lift: page.kbHeight
+        title: "Reply to " + author
+        onClosed: if (!busy) quickBar.text = ""
+        Text {
+            x: T.pad + 4; width: parent.width - 2 * T.pad - 8
+            textFormat: Text.PlainText
+            text: quick.snippet
+            maximumLineCount: 2
+            wrapMode: Text.Wrap
+            elide: Text.ElideRight
+            color: T.text2
+            font.pixelSize: T.fontTiny
+        }
+        Text {
+            visible: quick.error !== ""
+            x: T.pad + 4; width: parent.width - 2 * T.pad - 8
+            height: visible ? paintedHeight + 6 : 0
+            textFormat: Text.PlainText
+            text: "Not sent: " + quick.error
+            wrapMode: Text.Wrap
+            color: T.red
+            font.pixelSize: T.fontTiny
+        }
+        Item { width: 1; height: 6 }
+        Composer {
+            id: quickBar
+            client: page.client
+            width: parent.width
+            color: T.container
+            canAttach: false
+            busy: quick.busy
+            placeholder: "Reply in thread"
+            onSend: page.sendQuickReply()
+        }
+    }
+    function openQuickReply() {
+        var m = client.messageModel.get(msgMenu.index);
+        quick.rootTs = m.threadTs !== "" ? m.threadTs : m.mid;
+        quick.author = m.author;
+        quick.snippet = m.raw !== "" ? m.raw : U.snippet(m.body);
+        quick.error = "";
+        quick.open();
+        quickBar.field.forceActiveFocus();
+        quickBar.field.openSoftwareInputPanel();
+    }
+    function sendQuickReply() {
+        quick.busy = true;
+        quick.error = "";
+        var sent = client.quickReply(client.currentChannel, quick.rootTs, quickBar.text, function (ok, why) {
+            quick.busy = false;
+            if (!ok) { quick.error = why; return; }
+            quickBar.text = "";
+            quick.close();
+            app.toast("Replied in thread");
+        });
+        if (!sent) quick.busy = false;
+    }
+
     // ---- long-press: quick reactions, then actions -------------------------------------
     Sheet {
         id: msgMenu
@@ -122,6 +188,11 @@ Page {
             onClicked: { msgMenu.close(); page.openThreadAt(msgMenu.index); }
         }
         SheetItem {
+            text: "Quick reply"; icon: "images/reply.png"
+            visible: msgMenu.sendState === "" && !msgMenu.systemMsg
+            onClicked: { msgMenu.close(); page.openQuickReply(); }
+        }
+        SheetItem {
             text: "Copy text"
             visible: msgMenu.body !== ""
             onClicked: { msgMenu.close(); page.app.copy(msgMenu.body); }
@@ -179,6 +250,7 @@ Page {
     ReactionPicker {
         id: picker
         client: page.client
+        lift: page.kbHeight
         onPicked: { page.reactTo(picker.mid, key); picker.close(); }
     }
 
