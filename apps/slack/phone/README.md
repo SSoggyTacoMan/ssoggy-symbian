@@ -100,4 +100,7 @@ phone:
   already sized and rounded by the relay. Reaction and emoji images share one small pool.
 - mrkdwn, mentions, link shortening and emoji decisions happen on the relay, never in phone JS.
 - Recent conversations are cached in JS (up to 8), so switching back is instant, then a quiet catch-up.
+- Message lookups stop early (`Client.indexIn`): every `model.get()` builds a JS wrapper, so a
+  new message is found absent after one or two reads, not a pass over the whole list. An edit event
+  only sets the roles that changed, since each `setProperty` rebinds the delegate.
 - Slack timestamps stay strings in JS: `qreal` is a 32-bit float on Symbian ARM.
