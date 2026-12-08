@@ -253,7 +253,7 @@ class DemoBackend:
         return {}
 
     def me(self) -> dict:
-        return {"id": ME, "name": "You (demo)", "avatar": letter_avatar_path(ME, "You", 64), "status": self.status}
+        return {"id": ME, "name": USERS[ME], "avatar": letter_avatar_path(ME, "You", 64), "status": self.status}
 
     def team(self) -> dict:
         return dict(TEAM)
