@@ -1,5 +1,7 @@
 import QtQuick 2.15
+// Belle spreads toolbar buttons: first at the left edge, last at the right, the rest evenly.
 Row {
     anchors.fill: parent
-    spacing: (width - children.length * 72) / Math.max(1, children.length - 1)
+    property int shown: { var n = 0; for (var i = 0; i < children.length; i++) if (children[i].visible) n++; return n; }
+    spacing: shown > 1 ? (width - shown * 60) / (shown - 1) : 0
 }

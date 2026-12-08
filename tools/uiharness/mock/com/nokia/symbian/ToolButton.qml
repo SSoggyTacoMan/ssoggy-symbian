@@ -1,16 +1,23 @@
 import QtQuick 2.15
-Rectangle {
+// Belle toolbar button stand-in: PNG icons as on the phone, platform icons as glyphs.
+Item {
     id: b
-    property string iconSource: ""
+    property url iconSource: ""   // url, as on Belle: relative paths resolve where they are set
     property string text: ""
     property bool flat: true
     property bool checkable: false
     property bool checked: false
     property bool platformInverted: false
     signal clicked
-    width: 72; height: 52
-    color: ma.pressed ? "#335577" : "transparent"
-    property var glyphs: ({"toolbar-back": "<", "toolbar-menu": "=", "toolbar-refresh": "R", "toolbar-settings": "S", "toolbar-add": "+"})
-    Text { anchors.centerIn: parent; text: b.text !== "" ? b.text : (b.glyphs[b.iconSource] || "?"); color: "white"; font.pixelSize: 24; font.bold: true }
+    width: 60; height: 52
+    property string src: String(iconSource)
+    property bool isFile: src.indexOf(".png") >= 0 || src.indexOf(".svg") >= 0
+    property string glyphName: src.split("/").pop()
+    property var glyphs: ({"toolbar-back": "←", "toolbar-menu": "☰", "toolbar-refresh": "⟳",
+                           "toolbar-settings": "⚙", "toolbar-add": "+", "toolbar-search": "⌕"})
+    Rectangle { anchors.centerIn: parent; width: 52; height: 44; radius: 6; color: ma.pressed ? "#3A3A3A" : "transparent" }
+    Image { visible: b.isFile; anchors.centerIn: parent; width: 40; height: 40; source: b.isFile ? b.iconSource : ""; smooth: true }
+    Text { visible: !b.isFile; anchors.centerIn: parent; text: b.text !== "" ? b.text : (b.glyphs[b.glyphName] || "?")
+           color: "#E6E6E6"; font.pixelSize: 26 }
     MouseArea { id: ma; anchors.fill: parent; enabled: b.enabled; onClicked: b.clicked() }
 }

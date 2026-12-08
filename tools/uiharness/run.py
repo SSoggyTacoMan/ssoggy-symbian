@@ -1,0 +1,391 @@
+"""Desktop harness for the Symbslack UI.
+
+Runs the phone's real QML (phone/qml) on Qt 6 / PySide6 with stand-ins for the Symbian
+components (tools/uiharness/mock) and for the C++ `native` object, against the real relay
+(`slackrelay --demo`, seeded, no random chatter). Scripted scenarios take screenshots into
+dist/ui/ and every QML warning/error is collected; the run fails on any QML error.
+
+It is not the phone: fonts, the Belle theme and Qt 4.7 quirks differ. It catches binding and
+JS errors and layout mistakes early, and shows what every screen looks like.
+
+  uv pip install --python relay/.venv/bin/python -e 'relay[test]' PySide6-Essentials
+  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|main|chat|login|all] [--out DIR]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+
+from PySide6.QtCore import Property, QObject, QPointF, QEvent, QTimer, Qt, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtGui import QGuiApplication, QMouseEvent, QFontDatabase  # noqa: E402
+from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression  # noqa: E402
+from PySide6.QtQuick import QQuickView  # noqa: E402
+
+KEY = "harness-key-0123456789abcdef"
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+# ----------------------------------------------------------------------------- QML preprocessing
+
+ENUMS = {
+    "PageStatus.Inactive": "0", "PageStatus.Activating": "1", "PageStatus.Active": "2", "PageStatus.Deactivating": "3",
+    "PageOrientation.Automatic": "0", "PageOrientation.LockPortrait": "1", "PageOrientation.LockLandscape": "2",
+    "DialogStatus.Closed": "0", "DialogStatus.Opening": "1", "DialogStatus.Open": "2", "DialogStatus.Closing": "3",
+}
+
+
+def prepare_qml(dst: Path) -> Path:
+    shutil.copytree(ROOT / "phone" / "qml", dst / "qml")
+    for f in (dst / "qml").rglob("*"):
+        if f.suffix not in (".qml", ".js"):
+            continue
+        t = f.read_text()
+        t = t.replace("import QtQuick 1.1", "import QtQuick 2.15")
+        for k, v in ENUMS.items():
+            t = t.replace(k, v)
+        # Qt 6 dropped Qt.application.active; the harness app is always in front.
+        t = t.replace("Qt.application.active", "(Qt.application.state === Qt.ApplicationActive)")
+        # Qt 6 dropped TextInput's open/closeSoftwareInputPanel(); Qt.inputMethod does the same.
+        t = re.sub(r"[\w.]+\.openSoftwareInputPanel\(\)", "Qt.inputMethod.show()", t)
+        t = re.sub(r"[\w.]+\.closeSoftwareInputPanel\(\)", "Qt.inputMethod.hide()", t)
+        if "openDatabaseSync(" in t and f.suffix == ".qml":
+            t = t.replace("import QtQuick 2.15", "import QtQuick 2.15\nimport QtQuick.LocalStorage 2.15 as Sql", 1)
+            t = t.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
+        f.write_text(t)
+    return dst / "qml" / "main.qml"
+
+
+# ----------------------------------------------------------------------------- C++ shell stand-ins
+
+class Native(QObject):
+    """phone/native/native.h as far as relay mode uses it."""
+    httpDone = Signal(str, int, str, arguments=["id", "status", "body"])
+    uploadProgress = Signal(str, "qint64", "qint64", arguments=["id", "sent", "total"])
+    galleryReady = Signal("QVariantList", arguments=["paths"])
+
+    def __init__(self, log, base):
+        super().__init__()
+        self.log, self.base = log, base
+
+    @Slot(str)
+    def setRelayUrl(self, url):
+        pass
+
+    @Slot(str, "QVariantMap", "QVariantMap", str, str, result=str)
+    def uploadPhoto(self, url, headers, fields, name, path):
+        self.log.append(f"UPLOAD {fields}")
+        return ""
+
+    @Slot(str)
+    def httpAbort(self, i):
+        pass
+
+    @Slot(int)
+    def galleryScan(self, n):
+        QTimer.singleShot(200, lambda: self.galleryReady.emit([]))
+
+
+# ----------------------------------------------------------------------------- scenarios
+
+class Harness:
+    def __init__(self, out: Path, scenario: str, port: int):
+        self.out, self.scenario, self.port = out, scenario, port
+        self.base = f"http://127.0.0.1:{port}"
+        self.log: list[str] = []
+        self.shots: list[str] = []
+        self.steps: list[tuple[int, callable]] = []
+        self.tmp = Path(tempfile.mkdtemp(prefix="symbslack-ui-"))
+        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
+        self.qtlog = self.tmp / "qt.log"
+        os.environ["QT_MESSAGE_PATTERN"] = ("%{if-warning}WARN%{endif}%{if-critical}ERROR%{endif}"
+                                            "%{if-fatal}FATAL%{endif}%{if-info}INFO%{endif}%{if-debug}INFO%{endif} %{message}")
+        self._saved_err = os.dup(2)
+        if not os.environ.get("HARNESS_LIVE"):
+            os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
+        main = prepare_qml(self.tmp / "app")
+        self.view = QQuickView()
+        eng = self.view.engine()
+        eng.addImportPath(str(Path(__file__).parent / "mock"))
+        eng.setOfflineStoragePath(str(self.tmp / "storage"))
+        if scenario != "setup":
+            self.seed_settings(eng, {"relayUrl": self.base, "relayKey": KEY, "mode": "relay"})
+        self.native = Native(self.log, self.base)
+        ctx = eng.rootContext()
+        ctx.setContextProperty("native", self.native)
+        ctx.setContextProperty("platformStyle", {
+            "fontFamilyRegular": "Helvetica Neue", "fontSizeLarge": 22, "fontSizeMedium": 20, "fontSizeSmall": 18,
+            "paddingSmall": 4, "paddingMedium": 8, "paddingLarge": 12, "borderSizeMedium": 20, "graphicSizeSmall": 32,
+            "colorNormalLight": "#FFFFFF", "colorNormalMid": "#A6A6A6", "colorNormalDark": "#4D4D4D",
+            "colorNormalLink": "#5EA6FF", "colorPressed": "#FFFFFF", "colorBackground": "#000000",
+        })
+        self.view.setResizeMode(QQuickView.SizeRootObjectToView)
+        self.view.resize(360, 640)
+        self.view.setSource(QUrl.fromLocalFile(str(main)))
+        self.view.show()
+
+    def seed_settings(self, eng, kv):
+        """Write the app's settings table the way Client.qml does, so it starts configured."""
+        rows = ";".join(f"tx.executeSql('INSERT OR REPLACE INTO kv VALUES(?, ?)', [{json.dumps(k)}, {json.dumps(v)}])"
+                        for k, v in kv.items())
+        src = ("import QtQuick 2.15\nimport QtQuick.LocalStorage 2.15\nQtObject { Component.onCompleted: {"
+               " var db = LocalStorage.openDatabaseSync('symbslack', '1.0', 'Symbslack settings', 100000);"
+               " db.transaction(function (tx) { tx.executeSql('CREATE TABLE IF NOT EXISTS kv(k TEXT UNIQUE, v TEXT)');"
+               f" {rows}; }}); }} }}")
+        c = QQmlComponent(eng)
+        c.setData(src.encode(), QUrl("seed.qml"))
+        obj = c.create()
+        if obj is None:
+            self.log.append("HARNESS-ERROR seed: " + c.errorString())
+        self._seed = obj
+
+    # helpers: everything is driven through JS evaluated in the app's own QML scopes
+    def root(self):
+        return self.view.rootObject()
+
+    def js(self, expr, obj=None):
+        obj = obj or self.root()
+        if obj is None:  # main.qml failed to load: the log says why
+            self.log.append(f"HARNESS-ERROR no root object for {expr!r}")
+            return None
+        e = QQmlExpression(QQmlEngine.contextForObject(obj), obj, expr)
+        v = e.evaluate()
+        if isinstance(v, tuple):
+            v = v[0]
+        if e.hasError():
+            self.log.append(f"HARNESS-ERROR js {expr!r}: {e.error().toString()}")
+        if hasattr(v, "toVariant"):
+            v = v.toVariant()
+        return v
+
+    def pjs(self, expr):
+        """Evaluate in the current page's scope (its ids and functions)."""
+        self._n = getattr(self, "_n", 0) + 1
+        name = f"harness-page-{self._n}"
+        orig = self.js("app.pageStack.currentPage.objectName")  # the app reads it ("chat", "home")
+        self.js(f"app.pageStack.currentPage.objectName = '{name}'")
+        p = self.root().findChild(QObject, name)
+        self.js(f"app.pageStack.currentPage.objectName = {json.dumps(orig or '')}")
+        if p is None:
+            self.log.append(f"HARNESS-ERROR no current page for {expr!r}")
+            return None
+        return self.js(expr, p)
+
+    def shot(self, name):
+        img = self.view.grabWindow()
+        p = self.out / f"{self.scenario}-{name}.png"
+        img.save(str(p))
+        self.shots.append(str(p))
+
+    def mouse(self, kind, x, y):
+        types = {"press": QEvent.Type.MouseButtonPress, "move": QEvent.Type.MouseMove, "release": QEvent.Type.MouseButtonRelease}
+        held = Qt.MouseButton.NoButton if kind == "release" else Qt.MouseButton.LeftButton
+        button = Qt.MouseButton.NoButton if kind == "move" else Qt.MouseButton.LeftButton
+        pos = QPointF(x, y)
+        QGuiApplication.sendEvent(self.view, QMouseEvent(types[kind], pos, pos, self.view.mapToGlobal(pos),
+                                                         button, held, Qt.KeyboardModifier.NoModifier))
+
+    def tap(self, x, y):
+        self.mouse("press", x, y)
+        QTimer.singleShot(60, lambda: self.mouse("release", x, y))
+
+    def check(self, ok, why):
+        if not ok:
+            self.log.append(f"HARNESS-ERROR check failed: {why}")
+
+    def at(self, ms, fn):
+        self.steps.append((ms, fn))
+
+    def run(self):
+        s = self.scenario
+        t = [0]
+
+        def step(dt, fn):
+            t[0] += dt
+            self.at(t[0], fn)
+
+        if s == "setup":
+            step(1200, lambda: self.shot("01-setup"))
+            step(100, lambda: self.pjs(f"urlField.text = '{self.base}'; keyField.text = '{KEY}'; test()"))
+            step(1500, lambda: self.shot("02-setup-connected"))
+        elif s == "main":
+            step(2200, lambda: self.shot("01-home"))
+            step(100, lambda: self.pjs("openTab('dms')"))
+            step(700, lambda: self.shot("02-dms"))
+            step(100, lambda: self.pjs("openTab('activity')"))
+            step(1300, lambda: self.shot("03-activity"))
+            step(100, lambda: self.pjs("openTab('you')"))
+            step(700, lambda: self.shot("04-you"))
+            step(100, lambda: self.pjs("openTab('home')"))
+            step(300, lambda: self.pjs("menu.open()"))
+            step(500, lambda: self.shot("05-home-menu"))
+            step(100, lambda: self.pjs("menu.close()"))
+            step(200, lambda: self.js("app.openThreads()"))
+            step(1300, lambda: self.shot("06-threads"))
+            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(200, lambda: self.js("app.openSearch()"))
+            step(500, lambda: self.pjs("field.text = 'nokia'; submit()"))
+            step(1300, lambda: self.shot("07-search"))
+            step(100, lambda: self.js("app.pageStack.pop()"))
+        elif s == "login":
+            # The demo relay has no sign-in (GET /login is 404), so the steps are rendered from
+            # the relay's login states directly; error is cleared after each poll lands.
+            team = "{step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true, email: ''}"
+            step(1500, lambda: self.js("client.signedIn = false; app.openLogin()"))
+            step(900, lambda: self.pjs("error = ''"))
+            step(300, lambda: self.shot("01-workspace"))
+            step(100, lambda: self.pjs(f"st = {team}; error = ''"))
+            step(400, lambda: self.shot("02-email"))
+            step(100, lambda: self.pjs("method = 'sso'"))
+            step(400, lambda: self.shot("03-sso"))
+            step(100, lambda: self.pjs("method = 'token'"))
+            step(400, lambda: self.shot("04-token"))
+            step(100, lambda: self.pjs("st = {step: 'email_sent', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia',"
+                                       " email: 'you@example.com'}"))
+            step(400, lambda: self.shot("05-code"))
+            step(100, lambda: self.pjs("st = {step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia',"
+                                       " handoff: 'K7Q2XD'}; error = ''"))
+            step(400, lambda: self.shot("06-handoff"))
+        elif s == "chat":
+            step(1800, lambda: self.js("app.openChat('C0GENERAL', '')"))
+            step(1600, lambda: self.shot("01-general"))
+            step(100, lambda: self.pjs("list.positionViewAtIndex(list.count - 14, ListView.Beginning)"))
+            step(500, lambda: self.shot("02-general-threads"))
+            step(100, lambda: self.pjs("jumpToEnd()"))
+            step(300, lambda: self.pjs("composer.text = 'shipping the Slack port tonight :rocket:'; sendNow()"))
+            step(250, lambda: self.shot("03-sending"))
+            step(4500, lambda: self.shot("04-sent-and-reply"))
+            step(100, lambda: self.pjs("openMenu(client.messageModel.count - 3)"))
+            step(500, lambda: self.shot("05-message-menu"))
+            step(100, lambda: self.pjs("msgMenu.close(); openReactionsFor(client.messageModel.count - 3)"))
+            step(800, lambda: self.check(self.pjs("picker.shown && !msgMenu.shown"), "reaction picker open, menu closed"))
+            step(700, lambda: self.shot("06-reaction-picker"))
+            step(100, lambda: self.pjs("picker.filter = 'th'"))
+            step(500, lambda: self.check(self.pjs("picker.matches.length > 0"), "emoji filter finds 'th'"))
+            step(100, lambda: self.shot("06b-picker-filter"))
+            step(100, lambda: self.pjs("picker.close()"))
+            step(700, lambda: self.check(self.pjs("!picker.shown"), "reaction picker closed"))
+            # Composer suggestions: @ people, then : emoji; picking one rewrites the word.
+            step(200, lambda: self.pjs("composer.text = 'thanks @ai'; composer.cursorPosition = composer.text.length"))
+            step(400, lambda: self.check(self.pjs("composerBar.suggestions.length > 0"), "@ suggestions shown"))
+            step(300, lambda: self.shot("06c-mention-suggest"))
+            step(100, lambda: self.pjs("composerBar.complete(0)"))
+            step(200, lambda: self.check(self.pjs("composer.text.indexOf('@Aino') === 7 && composerBar.suggestions.length === 0"),
+                                         "picking a person inserts '@Name '"))
+            step(100, lambda: self.pjs("composer.text = composer.text + 'and #ge'; composer.cursorPosition = composer.text.length"))
+            step(400, lambda: self.shot("06d-channel-suggest"))
+            step(100, lambda: self.pjs("composer.text = 'ship it :ro'; composer.cursorPosition = composer.text.length"))
+            step(500, lambda: self.shot("06e-emoji-suggest"))
+            step(100, lambda: self.pjs("composer.text = ''"))
+            step(200, lambda: self.pjs("openThreadAt(firstThreadIndex())"))
+            step(1500, lambda: self.shot("07-thread"))
+            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(300, lambda: self.js("app.pageStack.pop()"))
+            step(300, lambda: self.js("app.openChat('D0AINO', '')"))
+            step(1500, lambda: self.shot("08-dm"))
+            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(300, lambda: self.js("app.openChat('C0SYMBDEV', '')"))
+            step(1500, lambda: self.shot("09-app-message"))
+            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(300, lambda: self.js("app.openChat('C0QUIET', '')"))
+            step(1200, lambda: self.shot("10-empty"))
+            step(100, lambda: self.js("app.openImage('/avatar?s=360&id=U0AINO&name=Aino%20Virtanen', 'Aino Virtanen', 360, 360)"))
+            step(1200, lambda: self.shot("11-image-viewer"))
+            step(100, lambda: self.pjs("zoomTo(2, 180, 300)"))
+            step(400, lambda: self.shot("12-image-zoomed"))
+        end = t[0] + 400
+        for ms, fn in self.steps:
+            QTimer.singleShot(ms, self._safe(fn))
+        QTimer.singleShot(end, self.app.quit)
+        self.app.exec()
+        self.view.setSource(QUrl())
+        sys.stderr.flush()
+        os.dup2(self._saved_err, 2)
+        if self.qtlog.exists():
+            self.log = [ln for ln in self.qtlog.read_text(errors="replace").splitlines() if ln.strip()] + self.log
+        return self.log, self.shots
+
+    def _safe(self, fn):
+        def go():
+            try:
+                fn()
+            except Exception as e:  # report and keep going
+                self.log.append(f"HARNESS-ERROR {type(e).__name__}: {e}")
+        return go
+
+
+def start_relay(port: int, tmp: Path) -> subprocess.Popen:
+    env = dict(os.environ, RELAY_KEY=KEY, RELAY_PORT=str(port), RELAY_HOST="127.0.0.1", DEMO_SEED="7",
+               DEMO_AUTOPLAY="0", RELAY_MEDIA_CACHE=str(tmp / "media"), RELAY_EMOJI_DIR=str(tmp / "emoji"))
+    # Real emoji in the screenshots where the desktop has a colour emoji font (else letter tiles).
+    for font in (os.environ.get("HARNESS_EMOJI_FONT", ""), "/System/Library/Fonts/Apple Color Emoji.ttc",
+                 "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"):
+        if font and Path(font).is_file():
+            env["RELAY_EMOJI_FONT"] = font
+            break
+    proc = subprocess.Popen([sys.executable, "-m", "slackrelay", "--demo", "--env", "/dev/null"], cwd=tmp, env=env,
+                            stdout=open(tmp / "relay.log", "w"), stderr=subprocess.STDOUT)
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1)
+            return proc
+        except OSError:
+            time.sleep(0.1)
+    proc.kill()
+    sys.exit("relay did not start: " + (tmp / "relay.log").read_text())
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
+    ap.add_argument("--scenario", default="all")
+    a = ap.parse_args()
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    scenarios = ["setup", "main", "chat", "login"] if a.scenario == "all" else [a.scenario]
+    if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
+        bad = 0
+        for s in scenarios:
+            bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s]).returncode
+        sys.exit(bad)
+    port = free_port()
+    tmp = Path(tempfile.mkdtemp(prefix="symbslack-relay-"))
+    relay = start_relay(port, tmp)
+    try:
+        log, shots = Harness(out, scenarios[0], port).run()
+    finally:
+        relay.terminate()
+    # Phone-only modules (QtMultimediaKit sound, QtMobility haptics) load through Loaders
+    # that tolerate their absence; Qt 6 has neither.
+    phone_only = ("SoundEffect is not a type", "QtMobility.feedback")
+    log = [ln for ln in log if not any(p in ln for p in phone_only)]
+    errors = [ln for ln in log if ln.startswith(("ERROR", "FATAL", "HARNESS-ERROR")) or
+              re.search(r"(TypeError|ReferenceError|is not defined|Cannot assign|Unable to assign|is not a function|"
+                        r"Cannot read|is not a type|Type error|Unable to determine)", ln)]
+    print(f"\n== {scenarios[0]}: {len(shots)} screenshots, {len(errors)} errors")
+    for ln in log:
+        print("  ", ln[:400])
+    sys.exit(1 if errors else 0)
+
+
+if __name__ == "__main__":
+    main()
