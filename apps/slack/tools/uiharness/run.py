@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[2]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import Property, QObject, QPointF, QEvent, QTimer, Qt, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtCore import Property, QEventLoop, QObject, QPointF, QEvent, QTimer, Qt, QUrl, Signal, Slot  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QFontDatabase, QPainter  # noqa: E402
 from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression  # noqa: E402
 from PySide6.QtQuick import QQuickImageProvider, QQuickView  # noqa: E402
@@ -293,6 +293,29 @@ class Harness:
             return None
         return self.js(expr, p)
 
+    def current_page_name(self):
+        return self.js("app.pageStack.currentPage ? app.pageStack.currentPage.objectName : ''") or ""
+
+    def open_tab(self, name, wait_ms=6000):
+        """Switch Home's tab. Home must be the current page: on a slow runner the app can still be
+        settling (boot, resuming a conversation) when the step's timer fires, and openTab is a
+        function of HomePage only. Wait briefly for it; say which page is there if it never shows."""
+        waited = 0
+        while self.current_page_name() != "home" and waited < wait_ms:
+            loop = QEventLoop()
+            QTimer.singleShot(100, loop.quit)
+            loop.exec()
+            waited += 100
+        if waited:
+            where = self.current_page_name() or "none"
+            if where == "home":
+                self.log.append(f"   NOTE open_tab({name!r}): Home became current after {waited} ms")
+            else:
+                self.log.append(f"HARNESS-ERROR open_tab({name!r}): Home is not current after {waited} ms; "
+                                f"current page is {where!r}")
+                return None
+        return self.pjs(f"openTab({name!r})")
+
     def shot(self, name):
         img = self.view.grabWindow()
         p = self.out / f"{self.scenario}-{name}.png"
@@ -332,7 +355,7 @@ class Harness:
             step(1500, lambda: self.shot("02-setup-connected"))
         elif s == "main":
             step(2200, lambda: self.shot("01-home"))
-            step(100, lambda: self.pjs("openTab('dms')"))
+            step(100, lambda: self.open_tab('dms'))
             step(700, lambda: self.shot("02-dms"))
             step(100, lambda: self.pjs("dmList.unreadOnly = true"))
             step(400, lambda: self.shot("02b-dms-unread"))
@@ -340,14 +363,14 @@ class Harness:
             step(100, lambda: self.pjs("openRowMenu('C0MPDM')"))
             step(500, lambda: self.shot("02c-dm-row-menu"))
             step(100, lambda: self.pjs("rowMenu.close()"))
-            step(100, lambda: self.pjs("openTab('activity')"))
+            step(100, lambda: self.open_tab('activity'))
             step(1300, lambda: self.shot("03-activity"))
-            step(100, lambda: self.pjs("openTab('you')"))
+            step(100, lambda: self.open_tab('you'))
             step(700, lambda: self.shot("04-you"))
             step(100, lambda: self.pjs("youTab.contentY = youTab.contentY + 520"))
             step(500, lambda: self.shot("04a-you-appearance"))   # Theme chips, Emoji in messages
             step(100, lambda: self.pjs("youTab.contentY = 0"))
-            step(100, lambda: self.pjs("openTab('home')"))
+            step(100, lambda: self.open_tab('home'))
             step(200, lambda: self.pjs("homePull.busy = true"))
             step(900, lambda: self.shot("04b-home-refreshing"))
             step(100, lambda: self.pjs("homePull.busy = false"))
@@ -502,9 +525,9 @@ class Harness:
             # The app in direct mode: js/direct.js boots against the fake slack.com.
             step(3000, lambda: self.check(self.js("client.direct && client.backend !== null"), "direct backend running"))
             step(100, lambda: self.shot("01-home"))
-            step(100, lambda: self.pjs("openTab('dms')"))
+            step(100, lambda: self.open_tab('dms'))
             step(700, lambda: self.shot("02-dms"))
-            step(100, lambda: self.pjs("openTab('home')"))
+            step(100, lambda: self.open_tab('home'))
             step(200, lambda: self.js("app.openChat('C0GENERAL', '')"))
             step(2000, lambda: self.shot("03-chat"))
             step(100, lambda: self.pjs("composer.text = 'sent without a relay'; sendNow()"))
