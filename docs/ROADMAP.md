@@ -24,7 +24,7 @@
 
 ## Open decisions for the owner (current default in brackets)
 
-- Follow Belle's light theme [dark only: avatars are baked onto black; see [UI-CHECKLIST.md](UI-CHECKLIST.md)].
+- Default look [Phone: follows Belle's light or dark theme; Dark and Light are on You > Theme].
 
 - Home tab order, and the Unreads section on by default [on].
 - Emoji in message text as images instead of grey `:shortcodes:` [text; images only in

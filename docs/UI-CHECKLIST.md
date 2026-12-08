@@ -1,8 +1,9 @@
 # UI checklist: the plan's section 4 and UI lessons, item by item
 
 What "done" means for the UI. Each row was checked against the code and the desktop harness
-(`tools/uiharness/run.py --scenario all`: 53 screenshots in `dist/ui/`, 0 QML errors; the same
-run with `--size 360x360 --out dist/ui-360` covers square screens). The
+(`tools/uiharness/run.py --scenario all`: 54 screenshots in `dist/ui/`, 0 QML errors; the same
+run with `--size 360x360 --out dist/ui-360` covers square screens, and `--theme light --out
+dist/ui-light` the light theme). The
 harness is not the phone: fonts, the Belle theme and Qt 4.7 differ, and **nothing here has run
 on an N8**. The hardware lists in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm)
 and [DIRECT-MODE.md](DIRECT-MODE.md#hardware-checklist-reborn-cfw-tls-12-patch) close that gap.
@@ -16,7 +17,7 @@ Status: **Done**, **Differs** (built another way, with the reason), **Not built*
 | Belle `PageStackWindow`, `StatusBar`, bottom `ToolBar`: Back bottom-left, Options bottom-right | Done | every page; `main-*`, `chat-*` |
 | `ContextMenu` / sheets for long-press, `QueryDialog` for confirms | Done | `chat-05-message-menu`, `main-02c-dm-row-menu`, sign-out dialog |
 | True-black AMOLED surfaces, Slack colours only for Slack meanings | Done | `js/theme.js` |
-| Follow Belle's light theme via `platformStyle` | **Not built** | The relay bakes round avatars onto black, and `theme.js` is a constant library (QML 1.1 has no singletons). A light theme means re-baking avatars per theme and binding every colour. Left as an owner decision on [ROADMAP.md](ROADMAP.md) |
+| Follow Belle's light theme via `platformStyle` | **Done** | You > Theme: Dark, Light or Phone (the default, which follows Belle's light themes by reading `platformStyle.colorNormalLight`). `theme.js` swaps every colour before the pages are made, and a change rebuilds them; `platformInverted` gives Belle's own toolbar, menus and dialogs the light style. Glyphs that are white on black have dark-ink `-lt` twins (`T.icon`), and avatars get light corner masks over the relay's black-baked corners. Harness: `--theme light`, and `main-10` switches theme at run time. Hardware-unverified, see [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm) |
 | Touch targets ≥ 48 px, text ≥ 15 px | Done | `T.touch` 56, `T.rowH` 48, `T.fontTiny` 15 |
 
 ## Home and tabs

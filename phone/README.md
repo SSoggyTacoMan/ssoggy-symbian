@@ -83,6 +83,11 @@ phone:
 - **`Text.StyledText`** rendering of the relay's markup, and the 40 px "big emoji" images.
 - **Fonts**: Belle's Nokia Sans has no colour emoji, which is why emoji stay `:shortcodes:` (in
   grey) in message text and are images only in reactions, the picker and emoji-only messages.
+- **Light theme** (You > Theme): "Phone" guesses Belle's light themes from
+  `platformStyle.colorNormalLight` being dark text, and `platformInverted` turns on the light
+  style of Belle's own toolbars, menus and dialogs. Both are drawn by stand-ins in the harness.
+  On the phone, check that "Phone" picks the right look under a light and a dark Belle theme,
+  and that avatars' corner masks line up (the relay bakes them onto black).
 
 ## Performance notes (why the UI code looks the way it does)
 
