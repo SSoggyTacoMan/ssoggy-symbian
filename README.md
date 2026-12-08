@@ -1,144 +1,78 @@
-# Symbiscord
+# Symbslack
 
-A real Discord client for a Nokia N8 (Symbian Belle, Delight CFW), built as a passion project.
+A Slack client for the Nokia N8 (Symbian Belle), in the family of Symbiscord and Symchat. A port of
+[slacklet](https://github.com/scooterthedev/slacklet)'s features (Wear OS) to a Belle-native Qt
+Quick 1.1 app, with a small relay on your home network doing the heavy lifting.
 
 ```mermaid
 flowchart LR
-  phone["N8: Symbiscord (Qt Quick 1.1)<br/>plain HTTP + JSON"] -- "home WLAN<br/>long-poll /events" --> relay["symrelay (Python 3)<br/>signed in as you · SQLite cache<br/>image shrinker · rate limiter"]
-  relay -- "TLS + WebSocket gateway" --> discord["Discord"]
+  phone["N8: Symbslack (Qt Quick 1.1)<br/>plain HTTP + JSON"] -- "home Wi-Fi<br/>long-poll /events" --> relay["slackrelay (Python 3)<br/>signed in as you · SQLite cache<br/>mrkdwn · emoji · image shrinker"]
+  relay -- "TLS + WebSocket<br/>(polling fallback)" --> slack["Slack web-client API"]
 ```
 
-Stock Belle can't speak modern TLS, so in **relay mode** (the default) the phone never talks
-to Discord: the relay does everything clever, and the phone is a fast, thin, good-looking
-terminal. On a firmware with TLS 1.2 for Qt apps (Reborn CFW), **direct mode** runs the same
-relay logic inside the app and needs no server at all ([docs/DIRECT-MODE.md](docs/DIRECT-MODE.md)).
-Both modes have the same features; you pick one in Connection settings.
+The phone stays thin and fast: the relay renders Slack's mrkdwn to the phone's text markup,
+resolves mentions and permalinks, draws emoji and shrinks pictures, and keeps the TLS and
+WebSocket work off the N8's 680 MHz CPU.
 
 | Folder | What |
 |---|---|
-| [`relay/`](relay/README.md) | The relay. Sign-in, config, demo mode, tests |
-| [`phone/`](phone/README.md) | The QML app, launcher, `.pro` for the `.sis`, dev loop |
-| [`pys60/`](pys60/symbiscord_pipe.py) | PyS60 pipe test: proves phone → relay → Discord in 2 minutes, no SDK |
-| [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | The phone ⇄ relay API |
-| [`docs/DIRECT-MODE.md`](docs/DIRECT-MODE.md) | Direct mode: the relay, inside the app |
+| [`relay/`](relay/README.md) | `slackrelay`: the Slack connection, cache, sign-in, demo mode |
+| [`phone/`](phone/README.md) | The Symbian app (QML + a little C++) |
+| [`docs/`](docs/) | [Protocol v2](docs/PROTOCOL.md), [what needs a live check](docs/VERIFY-LIVE.md), [roadmap](docs/ROADMAP.md), [direct mode](docs/DIRECT-MODE.md) |
+| [`tools/uiharness/`](tools/uiharness/run.py) | Runs the phone's real QML on a computer and screenshots every screen |
+| [`pys60/`](pys60/symbslack_pipe.py) | PyS60 pipe test: phone → relay → Slack in two minutes, no SDK |
 
-## Quick start
+## Try it
 
-1. **Relay, demo mode** (no Discord needed): `cd relay && uv venv && uv pip install -e . && .venv/bin/python -m symrelay --demo`
-2. **Prove the pipe (M0):** copy `pys60/symbiscord_pipe.py` to the phone, run it from the Python
-   shell, and enter the address the relay printed. You should see "Pipe OK!" and the demo chat.
-3. **Real Discord:** run the relay ([relay/README.md](relay/README.md)), then sign in from the app.
-4. **The app:** build the `.sis` once ([phone/README.md](phone/README.md)), install, enter relay address + key,
-   then scan the QR code it shows with the Discord app on your other phone.
-   From then on it opens straight into your last channel, already live.
-5. **No relay (Reborn CFW):** on the first screen pick **Direct** instead, then scan the QR code.
-   Read the direct-mode part of the ban-risk section first: the token is then stored on the phone.
+1. **Relay, demo mode** (no Slack account needed):
+   `cd relay && uv venv && uv pip install -e '.[test]' && .venv/bin/python -m slackrelay --demo`
+2. **See the UI on a computer:** add `PySide6-Essentials` to `relay/.venv`, then
+   `relay/.venv/bin/python tools/uiharness/run.py --scenario all` and open `dist/ui/`.
+3. **On the N8:** build the `.sis` (the manual **Build .sis** workflow, or Qt SDK 1.2.1), install,
+   enter the relay's address and key, sign in with Email code, SSO or a token.
+4. **Real Slack:** run the relay as a service ([relay/README.md](relay/README.md),
+   `relay/symbslack.service`). Keep it on your LAN.
 
-## What v1 does
+## Features
 
-- Signs in as **your own account** by QR code (like Discord-WearOS): your DMs, group DMs and every server you're in.
-  In relay mode the token stays on the relay and the phone never sees it (direct mode: see below).
-- Laid out like Discord's mobile app: **DMs**, **Servers**, **Mentions** and **You** tabs on the home
-  screen; a server opens its channel list, a channel or DM the conversation. Belle's own status bar,
-  toolbar (Back / Options), list rows and menus throughout.
-- **Set your status** (Online, Idle, Do Not Disturb, Invisible) on the You tab. It's saved to your
-  account like the official apps do, so it sticks and shows on your other devices too.
-- **Mentions inbox:** your pings from the last week across every server and DM, newest first, grouped
-  by where they were posted. Tap one to open that conversation at that message.
-- **Pinned messages** of the open channel (Options → Pinned messages).
-- **Quick replies** like Discord's Wear OS app: long-press a message → Quick reply… sends a canned
-  answer as a reply in one tap; Options → Quick message… sends one on its own.
-- **Send photos:** `+` next to the message box picks a picture from the phone; it's shrunk to at most
-  1280 px / 900 KB and re-encoded on the phone, so no EXIF (camera model, location) ever leaves it.
-- Read state syncs with Discord both ways: read on the N8 and your other devices clear it, and the other way round.
-- Live updates over one long-poll connection: new messages, edits, deletes, typing indicator in the header.
-- Unread dots + mention counts per server and channel. Mentions are highlighted in the chat, and a
-  tone + vibration + banner fires when you're not looking at that channel.
-- Optimistic send: your message appears instantly as *Sending…*, then becomes the real one.
-  Offline? It waits in an outbox and goes out on reconnect. Rate-limited? Inline hint, auto-retry.
-  Rejected? Tap to retry, or Discard from the long-press menu. Retries can't double-post (nonces).
-- Long-press a message: timestamp, Reply, Quick reply, React (your reactions show in the accent colour), Edit and Delete for your own messages, Copy text, Mention author.
-- Type `:thumbs_up:`-style shortcodes (the names the app shows emoji by) and they are sent as the emoji.
-- Swipe sideways (or tap `‹ ›` in the header) to hop to the neighbouring channel. Drafts are kept per channel.
-- Skeleton rows while loading, "No messages yet, say hi!", "N new messages ↓" when scrolled up,
-  a small reconnecting/offline pill (never a dialog), and a clear "can't reach relay" screen with retry and change-relay buttons on launch.
-- Avatars, server icons and image thumbnails, shrunk to exact display size by the relay.
+- Your workspace like the Slack app: **Home** with your sidebar sections, an Unreads section,
+  Threads and Mentions shortcuts, pull to refresh; **DMs** with previews and an All / Unread
+  filter; **Activity** (mentions, thread replies, reactions) with filters; **You** (presence,
+  pause notifications, alert kinds, text size, connection, sign out).
+- **Chat:** day dividers, a "New" line at your first unread, grouped messages, Slack formatting,
+  mention highlights, reaction chips, "N replies" rows, permalink quote cards, link and file
+  cards, app messages, big emoji for emoji-only messages, typing, "N new messages" pill,
+  skeletons while loading, swipe or `‹ ›` to the next channel.
+- **Write:** a composer that grows to 4 lines, `@` people / `#` channel / `:` emoji suggestions,
+  drafts per conversation, photos, edit and delete, reactions with a full picker (frequently
+  used, categories, custom emoji, search), quick replies, threads with "Also send to #channel".
+  Sends are optimistic, queue offline and retry safely.
+- **Live:** WebSocket with automatic polling fallback, read state synced both ways, alerts for
+  mentions, DMs and thread replies (tone, vibration, banner, and a popup while the app is in the
+  background), Slack's Do Not Disturb respected.
+- Search (messages, people, channels, files), channel info and pins, a full-screen image viewer
+  with pinch zoom.
 
-Not in v1: files other than photos, threads/forums, voice (never), Belle notification-shade
-entries (those need native Symbian C++ on top of the launcher; the tone + banner covers it for now).
+## Status (honest)
 
-## Ban risk and Terms of Service: read this
-
-- **Symbiscord signs in as your own Discord account.** Discord calls this a self-bot and its
-  [rules forbid it](https://support.discord.com/hc/articles/115002192352): **the account can be terminated**.
-  Discord-WearOS and other third-party clients carry the same risk. The owner chose this knowingly
-  (the first version used a bot account to avoid it; see deviation 12).
-- **Your token is your whole account.** It lives only in the relay's token file (owner-only, never in
-  git, never on the phone). Anyone who gets into the relay's server, or learns the relay key, can act
-  as you. Treat the relay key like a password.
-- **Expect a security check on first sign-in.** The relay connects from a server's IP, not your home,
-  so Discord may ask for phone verification or a password reset. That's Discord protecting you.
-- **Behave like a person.** The relay only does what you do on the phone: no automation, a send rate
-  limit, and `@everyone`/role pings are blocked from the phone.
-- **Media uploads get accounts flagged.** The Discord-WearOS author ran into this. Symbiscord
-  can send photos because the owner asked for it, knowing this. It only ever uploads a photo you
-  picked and sent yourself, one at a time and rate-limited like messages. If you want the lowest
-  risk, don't send photos.
-- If Discord ever ends the session (password change, "log out all devices", a ban), the relay deletes
-  the token and the app asks you to sign in again.
-
-**Direct mode changes two things:**
-
-- **The token is stored on the phone**, in the app's private settings database. The phone has
-  to send it to Discord itself. Custom firmwares with Open4All/InstallServer patches (Reborn
-  included) let other apps and USB file managers read that folder, so anyone with your phone or
-  a malicious app could take your account. Sign out in the app deletes it and signs it out at
-  Discord; if you lose the phone, change your Discord password. The owner accepted this.
-- **The ban risk may be higher.** The phone copies the Discord web client's identify properties
-  and headers, but its TLS fingerprint is not a browser's. It signs in from your own connection,
-  though, so the "new location" security check is less likely than with a relay on a VPS.
-
-## Where I deviated from the brief, and why
-
-1. **One global long-poll (`/events?since=seq`) instead of per-channel polling.** A numbered event log
-   gives unread badges for *every* channel over a single open request. Full message bodies come only
-   for the channel on screen. An `epoch` tells the phone the relay restarted, so it can resync cleanly.
-2. **`/bootstrap`**: servers + channels + unread state in one request, because round trips are the
-   slow part on Symbian WLAN.
-3. **Send nonces and idempotent POST.** After a WLAN drop the phone can't know whether a send
-   landed. Retrying with the same nonce is always safe, which is what makes "no lost input" hold.
-4. **The relay renders text.** Markdown → Qt `StyledText` subset, mention IDs → names, Unicode emoji →
-   `:shortcodes:` (Symbian fonts have none), and `@Name` typed on the phone → a real ping. This keeps
-   regex work off the 680 MHz CPU.
-5. **Round avatars pre-baked into tiny JPEGs** (corners painted the chat background colour), plus generated
-   letter avatars. QML 1.1 has no cheap circular clip, so the relay does it once and the phone just blits.
-6. **Server list instead of an icon rail/grid.** At 360 px, a list with 48 px icons keeps names and
-   counts readable and scales to many servers.
-7. **Swipe = rubber-band overscroll + header arrows.** A full horizontal pager of chat lists would hold
-   several message lists in memory. Overscroll gives the same gesture for one list's cost.
-8. **PyS60 is a pipe test, not a prototype UI.** QML's XHR proved enough to build the real client
-   directly. The PyS60 script still gives the "prove the pipe in 2 minutes" moment without the SDK.
-9. **Read markers live on the relay** and follow Discord's own read state, so the phone gets instant
-   unread counts without asking Discord, and still agrees with your other devices.
-10. **Demo mode** (`--demo`) for building and testing the UI without an account, a token, or any rate limits.
-11. **The launcher loads QML from the memory card when present** (dev builds only), so you compile once and iterate by copying files.
-12. **Your own account instead of a bot (owner's decision).** The brief said "bot token, never a user
-    token". The owner overrode that to get DMs and all servers, accepting the ban risk above.
-    Sign-in is by QR code (Discord's own remote-auth flow) so the token is never typed on the phone;
-    `symrelay --set-token` on the server is the fallback.
-13. **DMs are a pseudo-server** ("Direct Messages", id `0`) at the top of the server list, so the phone
-    reuses the channel list and chat screens unchanged.
-
-## Status
-
-| Milestone | State |
+| Part | State |
 |---|---|
-| M0 pipe | Done: relay `/health`, PyS60 pipe test (its JSON decoder is tested against live relay output) |
-| M1 read + live | Done: relay is tested end to end (39 tests, incl. QR sign-in against a fake gateway); QML written, untested on hardware |
-| M2 send | Done: rate limit with 429, nonces, failure states |
-| M3 comfort | Done: unread, mention tone, avatars/media, polish |
-| M4 packaging | Done: the `.sis` builds in CI on a Windows runner |
-| Direct mode | Built: in-app relay (`phone/qml/js/direct.js`) + native layer; 55 Node tests incl. render and emoji parity with the relay. Not yet run on an N8 |
+| Relay, relay mode (Phase 1) | Feature-complete against the plan. 112 tests, incl. a fake Slack server, sign-in flows, 429 handling, render vectors, token redaction |
+| Phone UI | Every screen built. Checked by 11 JS tests, the QML structure check and the desktop harness (36 screenshots, 0 QML errors) |
+| Real Slack | **Not tried yet.** Endpoint shapes come from slacklet; guesses are marked in [VERIFY-LIVE.md](docs/VERIFY-LIVE.md) |
+| On an N8 | **Never run.** The C++ is only compiled by CI; see [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) |
+| Direct mode (Phase 2) | **Not started.** See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |
+| CI | `tests` on every push (relay, phone JS, UI harness); `Build .sis` by hand |
 
-**Not verified on a real N8 yet:** everything under `phone/`. See the hardware checklist in
-[phone/README.md](phone/README.md#things-that-only-hardware-can-confirm).
+## Terms of Service and risk (read this)
+
+- **Symbslack signs in as your own Slack account** through Slack's internal web-client API, as
+  slacklet does. Slack's terms don't allow unofficial clients; your workspace admins can see the
+  sessions, and the account may be signed out or flagged. The relay sends at human pace only and
+  never automates anything.
+- The session (`xoxc-` token and `d` cookie) lives only in the relay's owner-only token file. It is
+  never on the phone, in git or in logs (log output is redacted and tested for it).
+- The relay listens on your home network. **Do not forward its port on your router**; reach it
+  over a VPN if you need it away from home. The relay key guards your whole account.
+- If Slack ends the session (password change, admin sign-out), the relay deletes it and the phone
+  goes back to the sign-in page.

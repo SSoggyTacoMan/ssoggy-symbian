@@ -1,0 +1,19 @@
+# systemd unit for the relay. Copy to /etc/systemd/system/symbslack.service, fix the paths and
+# User, then: sudo systemctl enable --now symbslack
+[Unit]
+Description=Symbslack relay (Slack for Symbian)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/home/pi/symbian-slack/relay
+ExecStart=/home/pi/symbian-slack/relay/.venv/bin/python -m slackrelay
+Restart=always
+RestartSec=5
+User=pi
+# The session file must stay owner-only.
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
