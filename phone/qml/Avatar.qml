@@ -13,12 +13,14 @@ Item {
     property bool square: false        // workspace tiles and app icons: rounded squares
     property string corners: ""        // "aubergine" | "mention" | "raised": the row's tint, so the
                                        // relay's black-baked corners don't show on it
+    // A square avatar (an app with no icon) still gets the round letter picture, baked onto black.
+    property bool roundPic: /\/avatar\?|shape=circle|symbslack\/l\/|symbslack\/m\/\d+\/c\//.test(source)
 
     width: size; height: size
 
     Rectangle {
         anchors.fill: parent
-        radius: av.square ? Math.round(av.size / 4.5) : av.size / 2
+        radius: av.square && !av.roundPic ? Math.round(av.size / 4.5) : av.size / 2
         color: T.colorFor(av.uid !== "" ? av.uid : av.name)
         smooth: true
         visible: img.status !== Image.Ready
@@ -41,7 +43,7 @@ Item {
     }
     Image {
         // Hides the relay's black-baked corners on a tinted row, and on every row in the light theme.
-        visible: source !== "" && !av.square && img.status === Image.Ready
+        visible: source !== "" && (!av.square || av.roundPic) && img.status === Image.Ready
         anchors.fill: parent
         source: T.cornerMask(av.corners)
         smooth: true
