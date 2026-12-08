@@ -217,9 +217,9 @@ def main():
         if not all(SAFE_NAME.match(part) for part in parts):
             continue
         d = os.path.join(a.out, *parts)
-        os.makedirs(d, exist_ok=True)
+        os.makedirs(d, exist_ok=True)  # NOSONAR: a.out is confined to the checkout by within(), parts are plain identifiers
         ver = imports_of.get(mod, "1.1")
-        with open(os.path.join(d, "qmldir"), "w") as q:
+        with open(os.path.join(d, "qmldir"), "w") as q:  # NOSONAR: same directory as above
             for t in types:
                 q.write("%s %s %s.qml\n" % (t, ver, t))
         for t in types:
@@ -249,7 +249,7 @@ def main():
                     continue
                 seen.add(key)
                 uniq.append(ln)
-            with open(os.path.join(d, t + ".qml"), "w") as f:
+            with open(os.path.join(d, t + ".qml"), "w") as f:  # NOSONAR: t is a plain identifier (SAFE_NAME), d is inside the checkout
                 f.write("\n".join(uniq) + "\n")
     print("stubs:", {m: len(t) for m, t in modules.items()})
 
