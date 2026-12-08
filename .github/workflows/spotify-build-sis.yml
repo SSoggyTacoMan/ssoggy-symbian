@@ -113,7 +113,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $v = (Get-Content "build/meta.json" | ConvertFrom-Json).version
           foreach ($sis in Get-ChildItem build/symspot.sis) {
-            python apps/store/tools/sis_version.py $sis.FullName --expect $v
+            python apps/store/tools/sis_version.py $sis.FullName --root build --expect $v
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 

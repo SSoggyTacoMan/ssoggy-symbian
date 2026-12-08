@@ -6,7 +6,7 @@ The build workflows check it against the version make_meta.py picked, so a build
 package didn't take the build counter fails instead of shipping a version that can't tell
 builds apart. Stdlib only; runs on the Windows build runners too.
 
-    sis_version.py C:/build/app/Symchat.sis --expect 1.1.64
+    sis_version.py C:/build/app/Symchat.sis --root C:/build/app --expect 1.1.64
 
 A .sis is a 16-byte header (three UIDs and a checksum) and one SISContents field. Every
 field is a 32-bit type and length, the data, and padding to 4 bytes. SISContents holds the
@@ -82,12 +82,15 @@ def read_sis(data: bytes) -> tuple[int, str]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sis", type=Path)
+    ap.add_argument("--root", type=Path, required=True,
+                    help="the build output directory: the package must be inside it")
     ap.add_argument("--expect", help="fail unless the package version is exactly this, e.g. 1.1.64")
     args = ap.parse_args(argv)
-    # A build output path, never a pattern or a directory: resolve it and insist on an existing .sis file.
+    # Only a .sis/.sisx file that really lies under the build directory is read (symlinks and ".." resolved).
+    root = Path(os.path.realpath(args.root))
     sis = Path(os.path.realpath(args.sis))
-    if sis.suffix.lower() != ".sis" or not sis.is_file():
-        print(f"sis_version: {args.sis} is not a .sis file", file=sys.stderr)
+    if sis.suffix.lower() not in (".sis", ".sisx") or not sis.is_file() or root not in sis.parents:
+        print(f"sis_version: {args.sis} is not a .sis file inside {args.root}", file=sys.stderr)
         return 1
     try:
         uid, version = read_sis(sis.read_bytes())

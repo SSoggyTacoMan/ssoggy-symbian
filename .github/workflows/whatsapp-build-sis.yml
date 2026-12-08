@@ -66,7 +66,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $v = (Get-Content "C:\build\app\meta.json" | ConvertFrom-Json).version
           foreach ($sis in Get-ChildItem C:\build\app\*.sis) {
-            python apps/store/tools/sis_version.py $sis.FullName --expect $v
+            python apps/store/tools/sis_version.py $sis.FullName --root C:\build\app --expect $v
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 

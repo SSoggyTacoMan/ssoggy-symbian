@@ -92,7 +92,7 @@ jobs:
           checked=0
           for sis in out/*.sis out/*.sisx; do
             [ -e "$sis" ] || continue
-            python apps/store/tools/sis_version.py "$sis" --expect "$v"
+            python apps/store/tools/sis_version.py "$sis" --root out --expect "$v"
             checked=$((checked + 1))
           done
           [ "$checked" -gt 0 ] || { echo "no .sis in out/ to check"; exit 1; }

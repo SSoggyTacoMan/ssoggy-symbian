@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import struct
 import tempfile
 import unittest
@@ -322,9 +323,13 @@ class SisVersionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             sis = Path(t) / "Symchat.sis"
             sis.write_bytes(fake_sis(0xE1B3C4A0, (1, 1, 64)))
-            self.assertEqual(sv.main([str(sis), "--expect", "1.1.64"]), 0)
-            self.assertEqual(sv.main([str(sis), "--expect", "1.1.0"]), 1)
-            self.assertEqual(sv.main([str(Path(t) / "missing.sis")]), 1)
+            self.assertEqual(sv.main([str(sis), "--root", t, "--expect", "1.1.64"]), 0)
+            self.assertEqual(sv.main([str(sis), "--root", t, "--expect", "1.1.0"]), 1)
+            self.assertEqual(sv.main([str(Path(t) / "missing.sis"), "--root", t]), 1)
+            outside = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, outside, True)
+            self.assertEqual(sv.main([str(sis), "--root", outside]), 1)  # not under the build dir
+            self.assertEqual(sv.main([str(Path(t) / "sub" / ".." / sis.name), "--root", t]), 0)  # ".." resolves inside
 
 
 if __name__ == "__main__":

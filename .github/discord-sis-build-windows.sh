@@ -23,7 +23,7 @@ cp -r apps/discord/phone/. "$WORK/"
 rm -rf "$WORK/build"
 # SIS_VERSION (e.g. 1.0.29, CI's build counter last) replaces the .pro's VERSION in the copy that is
 # built: a later assignment wins, and qmake writes it into the package header.
-if [ -n "${SIS_VERSION:-}" ]; then
+if [[ -n "${SIS_VERSION:-}" ]]; then
     printf '\n# Set by CI: the build counter is the third field.\nVERSION = %s\n' "$SIS_VERSION" >> "$WORK/symbiscord.pro"
 fi
 cp -f "$TOOL"/regen.bat "$TOOL"/sbsbuild.bat "$TOOL"/sispack.bat "$WORK/"
