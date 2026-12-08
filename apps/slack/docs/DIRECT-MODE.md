@@ -42,6 +42,20 @@ runs in.
 | Images | Shrunk by Pillow on the relay | Shrunk on the phone by the image provider, cached on disk (600 files) |
 | Session | Only on the relay | On the phone (see the risk below) |
 
+## What it does to stay light
+
+- **Polling renders only what changed.** Each poll fetches the newest 30 messages but compares them
+  with what was rendered last time (`rawSig`: text, edit time, reactions, files, reply counts), so
+  an unchanged page costs one request and a string compare, no mrkdwn, no `users.info`.
+- **Quiet channels poll slower.** 3 s while a channel is busy; after 45 s without a message, edit or
+  reaction, every 6 s. Anything that changes brings the 3 s rhythm back.
+- **Memory is bounded.** A channel keeps its newest ~300 messages; only the six most recently
+  opened conversations keep that many, the rest are cut to 60 (`trimCold`).
+- **Writes are rare.** Read markers are saved after 3 s; the users table (~100 KB) after 20 s.
+- **It measures itself.** `stats()` in `direct.js` has poll and render counts and times; anything slower than
+  150 ms is logged as `slow render` or `slow poll tick`. Read these first on the hardware run:
+  `avgBuildMs` and `maxBuildMs` are what one message costs on the N8.
+
 ## Risk
 
 In direct mode the Slack session (`xoxc-` token and `d` cookie) is stored in the app's private

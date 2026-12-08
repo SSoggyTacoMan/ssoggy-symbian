@@ -489,3 +489,123 @@ test("ts arithmetic matches ids.py", () => {
     assert.equal(T.tsAfter("105.999999"), "106.000000");
     assert.equal(T.tsAfter("1712345678.123456"), "1712345678.123457");
 });
+
+// ---- performance on the phone: what polling renders, how often, and how much it keeps
+
+function watchChannel(p, cid = "C0GENERAL") {
+    const b = boot(p);
+    p.req("GET", "/messages?channel=" + cid);
+    const events = [];
+    let since = b.seq;
+    (function listen() {
+        p.D.request("GET", "/events?since=" + since + "&epoch=" + b.epoch + "&timeout=25&channel=" + cid, null, (s, d) => {
+            if (d && d.events) { events.push(...d.events); since = d.seq; }
+            listen();
+        });
+    })();
+    return events;
+}
+
+test("polling: a page that did not change is not rendered again", () => {
+    const p = phone();
+    p.responses["conversations.history"] = { messages: [
+        { ts: "105.000000", user: "U0AINO", text: "one" }, { ts: "104.000000", user: "U0AINO", text: "zero" }] };
+    const events = watchChannel(p);
+    p.run(4000);                                  // the first poll renders each message once
+    const perf = p.D.testing.perf;
+    const built = perf.built, users = p.of("users.info").length, polls = p.of("conversations.history").length;
+    p.run(9000);
+    assert.ok(p.of("conversations.history").length >= polls + 2, "it still polls");
+    assert.equal(perf.built, built, "no message was rendered again");
+    assert.ok(perf.skipped >= 4, "skipped: " + perf.skipped);
+    assert.equal(p.of("users.info").length, users);
+    // ...and a change in one message is seen: a reaction, then an edit.
+    p.responses["conversations.history"] = { messages: [
+        { ts: "105.000000", user: "U0AINO", text: "one", reactions: [{ name: "+1", count: 1, users: ["U0AINO"] }] },
+        { ts: "104.000000", user: "U0AINO", text: "zero" }] };
+    p.run(4000);
+    const react = events.filter((e) => e.type === "edit" && e.message.id === "105.000000").pop();
+    assert.ok(react && react.message.reactions.length === 1, "reaction arrived");
+    assert.equal(perf.built, built + 1, "only the changed message was rendered");
+    p.responses["conversations.history"] = { messages: [
+        { ts: "105.000000", user: "U0AINO", text: "one, fixed", edited: { user: "U0AINO", ts: "106.5" }, reactions: [{ name: "+1", count: 1, users: ["U0AINO"] }] },
+        { ts: "104.000000", user: "U0AINO", text: "zero" }] };
+    p.run(4000);
+    assert.ok(events.some((e) => e.type === "edit" && e.message.text === "one, fixed"), "edit arrived");
+});
+
+test("rawSig moves with everything the phone shows of a message", () => {
+    const T = load("direct.js").testing;
+    const base = { ts: "1.0", text: "a", files: [{ id: "F1", name: "x.png", size: 5, mimetype: "image/png", url_private: "https://u/1" }] };
+    const sig = (m) => T.rawSig(m, "U0ME");
+    assert.equal(sig(base), sig(JSON.parse(JSON.stringify(base))));
+    assert.notEqual(sig(base), sig({ ...base, text: "b" }));
+    assert.notEqual(sig(base), sig({ ...base, edited: { ts: "2.0" } }));
+    assert.notEqual(sig(base), sig({ ...base, reply_count: 2 }));
+    assert.notEqual(sig(base), sig({ ...base, latest_reply: "3.0" }));
+    assert.notEqual(sig(base), sig({ ...base, files: [{ ...base.files[0], thumb_360: "https://u/t" }] }));   // its thumbnail got ready
+    assert.notEqual(sig(base), sig({ ...base, files: [] }));
+    const r1 = { ...base, reactions: [{ name: "+1", count: 2, users: ["U0A", "U0B"] }] };
+    assert.notEqual(sig(r1), sig({ ...r1, reactions: [{ name: "+1", count: 2, users: ["U0A", "U0ME"] }] }));   // yours
+    assert.notEqual(sig(r1), sig({ ...r1, reactions: [{ name: "+1", count: 3, users: ["U0A", "U0B"] }] }));
+});
+
+test("polling: a quiet channel is polled less often, and a new message brings the pace back", () => {
+    const p = phone();
+    p.responses["conversations.history"] = { messages: [{ ts: "105.000000", user: "U0AINO", text: "one" }] };
+    const events = watchChannel(p);
+    p.run(60000);                                 // quiet for longer than QUIET_AFTER
+    const n0 = p.of("conversations.history").length;
+    p.run(12000);
+    const quiet = p.of("conversations.history").length - n0;
+    assert.ok(quiet >= 1 && quiet <= 2, "quiet polls in 12 s: " + quiet);
+    p.responses["conversations.history"] = { messages: [
+        { ts: "106.000000", user: "U0AINO", text: "two" }, { ts: "105.000000", user: "U0AINO", text: "one" }] };
+    p.run(7000);                                  // seen within one quiet interval
+    assert.ok(events.some((e) => e.type === "msg" && e.message.id === "106.000000"), "new message");
+    const n1 = p.of("conversations.history").length;
+    p.run(12000);
+    assert.ok(p.of("conversations.history").length - n1 >= 3, "back to the 3 s pace");
+});
+
+test("memory: a long channel is cut to its newest rows and idle channels keep a short tail", () => {
+    const p = phone();
+    const T = p.D.testing;
+    const msg = (cid, i) => ({ id: i + ".000000", ts: i + ".000000", channel: cid, guild: "T0TEAM", text: "m" + i, thread_ts: "",
+        author: { id: "U0AINO", name: "Aino" }, mine: false, highlight: false, system: false, thread: null, files: [], reactions: [] });
+    for (let i = 1000; i < 1500; i++) T.ingest(msg("C0GENERAL", i));
+    const n = Object.keys(T.state().store.ch.C0GENERAL.map).length;
+    assert.ok(n <= 350 && n >= 300, "rows kept: " + n);
+    assert.ok(T.state().store.ch.C0GENERAL.map["1499.000000"], "the newest is kept");
+    assert.ok(!T.state().store.ch.C0GENERAL.map["1000.000000"], "the oldest is gone");
+    // Opening more than six conversations trims the ones not touched lately.
+    const ids = ["C0DEV", "C0MUTED", "D0AINO", "C0GROUP"];
+    for (const cid of ids) for (let i = 1000; i < 1100; i++) T.ingest(msg(cid, i));
+    p.responses["conversations.history"] = { messages: [] };
+    for (const cid of ["C0GENERAL", "C0DEV", "C0MUTED", "D0AINO", "C0GROUP"]) p.req("GET", "/messages?channel=" + cid);
+    const sizes = (cid) => Object.keys(T.state().store.ch[cid].map).length;
+    assert.ok(sizes("C0GENERAL") > 100, "five open conversations are all kept whole");
+    // Fake a long list of channels with cached rows, then open one: the least recent are cut.
+    for (let k = 0; k < 6; k++) { const cid = "C0X" + k; for (let i = 1000; i < 1100; i++) T.ingest(msg(cid, i)); }
+    p.req("GET", "/messages?channel=C0GENERAL");
+    const cut = Object.keys(T.state().store.ch).filter((c) => sizes(c) <= 60);
+    assert.ok(cut.length >= 3, "cold conversations trimmed: " + cut.join());
+    assert.ok(sizes("C0GENERAL") > 100, "the open one is untouched");
+});
+
+test("saving: read markers after 3 s, the users table once and later", () => {
+    const p = phone();
+    p.run(30000);
+    const writes = [];
+    p.D.testing.state().store;                    // the store exists
+    const rs0 = p.store.rs, users0 = p.store.users;
+    p.req("POST", "/read", { channel: "C0GENERAL", ts: "105.000000" });
+    p.run(3500);
+    assert.equal(JSON.parse(p.store.rs).C0GENERAL, "105.000000", "read marker saved within 3.5 s");
+    p.responses["conversations.history"] = { messages: [{ ts: "120.000000", user: "U0NEWBIE", text: "hi" }] };
+    p.req("GET", "/messages?channel=C0DEV");
+    p.run(5000);
+    assert.equal(p.store.users, users0, "users table not written yet");
+    p.run(20000);
+    assert.ok(JSON.parse(p.store.users).U0NEWBIE, "users table written after the wait");
+});
