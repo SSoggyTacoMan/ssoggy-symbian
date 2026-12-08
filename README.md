@@ -48,7 +48,8 @@ WebSocket work off the N8's 680 MHz CPU. On a Reborn CFW phone with TLS 1.2 ther
   skeletons while loading, swipe or `‹ ›` to the next channel.
 - **Write:** a composer that grows to 4 lines, `@` people / `#` channel / `:` emoji suggestions,
   drafts per conversation, photos, edit and delete, reactions with a full picker (frequently
-  used, categories, custom emoji, search), quick replies, threads with "Also send to #channel".
+  used, categories, custom emoji, search; the ~450 common emoji ship inside the app, so it opens
+  instantly and works offline), quick replies, threads with "Also send to #channel".
   Sends are optimistic, queue offline and retry safely.
 - **Live:** WebSocket with automatic polling fallback, read state synced both ways, alerts for
   mentions, DMs and thread replies (tone, vibration, banner, and a popup while the app is in the
@@ -61,7 +62,7 @@ WebSocket work off the N8's 680 MHz CPU. On a Reborn CFW phone with TLS 1.2 ther
 | Part | State |
 |---|---|
 | Relay, relay mode (Phase 1) | Feature-complete against the plan. 112 tests, incl. a fake Slack server, sign-in flows, 429 handling, render vectors, token redaction |
-| Phone UI | Every screen built. Checked by 35 JS tests, the QML structure check and the desktop harness (42 screenshots in relay and direct mode, 0 QML errors) |
+| Phone UI | Every screen built. Checked by 37 JS tests, the QML structure check and the desktop harness (42 screenshots in relay and direct mode, 0 QML errors) |
 | Real Slack | **Not tried yet.** Endpoint shapes come from slacklet; guesses are marked in [VERIFY-LIVE.md](docs/VERIFY-LIVE.md) |
 | On an N8 | **Never run.** The C++ is only compiled by CI; see [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) |
 | Direct mode (Phase 2) | **Built, never run on an N8.** Polling only, no photo upload yet. Tested in Node against a fake Slack and in the harness. See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |
@@ -81,3 +82,8 @@ WebSocket work off the N8's 680 MHz CPU. On a Reborn CFW phone with TLS 1.2 ther
   over a VPN if you need it away from home. The relay key guards your whole account.
 - If Slack ends the session (password change, admin sign-out), the relay deletes it and the phone
   goes back to the sign-in page.
+
+## Credits
+
+Emoji pictures bundled in the app (`phone/qml/emoji`) are [Noto Emoji](https://github.com/googlefonts/noto-emoji)
+by Google, Apache License 2.0, made with `phone/tools/gen_emoji_pics.py`.

@@ -11,6 +11,9 @@
   the Setup mode chooser with a reachability probe, Slack session headers in `pinning.h`, and the
   `image://symbslack` provider. Node tests against a fake Slack; harness `--scenario direct`.
 
+- The picker's ~450 emoji ship inside the app as Noto pictures (`gen_emoji_pics.py`): instant,
+  offline, the same in both modes.
+
 ## Next
 
 1. **Real-Slack run** of [VERIFY-LIVE.md](VERIFY-LIVE.md), then fix what it finds.
@@ -18,8 +21,6 @@
    especially swipe feel, the keyboard lift, background alerts and battery over a day.
 3. **Direct mode on hardware** (Phase 2, [DIRECT-MODE.md](DIRECT-MODE.md)): built and wired;
    run its hardware checklist on a Reborn CFW phone. Then the WebSocket tier and photo upload.
-4. Bundle the ~200 most used emoji PNGs in the `.sis` so the picker works offline and instantly
-   (the relay serves them today).
 
 ## Open decisions for the owner (current default in brackets)
 
