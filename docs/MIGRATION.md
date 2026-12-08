@@ -1,7 +1,7 @@
 # Moving from the three old repos
 
 This records how `belle-chat`, `symspot` and `symbiscord` became this repo, and what is left.
-Everything on server `a1` was switched on 2026-12-08.
+Everything on server `a1` was switched on 2026-12-08. Nothing is left to do.
 
 ## What was done
 
@@ -26,13 +26,8 @@ Everything on server `a1` was switched on 2026-12-08.
   | spotify | repository | `RELAY_SSH_KEY`, `RELAY_KNOWN_HOSTS`, `RELAY_HOST` |
   | discord | environment `relay` | `RELAY_DEPLOY_KEY`, `RELAY_HOST_KEY`, `RELAY_DEPLOY_HOST` |
 
-## Still open
+## Finished afterwards
 
-- **`SYMSPOT_SIGN_KEY`** (repository secret): the private key behind `apps/spotify/phone/signing/symspot.cer`.
-  It can't be regenerated, only copied from wherever you keep it. Without it, spotify builds sign with
-  Qt's test certificate and the release job refuses to publish.
-  `gh secret set SYMSPOT_SIGN_KEY -R SSoggyTacoMan/symbian-apps < path/to/symspot.key`
-- **Old CI keys on `a1`:** the three original `command=` lines in `~/.ssh/authorized_keys` still work
-  for the old repos. Remove them once those repos are archived (the `.pre-monorepo` backup next to the file
-  shows which they were).
-- **Archive** `belle-chat`, `symspot` and `symbiscord` with a pointer to this repo (Settings > Archive).
+- `SYMSPOT_SIGN_KEY` is set (the key from `~/.config/symspot/signing/symspot.key`, checked against `symspot.cer`).
+- The three old CI keys were removed from `a1`'s `authorized_keys` (backup: `~/.ssh/authorized_keys.pre-old-ci-removal`).
+- `belle-chat`, `symspot` and `symbiscord` are archived, their descriptions point here, and this repo is public.
