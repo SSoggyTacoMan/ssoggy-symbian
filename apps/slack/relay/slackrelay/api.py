@@ -550,9 +550,11 @@ async def auth_page(request: web.Request) -> web.Response:
         return _page("<!DOCTYPE html><p>This sign-in page has expired. Ask the phone for a new code.</p>", 404)
     if request.method == "GET":
         return _page(_handoff_html(acc))
-    form = await request.post()
-    kind = form.get("kind")
+    if not acc.login.claim_handoff(code):
+        return _page("<!DOCTYPE html><p>A sign-in with this code is already running. Wait for it to finish.</p>", 409)
     try:
+        form = await request.post()
+        kind = form.get("kind")
         if kind == "sso":
             await acc.login.sso_finish(str(form.get("redirect", ""))[:4000])
         elif kind == "token":
@@ -563,6 +565,8 @@ async def auth_page(request: web.Request) -> web.Response:
         return _page(_handoff_html(acc, e.message), 400)
     except BackendError as e:
         return _page(_handoff_html(acc, e.detail or e.code), 400)
+    finally:
+        acc.login.release_handoff()   # a failed attempt can be retried with the same code
     acc.login.end_handoff()
     return _page(DONE_PAGE)
 

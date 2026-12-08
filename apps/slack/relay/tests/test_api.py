@@ -308,6 +308,27 @@ async def test_handoff_page_bad_paste_stays(signed_out):
     assert r.status == 400 and "xoxc-" in await r.text() and not started
 
 
+async def test_handoff_code_takes_one_sign_in_at_a_time(signed_out):
+    client, relay, fake, started = signed_out
+    code = (await post(client, "/login/handoff", {}))["login"]["handoff"]
+    fake.responses["auth.test"] = {"user_id": "U0ME", "team_id": "T0TEAM", "url": "https://acme.slack.com/"}
+    form = {"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D}
+    first, second = await asyncio.gather(client.post("/auth/" + code, data=form),
+                                         client.post("/auth/" + code, data=form))
+    assert sorted([first.status, second.status])[0] == 200 and {first.status, second.status} <= {200, 404, 409}
+    assert len(fake.of("auth.test")) == 1 and len(started) == 1   # one sign-in, not two writing credentials
+
+
+async def test_handoff_code_can_be_retried_after_a_failed_paste(signed_out):
+    client, relay, fake, started = signed_out
+    code = (await post(client, "/login/handoff", {}))["login"]["handoff"]
+    r = await client.post("/auth/" + code, data={"kind": "token", "token": "nope", "d": "nope"})
+    assert r.status == 400                                          # refused, the claim is given back
+    fake.responses["auth.test"] = {"user_id": "U0ME", "team_id": "T0TEAM", "url": "https://acme.slack.com/"}
+    r = await client.post("/auth/" + code, data={"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D})
+    assert r.status == 200 and relay.account.signed_in
+
+
 async def test_mentions_typed_on_the_phone(env):
     client, relay, backend = env
     relay.store.put({"channel": GEN, "id": "1700000000.000100", "author": {"id": "U0LONG", "name": "Aino Virtanen"},

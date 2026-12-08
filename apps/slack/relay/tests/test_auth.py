@@ -179,3 +179,16 @@ async def test_late_failure_from_old_backend_is_ignored(fake, tmp_path):
     await acc.sign_in({"token": FAKE_TOKEN, "d": FAKE_D})
     await acc._fail("invalid_auth", old)
     assert acc.signed_in
+
+
+async def test_handoff_claim_is_exclusive_until_released_or_ended(fake, signin):
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme", "sso": True}
+    await signin.find_team("acme")
+    fake.responses["auth.sso"] = {"url": "https://idp.example/start?x=1"}
+    code = (await signin.sso_start())["handoff"]
+    assert signin.claim_handoff(code) and not signin.claim_handoff(code)   # second taker is turned away
+    assert not signin.claim_handoff("WRONG1")
+    signin.release_handoff()
+    assert signin.claim_handoff(code.lower())                              # a failed attempt can retry
+    signin.end_handoff()
+    assert not signin.handoff_ok(code) and not signin.claim_handoff(code)  # consumed

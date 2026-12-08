@@ -124,6 +124,7 @@ class SignIn:
         self.on_session = on_session
         self.state = LoginState()
         self._http: SlackHttp | None = None
+        self._handoff_busy = False   # a POST to /auth/<code> is mid-sign-in
 
     def http(self) -> SlackHttp:
         if self._http is None:
@@ -279,8 +280,23 @@ class SignIn:
         return bool(st.handoff) and st.handoff_until > time.time() and secrets.compare_digest(
             code.strip().upper(), st.handoff)
 
+    def claim_handoff(self, code: str) -> bool:
+        """Take the code for one sign-in attempt. There is no await between the check and the
+        claim, so of two concurrent POSTs with the same code only the first gets it; the other
+        must not start a second sign-in that could replace the session the first one wrote."""
+        if self._handoff_busy or not self.handoff_ok(code):
+            return False
+        self._handoff_busy = True
+        return True
+
+    def release_handoff(self) -> None:
+        """Give the claim back after a failed attempt, so the same code can be tried again."""
+        self._handoff_busy = False
+
     def end_handoff(self) -> None:
+        """Consume the code after a successful sign-in."""
         self.state.handoff, self.state.handoff_until = "", 0.0
+        self._handoff_busy = False
 
 
 HANDOFF_PAGE = """<!DOCTYPE html>
