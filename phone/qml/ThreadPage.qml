@@ -13,6 +13,10 @@ Page {
     orientationLock: PageOrientation.LockPortrait
 
     property bool broadcast: false
+    property string editMid: ""         // your reply being edited in the composer
+    property string draftBeforeEdit: "" // the draft the edit pushed aside
+    property bool editBusy: false
+    property int editSession: 0
     property bool atBottom: true
     property string draftKey: client ? "thread:" + client.threadChannel + ":" + client.threadTs : ""
     property int kbHeight: (typeof inputContext !== "undefined" && inputContext.visible) ? inputContext.height : 0
@@ -43,9 +47,55 @@ Page {
         if (client) client.closeThread();
         pageStack.pop();
     }
-    function saveDraft() { if (client && draftKey !== "") client.setDraft(draftKey, composer.text); }
+    function saveDraft() { if (client && draftKey !== "") client.setDraft(draftKey, editMid !== "" ? draftBeforeEdit : composer.text); }
+
+    function startEdit(mid, raw) {
+        if (editMid === "") draftBeforeEdit = composer.text;
+        editSession++;
+        editBusy = false;
+        editMid = mid;
+        composer.text = raw;
+        composer.forceActiveFocus();
+        composer.cursorPosition = composer.text.length;
+    }
+    function endEdit() {
+        editSession++;
+        editMid = "";
+        editBusy = false;
+        composer.text = draftBeforeEdit;
+        draftBeforeEdit = "";
+    }
+    function mention(name) {
+        var t = composer.text;
+        composer.text = t + (t === "" || t.charAt(t.length - 1) === " " ? "" : " ") + "@" + name + " ";
+        composer.cursorPosition = composer.text.length;
+        composer.forceActiveFocus();
+        composer.openSoftwareInputPanel();
+    }
+    // A reply's link opens the thread in Slack, as the official app's "Copy link" does.
+    function replyLink(ts) {
+        var cid = client.threadChannel;
+        var url = client.permalink(cid, ts);
+        return ts === client.threadTs ? url : url + "?thread_ts=" + client.threadTs + "&cid=" + cid;
+    }
 
     function sendNow() {
+        if (editMid !== "") {
+            if (editBusy) return;          // Enter while the save is in flight
+            if (U.trim(composer.text) === "") {
+                app.toast("To remove the message, use Delete.");
+                return;
+            }
+            var mid = editMid, session = editSession;
+            editBusy = true;
+            client.editMessage(client.threadChannel, mid, composer.text, function (ok) {
+                if (page.editSession !== session || page.editMid !== mid) return;
+                page.editBusy = false;
+                if (ok) page.endEdit();
+            });
+            app.tap();
+            return;
+        }
         if (!client.send(composer.text, client.threadTs, "", broadcast)) return;
         composer.text = "";
         client.setDraft(draftKey, "");
@@ -71,6 +121,10 @@ Page {
         msgMenu.nonce = m.nonce;
         msgMenu.sendState = m.sendState;
         msgMenu.mine = m.mine;
+        msgMenu.author = m.author;
+        msgMenu.raw = m.raw;
+        msgMenu.ts = m.ts;
+        msgMenu.systemMsg = m.isSystem;
         msgMenu.header = m.author + "  ·  " + (m.sendState === "" ? U.fullTime(m.ts) : "Not sent yet");
         app.tap();
         msgMenu.open();
@@ -85,6 +139,10 @@ Page {
         property string sendState: ""
         property string header: ""
         property bool mine: false
+        property string author: ""
+        property string raw: ""
+        property string ts: ""
+        property bool systemMsg: false
         Item {
             width: parent.width; height: 28
             Text { x: T.pad + 4; width: parent.width - 2 * T.pad - 8; textFormat: Text.PlainText; text: msgMenu.header
@@ -114,13 +172,39 @@ Page {
             }
         }
         Item { width: 1; height: msgMenu.sendState === "" ? 6 : 0 }
-        SheetItem { text: "Copy text"; visible: msgMenu.body !== ""; onClicked: { msgMenu.close(); page.app.copy(msgMenu.body); } }
-        SheetItem { text: "Delete message"; danger: true; visible: msgMenu.mine && msgMenu.sendState === ""
-                    onClicked: { msgMenu.close(); page.client.deleteMessage(page.client.threadChannel, msgMenu.mid); } }
-        SheetItem { text: "Retry sending"; visible: msgMenu.sendState === "failed" || msgMenu.sendState === "queued"
+        SheetItem { text: "Copy text"; icon: "images/copy.png"; visible: msgMenu.body !== ""; onClicked: { msgMenu.close(); page.app.copy(msgMenu.body); } }
+        SheetItem { text: "Mention " + msgMenu.author; icon: "images/at-dim.png"
+                    visible: !msgMenu.mine && !msgMenu.systemMsg && msgMenu.author !== ""
+                    onClicked: { msgMenu.close(); page.mention(msgMenu.author); } }
+        SheetItem { text: "Copy link"; icon: "images/link.png"
+                    visible: msgMenu.sendState === "" && page.client && page.client.teamDomain !== ""
+                    onClicked: { msgMenu.close(); page.app.copy(page.replyLink(msgMenu.ts)); } }
+        SheetItem { text: "Edit message"; icon: "images/edit.png"
+                    visible: msgMenu.mine && msgMenu.sendState === "" && !msgMenu.systemMsg && msgMenu.raw !== ""
+                    onClicked: { msgMenu.close(); page.startEdit(msgMenu.mid, msgMenu.raw); } }
+        SheetItem { text: "Delete message"; icon: "images/trash.png"; danger: true; visible: msgMenu.mine && msgMenu.sendState === ""
+                    onClicked: {
+                        msgMenu.close();
+                        deleteDialog.mid = msgMenu.mid;
+                        deleteDialog.open();
+                    } }
+        SheetItem { text: "Retry sending"; icon: "images/retry.png"; visible: msgMenu.sendState === "failed" || msgMenu.sendState === "queued"
                     onClicked: { msgMenu.close(); page.client.retry(msgMenu.nonce); } }
-        SheetItem { text: "Discard"; danger: true; visible: msgMenu.sendState === "failed" || msgMenu.sendState === "queued"
+        SheetItem { text: "Discard"; icon: "images/discard.png"; danger: true; visible: msgMenu.sendState === "failed" || msgMenu.sendState === "queued"
                     onClicked: { msgMenu.close(); page.client.discard(msgMenu.nonce); } }
+    }
+
+    QueryDialog {
+        id: deleteDialog
+        property string mid: ""
+        titleText: "Delete message?"
+        message: "Are you sure you want to delete this message? This can't be undone."
+        acceptButtonText: "Delete"
+        rejectButtonText: "Cancel"
+        onAccepted: {
+            if (page.editMid === mid) page.endEdit();
+            page.client.deleteMessage(page.client.threadChannel, mid);
+        }
     }
 
     ReactionPicker {
@@ -239,7 +323,8 @@ Page {
         id: alsoSend
         anchors.bottom: composerBar.top
         width: parent.width
-        height: page.client && page.client.threadWhere !== "" ? 40 : 0
+        // Not while editing: an edit can't be sent to the channel too.
+        height: page.client && page.client.threadWhere !== "" && page.editMid === "" ? 40 : 0
         visible: height > 0
         Rectangle { anchors.fill: parent; color: alsoMouse.pressed ? T.pressed : T.bg }
         Rectangle {
@@ -273,7 +358,32 @@ Page {
         anchors.bottomMargin: page.kbHeight
         canAttach: false
         placeholder: "Reply…"
+        canSend: U.trim(text) !== "" && !page.editBusy
+        busy: page.editBusy
+        sendLabel: page.editMid !== "" ? "Save" : ""
         onSend: page.sendNow()
-        onEdited: if (text !== "" && page.client) page.client.composing()
+        onEdited: if (page.editMid === "" && text !== "" && page.client) page.client.composing()
+
+        // Editing strip, as in the channel
+        Item {
+            visible: page.editMid !== ""
+            width: parent.width
+            height: visible ? 34 : 0
+            Rectangle { width: 3; height: 22; radius: 1; anchors.verticalCenter: parent.verticalCenter; color: T.amber }
+            Text {
+                x: 12
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: "Editing reply"
+                color: T.amber; font.pixelSize: T.fontTiny; font.bold: true
+            }
+            MouseArea {
+                anchors.right: parent.right
+                width: 48; height: parent.height
+                onClicked: page.endEdit()
+                Image { anchors.centerIn: parent; width: 18; height: 18; sourceSize.width: 18; sourceSize.height: 18
+                        source: "images/close.png"; smooth: true }
+            }
+        }
     }
 }
