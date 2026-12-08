@@ -375,17 +375,18 @@ def handoff_request():
 
 
 @pytest.mark.parametrize("error", [web.HTTPBadRequest, asyncio.CancelledError])
-async def test_handoff_claim_is_released_when_reading_form_fails(handoff_request, error):
+async def test_handoff_claim_is_not_held_while_reading_form(handoff_request, error):
     login, code, request = handoff_request
 
     async def fail_during_read():
-        assert not login.claim_handoff(code)   # the slot is already held while reading the form
+        assert login.claim_handoff(code)   # the body is read before the claim, so a slow upload holds nothing
+        login.release_handoff()
         raise error()
 
     request.post.side_effect = fail_during_read
     with pytest.raises(error):
         await auth_page(request)
-    assert login.claim_handoff(code)
+    assert login.claim_handoff(code)       # and a failed read leaves the code usable
 
 
 async def test_handoff_claim_is_released_when_sso_backend_fails(handoff_request, monkeypatch):
