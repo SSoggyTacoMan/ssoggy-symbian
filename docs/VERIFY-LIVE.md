@@ -25,6 +25,7 @@ Status: **untested** = nobody has tried it against a real workspace yet. Everyth
 | Two-factor error names; `sso_required` values | `slack_auth.py` | untested | 2FA or SSO detection fails; the Token sign-in still works |
 | The emailed `z-app-…` sign-in link format | `slack_auth.py` | untested | Type the code instead of pasting the link |
 | An `xoxc-` token is refused without its `d` cookie | `slack_auth.py` | untested | Token sign-in asks for a cookie it may not need |
+| Search scoped with `in:#channel` / `in:@name` (display name) from channel details | `ChannelInfoPage.qml` `act` | untested | A DM's Search finds nothing; type the person's handle instead |
 
 ## The manual run (owner, with your own workspace)
 

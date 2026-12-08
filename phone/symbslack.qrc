@@ -532,6 +532,10 @@
         <file>qml/images/tab-you.png</file>
         <file>qml/images/thread-on.png</file>
         <file>qml/images/thread.png</file>
+        <file>qml/images/bell.png</file>
+        <file>qml/images/bell-off.png</file>
+        <file>qml/images/link-on.png</file>
+        <file>qml/images/search-on.png</file>
         <file>qml/images/at-dim.png</file>
         <file>qml/images/copy.png</file>
         <file>qml/images/discard.png</file>

@@ -24,6 +24,12 @@ Page {
         client.search(input.text, module);
         input.closeSoftwareInputPanel();
     }
+    // Scoped search ("in:#general "): the cursor waits after it for the words.
+    function prefill(q) {
+        input.text = q;
+        input.cursorPosition = q.length;
+        refreshJump();
+    }
     function setModule(m) {
         module = m;
         if (U.trim(input.text) !== "") submit();

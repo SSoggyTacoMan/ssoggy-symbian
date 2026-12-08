@@ -116,7 +116,11 @@ PageStackWindow {
         if (!path) return;
         pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), pages({ path: path, title: title || "", imgW: w || 0, imgH: h || 0 }));
     }
-    function openSearch() { pageStack.push(Qt.resolvedUrl("SearchPage.qml"), pages({})); }
+    // `query` starts the search at once, e.g. "in:#general " from a channel's details.
+    function openSearch(query) {
+        var p = pageStack.push(Qt.resolvedUrl("SearchPage.qml"), pages({}));
+        if (query) p.prefill(query);
+    }
     function openInfo() {
         if (client.currentChannel === "") return;
         client.loadPins(client.currentChannel);

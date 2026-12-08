@@ -38,6 +38,7 @@ Item {
     // ---- you and your workspace ----------------------------------------------
     property string meId: ""
     property string meName: ""
+    property int sidebarRev: 0          // bumps on every sidebar rebuild: bind to it to re-read isMuted()
     property string meAvatar: ""
     property string presence: "active"     // active | away (what Slack shows others)
     property string teamName: ""
@@ -705,7 +706,9 @@ Item {
             }
         }
         homeTotals();
+        sidebarRev++;
     }
+    function isMuted(cid) { return !!S.channels[cid] && !!S.channels[cid].muted; }
 
     function toggleSection(sid) {
         if (S.collapsed[sid]) delete S.collapsed[sid];

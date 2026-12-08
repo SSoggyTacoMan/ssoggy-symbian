@@ -11,7 +11,29 @@ Page {
     objectName: "info"
     orientationLock: PageOrientation.LockPortrait
 
+    property bool scrolled: false
     property bool isDm: client && (client.currentKind === "dm" || client.currentKind === "group")
+    property bool muted: client && client.sidebarRev >= 0 && client.isMuted(client.currentChannel)
+
+    // A group DM has no one name to search in, so no Search there.
+    function actions(isMuted, kind) {
+        var a = [{ key: "mute", label: isMuted ? "Unmute" : "Mute", icon: isMuted ? "images/bell-off.png" : "images/bell.png" }];
+        if (kind !== "group") a.push({ key: "search", label: "Search", icon: "images/search-on.png" });
+        a.push({ key: "link", label: "Copy link", icon: "images/link-on.png" });
+        return a;
+    }
+    function act(key) {
+        var cid = client.currentChannel;
+        app.tap();
+        if (key === "mute") {
+            client.setConversationMuted(cid, !muted);
+        } else if (key === "search") {
+            // Slack's own modifier; for a DM it names the person (VERIFY-LIVE).
+            app.openSearch("in:" + (isDm ? "@" : "#") + client.currentChannelName + " ");
+        } else if (key === "link") {
+            app.copy(client.conversationLink(cid));
+        }
+    }
 
     tools: ToolBarLayout {
         ToolButton { iconSource: "toolbar-back"; onClicked: pageStack.pop() }
@@ -24,8 +46,12 @@ Page {
         anchors.fill: parent
         clip: true
         model: page.client ? page.client.pinModel : null
+        onMovementStarted: page.scrolled = true
         header: Column {
             width: list.width
+            // The header grows as the topic, actions and pins arrive; keep its top in view
+            // until the reader scrolls, or the view is left part-way down.
+            onHeightChanged: if (!page.scrolled) list.positionViewAtBeginning()
 
             // ---- identity
             Item {
@@ -74,6 +100,39 @@ Page {
                               : page.client.currentMembers > 0 ? page.client.currentMembers + " members" : ""
                         color: T.text2
                         font.pixelSize: T.fontSmall
+                    }
+                }
+            }
+
+            // ---- actions, round buttons as in Slack's details
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 12
+                height: 92
+                Repeater {
+                    model: page.actions(page.muted, page.client ? page.client.currentKind : "")
+                    delegate: Item {
+                        width: 84; height: 84
+                        Rectangle {
+                            id: disc
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 52; height: 52; radius: 26
+                            smooth: true
+                            color: actMouse.pressed ? T.pressed : T.elevated
+                            Image { anchors.centerIn: parent; width: 22; height: 22; sourceSize.width: 22; sourceSize.height: 22
+                                    source: modelData.icon; smooth: true }
+                        }
+                        Text {
+                            anchors.top: disc.bottom; anchors.topMargin: 6
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            textFormat: Text.PlainText
+                            text: modelData.label
+                            elide: Text.ElideRight
+                            color: T.text
+                            font.pixelSize: T.fontTiny
+                        }
+                        MouseArea { id: actMouse; anchors.fill: parent; onClicked: page.act(modelData.key) }
                     }
                 }
             }

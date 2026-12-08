@@ -333,6 +333,33 @@ def link_open_glyph(c, n=22):
     return im
 
 
+
+def bell_glyph(c, n=22, slash=False):
+    """Mute / unmute: an outline bell, struck through when muted."""
+    im, d = canvas(n)
+    k = n / 22
+    w = 1.9 * k
+    line(d, p(5 * k, 15.5 * k, 5.5 * k, 9 * k), c, w)
+    d.arc([5.5 * k * S, 3.5 * k * S, 16.5 * k * S, 14.5 * k * S], 180, 360, fill=c, width=int(w * S))
+    line(d, p(16.5 * k, 9 * k, 17 * k, 15.5 * k), c, w)
+    line(d, p(3.5 * k, 16 * k, 18.5 * k, 16 * k), c, w)
+    d.arc([8.5 * k * S, 15 * k * S, 13.5 * k * S, 20 * k * S], 0, 180, fill=c, width=int(w * S))
+    if slash:
+        line(d, p(3 * k, 3 * k, 19 * k, 19 * k), (0, 0, 0, 0), w * 2.4)   # a gap either side of the stroke
+        line(d, p(3 * k, 3 * k, 19 * k, 19 * k), c, w)
+    return im
+
+
+
+def search_glyph(c, n=22):
+    """Search at action size: the tab icon's strokes are too thin shrunk to 22 px."""
+    im, d = canvas(n)
+    k = n / 22
+    d.ellipse([3.5 * k * S, 3.5 * k * S, 15 * k * S, 15 * k * S], outline=c, width=int(2.1 * k * S))
+    line(d, p(13.6 * k, 13.6 * k, 18.5 * k, 18.5 * k), c, 2.4 * k)
+    return im
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, fn in (("home", tab_home), ("dms", tab_dms), ("activity", tab_activity), ("you", tab_you),
@@ -377,6 +404,10 @@ def main():
     save(retry_glyph(DIM), "retry.png", 22)
     save(close((224, 30, 90, 255)), "discard.png", 20)
     save(at_glyph(DIM), "at-dim.png", 22)
+    save(bell_glyph(WHITE), "bell.png", 22)
+    save(bell_glyph(WHITE, slash=True), "bell-off.png", 22)
+    save(link_glyph(WHITE), "link-on.png", 22)
+    save(search_glyph(WHITE), "search-on.png", 22)
 
 
 if __name__ == "__main__":
