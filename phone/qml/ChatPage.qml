@@ -38,9 +38,23 @@ Page {
     property bool isDm: client && (client.currentKind === "dm" || client.currentKind === "group")
     property string title: client ? client.currentChannelName : ""
     property string where: client ? (isDm ? client.currentChannelName : "#" + client.currentChannelName) : ""
+    // What waits elsewhere, on the Back button (as Slack's app does): mentions in other
+    // conversations as a count, else a dot for an unread DM. This one doesn't count.
+    property int elsewhereMentions: client ? Math.max(0, client.homeMentions + client.dmMentions
+                                                      - client.unreadOf(client.currentChannel).mentions) : 0
+    property bool elsewhereDm: client ? client.dmUnread - (isDm && client.unreadOf(client.currentChannel).has_unread ? 1 : 0) > 0 : false
 
     tools: ToolBarLayout {
-        ToolButton { iconSource: "toolbar-back"; onClicked: { page.saveDraft(); pageStack.pop(); } }
+        ToolButton {
+            iconSource: "toolbar-back"
+            onClicked: { page.saveDraft(); pageStack.pop(); }
+            Badge {
+                x: parent.width / 2 + 6
+                y: page.elsewhereMentions > 0 ? 4 : 9
+                mentions: page.elsewhereMentions
+                unread: page.elsewhereMentions === 0 && page.elsewhereDm
+            }
+        }
         ToolButton { iconSource: "toolbar-search"; onClicked: { page.saveDraft(); page.app.openSearch(); } }
         ToolButton { iconSource: "toolbar-menu"; onClicked: menu.open() }
     }
@@ -713,7 +727,8 @@ Page {
         visible: page.client && !page.client.bootstrapped
                  && (page.client.connState === "offline" || page.client.connState === "auth")
         anchors.centerIn: swiper
-        title: page.client && page.client.connState === "auth" ? "The relay rejected the key" : "Can't reach the relay"
+        title: page.client && page.client.connState === "auth" ? "The relay rejected the key"
+             : page.client && page.client.direct ? "Can't reach Slack" : "Can't reach the relay"
         text: page.client && page.client.connState === "auth" ? "Check RELAY_KEY in the relay's .env." : "Retrying automatically."
         action: "Retry now"
         secondary: "Connection settings"
