@@ -89,11 +89,13 @@ jobs:
       # The build counter (the store compares it) continues the numbering of the old symspot repo (last build there: 60).
       # `signer` lets the store release refuse a build signed with Qt's expired test certificate.
       - name: Write build info for the store release
+        env:
+          SIGNER: ${{ steps.build.outputs.signer }}
         run: |
           python apps/store/tools/make_meta.py --app symspot `
             --version-from apps/spotify/phone/shell/project.json `
             --version-code ([int]$env:GITHUB_RUN_NUMBER + 60) --commit $env:GITHUB_SHA `
-            --signer "${{ steps.build.outputs.signer }}" --out build/meta.json
+            --signer "$env:SIGNER" --out build/meta.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v7

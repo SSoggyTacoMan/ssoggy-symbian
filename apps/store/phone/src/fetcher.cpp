@@ -426,14 +426,20 @@ void Fetcher::onSslErrors(QNetworkReply *reply, const QList<QSslError> &)
     hash.finalHex(hex);
     const QString fingerprint = QString::fromLatin1(hex);
     const QString pinned = m_config->get(pinKey());
+    bool accept = false;
     if (pinned.isEmpty()) {
         m_config->set(pinKey(), fingerprint);
-        reply->ignoreSslErrors();
+        accept = true;
     } else if (pinned == fingerprint) {
-        reply->ignoreSslErrors();
+        accept = true;
     } else if (pinned.size() == 40
                && pinned == QString::fromLatin1(QCryptographicHash::hash(der, QCryptographicHash::Sha1).toHex())) {
         m_config->set(pinKey(), fingerprint);
-        reply->ignoreSslErrors();
+        accept = true;
     }
+    // The one place a certificate error is waved through: the relay's own certificate, and only when it
+    // is the pinned one (or the first one seen, which then becomes the pin). Any other certificate
+    // leaves the error in place and the request fails.
+    if (accept)
+        reply->ignoreSslErrors(); // NOSONAR: trust-on-first-use pin checked above; the relay has no CA-signed certificate
 }
