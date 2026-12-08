@@ -1,9 +1,11 @@
-// Sign in to Slack. The relay holds the session: this page drives its sign-in steps and
-// never sees the token or cookie.
-//   1. Workspace: "acme" or "acme.slack.com" (the relay looks the team up).
+// Sign in to Slack. In relay mode the relay holds the session: this page drives its
+// sign-in steps and never sees the token or cookie. In direct mode (st.direct) the phone
+// itself signs in and keeps the session, so SSO and Token finish here instead.
+//   1. Workspace: "acme" or "acme.slack.com" (looked up at Slack).
 //   2. A way in, as tabs: Email code (Slack mails a code or link; paste it here, 2FA pin
-//      if asked), SSO (finish on a computer's browser via the relay's one-time page), or
-//      Token (paste an existing session on that same computer page).
+//      if asked), SSO (relay: finish on a computer via the relay's one-time page; direct:
+//      the phone's browser, then paste the ul-slack:// address it ends on), or Token
+//      (relay: paste a session on that computer page; direct: paste it here).
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/theme.js" as T
@@ -24,11 +26,13 @@ Page {
     property string lastLink: ""               // the code/link, kept for the 2FA retry
     Component.onDestruction: gone = true
 
+    property bool direct: st.direct === true
     property string step: st.step ? st.step : "idle"
     property bool haveTeam: st.team !== undefined && st.team !== "" && step !== "idle"
     property string view: !haveTeam ? "workspace"
                         : step === "email_sent" ? "code"
                         : step === "two_factor" ? "pin"
+                        : direct && step === "sso" ? "ssoDirect"
                         : (step === "sso" || (st.handoff && st.handoff !== "")) ? "handoff"
                         : "method"
     property string handoffUrl: client && st.handoff ? client.relayUrl + "/auth/" + st.handoff : ""
@@ -55,7 +59,8 @@ Page {
     function apply(status, d) {
         if (gone) return;
         if (status !== 200 || !d) {
-            error = status === 0 ? "Can't reach the relay." : status === 401 ? "The relay rejected the key."
+            error = status === 0 ? (client && client.direct ? "Can't reach Slack. Check the phone's connection." : "Can't reach the relay.")
+                  : status === 401 ? "The relay rejected the key."
                   : status === 404 ? "This relay runs in demo mode: there's nothing to sign in to."
                   : (d && d.detail ? String(d.detail) : "The relay answered with an error (" + status + ").");
             return;
@@ -66,6 +71,14 @@ Page {
         }
         st = d.login || {};
         error = st.error ? String(st.message || st.error) : (d.ended ? String(d.ended) : "");
+    }
+    // Direct mode: the pasted session goes straight to direct.js, never into a setting.
+    function useToken() {
+        var t = U.trim(tokenField.text), d = U.trim(cookieField.text);
+        if (t === "" || d === "") return;
+        tokenField.text = "";
+        cookieField.text = "";
+        run("token", { token: t, d: d });
     }
     function poll() {
         client.loginStatus(function (status, d) { page.apply(status, d); });
@@ -215,9 +228,9 @@ Page {
                 visible: page.view === "method" && page.method === "sso"
                 width: parent.width
                 textFormat: Text.PlainText
-                text: page.st.sso || page.st.sso_required
-                      ? "Your company's sign-in page needs a full browser. You'll finish on a computer: this phone waits and continues by itself."
-                      : "This workspace doesn't list single sign-on. Try Email code."
+                text: !(page.st.sso || page.st.sso_required) ? "This workspace doesn't list single sign-on. Try Email code."
+                      : page.direct ? "Your company's sign-in page opens in the phone's browser. When it is done, copy the address it ends on (ul-slack://…) and paste it here."
+                      : "Your company's sign-in page needs a full browser. You'll finish on a computer: this phone waits and continues by itself."
                 wrapMode: Text.Wrap
                 color: T.text
                 font.pixelSize: T.fontSmall
@@ -234,16 +247,55 @@ Page {
                 visible: page.view === "method" && page.method === "token"
                 width: parent.width
                 textFormat: Text.PlainText
-                text: "Already signed in to Slack in a browser? Paste that session on a computer, into a page the relay serves for a few minutes. Nothing secret is typed on this phone."
+                text: page.direct ? "Already signed in to Slack in a browser? Paste its xoxc- token and its d cookie. They are kept on this phone."
+                                  : "Already signed in to Slack in a browser? Paste that session on a computer, into a page the relay serves for a few minutes. Nothing secret is typed on this phone."
                 wrapMode: Text.Wrap
                 color: T.text
                 font.pixelSize: T.fontSmall
             }
+            Field {
+                id: tokenField
+                visible: page.view === "method" && page.method === "token" && page.direct
+                label: "Token"
+                placeholder: "xoxc-…"
+                secret: true
+            }
+            Field {
+                id: cookieField
+                visible: page.view === "method" && page.method === "token" && page.direct
+                label: "d cookie"
+                placeholder: "xoxd-…"
+                secret: true
+                onAccepted: page.useToken()
+            }
             PrimaryButton {
                 visible: page.view === "method" && page.method === "token"
-                text: page.busy ? "Starting…" : "Get a one-time page"
-                enabled: !page.busy
-                onClicked: page.run("handoff", {})
+                text: page.busy ? (page.direct ? "Signing in…" : "Starting…") : (page.direct ? "Sign in" : "Get a one-time page")
+                enabled: !page.busy && (!page.direct || (U.trim(tokenField.text) !== "" && U.trim(cookieField.text) !== ""))
+                onClicked: page.direct ? page.useToken() : page.run("handoff", {})
+            }
+
+            // ---- direct mode SSO: the phone's browser, then paste where it ended
+            PrimaryButton {
+                visible: page.view === "ssoDirect"
+                text: "Open the sign-in page"
+                enabled: (page.st.sso_url || "") !== ""
+                onClicked: page.app.openLink(page.st.sso_url)
+            }
+            Field {
+                id: ssoField
+                visible: page.view === "ssoDirect"
+                label: "Address the browser ended on"
+                placeholder: "ul-slack://…"
+                hint: "After signing in, the browser can't open this address. Copy it from the address bar."
+                onAccepted: if (U.trim(text) !== "") page.run("sso_finish", { redirect: U.trim(text) })
+            }
+            PrimaryButton {
+                visible: page.view === "ssoDirect"
+                subtle: true
+                text: page.busy ? "Signing in…" : "Sign in"
+                enabled: U.trim(ssoField.text) !== "" && !page.busy
+                onClicked: page.run("sso_finish", { redirect: U.trim(ssoField.text) })
             }
 
             // ---- email sent: paste the code or link
@@ -366,7 +418,8 @@ Page {
             Text {
                 width: parent.width
                 textFormat: Text.PlainText
-                text: "This signs in as you, with an unofficial app, which Slack's terms don't allow: your workspace may notice. The session stays on your relay."
+                text: "This signs in as you, with an unofficial app, which Slack's terms don't allow: your workspace may notice. "
+                      + (page.direct ? "The session is stored on this phone; signing out deletes it." : "The session stays on your relay.")
                 wrapMode: Text.Wrap
                 color: T.text3
                 font.pixelSize: T.fontTiny - 1

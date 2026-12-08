@@ -657,8 +657,10 @@ Page {
     EmptyState {
         visible: page.failed
         anchors.centerIn: parent
-        title: page.client && page.client.connState === "auth" ? "The relay rejected the key" : "Can't reach the relay"
+        title: page.client && page.client.connState === "auth" ? "The relay rejected the key"
+             : page.client && page.client.direct ? "Can't reach Slack" : "Can't reach the relay"
         text: page.client ? (page.client.connState === "auth" ? "Check RELAY_KEY in the relay's .env."
+                             : page.client.direct ? "Check the phone's connection. Retrying automatically."
                              : page.client.relayUrl + "\nIs the relay running? Retrying automatically.") : ""
         action: "Retry now"
         secondary: "Connection settings"

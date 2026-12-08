@@ -30,7 +30,7 @@ PageStackWindow {
     QueryDialog {
         id: signOutDialog
         titleText: "Sign out of Slack?"
-        message: "The relay forgets your Slack session and Slack signs it out. To use Symbslack again you sign in again."
+        message: (client.direct ? "This phone" : "The relay") + " forgets your Slack session and Slack signs it out. To use Symbslack again you sign in again."
         acceptButtonText: "Sign out"
         rejectButtonText: "Cancel"
         onAccepted: client.signOut(function (ok) {
