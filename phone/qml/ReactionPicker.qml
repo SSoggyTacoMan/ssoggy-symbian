@@ -140,11 +140,14 @@ Sheet {
         font.bold: true
     }
 
-    // Five rows tall whatever the tab; the rest scrolls. Not a list delegate: clip is fine.
+    // A fixed height whatever the tab, so the sheet doesn't jump; the rest scrolls. Not a list delegate: clip is fine.
     Flickable {
         id: grid
         width: parent.width
-        height: 5 * 48
+        // Up to five rows; fewer when the sheet has less room (a short screen, the keyboard),
+        // so the search and tabs stay in view. 203 px: the sheet's title and edges and the
+        // search, tabs and label above the grid.
+        height: Math.max(2 * 48, Math.min(5 * 48, Math.floor((picker.room - 203) / 48) * 48))
         contentWidth: width
         contentHeight: cells.height
         flickableDirection: Flickable.VerticalFlick
