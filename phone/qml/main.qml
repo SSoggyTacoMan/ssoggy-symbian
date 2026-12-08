@@ -66,6 +66,11 @@ PageStackWindow {
         channelName = String(channelName || "");
         var where = channelName !== "" && channelName !== author ? " in " + channelName : "";
         toast(author + where + ": " + text);
+        if (!Qt.application.active) native.notify(author + where, text);
+    }
+    // Message links: only http(s), mailto and tel leave the app (Native.openUrl refuses the rest).
+    function openLink(url) {
+        if (!native.openUrl(String(url))) toast("Couldn't open that link.");
     }
 
     function pages(extra) {

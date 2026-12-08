@@ -202,7 +202,7 @@ Page {
             visible: msgMenu.link !== ""
             onClicked: {
                 msgMenu.close();
-                if (!Qt.openUrlExternally(msgMenu.link)) page.app.toast("Couldn't open the link.");
+                page.app.openLink(msgMenu.link);
             }
         }
         SheetItem {
@@ -607,6 +607,7 @@ Page {
                 onThreadClicked: page.openThreadAt(index)
                 onReactionClicked: { page.client.react(page.client.currentChannel, mid, key, on); page.app.tap(); }
                 onAddReactionClicked: page.openReactionsFor(index)
+                onLinkClicked: page.app.openLink(url)
                 onImageClicked: page.app.openImage(full, author, thumbW, thumbH)
             }
             // The start of the conversation: Slack's channel intro.

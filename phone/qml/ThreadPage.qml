@@ -188,6 +188,7 @@ Page {
                 onLongPressed: page.openMenu(index)
                 onReactionClicked: { page.client.react(page.client.threadChannel, mid, key, on); page.app.tap(); }
                 onAddReactionClicked: picker.openFor(page.client.threadChannel, mid)
+                onLinkClicked: page.app.openLink(url)
                 onImageClicked: page.app.openImage(full, author, thumbW, thumbH)
             }
             // After the root: "N replies" and a rule, as in Slack.

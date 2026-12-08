@@ -104,6 +104,21 @@ class Native(QObject):
     def galleryScan(self, n):
         QTimer.singleShot(200, lambda: self.galleryReady.emit([]))
 
+    @Slot(str, str)
+    def notify(self, title, text):
+        self.log.append(f"NOTIFY {title}: {text}")
+
+    @Slot()
+    def minimize(self):
+        self.log.append("MINIMIZE")
+
+    @Slot(str, result=bool)
+    def openUrl(self, url):
+        """Same allowlist as Native::openUrl; never actually opens anything here."""
+        ok = url.split(":", 1)[0].lower() in ("http", "https", "mailto", "tel")
+        self.log.append(f"OPEN {url} {'ok' if ok else 'refused'}")
+        return ok
+
 
 # ----------------------------------------------------------------------------- scenarios
 

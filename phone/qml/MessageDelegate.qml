@@ -20,6 +20,7 @@ Item {
     signal reactionClicked(string key, bool on)
     signal addReactionClicked()
     signal imageClicked()
+    signal linkClicked(string url)
 
     width: ListView.view ? ListView.view.width : 360
     height: body.y + body.height + (grouped && !isRoot ? 4 : 10)
@@ -147,8 +148,35 @@ Item {
             font.pixelSize: T.fontTiny - 1 + row.fs
         }
 
+        // An emoji-only message (at most 3) is drawn big, like Slack's jumbomoji. The relay
+        // decides and sends the image paths; one shared pool with the reaction chips.
+        Row {
+            id: jumboRow
+            visible: jumbo !== "" && sendState === ""
+            height: visible ? 44 : 0
+            spacing: 4
+            Repeater {
+                model: jumboRow.visible ? jumbo.split("\n") : []
+                delegate: Image {
+                    width: 40; height: 40
+                    anchors.verticalCenter: parent.verticalCenter
+                    sourceSize.width: 40; sourceSize.height: 40
+                    source: row.client ? row.client.mediaUrl(modelData) : ""
+                    asynchronous: true
+                }
+            }
+            Text {
+                visible: edited
+                anchors.bottom: parent.bottom
+                textFormat: Text.PlainText
+                text: "(edited)"
+                color: T.text3
+                font.pixelSize: T.fontSmall + row.fs
+            }
+        }
+
         Text {
-            visible: text !== ""
+            visible: text !== "" && !jumboRow.visible
             width: parent.width
             textFormat: Text.StyledText
             text: (bodyHtml !== "" ? bodyHtml : U.escapeHtml(body))
@@ -157,7 +185,7 @@ Item {
             color: isSystem ? T.text2 : (sendState === "" || sendState === "failed" ? T.text : T.text2)
             font.italic: isSystem
             font.pixelSize: T.fontSmall + 1 + row.fs
-            onLinkActivated: Qt.openUrlExternally(link)
+            onLinkActivated: row.linkClicked(link)
         }
 
         // A permalink to another message: a card with a grey bar.
