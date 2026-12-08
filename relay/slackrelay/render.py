@@ -38,6 +38,7 @@ MENTION_ME_COLOR = "#e8912d"
 CODE_COLOR = "#e01e5a"      # raspberry, as slacklet's CodeStyle
 LINK_COLOR = "#1d9bd1"
 DIM_COLOR = "#75777a"
+EMOJI_COLOR = "#9a9c9e"
 QUOTE_COLOR = "#9a9c9e"
 
 ENTITY_RE = re.compile(r"<([^<>\n]{1,500})>")
@@ -51,6 +52,12 @@ INLINE_RE = re.compile(
 SKIN_TONE_RE = re.compile(r":skin-tone-[2-6]:")
 PERMALINK_RE = re.compile(r"https://[A-Za-z0-9-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{10,})(\?[^\s|>]*)?")
 URL_RE = re.compile(r"(?:https?://|mailto:|tel:)[^\s<>|]+")
+# A :shortcode: in text. Needs a letter, so clock times like 12:30:45 never match.
+SHORTCODE_RE = re.compile(r"(?<!\w):((?=[a-z0-9_+'\-]*[a-z+])[a-z0-9_+'\-]{1,64}(?:::skin-tone-[2-6])?):(?![\w])")
+# Emoji-only messages ("jumbomoji" in Slack) of at most this many are drawn as big images.
+JUMBO_MAX = 3
+JUMBO_SIZE = 40
+LINK_LABEL_MAX = 38
 PH_BASE = 0xE000           # private-use placeholders for resolved entities
 EMOJI_NAME_RE = re.compile(r"^[a-z0-9_+'\-]{1,80}(::skin-tone-[2-6])?$")
 
@@ -149,9 +156,37 @@ def _entity(body: str, names: Names) -> _Entity | None:
     m = re.match(r"^((?:https?://|mailto:|tel:)[^|]+)(?:\|(.*))?$", body, re.S)
     if m:
         url, label = m.group(1), m.group(2)
-        shown = label if label else re.sub(r"^mailto:", "", url)
+        shown = label if label else short_url(url)
         return _Entity(shown, '<font color="%s"><u>%s</u></font>' % (LINK_COLOR, esc(shown)), url=url)
     return None
+
+
+def short_url(url: str, n: int = LINK_LABEL_MAX) -> str:
+    """How an unlabelled link is shown: no scheme or www., and long paths cut to fit one line
+    on a 360 px screen ("nokia.slack.com/archives/C0SYMB…"). The tap still opens `url`."""
+    s = re.sub(r"^(?:https?://|mailto:)", "", url)
+    s = re.sub(r"^www\.", "", s).rstrip("/")
+    if len(s) <= n:
+        return s
+    host, slash, rest = s.partition("/")
+    if not slash or len(host) >= n - 4:
+        return s[: n - 1] + "…"
+    return host + "/" + rest[: n - len(host) - 2] + "…"
+
+
+def dim_shortcodes(html: str) -> str:
+    """Grey out :shortcodes: in already-escaped html: Symbian fonts have no colour emoji, so
+    they stay text, but quiet text that doesn't fight the words around it."""
+    return SHORTCODE_RE.sub(lambda m: '<font color="%s">%s</font>' % (EMOJI_COLOR, m.group(0)), html)
+
+
+def jumbo(text: str) -> list[str]:
+    """Emoji names when the message is only 1..JUMBO_MAX emoji (skin tones kept), else []."""
+    rest = SHORTCODE_RE.sub(" ", text or "")
+    if rest.strip():
+        return []
+    names = [m.group(1) for m in SHORTCODE_RE.finditer(text or "")]
+    return names if 0 < len(names) <= JUMBO_MAX else []
 
 
 def unescape(s: str) -> str:
@@ -204,11 +239,14 @@ def mrkdwn(source: str, names: Names | None = None) -> Rendered:
                 out.append(esc(ch) if as_html else ch)
         return "".join(out)
 
+    def words(s: str, as_html: bool) -> str:  # text outside code: shortcodes dimmed
+        return dim_shortcodes(expand(s, True)) if as_html else expand(s, False)
+
     def inline(s: str, as_html: bool) -> str:
         out = []
         cursor = 0
         for m in INLINE_RE.finditer(s):
-            out.append(expand(s[cursor:m.start()], as_html))
+            out.append(words(s[cursor:m.start()], as_html))
             code, bold, strike, italic = m.group(1), m.group(2), m.group(3), m.group(4)
             if code is not None:
                 out.append('<font color="%s">%s</font>' % (CODE_COLOR, expand(code, True)) if as_html
@@ -221,7 +259,7 @@ def mrkdwn(source: str, names: Names | None = None) -> Rendered:
             else:
                 out.append("<i>" + inline(italic, True) + "</i>" if as_html else inline(italic, False))
             cursor = m.end()
-        out.append(expand(s[cursor:], as_html))
+        out.append(words(s[cursor:], as_html))
         return "".join(out)
 
     def lines(s: str, as_html: bool) -> str:
@@ -532,6 +570,7 @@ def build_message(raw: dict, ctx: MessageContext) -> dict:
         "embeds": _embeds(raw, ctx.names),
         "reactions": reactions(raw.get("reactions"), ctx.me),
         "links": r.links[:5],
+        "jumbo": [] if system else [emoji_img(n, JUMBO_SIZE) for n in jumbo(text)],
         "permalinks": [p["url"] for p in find_permalinks(raw.get("text") or "")][:2],
     }
     if mine:

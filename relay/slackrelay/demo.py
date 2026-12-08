@@ -169,8 +169,10 @@ class DemoBackend:
                              {"name": "partyparrot", "users": ["U0KAISA"], "count": 1}]
         general[-9]["reactions"] = [{"name": "joy", "users": [ME, "U0AINO"], "count": 2}]
         target = self.raw["C0SYMBDEV"][-5]
-        general[-4]["text"] = "this one: https://%s.slack.com/archives/C0SYMBDEV/p%s" % (
+        # Slack wraps every link it sends in <...>; the relay shortens the shown text.
+        general[-4]["text"] = "this one: <https://%s.slack.com/archives/C0SYMBDEV/p%s>" % (
             TEAM["domain"], target["ts"].replace(".", ""))
+        general[-5].update(user="U0AINO", text=":tada::fire:")  # emoji-only: drawn big
         dev = self.raw["C0SYMBDEV"]
         dev.append(self._msg("C0SYMBDEV", BOT[0], "Build *#412* finished", float(dev[-1]["ts"]) + 5,
                              attachments=[{"color": "2eb886", "title": "symbslack.sis", "title_link": "https://example.org/b/412",

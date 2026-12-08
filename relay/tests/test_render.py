@@ -2,6 +2,8 @@
 
 import pytest
 
+from slackrelay import render
+
 from slackrelay.render import (MessageContext, Names, apply_reaction, build_message, editable, find_permalinks,
                                mpim_name, mrkdwn, reactions, snippet, user_name)
 
@@ -26,7 +28,7 @@ VECTORS = [
      '<font color="#75777a">| </font><font color="#9a9c9e">quoted <b>line</b></font><br>next'),
     ("```\n*not bold* <@U0AINO>\n```", "*not bold* @Aino",
      '<font color="#e01e5a">*not bold* <font color="#1d9bd1">@Aino</font></font>'),
-    (":thumbsup::skin-tone-3:", ":thumbsup:", ":thumbsup:"),
+    (":thumbsup::skin-tone-3:", ":thumbsup:", '<font color="#9a9c9e">:thumbsup:</font>'),
 ]
 
 
@@ -112,3 +114,29 @@ def test_build_system_and_bot_messages():
         {"title": "Build", "text": "ok", "color": "#2eb886", "url": ""}]
     mine = build_message({"ts": "1.000003", "user": "U0ME", "text": "hi <@U0AINO>", "client_msg_id": "n1"}, ctx())
     assert mine["mine"] and mine["raw"] == "hi @Aino" and mine["nonce"] == "n1"
+
+
+# ---- presentation polish: quiet shortcodes, jumbomoji, short link text ----------------------
+def test_shortcodes_are_dimmed_but_not_times_or_code():
+    from slackrelay.render import EMOJI_COLOR
+    html = render.mrkdwn("ship it :rocket: at 12:30:45 `:not_me:`").html
+    assert '<font color="%s">:rocket:</font>' % EMOJI_COLOR in html
+    assert "12:30:45" in html and ">:30:<" not in html
+    assert '<font color="%s">:not_me:</font>' % EMOJI_COLOR not in html
+
+
+def test_jumbo_only_for_short_emoji_only_messages():
+    assert render.jumbo(":tada::fire:") == ["tada", "fire"]
+    assert render.jumbo(" :+1: ") == ["+1"]
+    assert render.jumbo(":a::b::c::d:") == []
+    assert render.jumbo("nice :tada:") == []
+    assert render.jumbo("") == []
+
+
+def test_unlabelled_links_are_shortened_labels_kept():
+    r = render.mrkdwn("<https://nokia-nostalgia.slack.com/archives/C0SYMBDEV/p1796726923396250>")
+    assert r.links == ["https://nokia-nostalgia.slack.com/archives/C0SYMBDEV/p1796726923396250"]
+    assert r.text.startswith("nokia-nostalgia.slack.com/archives/") and r.text.endswith("…")
+    assert len(r.text) <= render.LINK_LABEL_MAX
+    assert render.mrkdwn("<https://www.example.org/>").text == "example.org"
+    assert render.mrkdwn("<https://example.org/a/very/long/path/indeed/yes|the docs>").text == "the docs"

@@ -282,7 +282,7 @@ class MediaCache:
         return await self._cached("emoji|" + url + "|" + str(size), produce, ".png")
 
     async def standard_emoji(self, name: str, size: int) -> bytes | None:
-        """A standard emoji by Slack shortcode: a PNG from RELAY_EMOJI_DIR (tools/make_emoji.py),
+        """A standard emoji by Slack shortcode: a PNG from RELAY_EMOJI_DIR (<codepoints>.png, e.g. Twemoji),
         else drawn with RELAY_EMOJI_FONT, else a letter tile. None if the name is no emoji."""
         ch = emoji_char(name)
         if ch is None:
