@@ -302,3 +302,34 @@ async def test_permalink_lookup(bridged):
     assert fake.last("conversations.history").params == {"channel": "C0GENERAL", "latest": "1700000000.000100",
                                                          "inclusive": "true", "limit": "1"}
     assert q["text"] == "quoted" and q["where"] == "#general"
+
+
+async def test_poll_renders_only_what_changed(bridged, monkeypatch):
+    """A polled page is compared against what was rendered last time: unchanged messages are not
+    rendered again, a new reaction or edit renders just that message."""
+    fake, relay, bridge = bridged
+    page = [{"ts": "105.000000", "user": "U0AINO", "text": "one"},
+            {"ts": "104.000000", "user": "U0AINO", "text": "zero"}]
+    fake.responses["conversations.history"] = {"messages": page}
+    await relay.messages("C0GENERAL", None, None, 50)          # fills the cache, as opening the channel does
+    built: list[str] = []
+    real = bridge.build
+
+    def counting(cid, raw):
+        built.append(raw["ts"])
+        return real(cid, raw)
+
+    monkeypatch.setattr(bridge, "build", counting)
+    await bridge.poll_channel("C0GENERAL")
+    assert sorted(built) == ["104.000000", "105.000000"]       # the first poll has no signatures yet
+    built.clear()
+    await bridge.poll_channel("C0GENERAL")
+    await bridge.poll_channel("C0GENERAL")
+    assert built == []
+    events = []
+    relay.hub.publish = lambda t, **kw: events.append((t, kw))
+    fake.responses["conversations.history"] = {"messages": [
+        {**page[0], "reactions": [{"name": "+1", "count": 1, "users": ["U0AINO"]}]}, page[1]]}
+    await bridge.poll_channel("C0GENERAL")
+    assert built == ["105.000000"]
+    assert any(t == "edit" and kw["message"]["reactions"] for t, kw in events)

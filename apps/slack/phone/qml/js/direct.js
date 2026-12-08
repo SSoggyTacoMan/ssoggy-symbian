@@ -30,7 +30,15 @@ var NONCE_TTL = 600000;
 var QUOTE_TTL = 600000;
 var QUOTE_WAIT = 1500;
 var LONGPOLL_MAX = 30;
-var KEEP_PER_CHANNEL = 500;
+// Memory on the phone: the page keeps ~100 rows, so a channel needs few more here. The newest
+// WARM_CHANNELS conversations keep KEEP_PER_CHANNEL messages; the rest are cut to COLD_KEEP.
+var KEEP_PER_CHANNEL = 300, PRUNE_SLACK = 50;
+var WARM_CHANNELS = 6, COLD_KEEP = 60;
+// Polling: a watched channel is polled every 3 s while it is busy and every QUIET_EVERY
+// seconds once QUIET_AFTER seconds passed without a change (radio + CPU wake-ups cost battery).
+var QUIET_AFTER = 45, QUIET_EVERY = 6;
+// Anything slower than this (ms) on the phone is logged with what it was doing.
+var SLOW_MS = 150;
 var SEND_BURST = 4, SEND_INTERVAL = 1500;
 var MAX_RETRIES = 2, MAX_WAIT = 30;
 var SOFT_LIMITS = {
@@ -329,7 +337,9 @@ function newStore() {
 }
 function chan(cid) {
     var c = store.ch[cid];
-    if (!c) c = store.ch[cid] = { map: {}, del: {}, list: null, all: null };
+    // sig: raw-message signature of what the last poll built, so an unchanged message is not
+    // rendered again (rawSig). n: rows in map, so pruning needs no key scan.
+    if (!c) c = store.ch[cid] = { map: {}, del: {}, list: null, all: null, sig: {}, n: 0 };
     return c;
 }
 function inChannel(m) {
@@ -338,11 +348,15 @@ function inChannel(m) {
 }
 function sPut(m) {
     var c = chan(m.channel);
+    if (!own(c.map, m.id)) c.n++;
     c.map[m.id] = m;
     delete c.del[m.id];
     c.list = c.all = null;
 }
-function sPutMany(ms) { for (var i = 0; i < ms.length; i++) sPut(ms[i]); }
+function sPutMany(ms) {
+    for (var i = 0; i < ms.length; i++) sPut(ms[i]);
+    if (ms.length) sPruneIfBig(ms[0].channel);
+}
 function sGet(cid, ts) {
     var c = store.ch[cid];
     if (!c || !own(c.map, ts) || c.del[ts]) return null;
@@ -390,11 +404,31 @@ function sRecentAuthors(cid) {
     }
     return out;
 }
-function sPrune(cid) {
+function sPruneTo(cid, keep) {
     var c = chan(cid), ks = sAll(cid);
-    if (ks.length <= KEEP_PER_CHANNEL) return;
-    for (var i = 0; i < ks.length - KEEP_PER_CHANNEL; i++) { delete c.map[ks[i]]; delete c.del[ks[i]]; }
+    if (ks.length <= keep) { c.n = ks.length; return; }
+    for (var i = 0; i < ks.length - keep; i++) { delete c.map[ks[i]]; delete c.del[ks[i]]; delete c.sig[ks[i]]; }
+    c.n = keep;
     c.list = c.all = null;
+}
+function sPrune(cid) { sPruneTo(cid, KEEP_PER_CHANNEL); }
+// Cheap to call after every put: a counter says when a sort-and-cut is due.
+function sPruneIfBig(cid) {
+    var c = store.ch[cid];
+    if (c && c.n > KEEP_PER_CHANNEL + PRUNE_SLACK) sPrune(cid);
+}
+// Conversations other than the few in use keep a short tail only. Never the open ones.
+var lastUsed = {};
+function trimCold(openCid) {
+    lastUsed[openCid] = now();
+    var ids = [], k;
+    for (k in store.ch) if (own(store.ch, k) && store.ch[k].n > COLD_KEEP) ids.push(k);
+    if (ids.length <= WARM_CHANNELS) return;
+    ids.sort(function (a, b) { return (lastUsed[b] || 0) - (lastUsed[a] || 0); });
+    var open = {}, w = watched(), wt = watchedThreads(), i;
+    for (i = 0; i < w.length; i++) open[w[i]] = true;
+    for (i = 0; i < wt.length; i++) open[wt[i][0]] = true;
+    for (i = WARM_CHANNELS; i < ids.length; i++) if (!open[ids[i]]) sPruneTo(ids[i], COLD_KEEP);
 }
 function sLastRead(cid) { return own(store.read, cid) ? store.read[cid] : null; }
 function sSetLastRead(cid, ts, force) {
@@ -417,7 +451,7 @@ function sUser(uid) {
     if (!u || now() - u.t > 7 * 86400000) return null;
     return u.u;
 }
-function sPutUser(u) { store.users[u.id] = { u: u, t: now() }; store.usersDirty = true; saveSoon(); }
+function sPutUser(u) { store.users[u.id] = { u: u, t: now() }; store.usersDirty = true; saveUsersSoon(); }
 function kvGet(k) { return own(store.kv, k) ? store.kv[k] : null; }
 function kvSet(k, v) { store.kv[k] = v; }
 function sReset() {
@@ -426,28 +460,39 @@ function sReset() {
     store.kv = keep;
     store.readDirty = store.usersDirty = true;
     saveSoon();
+    saveUsersSoon();
 }
 
-var saveTimer = null;
+// Writes go to the phone's settings database (SQLite, synchronous in QML). Read markers are
+// small and saved after 3 s; the users table is ~100 KB, so it waits longer and is written
+// in one go (a burst of new people at start-up costs one write, not many).
+var saveTimer = null, usersTimer = null;
 function saveSoon() {
     if (saveTimer || !env) return;
-    saveTimer = env.setTimeout(function () { saveTimer = null; saveNow(); }, 3000);
+    saveTimer = env.setTimeout(function () { saveTimer = null; saveReads(); }, 3000);
 }
-function saveNow() {
-    if (!env || !store) return;
-    if (store.readDirty) { store.readDirty = false; env.kvSet("rs", JSON.stringify(store.read)); }
-    if (store.usersDirty) {
-        store.usersDirty = false;
-        var ids = keys(store.users);
-        if (ids.length > 600) {    // keep the newest 600
-            ids.sort(function (a, b) { return store.users[b].t - store.users[a].t; });
-            var kept = {};
-            for (var i = 0; i < 600; i++) kept[ids[i]] = store.users[ids[i]];
-            store.users = kept;
-        }
-        env.kvSet("users", JSON.stringify(store.users));
+function saveUsersSoon() {
+    if (usersTimer || !env) return;
+    usersTimer = env.setTimeout(function () { usersTimer = null; saveUsers(); }, 20000);
+}
+function saveReads() {
+    if (!env || !store || !store.readDirty) return;
+    store.readDirty = false;
+    env.kvSet("rs", JSON.stringify(store.read));
+}
+function saveUsers() {
+    if (!env || !store || !store.usersDirty) return;
+    store.usersDirty = false;
+    var ids = keys(store.users);
+    if (ids.length > 600) {    // keep the newest 600
+        ids.sort(function (a, b) { return store.users[b].t - store.users[a].t; });
+        var kept = {};
+        for (var i = 0; i < 600; i++) kept[ids[i]] = store.users[ids[i]];
+        store.users = kept;
     }
+    env.kvSet("users", JSON.stringify(store.users));
 }
+function saveNow() { saveReads(); saveUsers(); }
 function loadStore() {
     store = newStore();
     try { store.read = JSON.parse(env.kvGet("rs") || "{}") || {}; } catch (e) { store.read = {}; }
@@ -853,7 +898,7 @@ function newBridge(creds) {
         convs: {}, unread: {}, users: {}, groupRaw: {}, sections: [], emoji: {}, top: [],
         dnd: { active: false, until: "", snoozed: false },
         subs: {}, presence: {}, muted: {}, nonces: {}, nonceOrder: [], views: null,
-        threadBadges: { unread: false, mentions: 0 }, pollTimer: null, tick: 0, polling: false,
+        threadBadges: { unread: false, mentions: 0 }, pollTimer: null, tick: 0, polling: false, active: {},
         retryTimer: null, bootAttempt: 0
     };
 }
@@ -1254,12 +1299,57 @@ function build(b, cid, raw) {
     if (own(b.nonces, msg.id)) msg.nonce = b.nonces[msg.id];
     return msg;
 }
+// What the phone has spent, for the hardware run: stats() is on the exported object, and
+// anything slower than SLOW_MS is logged. built/skipped show how much polling re-rendered.
+var perf = { polls: 0, pollMs: 0, maxPollMs: 0, built: 0, buildMs: 0, maxBuildMs: 0, skipped: 0, slow: 0 };
 function buildMany(b, cid, raws) {
     return ensureUsers(b, idsIn(raws)).then(function () {
-        var out = [];
+        var t0 = now(), out = [];
         for (var i = 0; i < raws.length; i++) if (raws[i].ts) out.push(build(b, cid, raws[i]));
+        var dt = now() - t0;
+        perf.built += out.length; perf.buildMs += dt;
+        if (dt > perf.maxBuildMs) perf.maxBuildMs = dt;
+        if (dt > SLOW_MS) { perf.slow++; log("slow render: " + out.length + " messages, " + dt + " ms"); }
         return out;
     });
+}
+// A string that changes whenever a poll would see a different message: the fields that
+// changedMsg compares (text, edited, reactions, files, thread counts) as Slack sends them.
+// Equal signature = same rendered result, so the message is not rendered again.
+function rawSig(r, meId) {
+    var parts = [str(r.text), r.edited ? str(obj(r.edited) ? r.edited.ts : "1") : "",
+                 String(intOr(r.reply_count, 0)), str(r.latest_reply)], i;
+    var rs = arr(r.reactions);
+    for (i = 0; i < rs.length; i++) {
+        var x = obj(rs[i]);
+        if (!x) continue;
+        var us = arr(x.users);
+        parts.push(str(x.name) + ":" + intOr(x.count, 0) + ":" + us.slice(0, 3).join(",") + (indexOf(us, meId) >= 0 ? "!" : ""));
+    }
+    var fs = arr(r.files);
+    for (i = 0; i < fs.length; i++) {
+        var f = obj(fs[i]);
+        if (!f) continue;
+        parts.push(str(f.id) + "|" + str(f.name) + "|" + intOr(f.size, 0) + "|" + str(f.mode) + "|" + str(f.mimetype) + "|" +
+                   str(f.thumb_360 || f.thumb_480) + "|" + str(f.thumb_720 || f.thumb_1024 || f.url_private) + "|" +
+                   str(f.thumb_360_w || f.original_w) + "|" + str(f.thumb_360_h || f.original_h));
+    }
+    return parts.join("\u0001");
+}
+// Splits a polled page into the messages that need rendering (new, or whose signature
+// moved) and the rest. `sigs` maps ts -> signature for every message with a ts.
+function splitFresh(b, cid, raws, skipTs) {
+    var c = chan(cid), meId = b.me.id || "", fresh = [], sigs = {}, n = 0;
+    for (var i = 0; i < raws.length; i++) {
+        var r = raws[i];
+        if (!r.ts) continue;
+        n++;
+        if (skipTs && r.ts === skipTs) continue;
+        var sig = sigs[r.ts] = rawSig(r, meId);
+        if (sGet(cid, r.ts) && own(c.sig, r.ts) && c.sig[r.ts] === sig) { perf.skipped++; continue; }
+        fresh.push(r);
+    }
+    return { fresh: fresh, sigs: sigs, n: n };
 }
 function rememberNonce(b, ts, nonce) {
     b.nonces[ts] = nonce;
@@ -1331,15 +1421,20 @@ function live() {
 }
 
 // ---- Backend: reading
+function historyRaw(params) {
+    return call("conversations.history", params, "get").then(function (data) {
+        var raws = [], ms = arr(data.messages);
+        for (var i = 0; i < ms.length; i++) if (obj(ms[i])) raws.push(ms[i]);
+        sortByTs(raws, "ts");
+        return raws;
+    });
+}
 function history(cid, limit, before, after) {
     var b = live();
     var params = { channel: cid, limit: Math.max(1, Math.min(100, limit)) };
     if (before) { params.latest = before; params.inclusive = false; }
     if (after) { params.oldest = after; params.inclusive = false; }
-    return call("conversations.history", params, "get").then(function (data) {
-        var raws = [], ms = arr(data.messages);
-        for (var i = 0; i < ms.length; i++) if (obj(ms[i])) raws.push(ms[i]);
-        sortByTs(raws, "ts");
+    return historyRaw(params).then(function (raws) {
         return buildMany(b, cid, raws);
     }).then(function (msgs) {
         var c = b.convs[cid];
@@ -1347,16 +1442,21 @@ function history(cid, limit, before, after) {
         return msgs;
     });
 }
-function replies(cid, tts, cursor) {
-    var b = live(), nxt = "";
+function repliesRaw(b, cid, tts, cursor) {
     return call("conversations.replies", { channel: cid, ts: tts, limit: 50, cursor: cursor || null }, "get").then(function (data) {
         var raws = [], ms = arr(data.messages);
         for (var i = 0; i < ms.length; i++) if (obj(ms[i])) raws.push(ms[i]);
         sortByTs(raws, "ts");
         for (i = 0; i < raws.length; i++) if (raws[i].ts === tts && raws[i].subscribed) b.subs[cid + "|" + tts] = true;
         var n = str((obj(data.response_metadata) || {}).next_cursor);
-        nxt = data.has_more || n ? n : "";
-        return buildMany(b, cid, raws);
+        return { raws: raws, cursor: data.has_more || n ? n : "" };
+    });
+}
+function replies(cid, tts, cursor) {
+    var b = live(), nxt = "";
+    return repliesRaw(b, cid, tts, cursor).then(function (pg) {
+        nxt = pg.cursor;
+        return buildMany(b, cid, pg.raws);
     }).then(function (msgs) { return { messages: msgs, cursor: nxt }; });
 }
 function lookup(cid, ts, tts) {
@@ -1782,37 +1882,60 @@ function changedMsg(a, b2) {
     return x.replies !== y.replies || x.latest !== y.latest;
 }
 function pollChannel(b, cid) {
-    return history(cid, 30).then(function (recent) {
+    return historyRaw({ channel: cid, limit: 30 }).then(function (raws) {
         if (b !== bridge) return null;
+        var sp = splitFresh(b, cid, raws, null), c = chan(cid);
         var newestCached = sNewest(cid);
-        var windowTs = recent.length ? recent[0].id : null, seen = {}, i;
-        for (i = 0; i < recent.length; i++) {
-            var m = recent[i];
-            seen[m.id] = true;
-            var old = sGet(cid, m.id);
-            if (!old) {
-                if (newestCached === null || tsCmp(m.id, newestCached) > 0) { noteLatest(b, m); ingest(m); }
-            } else if (changedMsg(old, m)) {
-                ingestEdit(m);
+        var windowTs = null, i;
+        for (i = 0; i < raws.length; i++) if (raws[i].ts) { windowTs = raws[i].ts; break; }
+        var inCtx = b.convs[cid];
+        if (inCtx && sp.n) {
+            var last = raws[raws.length - 1].ts;
+            if (last) inCtx.latest = tsMax(inCtx.latest, last);
+        }
+        var seen = {};
+        for (i = 0; i < raws.length; i++) if (raws[i].ts) seen[raws[i].ts] = true;
+        function apply(recent) {
+            for (var j = 0; j < recent.length; j++) {
+                var m = recent[j];
+                c.sig[m.id] = sp.sigs[m.id];
+                var old = sGet(cid, m.id);
+                if (!old) {
+                    if (newestCached === null || tsCmp(m.id, newestCached) > 0) { noteLatest(b, m); ingest(m); }
+                } else if (changedMsg(old, m)) {
+                    ingestEdit(m);
+                }
             }
+            var olds = windowTs && sp.n >= 30 ? sAfter(cid, windowTs, 100) : windowTs ? sLatest(cid, 30) : [];
+            for (var k = 0; k < olds.length; k++) {
+                if (!seen[olds[k].id] && (sp.n >= 30 || tsCmp(olds[k].id, windowTs) >= 0)) ingestDelete(cid, olds[k].id);
+            }
+            return null;
         }
-        var olds = windowTs && recent.length >= 30 ? sAfter(cid, windowTs, 100) : windowTs ? sLatest(cid, 30) : [];
-        for (i = 0; i < olds.length; i++) {
-            if (!seen[olds[i].id] && (recent.length >= 30 || tsCmp(olds[i].id, windowTs) >= 0)) ingestDelete(cid, olds[i].id);
-        }
-        return null;
+        // Nothing new and nothing changed: no users lookup, no rendering, no JSON building.
+        if (!sp.fresh.length) return apply([]);
+        return buildMany(b, cid, sp.fresh).then(function (recent) {
+            if (b !== bridge) return null;
+            return apply(recent);
+        });
     });
 }
 function pollThread(b, cid, tts) {
-    return replies(cid, tts, null).then(function (page) {
+    return repliesRaw(b, cid, tts, null).then(function (pg) {
         if (b !== bridge) return null;
-        for (var i = 0; i < page.messages.length; i++) {
-            var m = page.messages[i];
-            if (m.id === tts) continue;
-            var old = sGet(cid, m.id);
-            if (!old) ingest(m); else if (changedMsg(old, m)) ingestEdit(m);
-        }
-        return null;
+        var sp = splitFresh(b, cid, pg.raws, tts), c = chan(cid);
+        if (!sp.fresh.length) return null;
+        return buildMany(b, cid, sp.fresh).then(function (msgs) {
+            if (b !== bridge) return null;
+            for (var i = 0; i < msgs.length; i++) {
+                var m = msgs[i];
+                c.sig[m.id] = sp.sigs[m.id];
+                if (m.id === tts) continue;
+                var old = sGet(cid, m.id);
+                if (!old) ingest(m); else if (changedMsg(old, m)) ingestEdit(m);
+            }
+            return null;
+        });
     });
 }
 function countsTick(b) {
@@ -1838,6 +1961,16 @@ function schedulePoll(b) {
 }
 // One second of slack_bridge._poll_loop. Everything runs, as with SLACK_LIVE=poll.
 function pollOnce(b) {
+    var t0 = now();
+    return pollWork(b).then(function (r) {
+        var dt = now() - t0;
+        perf.polls++; perf.pollMs += dt;
+        if (dt > perf.maxPollMs) perf.maxPollMs = dt;
+        if (dt > SLOW_MS) { perf.slow++; log("slow poll tick: " + dt + " ms (includes waiting for Slack)"); }
+        return r;
+    });
+}
+function pollWork(b) {
     b.tick++;
     var tick = b.tick, idle = hubIdle();
     var work = [];
@@ -1847,6 +1980,10 @@ function pollOnce(b) {
     if (tick % 3 === 0) {
         var w = watched();
         for (var i = 0; i < w.length; i++) if (own(b.convs, w[i])) (function (cid) {
+            // A channel that has been quiet for a while is polled less often; any message,
+            // edit, delete or reaction (markActive) brings back the 3 s rhythm.
+            if (!own(b.active, cid)) b.active[cid] = tick;
+            if (tick - b.active[cid] > QUIET_AFTER && tick % QUIET_EVERY !== 0) return;
             work.push(function () { return pollChannel(b, cid); });
         })(w[i]);
     }
@@ -1909,8 +2046,10 @@ function pingKind(msg, inf) {
     if (bDnd(bridge).active) return null;
     return kind;
 }
+function markActive(cid) { if (bridge) bridge.active[cid] = bridge.tick; }
 function ingest(msg) {
     var cid = msg.channel;
+    markActive(cid);
     var inf = bInfo(cid) || {};
     if (sLastRead(cid) === null) sSetLastRead(cid, tsMax(inf.last_read) || tsBefore(msg.id));
     sPut(msg);
@@ -1927,7 +2066,7 @@ function ingest(msg) {
     if (tts && !msg.broadcast && kind === "channel") kind = null;
     publishUnread(cid, kind ? msg : null, kind);
     if (msg.permalinks && msg.permalinks.length) quoteLive(msg);
-    if (tsParts(msg.id)[1] % 50 === 0) sPrune(cid);
+    sPruneIfBig(cid);
 }
 function bumpThreadRoot(cid, tts, reply) {
     var root = sGet(cid, tts);
@@ -1945,6 +2084,7 @@ function bumpThreadRoot(cid, tts, reply) {
     ingestEdit(root);
 }
 function ingestEdit(msg) {
+    markActive(msg.channel);
     var old = sGet(msg.channel, msg.id);
     if (old) {
         if ((msg.thread === null || msg.thread === undefined) && old.thread) msg.thread = old.thread;
@@ -1955,6 +2095,7 @@ function ingestEdit(msg) {
     if (msg.thread_ts) publish("thread", { channel: msg.channel, ts: msg.thread_ts, message: msg, edit: true });
 }
 function ingestDelete(cid, ts) {
+    markActive(cid);
     var old = sGet(cid, ts);
     sMarkDeleted(cid, ts);
     publish("del", { channel: cid, id: ts });
@@ -2075,8 +2216,15 @@ function cloneSections(ss) {
     return out;
 }
 
+function stats() {
+    var o = {};
+    for (var k in perf) if (own(perf, k)) o[k] = perf[k];
+    o.avgBuildMs = perf.built ? Math.round(perf.buildMs * 10 / perf.built) / 10 : 0;
+    return o;
+}
 function messages(cid, after, before, limit) {
     info(cid);
+    trimCold(cid);
     limit = Math.max(1, Math.min(100, limit));
     var first = done(null);
     if (!synced[cid]) {
@@ -2727,7 +2875,7 @@ function init(e) {
     hub = newHub();
     account = { signedIn: false, ended: "", login: newLogin() };
     bridge = null;
-    synced = {}; floors = {}; sentCache = {}; quoteCache = {};
+    synced = {}; floors = {}; sentCache = {}; quoteCache = {}; lastUsed = {};
     var s = null;
     try { s = JSON.parse(env.kvGet("session") || "null"); } catch (x) { s = null; }
     if (s && s.token && s.d) startBridge(s);
@@ -2737,6 +2885,7 @@ function shutdown() {
     stopped = true;
     stopBridge();
     if (saveTimer) { env.clearTimeout(saveTimer); saveTimer = null; }
+    if (usersTimer) { env.clearTimeout(usersTimer); usersTimer = null; }
     saveNow();
     if (hub) {
         var ws = hub.waiters.slice();
@@ -2751,5 +2900,6 @@ var testing = {
     formEncode: formEncode, base64url: base64url, b64: b64, expandMentions: expandMentions,
     state: function () { return { bridge: bridge, hub: hub, store: store, account: account, session: session }; },
     poll: function () { return bridge ? pollOnce(bridge) : done(null); },
-    ingest: function (m) { ingest(m); }
+    ingest: function (m) { ingest(m); },
+    rawSig: rawSig, perf: perf
 };

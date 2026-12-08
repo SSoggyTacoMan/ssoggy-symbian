@@ -1031,16 +1031,27 @@ Item {
         return item;
     }
     function lastOf(model) { return model.count > 0 ? model.get(model.count - 1) : null; }
+    // Position of a message in a model, or -1. Every model.get() builds a JS wrapper, which is
+    // slow on the phone, so the scan stops as soon as it is past where the message could be:
+    // rows are in time order (unsent ones, which carry a sendState, are the exception), so a
+    // sent row older than `mid` means it is not here. A new message is found absent after one
+    // or two reads instead of a pass over ~100 rows.
     function indexIn(model, mid) {
-        for (var i = model.count - 1; i >= 0; i--)
-            if (model.get(i).mid === mid) return i;
+        var ordered = /^\d+(\.\d+)?$/.test(mid);
+        for (var i = model.count - 1; i >= 0; i--) {
+            var it = model.get(i);
+            if (it.mid === mid) return i;
+            if (ordered && it.sendState === "" && U.tsCmp(it.ts, mid) < 0) return -1;
+        }
         return -1;
     }
     function indexOfMid(mid) { return indexIn(messageModel, mid); }
     function indexOfNonce(model, nonce) {
         if (!nonce) return -1;
-        for (var i = model.count - 1; i >= 0; i--)
-            if (model.get(i).nonce === nonce && model.get(i).sendState !== "") return i;
+        for (var i = model.count - 1; i >= 0; i--) {
+            var it = model.get(i);
+            if (it.nonce === nonce && it.sendState !== "") return i;
+        }
         return -1;
     }
 
@@ -1099,7 +1110,11 @@ Item {
         var item = U.toItem(m);
         var keep = ["body", "bodyHtml", "edited", "raw", "reactions", "threadReplies", "threadLatest",
                     "threadUnread", "threadFollowing", "threadUsers", "quoteAuthor", "quoteText", "quoteWhere", "quoteAvatar"];
-        for (var k = 0; k < keep.length; k++) model.setProperty(i, keep[k], item[keep[k]]);
+        // Each setProperty rebinds the delegate, so only the roles that really changed are set
+        // (a reaction changes one of these fourteen, not all of them).
+        var cur = model.get(i);
+        for (var k = 0; k < keep.length; k++)
+            if (cur[keep[k]] !== item[keep[k]]) model.setProperty(i, keep[k], item[keep[k]]);
     }
 
     function removeMessage(model, mid) {
