@@ -14,16 +14,15 @@ bad=$(grep -n '^import ' qml/*.qml | grep -vE 'import (QtQuick 1\.1|com\.nokia\.
 # ES6 syntax (comments stripped first, so "let go" in prose doesn't count).
 for f in qml/*.qml qml/js/*.js; do
     code=$(sed -e 's|//.*$||' "$f")
-    echo "$code" | grep -nE '(^|[^A-Za-z_.])(let|const)[[:space:]]+[A-Za-z_]' >/dev/null && say "$f: let/const"
-    echo "$code" | grep -nE '=>' >/dev/null && say "$f: arrow function"
-    echo "$code" | grep -n '`' >/dev/null && say "$f: template string"
-    echo "$code" | grep -nE '\.\.\.[A-Za-z_\[]' >/dev/null && say "$f: spread"
-    echo "$code" | grep -nE 'Object\.(keys|assign|entries|values)\(' >/dev/null && say "$f: ES5+ Object helper"
+    printf "%s\n" "$code" | grep -nE '(^|[^A-Za-z_.])(let|const)[[:space:]]+[A-Za-z_]' >/dev/null && say "$f: let/const"
+    printf "%s\n" "$code" | grep -nE '=>' >/dev/null && say "$f: arrow function"
+    printf "%s\n" "$code" | grep -n '`' >/dev/null && say "$f: template string"
+    printf "%s\n" "$code" | grep -nE '\.\.\.[A-Za-z_\[]' >/dev/null && say "$f: spread"
+    printf "%s\n" "$code" | grep -nE 'Object\.(keys|assign|entries|values)\(' >/dev/null && say "$f: ES5+ Object helper"
 done
 
 # Every file the app loads is compiled into the .sis through the qrc.
 for f in qml/*.qml qml/js/*.js qml/images/*.png qml/sounds/*.wav; do
-    [ "$f" = qml/js/emoji.js ] && continue     # direct mode only (Phase 2), not loaded yet
     grep -q "<file>$f</file>" symbslack.qrc || say "$f is not in symbslack.qrc"
 done
 

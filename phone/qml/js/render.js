@@ -34,8 +34,9 @@ var PERMALINK_SRC = "https://[A-Za-z0-9-]+\\.slack\\.com/archives/([A-Z0-9]+)/p(
 var URL_SRC = "(?:https?://|mailto:|tel:)[^\\s<>|]+";
 // render.SHORTCODE_RE without its (?<!\w), which shortcodeMatches() checks by hand.
 var SHORTCODE_SRC = ":((?=[a-z0-9_+'\\-]*[a-z+])[a-z0-9_+'\\-]{1,64}(?:::skin-tone-[2-6])?):(?![0-9A-Za-z_])";
-// render.INLINE_RE; the underscore branch's (?<![\w`]) is checked by hand.
-var INLINE_SRC = "`([^`\\n]+?)`|\\*([^*\\n]+?)\\*|~([^~\\n]+?)~|_([^_\\n]+?)_(?![0-9A-Za-z_`])";
+// render.INLINE_RE (backticks written as \u0060); the underscore branch's lookbehind
+// (no word character or backtick before it) is checked by hand.
+var INLINE_SRC = "\u0060([^\u0060\\n]+?)\u0060|\\*([^*\\n]+?)\\*|~([^~\\n]+?)~|_([^_\\n]+?)_(?![0-9A-Za-z_\u0060])";
 
 var emojiModule = null;   // emoji.js ({LONGEST, TABLE}), set by setEmoji()
 
@@ -291,7 +292,7 @@ function mrkdwn(source, names) {
             // Unmatched groups are undefined in ES5 but "" in some older engines: test both.
             if (present(m[4]) && !present(m[1]) && !present(m[2]) && !present(m[3])) {
                 var prev = m.index > 0 ? s.charAt(m.index - 1) : "";
-                if (prev === "`" || isWord(prev)) { re.lastIndex = m.index + 1; continue; }
+                if (prev === "\u0060" || isWord(prev)) { re.lastIndex = m.index + 1; continue; }
             }
             out += words(s.substring(cursor, m.index), asHtml);
             if (present(m[1])) {
@@ -328,7 +329,7 @@ function mrkdwn(source, names) {
     }
 
     function render(asHtml) {
-        var out = "", cursor = 0, re = /```([\s\S]*?)```/g, m;
+        var out = "", cursor = 0, re = /\x60\x60\x60([\s\S]*?)\x60\x60\x60/g, m;
         while ((m = re.exec(work)) !== null) {
             out += lines(work.substring(cursor, m.index), asHtml);
             var code = m[1].replace(/^\n+|\n+$/g, "");
