@@ -16,6 +16,7 @@ SISController compressed (zlib); its first field, SISInfo, holds the UID and the
 from __future__ import annotations
 
 import argparse
+import os
 import struct
 import sys
 import zlib
@@ -83,14 +84,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("sis", type=Path)
     ap.add_argument("--expect", help="fail unless the package version is exactly this, e.g. 1.1.64")
     args = ap.parse_args(argv)
-    try:
-        uid, version = read_sis(args.sis.read_bytes())
-    except (OSError, ValueError, struct.error, zlib.error) as e:
-        print(f"sis_version: {args.sis}: {e}", file=sys.stderr)
+    # A build output path, never a pattern or a directory: resolve it and insist on an existing .sis file.
+    sis = Path(os.path.realpath(args.sis))
+    if sis.suffix.lower() != ".sis" or not sis.is_file():
+        print(f"sis_version: {args.sis} is not a .sis file", file=sys.stderr)
         return 1
-    print(f"{args.sis.name}: UID 0x{uid:08X}, version {version}")
+    try:
+        uid, version = read_sis(sis.read_bytes())
+    except (OSError, ValueError, struct.error, zlib.error) as e:
+        print(f"sis_version: {sis}: {e}", file=sys.stderr)
+        return 1
+    print(f"{sis.name}: UID 0x{uid:08X}, version {version}")
     if args.expect and version != args.expect:
-        print(f"sis_version: {args.sis.name} is version {version}, expected {args.expect}", file=sys.stderr)
+        print(f"sis_version: {sis.name} is version {version}, expected {args.expect}", file=sys.stderr)
         return 1
     return 0
 
