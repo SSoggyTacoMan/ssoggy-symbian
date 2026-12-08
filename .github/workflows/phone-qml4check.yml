@@ -1,0 +1,45 @@
+# Compiles every phone app's QML and JavaScript with the real Qt 4.8 QML engine
+# (tools/qml4check). The phones run Qt 4.7.4: syntax Qt 4 can't parse leaves an app on a
+# white screen, and the Qt 6 desktop harnesses don't notice it.
+name: phone / Qt 4 QML check
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/*/phone/qml/**"
+      - "apps/whatsapp/client/app/qml/**"
+      - "tools/qml4check/**"
+      - ".github/workflows/phone-qml4check.yml"
+  push:
+    paths:
+      - "apps/*/phone/qml/**"
+      - "apps/whatsapp/client/app/qml/**"
+      - "tools/qml4check/**"
+      - ".github/workflows/phone-qml4check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qml4check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [discord, slack, spotify, whatsapp, store]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Qt 4.8 lives in Ubuntu 18.04, whose glibc is too old for the actions' Node, so the
+      # check runs in a plain docker container instead of a job container.
+      - name: Compile QML with Qt 4.8
+        run: docker run --rm -v "$PWD:/src" -w /src ubuntu:18.04 sh tools/qml4check/run.sh ${{ matrix.app }}
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qml4check-${{ matrix.app }}
+          path: dist/qml4check/
