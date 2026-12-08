@@ -9,6 +9,7 @@
 #include <QtCore/QUrl>
 #include <QtGui/QDesktopServices>
 #include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkCookie>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
 
@@ -34,6 +35,14 @@ static TPtrC16 symbianText(const QString &s)
 static QMutex g_lock;
 static QString g_relayHost;
 static int g_relayPort = -1;
+static QByteArray g_slackToken;      // direct mode only: xoxc-...
+static QByteArray g_slackD;          // direct mode only: the d cookie's value
+static QByteArray g_signInD;         // the d cookie a sign-in response set
+
+// Same browser identity as the relay (slack_http.USER_AGENT): Slack's web client API
+// answers browsers.
+static const char USER_AGENT[] =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
 // ---------------------------------------------------------------- randomness
 
@@ -62,6 +71,99 @@ bool Native::secureRandomBytes(int n, QByteArray *out)
         return false;  // never guess: callers must fail the operation instead
     *out = bytes;
     return true;
+}
+
+// ---------------------------------------------------------------- Slack session (direct mode)
+
+bool Native::isSlackHost(const QUrl &url)
+{
+    if (url.scheme() != QLatin1String("https") || !url.userInfo().isEmpty() || url.port(443) != 443)
+        return false;
+    const QString host = url.host().toLower();
+    return host == QLatin1String("slack.com") || host.endsWith(QLatin1String(".slack.com"));
+}
+
+bool Native::isSlackImageUrl(const QUrl &url)
+{
+    if (url.scheme() != QLatin1String("https") || !url.userInfo().isEmpty() || url.port(443) != 443)
+        return false;
+    const QString host = url.host().toLower();
+    static const char *exact[] = { "files.slack.com", "emoji.slack-edge.com", "avatars.slack-edge.com",
+                                   "ca.slack-edge.com", "secure.gravatar.com", "a.slack-edge.com" };
+    for (unsigned i = 0; i < sizeof(exact) / sizeof(exact[0]); ++i)
+        if (host == QLatin1String(exact[i]))
+            return true;
+    return host.endsWith(QLatin1String(".slack-edge.com"));
+}
+
+QByteArray Native::userAgent()
+{
+    return QByteArray(USER_AGENT);
+}
+
+QList<QPair<QByteArray, QByteArray> > Native::slackHeaders()
+{
+    QList<QPair<QByteArray, QByteArray> > out;
+    out << qMakePair(QByteArray("User-Agent"), userAgent());
+    QMutexLocker l(&g_lock);
+    if (!g_slackToken.isEmpty())
+        out << qMakePair(QByteArray("Authorization"), QByteArray("Bearer ") + g_slackToken);
+    if (!g_slackD.isEmpty())
+        out << qMakePair(QByteArray("Cookie"), QByteArray("d=") + g_slackD);
+    return out;
+}
+
+void Native::noteSlackCookies(QNetworkReply *reply)
+{
+    if (!reply || !isSlackHost(reply->url()))
+        return;
+    const QList<QNetworkCookie> cookies =
+        qvariant_cast<QList<QNetworkCookie> >(reply->header(QNetworkRequest::SetCookieHeader));
+    for (int i = 0; i < cookies.size(); ++i) {
+        const QNetworkCookie &c = cookies.at(i);
+        if (c.name() == "d" && !c.value().isEmpty() && c.value() != "deleted") {
+            QMutexLocker l(&g_lock);
+            g_signInD = c.value();
+        }
+    }
+}
+
+// Cookie and token values are only ever printable ASCII; anything else is refused so a
+// stray newline can never add a header.
+static QByteArray headerSafe(const QString &s)
+{
+    const QByteArray b = s.trimmed().toLatin1();
+    for (int i = 0; i < b.size(); ++i)
+        if ((unsigned char)b.at(i) < 0x21 || (unsigned char)b.at(i) > 0x7e || b.at(i) == ';')
+            return QByteArray();
+    return b;
+}
+
+void Native::setSlackSession(const QString &token, const QString &d)
+{
+    QMutexLocker l(&g_lock);
+    g_slackToken = headerSafe(token);
+    g_slackD = headerSafe(d);
+}
+
+QString Native::signInCookie() const
+{
+    QMutexLocker l(&g_lock);
+    return QString::fromLatin1(headerSafe(QString::fromLatin1(g_signInD)));
+}
+
+void Native::clearSignInCookie()
+{
+    QMutexLocker l(&g_lock);
+    g_signInD.clear();
+}
+
+QString Native::randomHex(int n) const
+{
+    QByteArray bytes;
+    if (n <= 0 || n > 64 || !secureRandomBytes(n, &bytes))
+        return QString();
+    return QString::fromLatin1(bytes.toHex());
 }
 
 // ---------------------------------------------------------------- relay host

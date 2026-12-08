@@ -8,6 +8,10 @@
 //    intercepting) makes every request fail instead of leaking the relay key.
 //    Every other host gets normal CA validation and no exceptions: a certificate error
 //    there is a failed request, never a new pin.
+// 2. Direct mode: https requests to slack.com get the Slack session headers (Bearer token,
+//    `d` cookie, a browser User-Agent) that QML's XMLHttpRequest may not set, and the `d`
+//    cookie of a sign-in answer is handed to Native. No other host ever sees them, and the
+//    cookie jar keeps no Slack cookies (they would be sent twice, or after sign-out).
 
 #ifndef SYMBSLACK_PINNING_H
 #define SYMBSLACK_PINNING_H
@@ -16,6 +20,7 @@
 #include <QtCore/QSettings>
 #include <QtDeclarative/QDeclarativeNetworkAccessManagerFactory>
 #include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkCookieJar>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QSslCertificate>
@@ -24,6 +29,20 @@
 
 #include "native/native.h"
 
+class NoSlackCookieJar : public QNetworkCookieJar
+{
+public:
+    explicit NoSlackCookieJar(QObject *parent = 0) : QNetworkCookieJar(parent) {}
+    QList<QNetworkCookie> cookiesForUrl(const QUrl &url) const
+    {
+        return Native::isSlackHost(url) ? QList<QNetworkCookie>() : QNetworkCookieJar::cookiesForUrl(url);
+    }
+    bool setCookiesFromUrl(const QList<QNetworkCookie> &cookies, const QUrl &url)
+    {
+        return Native::isSlackHost(url) ? false : QNetworkCookieJar::setCookiesFromUrl(cookies, url);
+    }
+};
+
 class PinningNetworkAccessManager : public QNetworkAccessManager
 {
     Q_OBJECT
@@ -31,11 +50,31 @@ public:
     explicit PinningNetworkAccessManager(QObject *parent = 0)
         : QNetworkAccessManager(parent)
     {
+        setCookieJar(new NoSlackCookieJar(this));
         connect(this, SIGNAL(sslErrors(QNetworkReply*, QList<QSslError>)),
                 this, SLOT(checkPin(QNetworkReply*, QList<QSslError>)));
     }
 
+protected:
+    QNetworkReply *createRequest(Operation op, const QNetworkRequest &original, QIODevice *data)
+    {
+        if (!Native::isSlackHost(original.url()))
+            return QNetworkAccessManager::createRequest(op, original, data);
+        QNetworkRequest req(original);
+        const QList<QPair<QByteArray, QByteArray> > headers = Native::slackHeaders();
+        for (int i = 0; i < headers.size(); ++i)
+            req.setRawHeader(headers.at(i).first, headers.at(i).second);   // ours win
+        QNetworkReply *reply = QNetworkAccessManager::createRequest(op, req, data);
+        connect(reply, SIGNAL(metaDataChanged()), this, SLOT(slackMetaData()));
+        return reply;
+    }
+
 private slots:
+    void slackMetaData()
+    {
+        Native::noteSlackCookies(qobject_cast<QNetworkReply *>(sender()));
+    }
+
     void checkPin(QNetworkReply *reply, const QList<QSslError> &)
     {
         const QUrl url = reply->url();

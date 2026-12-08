@@ -15,6 +15,7 @@
 
 #include "pinning.h"
 #include "native/native.h"
+#include "native/imageprovider.h"
 
 #ifdef Q_OS_SYMBIAN
 #include <eikenv.h>
@@ -66,7 +67,11 @@ int main(int argc, char *argv[])
     static PinningNetworkAccessManagerFactory namFactory;
     view.engine()->setNetworkAccessManagerFactory(&namFactory);
 
-    // Photo picker and uploads (relay mode's only native helpers).
+    // Direct mode's pictures (avatars, emoji, files) without a relay: image://symbslack/...
+    // The engine owns and deletes the provider.
+    view.engine()->addImageProvider(QLatin1String("symbslack"), new SymbslackImageProvider);
+
+    // Photo picker and uploads, alerts, links, and direct mode's Slack session.
     static Native native;  // static: outlives the engine, like the factory above
     native.setNetworkAccessManager(namFactory.create(&native));  // same certificate pinning
     view.rootContext()->setContextProperty(QLatin1String("native"), &native);

@@ -8,8 +8,8 @@ CONFIG += qt-components
 # QtMobility (feedback, multimedia) is only imported from QML at runtime and ships in
 # Belle's ROM; no C++ uses it, so no MOBILITY build config is needed.
 
-SOURCES += main.cpp native/native.cpp native/photos.cpp
-HEADERS += pinning.h native/native.h native/photos.h
+SOURCES += main.cpp native/native.cpp native/photos.cpp native/imageprovider.cpp
+HEADERS += pinning.h native/native.h native/photos.h native/imageprovider.h
 INCLUDEPATH += native
 
 RESOURCES += symbslack.qrc

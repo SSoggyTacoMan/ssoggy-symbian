@@ -8,13 +8,17 @@
 //    hidden, sending the app to the background instead of quitting, and opening message
 //    links in the phone's own browser / mail / dialler (http, https, mailto, tel only).
 //
-// Relay mode only. Direct mode (the Slack API from the phone, plan phase M6) is not built.
+//  - Direct mode: the Slack session (xoxc- token + d cookie) for the network manager, which
+//    adds Authorization, Cookie and User-Agent to https requests to slack.com only (QML's
+//    XMLHttpRequest may not set Cookie or User-Agent), and the d cookie Slack sets at sign-in.
 
 #ifndef SYMBSLACK_NATIVE_H
 #define SYMBSLACK_NATIVE_H
 
 #include <QtCore/QByteArray>
 #include <QtCore/QHash>
+#include <QtCore/QList>
+#include <QtCore/QPair>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
 #include <QtCore/QString>
@@ -37,6 +41,15 @@ public:
     // ---- used from C++ (the network manager) ----
     static bool secureRandomBytes(int n, QByteArray *out);  // false: no entropy, never guesses
     static bool isRelayHost(const QString &host, int port);
+    // Direct mode. slack.com and *.slack.com over https: the API and private files.
+    static bool isSlackHost(const QUrl &url);
+    // https and an allowed image host (the relay's media.allowed_url): avatars, emoji, files.
+    static bool isSlackImageUrl(const QUrl &url);
+    // The headers the network manager adds to a Slack request; empty when signed out.
+    static QList<QPair<QByteArray, QByteArray> > slackHeaders();
+    static QByteArray userAgent();
+    // A Slack response's Set-Cookie: remembers a new `d` (the sign-in answer carries it).
+    static void noteSlackCookies(QNetworkReply *reply);
     void setNetworkAccessManager(QNetworkAccessManager *nam) { m_nam = nam; }
 
     // ---- QML ----
@@ -52,6 +65,14 @@ public:
     Q_INVOKABLE int uploadPhoto(const QString &url, const QVariantMap &headers, const QVariantMap &fields,
                                 const QString &fileField, const QString &path);
     Q_INVOKABLE void httpAbort(int id);
+
+    // Direct mode: the session the network manager sends to Slack ("" "" = signed out).
+    Q_INVOKABLE void setSlackSession(const QString &token, const QString &d);
+    // The `d` cookie the last sign-in response set, and forgetting it.
+    Q_INVOKABLE QString signInCookie() const;
+    Q_INVOKABLE void clearSignInCookie();
+    // n secure random bytes as hex, "" when the OS has no entropy yet (never guessed).
+    Q_INVOKABLE QString randomHex(int n) const;
 
     // A discreet popup ("Aino in #general" / the message); tapping it brings the app back.
     Q_INVOKABLE void notify(const QString &title, const QString &text);
