@@ -40,16 +40,20 @@ jobs:
 
       # The package version is the project's major.minor with the build counter (see below) as its third field,
       # so the phone's SIS registry reports which build is installed. make_meta.py picks it; the build uses it.
+      # It goes to the build as a step output, not through GITHUB_ENV: the value comes from repository files.
       - name: Pick the package version
+        id: version
         shell: pwsh
         run: |
           python apps/store/tools/make_meta.py --app symstore --version-from apps/store/phone/Symstore.pro `
             --version-code ([int]$env:GITHUB_RUN_NUMBER) --commit $env:GITHUB_SHA --out "$env:RUNNER_TEMP\version.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Add-Content $env:GITHUB_ENV ("SIS_VERSION=" + (Get-Content "$env:RUNNER_TEMP\version.json" | ConvertFrom-Json).version)
+          Add-Content $env:GITHUB_OUTPUT ("version=" + (Get-Content "$env:RUNNER_TEMP\version.json" | ConvertFrom-Json).version)
 
       - name: Build Symstore .sis
         shell: cmd
+        env:
+          SIS_VERSION: ${{ steps.version.outputs.version }}
         run: call apps\store\ci\build-qt.cmd %SIS_VERSION%
 
       # When the link fails, say which SIS registry import libraries this SDK actually has.
