@@ -1,0 +1,67 @@
+name: store / build-sis
+
+# Builds the manager app (apps/store/phone) into Symstore.sis and leaves it as a workflow
+# artifact. store-release.yml turns the newest artifact of every app into the "store/build-N" release.
+# Same toolchain recipe as whatsapp-build-sis.yml: the SDK pieces are downloaded pinned and MD5-checked.
+
+on:
+  push:
+    paths:
+      - "apps/store/phone/**"
+      - "apps/store/ci/**"
+      - "apps/store/tools/make_meta.py"
+      - ".github/workflows/store-build-sis.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache SDK downloads
+        uses: actions/cache@v6
+        with:
+          path: D:\dl
+          key: qtsdk121-ef3c33cb-da6e98f3
+
+      - name: Download toolchain (pinned, MD5-checked)
+        shell: pwsh
+        run: ./apps/whatsapp/ci/fetch.ps1
+
+      - name: Assemble Symbian Belle toolchain in C:\QtSDK
+        shell: pwsh
+        run: ./apps/whatsapp/ci/assemble-sdk.ps1
+
+      - name: Build Symstore .sis
+        shell: cmd
+        run: call apps\store\ci\build-qt.cmd
+
+      # When the link fails, say which SIS registry import libraries this SDK actually has.
+      - name: List registry libraries (on failure)
+        if: failure()
+        shell: cmd
+        run: dir /b C:\QtSDK\Symbian\SDKs\SymbianSR1Qt474\epoc32\release\armv5\lib\*sis*
+
+      # The build counter is the key the manager compares: it starts at 1 and counts runs of this workflow.
+      - name: Write build info for the store release
+        shell: pwsh
+        run: |
+          python apps/store/tools/make_meta.py --app symstore `
+            --version-from apps/store/phone/Symstore.pro `
+            --version-code ([int]$env:GITHUB_RUN_NUMBER) --commit $env:GITHUB_SHA `
+            --out C:\build\store\meta.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Symstore .sis
+        uses: actions/upload-artifact@v7
+        with:
+          name: Symstore-sis
+          path: |
+            C:\build\store\Symstore.sis
+            C:\build\store\meta.json
+          if-no-files-found: error

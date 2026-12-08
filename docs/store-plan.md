@@ -1,4 +1,4 @@
-<!-- Approved plan (2026-12-08), not yet implemented. -->
+<!-- Approved plan (2026-12-08). Implemented the same day in apps/store, .github/workflows/store-*.yml and the three build workflows; see apps/store/README.md for what is built and what still needs a phone. Deviations from the plan are listed at the end of this file. -->
 # Plan: one on-phone store for our Symbian apps (catalog + manager app)
 
 ## Context
@@ -118,3 +118,13 @@ the catalog goes in a static file (GitHub Pages or `raw.githubusercontent.com`) 
   Symbian install prompt, app launches; tamper test (wrong hash) must refuse.
 - Phase 3: switch the manager to relay mode, repeat the install; stop the relay and confirm a clear error, not a crash.
 - Desktop-side: unit-test catalog diff/version compare in JS with `node --test` like `apps/spotify/phone/tools/test_*.js`.
+
+## Deviations from this plan, as built
+
+- **Trigger:** `store-release.yml` runs on `workflow_run` (an app build on main succeeded) instead of the app workflows calling `gh workflow run`. It is the supported way to chain workflows, needs no `actions: write` in the build workflows, and the finished run's artifact is already uploaded.
+- **Phase 0 became a screen in the app:** Settings > Test this phone runs the probe (catalog fetch with redirect, a real `.sis` download with hash check, the SIS registry lookup of the manager itself, free space, hand-off to the installer). It has not been run on hardware yet, so the direct-vs-relay decision is still open.
+- **Release publishing is draft-then-publish,** and the job fetches `releases/latest/download/` back anonymously and compares hashes, so a phone never sees a catalog whose files are still uploading.
+- **Installed version vs build counter:** the SIS registry only reports `major.minor.build` of the package, and the apps keep one version across many builds, so for an equal version the manager uses the build it last handed to the installer (see the README). The plan's "comparison key = build counter" holds for the catalog; the phone side needed this addition.
+- **Relay has no key check:** the content is public release assets, so the a1 block rate-limits and serves one fixed upstream instead; a commented `X-Relay-Key` line is in the config. It caches nothing (an app keeps its file name across builds).
+- **Symspot's licence files** (GPL-3.0) stay attached to the release as `symspot-LICENSE.txt` / `symspot-NOTICE.txt`, as they were on its own releases.
+- **Bootstrap:** an app with no artifact and nothing in a previous store release is taken from its newest old per-app release, so `store/build-1` can be published before the app workflows have run in their new form.

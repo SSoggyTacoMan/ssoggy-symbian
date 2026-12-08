@@ -1,0 +1,12 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<qresource prefix="/">
+    <file>icons/symstore.svg</file>
+    <file>qml/main.qml</file>
+    <file>qml/AppListPage.qml</file>
+    <file>qml/AppDetailPage.qml</file>
+    <file>qml/SettingsPage.qml</file>
+    <file>qml/DiagnosticsPage.qml</file>
+    <file>qml/StatusPill.qml</file>
+    <file>qml/js/Catalog.js</file>
+</qresource>
+</RCC>

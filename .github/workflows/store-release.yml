@@ -1,0 +1,127 @@
+name: store / release
+
+# The GitHub Release IS the store. Each run publishes "store/build-N" (marked Latest) holding:
+#   Symstore.sis (the manager), Symchat.sis, symspot.sis, Symbiscord.sis, catalog.json
+# plus Symspot's licence files. The manager on the phone reads
+#   https://github.com/<repo>/releases/latest/download/catalog.json
+# and each .sis from the same place (anonymous: workflow artifacts need a login, release assets don't).
+#
+# Runs after any app build workflow succeeds on main, or by hand. It takes the newest artifact of each
+# app's build workflow, keeps the previous release's file for an app that did not change (same bytes,
+# same sha256), and publishes only when something changed. See apps/store/README.md.
+
+on:
+  workflow_run:
+    workflows:
+      - "whatsapp / build-sis"
+      - "spotify / build-sis"
+      - "discord / Build .sis"
+      - "store / build-sis"
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create the release
+  actions: read     # download the other workflows' artifacts
+
+# One release at a time. A burst of builds queues behind the running one, and the queued run
+# collects whatever is newest by then, so nothing is lost.
+concurrency:
+  group: store-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Only pushes to main publish: pull-request builds and manual runs of an app workflow never do.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0          # the changelog is `git log` between two builds
+
+      - name: Collect builds
+        id: collect
+        run: apps/store/tools/collect.sh "$RUNNER_TEMP/store"
+
+      - name: Build the release folder and catalog.json
+        run: |
+          python3 apps/store/tools/build_catalog.py \
+            --artifacts "$RUNNER_TEMP/store/artifacts" \
+            --previous "$RUNNER_TEMP/store/previous" \
+            --legacy "$RUNNER_TEMP/store/legacy" \
+            --changelog-dir "$RUNNER_TEMP/store/changelogs" \
+            --out "$RUNNER_TEMP/store/out" \
+            --tag "${{ steps.collect.outputs.tag }}" \
+            --summary "$RUNNER_TEMP/store/summary.json"
+          {
+            echo "### ${{ steps.collect.outputs.tag }}"
+            echo
+            echo "changed: \`$(jq -c '.changedApps' "$RUNNER_TEMP/store/summary.json")\`"
+            echo
+            echo '```json'
+            cat "$RUNNER_TEMP/store/out/catalog.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "changed=$(jq -r .changed "$RUNNER_TEMP/store/summary.json")" >> "$GITHUB_OUTPUT"
+        id: catalog
+
+      # Draft first, publish last: until then "latest" still points at the old, complete release, so a
+      # phone never finds a catalog whose .sis files are still uploading.
+      - name: Publish the release
+        if: steps.catalog.outputs.changed == 'true'
+        env:
+          TAG: ${{ steps.collect.outputs.tag }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/store/out"
+          n=${TAG#store/build-}
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "Symbian store build $n" --notes-file "$out/notes.md"
+          files=()
+          for f in "$out"/*; do
+            [ "$(basename "$f")" = notes.md ] || files+=("$f")
+          done
+          gh release upload "$TAG" "${files[@]}"
+          gh release edit "$TAG" --draft=false --latest
+
+      # What a phone sees: the Latest release's catalog.json, anonymously, through GitHub's redirect.
+      - name: Check what phones will download
+        if: steps.catalog.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/store/out"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          want=$(sha256sum "$out/catalog.json" | cut -d' ' -f1)
+          for attempt in 1 2 3 4 5 6; do
+            got=$(curl -fsSL "$url/catalog.json" | sha256sum | cut -d' ' -f1 || true)
+            [ "$got" = "$want" ] && break
+            echo "catalog.json not live yet (attempt $attempt)"; sleep 10
+          done
+          [ "$got" = "$want" ] || { echo "::error::The Latest release's catalog.json is not the one just published"; exit 1; }
+          for file in $(jq -r '.apps[].sisFile' "$out/catalog.json"); do
+            sha=$(jq -r --arg f "$file" '.apps[] | select(.sisFile == $f) | .sha256' "$out/catalog.json")
+            got=$(curl -fsSL "$url/$file" | sha256sum | cut -d' ' -f1)
+            [ "$got" = "$sha" ] || { echo "::error::$file from the Latest release does not match catalog.json"; exit 1; }
+            echo "ok $file"
+          done
+
+      - name: Nothing changed
+        if: steps.catalog.outputs.changed != 'true'
+        run: 'echo "No app has a newer build than the previous store release, so nothing is published."'
+
+      # A failure between "create draft" and "publish" must not leave a draft that blocks the next tag.
+      - name: Remove a half-made draft
+        if: failure()
+        env:
+          TAG: ${{ steps.collect.outputs.tag }}
+        run: |
+          if [ -n "$TAG" ] && [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
+            gh release delete "$TAG" --yes
+          fi

@@ -1,0 +1,12 @@
+# CLAUDE.md: working on Symstore
+
+- Run the release-tool tests with `python3 -m unittest discover -s apps/store/tools`; they also check that each app's UID3, workflow and artifact name agree with `catalog/apps.json`.
+- Run the phone-logic tests with `node --test apps/store/phone/tests/*.test.js` (Node 24, as in CI, takes no folder), and the SHA-256 test as the README shows.
+- Check QML with `python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml`.
+- Keep the phone C++ to what Symbian's GCCE 4.4 and Qt 4.7 accept: no C++11 (`auto`, `nullptr`, lambdas, `override`), no `QStringLiteral`, `SIGNAL`/`SLOT` string connects, `int`/`double` (not `qint64`) in signals QML uses.
+- When adding a file under `phone/src` or `phone/qml`, list it in `Symstore.pro` / `app.qrc`; a test fails if you forget.
+- Keep `STORE_VERSION` in `phone/src/version.h` equal to `VERSION` in `Symstore.pro` (tested).
+- Never make the store re-sign or repackage a `.sis`: upgrades need the original certificate and vendor.
+- The catalog is remote data. QML passes file names, never URLs, to `Fetcher`; keep it that way.
+- a1 is shared with other tenants: only add `nginx-store.conf`, never edit another site's config, run `nginx -t` before a reload.
+- Never create a release by hand: `store-release.yml` is the only thing that publishes `store/build-N`.

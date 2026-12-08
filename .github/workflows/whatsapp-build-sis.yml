@@ -8,6 +8,8 @@ on:
       - ".github/workflows/whatsapp-build-sis.yml"
   workflow_dispatch:
 
+# No release of its own any more: store-release.yml publishes the newest Symchat-sis artifact of main
+# in the "store/build-N" release (the on-phone store, apps/store).
 permissions:
   contents: read
 
@@ -36,6 +38,16 @@ jobs:
         shell: cmd
         run: call apps\whatsapp\ci\build-qt.cmd app Symchat
 
+      # The build counter (the store compares it) continues the numbering of the old belle-chat repo (last build there: 31).
+      - name: Write build info for the store release
+        shell: pwsh
+        run: |
+          python apps/store/tools/make_meta.py --app symchat `
+            --version-from apps/whatsapp/client/app/Symchat.pro `
+            --version-code ([int]$env:GITHUB_RUN_NUMBER + 31) --commit $env:GITHUB_SHA `
+            --out C:\build\app\meta.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build device probe .sis
         shell: cmd
         run: call apps\whatsapp\ci\build-qt.cmd probe BelleProbe
@@ -44,7 +56,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Symchat-sis
-          path: C:\build\app\*.sis
+          path: |
+            C:\build\app\*.sis
+            C:\build\app\meta.json
           if-no-files-found: error
 
       - name: Upload probe .sis
@@ -53,54 +67,3 @@ jobs:
           name: BelleProbe-sis
           path: C:\build\probe\*.sis
           if-no-files-found: error
-
-  # Every build of main becomes a GitHub release with the installable .sis attached.
-  # Branch builds stop at the artifact above.
-  release:
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: sis-release
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download Symchat .sis
-        uses: actions/download-artifact@v4
-        with:
-          name: Symchat-sis
-          path: dist
-
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version=$(sed -n 's/^VERSION *= *//p' apps/whatsapp/client/app/Symchat.pro | tr -d '[:space:]')
-          [ -n "$version" ] || { echo "no VERSION in apps/whatsapp/client/app/Symchat.pro"; exit 1; }
-          # Continues the numbering of the old belle-chat repo (last build there: 31).
-          build=$((GITHUB_RUN_NUMBER + 31))
-          tag="whatsapp/v${version}-build${build}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "$tag already released (re-run): nothing to do"
-            exit 0
-          fi
-          ls -l dist/*.sis
-          cat > notes.md <<NOTES
-          Symchat ${version}, build ${build} from \`${GITHUB_SHA::7}\`.
-
-          **Install:** download \`Symchat.sis\` on the phone (or copy it over) and open it. The phone must allow
-          self-signed apps: Settings > Application manager > Installation settings > Software installation: *All*.
-          Installing over an older Symchat / Belle Chat keeps your key and chats.
-
-          Unofficial client, not affiliated with WhatsApp or Meta. Linking it can get a number restricted or banned.
-          NOTES
-          # Three apps share this repo and GitHub allows one "latest" release, so none claims it.
-          gh release create "$tag" dist/*.sis \
-            --target "$GITHUB_SHA" \
-            --title "Symchat ${version} (build ${build})" \
-            --notes-file notes.md \
-            --latest=false

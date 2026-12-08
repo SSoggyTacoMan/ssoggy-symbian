@@ -1,0 +1,150 @@
+// Tests for qml/js/Catalog.js (what the manager shows and decides).   node --test apps/store/phone/tests/*.test.js
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const SRC = fs.readFileSync(path.join(__dirname, "..", "qml", "js", "Catalog.js"), "utf8").replace(/^\.pragma library/m, "");
+const ctx = {};
+vm.createContext(ctx);
+vm.runInContext(SRC, ctx);
+// Objects built inside the vm have another realm's prototypes: round-trip them for deepEqual.
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const C = ctx;
+
+const SHA = "a".repeat(64);
+function entry(over) {
+    return Object.assign({
+        id: "symchat", name: "Symchat", uid3: "0xE1B3C4A2", version: "1.1.0", versionCode: 34,
+        sisFile: "Symchat.sis", size: 243708, sha256: SHA, changelog: "Fix the chat list", minFirmware: "Belle"
+    }, over || {});
+}
+const catalog = (apps, over) => JSON.stringify(Object.assign({ schema: 1, release: "store/build-1", apps: apps }, over || {}));
+
+test("parseCatalog accepts a good catalog and keeps the order", () => {
+    const r = C.parseCatalog(catalog([entry({ id: "symstore", name: "Symstore", version: "1.0.0" }), entry()]));
+    assert.equal(r.ok, true);
+    assert.deepEqual(plain(r.apps.map((a) => a.id)), ["symstore", "symchat"]);
+});
+
+test("parseCatalog rejects what is not a catalog", () => {
+    assert.equal(C.parseCatalog("<html>").ok, false);
+    assert.equal(C.parseCatalog("{}").ok, false);
+    assert.match(C.parseCatalog(catalog([entry()], { schema: 2 })).error, /newer store/);
+    assert.match(C.parseCatalog(JSON.stringify({ apps: [entry()] })).error, /not a store catalog/);
+    assert.equal(C.parseCatalog(catalog([])).ok, false);
+});
+
+test("parseCatalog skips bad entries but keeps the good ones, and says why", () => {
+    const r = C.parseCatalog(catalog([
+        entry({ sha256: "xyz" }),
+        entry({ id: "evil", sisFile: "../../x.sis" }),
+        entry({ id: "evil2", sisFile: "a b.sis" }),
+        entry({ id: "big", size: 99999999 }),
+        entry({ id: "frac", versionCode: 1.5 }),
+        entry({ id: "ver", version: "latest" }),
+        entry({ id: "uid", uid3: "E1B3C4A2" }),
+        entry({ id: "ok", name: "Fine" }),
+    ]));
+    assert.equal(r.ok, true);
+    assert.deepEqual(plain(r.apps.map((a) => a.id)), ["ok"]);
+    assert.equal(r.skipped.length, 7);
+});
+
+test("parseCatalog drops duplicate ids and control characters in remote text", () => {
+    const r = C.parseCatalog(catalog([entry({ changelog: "a\u0000b\u001bc\nline2" }), entry({ name: "Second" })]));
+    assert.equal(r.apps.length, 1);
+    assert.equal(r.apps[0].changelog, "abc\nline2");
+    assert.match(r.skipped[0], /listed twice/);
+});
+
+test("compareVersions is numeric, not textual", () => {
+    assert.equal(C.compareVersions("1.1.0", "1.1.0"), 0);
+    assert.equal(C.compareVersions("1.10.0", "1.9.0"), 1);
+    assert.equal(C.compareVersions("0.2.0", "0.3.0"), -1);
+    assert.equal(C.compareVersions("1.1", "1.1.0"), 0);
+    assert.equal(C.compareVersions("2.0.0", "1.99.99"), 1);
+});
+
+test("appState: not installed", () => {
+    assert.equal(C.appState(entry(), "", 0).state, "available");
+});
+
+test("appState: older installed version is an update whatever we remember", () => {
+    assert.equal(C.appState(entry(), "1.0.0", 0).state, "update");
+    assert.equal(C.appState(entry(), "1.0.0", 99).state, "update");
+});
+
+test("appState: same version decided by the build this manager installed", () => {
+    assert.equal(C.appState(entry({ versionCode: 34 }), "1.1.0", 33).state, "update");
+    assert.equal(C.appState(entry({ versionCode: 34 }), "1.1.0", 34).state, "current");
+    assert.equal(C.appState(entry({ versionCode: 34 }), "1.1.0", 40).state, "current");
+});
+
+test("appState: same version, nothing remembered = installed by hand, build unknown", () => {
+    const s = C.appState(entry(), "1.1.0", 0);
+    assert.equal(s.state, "unknown");
+    assert.match(s.detail, /build unknown/);
+});
+
+test("appState: a newer install than the store has is left alone", () => {
+    assert.equal(C.appState(entry(), "1.2.0", 0).state, "newer");
+});
+
+test("appState: a registry failure is its own state, never 'not installed'", () => {
+    assert.equal(C.appState(entry(), "error:-5", 0).state, "error");
+});
+
+test("updateCount counts only certain updates", () => {
+    const rows = [{ state: "update" }, { state: "unknown" }, { state: "available" }, { state: "update" }];
+    assert.equal(C.updateCount(rows), 2);
+});
+
+test("actionText", () => {
+    assert.equal(C.actionText("available"), "Install");
+    assert.equal(C.actionText("update"), "Update");
+    assert.equal(C.actionText("current"), "Reinstall");
+});
+
+test("formatSize", () => {
+    assert.equal(C.formatSize(900), "900 B");
+    assert.equal(C.formatSize(243708), "238 KB");
+    assert.equal(C.formatSize(1572864), "1.5 MB");
+});
+
+test("smallest picks the cheapest download for the probe", () => {
+    assert.equal(C.smallest([entry({ size: 300 }), entry({ id: "b", size: 100 }), entry({ id: "c", size: 200 })]).id, "b");
+    assert.equal(C.smallest([]), null);
+});
+
+test("the catalog the release tool writes parses (shape contract with build_catalog.py)", () => {
+    // Same keys build_catalog.entry_for() emits.
+    const fromTool = { id: "symspot", name: "Symspot", uid3: "0xE5F07A01", version: "0.3.0", versionCode: 61,
+        sisFile: "symspot.sis", size: 219384, sha256: SHA, changelog: "", minFirmware: "Belle", commit: "abc1234" };
+    assert.equal(C.parseCatalog(catalog([fromTool], { generated: "2026-12-08T12:00:00Z" })).ok, true);
+});
+
+test("a newer catalog schema still offers the manager its own update, and nothing else", () => {
+    const self = entry({ id: "symstore", name: "Symstore", uid3: "0xE5707E01", version: "1.1.0", sisFile: "Symstore.sis" });
+    const r = C.parseCatalog(catalog([self, entry(), { id: "symspot", someNewShape: true }], { schema: 2 }), "symstore");
+    assert.equal(r.ok, true);
+    assert.equal(r.selfOnly, true);
+    assert.deepEqual(plain(r.apps.map((a) => a.id)), ["symstore"]);
+    assert.deepEqual(plain(r.skipped), []);
+    // A current catalog is not "self only", and carries its release tag.
+    const cur = C.parseCatalog(catalog([self, entry()]), "symstore");
+    assert.equal(cur.selfOnly, false);
+    assert.equal(cur.release, "store/build-1");
+});
+
+test("ago", () => {
+    const now = 1_800_000_000_000;
+    assert.equal(C.ago(0, now), "");
+    assert.equal(C.ago(now - 5_000, now), "just now");
+    assert.equal(C.ago(now - 5 * 60_000, now), "5 min ago");
+    assert.equal(C.ago(now - 3 * 3600_000, now), "3 h ago");
+    assert.equal(C.ago(now - 30 * 3600_000, now), "yesterday");
+    assert.equal(C.ago(now - 5 * 86400_000, now), "5 days ago");
+});
