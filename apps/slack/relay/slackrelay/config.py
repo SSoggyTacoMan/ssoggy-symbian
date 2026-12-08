@@ -1,0 +1,74 @@
+"""Relay configuration: environment variables, optionally loaded from a .env file.
+
+No python-dotenv dependency: the format is plain KEY=VALUE lines, # comments allowed.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+SLACK_API = "https://slack.com/api/"
+# VERIFY-LIVE: the web client's gateway. slacklet has no WebSocket; this URL and its query
+# parameters come from the browser client and may change (docs/VERIFY-LIVE.md).
+SLACK_WS = "wss://wss-primary.slack.com/"
+
+
+def load_dotenv(path: Path) -> None:
+    """Load KEY=VALUE lines into os.environ without overriding real env vars."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():  # NOSONAR
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip().strip('"').strip("'")
+        os.environ.setdefault(key.strip(), value)
+
+
+def _csv(name: str) -> list[str]:
+    return [p.strip() for p in os.environ.get(name, "").split(",") if p.strip()]
+
+
+@dataclass
+class Config:
+    token_file: Path = Path("session.json")
+    relay_key: str = ""
+    host: str = "0.0.0.0"
+    port: int = 8080
+    db_path: Path = Path("relay.db")
+    media_cache: Path = Path("media-cache")
+    emoji_dir: Path = Path("emoji-png")
+    emoji_font: str = ""
+    highlight_words: list[str] = field(default_factory=list)
+    live: str = "auto"               # auto | ws | poll
+    send_burst: int = 4
+    send_interval: float = 1.5
+    api_base: str = SLACK_API
+    ws_url: str = SLACK_WS
+    demo: bool = False
+
+    @classmethod
+    def from_env(cls, env_file: Path | None = Path(".env")) -> "Config":
+        if env_file is not None:
+            load_dotenv(env_file)
+        e = os.environ.get
+        live = e("SLACK_LIVE", "auto").strip().lower()
+        return cls(
+            token_file=Path(e("RELAY_TOKEN_FILE", "session.json")),
+            relay_key=e("RELAY_KEY", ""),
+            host=e("RELAY_HOST", "0.0.0.0"),
+            port=int(e("RELAY_PORT", "8080")),
+            db_path=Path(e("RELAY_DB", "relay.db")),
+            media_cache=Path(e("RELAY_MEDIA_CACHE", "media-cache")),
+            emoji_dir=Path(e("RELAY_EMOJI_DIR", "emoji-png")),
+            emoji_font=e("RELAY_EMOJI_FONT", ""),
+            highlight_words=[w.lower() for w in _csv("HIGHLIGHT_WORDS")],
+            live=live if live in ("auto", "ws", "poll") else "auto",
+            send_burst=int(e("SEND_BURST", "4")),
+            send_interval=float(e("SEND_INTERVAL", "1.5")),
+            api_base=e("SLACK_API_BASE", "") or SLACK_API,
+            ws_url=e("SLACK_WS_URL", "") or SLACK_WS,
+        )

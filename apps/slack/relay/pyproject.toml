@@ -1,0 +1,37 @@
+[project]
+name = "slackrelay"
+version = "2.0.0"
+description = "Slack relay for Symbian phones (signs in as your own account through Slack's web-client API; plain HTTP + JSON)"
+requires-python = ">=3.10"
+dependencies = [
+    "aiohttp>=3.9",
+    "pillow>=10.1",
+    "emoji>=2.8",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-aiohttp>=1.0", "ruff>=0.6"]
+
+[project.scripts]
+slackrelay = "slackrelay.__main__:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+# B904: Slack errors are translated into protocol errors on purpose; the cause stays in logs.
+ignore = ["E501", "B008", "B904"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["slackrelay"]

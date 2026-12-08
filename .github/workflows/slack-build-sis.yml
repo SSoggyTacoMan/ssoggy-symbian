@@ -1,0 +1,58 @@
+# Builds apps/slack/phone/ into a self-signed Symbslack .sis for Symbian Belle (Nokia N8/E7).
+#
+# Manual only: Actions tab -> "slack / Build .sis" -> Run workflow. It never runs on push.
+#
+# Runs on Windows, natively: the Qt SDK 1.2.1 Symbian toolchain (Qt 4.7.4, GCCE 4.4.1,
+# SBSv2) is Windows software. Under Wine on Linux it hung before printing a line.
+#
+# No official Symbian SDK download exists anymore. The SDK files come from a COMMUNITY
+# Docker image (a Wine prefix with the SDK installed). The workflow does not run that
+# image: it downloads its one layer by digest, checks the layer's sha256 against that
+# digest (so the files can't change under us), and copies the SDK out of it.
+#
+# Unlike the old Docker build, the toolchain runs directly on the runner, with network.
+# Accepted because nothing here is secret: no secrets are used, the repo token is
+# read-only and not persisted, and the runner is thrown away. What the toolchain could
+# do (tamper with the .sis) it could do inside a container too.
+name: slack / Build .sis
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sis:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      IMAGE_REPO: keinedx2/symbian-belle-buildtools
+      # The image's single layer (image digest sha256:bdacb109...9b36).
+      SDK_LAYER: sha256:7b15d413a3edcb088abecc4d43c5e0d47ccadf95ab2c1071cb6311367423d4ab
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch SDK
+        timeout-minutes: 15
+        run: bash .github/slack-sdk-fetch.sh
+
+      - name: Build
+        timeout-minutes: 20
+        run: bash .github/slack-sis-build-windows.sh 2>&1 | tee build.log
+
+      - name: Upload .sis
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Symbslack-sis
+          path: |
+            out/*.sis
+            out/*.sisx
+            build.log
+          if-no-files-found: warn

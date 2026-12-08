@@ -6,6 +6,8 @@
 reviews:
   path_filters:
     - "!apps/discord/phone/3rdparty/**"
+    # slack: generated emoji pictures (phone/tools/gen_emoji_pics.py), hundreds of PNGs.
+    - "!apps/slack/phone/qml/emoji/**"
   tools:
     # The phone's JS is QML JavaScript: `.pragma library` on line 1 is valid there but
     # a syntax error to Biome, so it can't lint those files. `node --test` covers them.

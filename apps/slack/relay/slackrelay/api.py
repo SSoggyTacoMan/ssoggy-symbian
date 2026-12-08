@@ -1,0 +1,643 @@
+"""HTTP API for the phone. Plain HTTP/1.1 + JSON, designed for Qt 4.7/4.8 XHR and PyS60.
+
+Conventions (docs/PROTOCOL.md, v2):
+  * Slack ids and timestamps are always strings ("1712345678.123456" must never become a
+    float: a 32-bit qreal on the N8 can't hold it).
+  * JSON is ASCII-only (\\uXXXX escapes) so no client ever trips over encodings.
+  * Auth: X-Relay-Key header, or ?key= on GETs (QML Image elements cannot set headers).
+  * Errors: {"error": "<code>", "detail": "..."} with a matching HTTP status.
+  * The v1 paths of symbian-discord keep their meaning; `guild` is the Slack team
+    (or "0" for direct messages), `message` is a message ts.
+"""
+
+from __future__ import annotations
+
+import hmac
+import html
+import json
+import logging
+
+from aiohttp import BodyPartReader, web
+
+from . import __version__
+from .core import BackendError, RateLimited, Relay, check_channel, check_ts
+from .media import MediaCache, allowed_url, clamp_size, describe_failure
+from .render import EMOJI_NAME_RE
+from .slack_auth import DONE_PAGE, HANDOFF_PAGE, SSO_BLOCK, AuthFailed
+
+log = logging.getLogger("slackrelay.api")
+
+RELAY = web.AppKey("relay", Relay)
+MEDIA = web.AppKey("media", MediaCache)
+JSON_TYPE = "application/json"
+PNG_TYPE = "image/png"
+OPEN_PATHS = {"/health"}
+OPEN_PREFIXES = ("/auth/",)   # the sign-in hand-off page: its one-time code is the key
+LONGPOLL_MAX = 30.0
+UPLOAD_MAX = 1024 * 1024
+UPLOAD_FIELDS = ("channel", "content", "nonce", "reply_to", "thread_ts", "filename")
+
+
+def jresp(data, status: int = 200, headers: dict | None = None) -> web.Response:
+    body = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
+    return web.Response(text=body, status=status, content_type=JSON_TYPE,
+                        headers={"Cache-Control": "no-store", **(headers or {})})
+
+
+def zresp(data) -> web.Response:
+    resp = jresp(data)
+    resp.enable_compression()
+    return resp
+
+
+def err(status: int, code: str, detail: str = "", **extra) -> web.Response:
+    payload = {"error": code, **extra}
+    if detail:
+        payload["detail"] = detail
+    return jresp(payload, status)
+
+
+def _bad(code: str, detail: str) -> web.HTTPBadRequest:
+    return web.HTTPBadRequest(text=json.dumps({"error": code, "detail": detail}), content_type=JSON_TYPE)
+
+
+def _q(request: web.Request, name: str, required: bool = False, limit: int = 200) -> str | None:
+    raw = request.query.get(name)
+    if raw in (None, ""):
+        if required:
+            raise _bad("missing_param", name)
+        return None
+    return raw[:limit]
+
+
+def _qint(request: web.Request, name: str, default: int) -> int:
+    raw = request.query.get(name)
+    if raw in (None, ""):
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        raise _bad("bad_param", name)
+
+
+def _channel(value, name: str = "channel") -> str:
+    if value in (None, ""):
+        raise _bad("missing_param", name)
+    return check_channel(str(value))
+
+
+def _ts(value, name: str = "ts", required: bool = True) -> str | None:
+    if value in (None, ""):
+        if required:
+            raise _bad("missing_param", name)
+        return None
+    return check_ts(str(value), name)
+
+
+def _bool(value, default: bool = True) -> bool:
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() not in ("false", "0", "no", "off")
+
+
+async def _body(request: web.Request) -> dict:
+    """JSON bodies, and form-encoded ones for very old HTTP stacks."""
+    if request.content_type == "application/x-www-form-urlencoded":
+        return dict(await request.post())
+    try:
+        data = await request.json(loads=json.loads)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise web.HTTPBadRequest(text='{"error":"bad_json"}', content_type=JSON_TYPE)
+    if not isinstance(data, dict):
+        raise web.HTTPBadRequest(text='{"error":"bad_json"}', content_type=JSON_TYPE)
+    return data
+
+
+def _authed(request: web.Request) -> bool:
+    key = request.app[RELAY].config.relay_key
+    if not key:
+        return True
+    given = request.headers.get("X-Relay-Key") or ""
+    if not given and request.method in ("GET", "HEAD"):
+        # ?key= exists only because QML Image can't send headers. Never for POSTs.
+        given = request.query.get("key") or ""
+    return hmac.compare_digest(given.encode(), key.encode())
+
+
+@web.middleware
+async def middleware(request: web.Request, handler):
+    if request.path not in OPEN_PATHS and not request.path.startswith(OPEN_PREFIXES) and not _authed(request):
+        return err(401, "bad_key", "missing or wrong X-Relay-Key")
+    try:
+        return await handler(request)
+    except web.HTTPException:
+        raise
+    except RateLimited as e:
+        return jresp({"error": "rate_limited", "retry_after": e.retry_after}, 429,
+                     {"Retry-After": str(max(1, int(e.retry_after + 0.999)))})
+    except BackendError as e:
+        if e.code == "slack_rate_limited":
+            return jresp({"error": "rate_limited", "retry_after": 5, "detail": e.detail}, 429, {"Retry-After": "5"})
+        return err(e.status, e.code, e.detail)
+    except AuthFailed as e:
+        return err(400, e.code, e.message)
+    except Exception:
+        log.exception("unhandled error on %s", request.path)
+        return err(500, "internal")
+
+
+# ---------------------------------------------------------------------- state
+async def health(request: web.Request) -> web.Response:
+    relay = request.app[RELAY]
+    key = relay.config.relay_key
+    given = request.headers.get("X-Relay-Key") or request.query.get("key") or ""
+    authed = not key or hmac.compare_digest(given.encode(), key.encode())
+    data = {"ok": True, "app": "slackrelay", "version": __version__, "proto": 2,
+            "auth_required": bool(key), "authed": authed, "demo": relay.config.demo}
+    if authed:
+        data.update(ready=bool(relay.backend.ready), me=relay.backend.me(), epoch=relay.hub.epoch,
+                    seq=relay.hub.seq, signed_in=relay.account is None or relay.account.signed_in)
+    return jresp(data)
+
+
+# why: aiohttp handlers must be coroutines
+async def bootstrap(request: web.Request) -> web.Response:  # NOSONAR
+    return zresp(request.app[RELAY].bootstrap())
+
+
+# why: aiohttp handlers must be coroutines
+async def guilds(request: web.Request) -> web.Response:  # NOSONAR
+    return jresp({"guilds": request.app[RELAY].guild_list()})
+
+
+async def channels(request: web.Request) -> web.Response:
+    gid = _q(request, "guild", required=True, limit=32)
+    return zresp({"guild": gid, "channels": request.app[RELAY].channel_list(gid)})
+
+
+# why: aiohttp handlers must be coroutines
+async def sections(request: web.Request) -> web.Response:  # NOSONAR
+    return jresp({"sections": request.app[RELAY].backend.sections()})
+
+
+# ---------------------------------------------------------------------- messages
+async def get_messages(request: web.Request) -> web.Response:
+    ch = _channel(request.query.get("channel"))
+    result = await request.app[RELAY].messages(
+        ch, after=_ts(request.query.get("after"), "after", False), before=_ts(request.query.get("before"), "before", False),
+        limit=max(1, min(100, _qint(request, "limit", 50))))
+    return zresp({"channel": ch, **result})
+
+
+async def get_around(request: web.Request) -> web.Response:
+    ch = _channel(request.query.get("channel"))
+    result = await request.app[RELAY].around(ch, _ts(request.query.get("ts")),
+                                             max(10, min(100, _qint(request, "limit", 40))))
+    return zresp({"channel": ch, **result})
+
+
+async def get_thread(request: web.Request) -> web.Response:
+    ch = _channel(request.query.get("channel"))
+    result = await request.app[RELAY].thread(ch, _ts(request.query.get("ts")), _q(request, "cursor"))
+    return zresp(result)
+
+
+async def post_message(request: web.Request) -> web.Response:
+    data = await _body(request)
+    ch = _channel(data.get("channel"))
+    thread_ts = _ts(data.get("thread_ts") or data.get("reply_to"), "thread_ts", False)
+    msg = await request.app[RELAY].send(
+        ch, str(data.get("content", "")), str(data["nonce"])[:64] if data.get("nonce") else None,
+        thread_ts, _bool(data.get("broadcast"), False) and bool(thread_ts))
+    return jresp({"message": msg})
+
+
+async def _read_part(part, limit: int) -> bytes:
+    buf = bytearray()
+    while True:
+        chunk = await part.read_chunk(64 * 1024)
+        if not chunk:
+            return bytes(buf)
+        buf += chunk
+        if len(buf) > limit:
+            raise BackendError(413, "too_big", "at most " + str(limit // 1024) + " KB")
+
+
+async def post_upload(request: web.Request) -> web.Response:
+    """A photo from the phone: multipart/form-data with channel, content, nonce,
+    thread_ts (or reply_to) and file, read as a stream with its own limits."""
+    if not request.content_type.startswith("multipart/form-data"):
+        return err(400, "bad_upload", "multipart/form-data expected")
+    reader = await request.multipart()
+    fields: dict[str, str] = {}
+    data = None
+    parts = 0
+    while True:
+        part = await reader.next()
+        if part is None:
+            break
+        parts += 1
+        if parts > 8 or not isinstance(part, BodyPartReader):
+            return err(400, "bad_upload")
+        if part.name == "file" and data is None:
+            data = await _read_part(part, UPLOAD_MAX)
+        elif part.name in UPLOAD_FIELDS and part.name not in fields:
+            fields[part.name] = (await _read_part(part, 8 * 1024)).decode("utf-8", "replace")
+        else:
+            return err(400, "bad_upload", "unexpected part")
+    if not data:
+        return err(400, "missing_param", "file")
+    msg = await request.app[RELAY].send_photo(
+        _channel(fields.get("channel")), fields.get("content", ""),
+        fields["nonce"][:64] if fields.get("nonce") else None,
+        _ts(fields.get("thread_ts") or fields.get("reply_to"), "thread_ts", False), data)
+    return jresp({"message": msg})
+
+
+async def post_edit(request: web.Request) -> web.Response:
+    data = await _body(request)
+    msg = await request.app[RELAY].edit(_channel(data.get("channel")), _ts(data.get("message") or data.get("ts")),
+                                        str(data.get("content", "")))
+    return jresp({"message": msg})
+
+
+async def post_delete(request: web.Request) -> web.Response:
+    data = await _body(request)
+    await request.app[RELAY].delete(_channel(data.get("channel")), _ts(data.get("message") or data.get("ts")))
+    return jresp({"ok": True})
+
+
+async def post_react(request: web.Request) -> web.Response:
+    data = await _body(request)
+    await request.app[RELAY].react(_channel(data.get("channel")), _ts(data.get("message") or data.get("ts")),
+                                   str(data.get("emoji", ""))[:80], _bool(data.get("on"), True))
+    return jresp({"ok": True})
+
+
+async def post_typing(request: web.Request) -> web.Response:
+    data = await _body(request)
+    await request.app[RELAY].typing(_channel(data.get("channel")))
+    return jresp({"ok": True})
+
+
+async def post_read(request: web.Request) -> web.Response:
+    data = await _body(request)
+    ch = _channel(data.get("channel"))
+    state = request.app[RELAY].mark_read(ch, _ts(data.get("ts") or data.get("message_id"), "ts", False))
+    return jresp({"channel": ch, **state})
+
+
+async def post_unread_from(request: web.Request) -> web.Response:
+    data = await _body(request)
+    ch = _channel(data.get("channel"))
+    state = await request.app[RELAY].unread_from(ch, _ts(data.get("ts")))
+    return jresp({"channel": ch, **state})
+
+
+async def post_status(request: web.Request) -> web.Response:
+    data = await _body(request)
+    return jresp({"status": await request.app[RELAY].set_status(str(data.get("status", ""))[:16])})
+
+
+async def get_pins(request: web.Request) -> web.Response:
+    return zresp(await request.app[RELAY].pins(_channel(request.query.get("channel"))))
+
+
+async def post_close(request: web.Request) -> web.Response:
+    data = await _body(request)
+    await request.app[RELAY].close_dm(_channel(data.get("channel")))
+    return jresp({"ok": True})
+
+
+async def post_mute(request: web.Request) -> web.Response:
+    data = await _body(request)
+    await request.app[RELAY].set_muted(_channel(data.get("channel")), _bool(data.get("on"), True))
+    return jresp({"ok": True})
+
+
+async def get_permalink(request: web.Request) -> web.Response:
+    url = _q(request, "url", required=True, limit=400)
+    quote = await request.app[RELAY].resolve_permalink(url)
+    if quote is None:
+        return err(404, "unknown_message", "not a message this account can see")
+    return jresp({"quote": quote})
+
+
+# ---------------------------------------------------------------------- threads, activity, search
+async def get_threads(request: web.Request) -> web.Response:
+    return zresp(await request.app[RELAY].threads(_q(request, "cursor")))
+
+
+async def post_threads_read(request: web.Request) -> web.Response:
+    data = await _body(request)
+    await request.app[RELAY].thread_read(_channel(data.get("channel")), _ts(data.get("thread_ts"), "thread_ts"),
+                                         _ts(data.get("ts"), "ts", False))
+    return jresp({"ok": True})
+
+
+async def post_threads_follow(request: web.Request) -> web.Response:
+    data = await _body(request)
+    on = _bool(data.get("on"), True) if not request.path.endswith("unfollow") else False
+    await request.app[RELAY].thread_follow(_channel(data.get("channel")), _ts(data.get("thread_ts"), "thread_ts"), on)
+    return jresp({"ok": True, "following": on})
+
+
+async def get_activity(request: web.Request) -> web.Response:
+    return zresp(await request.app[RELAY].activity(_q(request, "cursor", limit=400), _q(request, "view", limit=64)))
+
+
+async def get_mentions(request: web.Request) -> web.Response:
+    """v1 path: the Activity feed's Mentions view."""
+    return zresp(await request.app[RELAY].activity(_q(request, "cursor", limit=400), "mentions"))
+
+
+async def get_activity_views(request: web.Request) -> web.Response:
+    return jresp({"views": await request.app[RELAY].activity_views()})
+
+
+async def post_activity_mark(request: web.Request) -> web.Response:
+    data = await _body(request)
+    entries = data.get("entries")
+    if isinstance(entries, str):
+        try:
+            entries = json.loads(entries)
+        except ValueError:
+            raise _bad("bad_param", "entries")
+    if not isinstance(entries, list):
+        raise _bad("missing_param", "entries")
+    await request.app[RELAY].activity_mark(entries, not request.path.endswith("unread"))
+    return jresp({"ok": True})
+
+
+async def get_search(request: web.Request) -> web.Response:
+    return zresp(await request.app[RELAY].search(
+        _q(request, "q", required=True), _q(request, "module") or "messages", _q(request, "sort") or "score",
+        _q(request, "cursor", limit=400)))
+
+
+# ---------------------------------------------------------------------- dnd, emoji
+async def get_dnd(request: web.Request) -> web.Response:
+    return jresp(request.app[RELAY].dnd())
+
+
+async def post_dnd(request: web.Request) -> web.Response:
+    data = await _body(request)
+    raw = data.get("minutes")
+    if raw in (None, "", "off", 0, "0"):
+        minutes = None
+    else:
+        try:
+            minutes = int(raw)
+        except (TypeError, ValueError):
+            raise _bad("bad_param", "minutes")
+    return jresp(await request.app[RELAY].set_dnd(minutes))
+
+
+def _image(data: bytes, ctype: str = "image/jpeg") -> web.Response:
+    return web.Response(body=data, content_type=ctype, headers={"Cache-Control": "public, max-age=604800"})
+
+
+async def emoji(request: web.Request) -> web.Response:
+    """/emoji?name=smile&s=20 -> PNG. Custom workspace emoji first, then the standard set
+    (RELAY_EMOJI_DIR PNGs, else RELAY_EMOJI_FONT, else a lettered tile)."""
+    name = (request.query.get("name") or "").strip(":")[:80]
+    if not EMOJI_NAME_RE.match(name):
+        return err(400, "bad_param", "name")
+    size = clamp_size(request.query.get("s"), 20)
+    media_cache = request.app[MEDIA]
+    url = request.app[RELAY].backend.emoji_url(name)
+    try:
+        if url:
+            return _image(await media_cache.custom_emoji(url, size), PNG_TYPE)
+        data = await media_cache.standard_emoji(name, size)
+        if data is not None:
+            return _image(data, PNG_TYPE)
+    except Exception as e:  # noqa: BLE001
+        log.info("emoji %s failed: %s", name, describe_failure(url or name, e))
+    return _image(await media_cache.emoji_fallback(name, size), PNG_TYPE)
+
+
+async def emoji_list(request: web.Request) -> web.Response:
+    return zresp({"emoji": await request.app[RELAY].backend.emoji_list()})
+
+
+async def emoji_top(request: web.Request) -> web.Response:
+    return jresp({"emoji": request.app[RELAY].backend.top_emoji()})
+
+
+async def media(request: web.Request) -> web.Response:
+    url = request.query.get("u", "")
+    if not allowed_url(url):
+        return err(400, "bad_url", "only Slack file and avatar hosts are proxied")
+    size = clamp_size(request.query.get("s"))
+    try:
+        data = await request.app[MEDIA].image(url, size, request.query.get("shape") == "circle")
+    except Exception as e:  # noqa: BLE001
+        log.warning("media fetch failed: %s", describe_failure(url, e))
+        return err(502, "media_failed")
+    return _image(data)
+
+
+async def avatar(request: web.Request) -> web.Response:
+    name = request.query.get("name", "?")[:32]
+    uid = request.query.get("id", "")[:32]
+    return _image(await request.app[MEDIA].avatar(name, clamp_size(request.query.get("s"), 40), uid))
+
+
+# ---------------------------------------------------------------------- events
+async def events(request: web.Request) -> web.Response:
+    relay = request.app[RELAY]
+    timeout = request.query.get("timeout")
+    try:
+        t = max(0.0, min(LONGPOLL_MAX, float(timeout))) if timeout else 25.0
+    except ValueError:
+        t = 25.0
+    channel = request.query.get("channel") or None
+    if channel:
+        channel = check_channel(channel)
+    thread = request.query.get("thread") or None
+    if thread:
+        thread = check_ts(thread, "thread")
+    return jresp(await relay.hub.wait(since=_qint(request, "since", 0), epoch=request.query.get("epoch"),
+                                      channel=channel, timeout=t, thread=thread))
+
+
+# ---------------------------------------------------------------------- sign-in
+# The session itself never crosses this API towards the phone. The phone drives the
+# email-code and SSO steps; the SSO redirect and a pasted token go through /auth/<code>,
+# a page meant for a computer's browser.
+def _account(request: web.Request):
+    acc = request.app[RELAY].account
+    if acc is None:
+        raise web.HTTPNotFound(text='{"error":"no_sign_in","detail":"demo mode"}', content_type=JSON_TYPE)
+    return acc
+
+
+def _not_signed_in(acc) -> None:
+    if acc.signed_in:
+        raise web.HTTPConflict(text='{"error":"already_signed_in"}', content_type=JSON_TYPE)
+
+
+async def login_status(request: web.Request) -> web.Response:
+    return jresp(_account(request).status())
+
+
+async def login_team(request: web.Request) -> web.Response:
+    acc = _account(request)
+    _not_signed_in(acc)
+    data = await _body(request)
+    await acc.login.find_team(str(data.get("domain", ""))[:120])
+    return jresp(acc.status())
+
+
+async def login_email(request: web.Request) -> web.Response:
+    acc = _account(request)
+    _not_signed_in(acc)
+    data = await _body(request)
+    await acc.login.send_email(str(data.get("email", ""))[:200])
+    return jresp(acc.status())
+
+
+async def login_code(request: web.Request) -> web.Response:
+    acc = _account(request)
+    _not_signed_in(acc)
+    data = await _body(request)
+    await acc.login.redeem(str(data.get("link", ""))[:2000], str(data.get("pin", ""))[:12] or None)
+    return jresp(acc.status())
+
+
+async def login_sso(request: web.Request) -> web.Response:
+    acc = _account(request)
+    _not_signed_in(acc)
+    await acc.login.sso_start()
+    return jresp(acc.status())
+
+
+async def login_handoff(request: web.Request) -> web.Response:  # NOSONAR
+    """A fresh one-time code for the hand-off page (token paste, or SSO from a computer)."""
+    acc = _account(request)
+    _not_signed_in(acc)
+    acc.login.new_handoff()
+    return jresp(acc.status())
+
+
+# why: aiohttp handlers must be coroutines
+async def login_reset(request: web.Request) -> web.Response:  # NOSONAR
+    acc = _account(request)
+    acc.login.reset()
+    return jresp(acc.status())
+
+
+def _page(text: str, status: int = 200) -> web.Response:
+    return web.Response(text=text, status=status, content_type="text/html",
+                        headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY",
+                                 "Referrer-Policy": "no-referrer",
+                                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"})
+
+
+def _handoff_html(acc, error: str = "") -> str:
+    st = acc.login.state
+    sso = SSO_BLOCK.format(url=html.escape(st.sso_url, quote=True)) if st.sso_url else ""
+    return HANDOFF_PAGE.format(team=html.escape(st.team_name or "Slack"), error=html.escape(error), sso=sso)
+
+
+async def auth_page(request: web.Request) -> web.Response:
+    acc = request.app[RELAY].account
+    code = request.match_info.get("code", "")
+    if acc is None or acc.signed_in or not acc.login.handoff_ok(code):
+        return _page("<!DOCTYPE html><p>This sign-in page has expired. Ask the phone for a new code.</p>", 404)
+    if request.method == "GET":
+        return _page(_handoff_html(acc))
+    form = await request.post()
+    kind = form.get("kind")
+    try:
+        if kind == "sso":
+            await acc.login.sso_finish(str(form.get("redirect", ""))[:4000])
+        elif kind == "token":
+            await acc.login.use_session(str(form.get("token", ""))[:400], str(form.get("d", ""))[:2000])
+        else:
+            return _page(_handoff_html(acc, "Choose a way in."), 400)
+    except AuthFailed as e:
+        return _page(_handoff_html(acc, e.message), 400)
+    except BackendError as e:
+        return _page(_handoff_html(acc, e.detail or e.code), 400)
+    acc.login.end_handoff()
+    return _page(DONE_PAGE)
+
+
+async def logout(request: web.Request) -> web.Response:
+    data = await _body(request)
+    if data.get("confirm") != "yes":
+        return err(400, "confirm_required", 'send {"confirm":"yes"}')
+    acc = _account(request)
+    await acc.sign_out()
+    return jresp(acc.status())
+
+
+def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
+    app = web.Application(middlewares=[middleware], client_max_size=64 * 1024)
+    app[RELAY] = relay
+    app[MEDIA] = media_cache
+    media_cache.session_headers = lambda: getattr(relay.backend, "session_headers", dict)()
+    r = app.router
+    # v1 (symbian-discord) paths
+    r.add_get("/health", health)
+    r.add_get("/bootstrap", bootstrap)
+    r.add_get("/guilds", guilds)
+    r.add_get("/channels", channels)
+    r.add_get("/messages", get_messages)
+    r.add_post("/messages", post_message)
+    r.add_post("/upload", post_upload)
+    r.add_post("/typing", post_typing)
+    r.add_post("/edit", post_edit)
+    r.add_post("/delete", post_delete)
+    r.add_post("/react", post_react)
+    r.add_post("/read", post_read)
+    r.add_post("/status", post_status)
+    r.add_get("/mentions", get_mentions)
+    r.add_get("/pins", get_pins)
+    r.add_get("/events", events)
+    r.add_get("/media", media)
+    r.add_get("/avatar", avatar)
+    r.add_get("/login", login_status)
+    r.add_post("/logout", logout)
+    # v2 additions
+    r.add_get("/sections", sections)
+    r.add_get("/around", get_around)
+    r.add_get("/thread", get_thread)
+    r.add_get("/threads", get_threads)
+    r.add_post("/threads/read", post_threads_read)
+    r.add_post("/threads/follow", post_threads_follow)
+    r.add_post("/threads/unfollow", post_threads_follow)
+    r.add_get("/activity", get_activity)
+    r.add_get("/activity/views", get_activity_views)
+    r.add_post("/activity/read", post_activity_mark)
+    r.add_post("/activity/unread", post_activity_mark)
+    r.add_get("/search", get_search)
+    r.add_get("/emoji", emoji)
+    r.add_get("/emoji/list", emoji_list)
+    r.add_get("/emoji/top", emoji_top)
+    r.add_get("/dnd", get_dnd)
+    r.add_post("/dnd", post_dnd)
+    r.add_get("/permalink", get_permalink)
+    r.add_post("/unread-from", post_unread_from)
+    r.add_post("/close", post_close)
+    r.add_post("/mute", post_mute)
+    r.add_post("/login/team", login_team)
+    r.add_post("/login/email", login_email)
+    r.add_post("/login/code", login_code)
+    r.add_post("/login/sso", login_sso)
+    r.add_post("/login/handoff", login_handoff)
+    r.add_post("/login/reset", login_reset)
+    r.add_get("/auth/{code}", auth_page)
+    r.add_post("/auth/{code}", auth_page)
+
+    async def on_cleanup(app: web.Application) -> None:
+        await app[MEDIA].close()
+        if relay.account is not None:
+            await relay.account.login.close()
+
+    app.on_cleanup.append(on_cleanup)
+    return app

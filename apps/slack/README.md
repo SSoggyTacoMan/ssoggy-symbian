@@ -1,0 +1,89 @@
+# Symbslack
+
+A Slack client for the Nokia N8 (Symbian Belle), in the family of Symbiscord and Symchat. A port of
+[slacklet](https://github.com/scooterthedev/slacklet)'s features (Wear OS) to a Belle-native Qt
+Quick 1.1 app, with a small relay on your home network doing the heavy lifting.
+
+```mermaid
+flowchart LR
+  phone["N8: Symbslack (Qt Quick 1.1)<br/>plain HTTP + JSON"] -- "home Wi-Fi<br/>long-poll /events" --> relay["slackrelay (Python 3)<br/>signed in as you · SQLite cache<br/>mrkdwn · emoji · image shrinker"]
+  relay -- "TLS + WebSocket<br/>(polling fallback)" --> slack["Slack web-client API"]
+```
+
+The phone stays thin and fast: the relay renders Slack's mrkdwn to the phone's text markup,
+resolves mentions and permalinks, draws emoji and shrinks pictures, and keeps the TLS and
+WebSocket work off the N8's 680 MHz CPU. On a Reborn CFW phone with TLS 1.2 there is also a
+**direct mode** with no relay at all (beta, [DIRECT-MODE.md](docs/DIRECT-MODE.md)).
+
+| Folder | What |
+|---|---|
+| [`relay/`](relay/README.md) | `slackrelay`: the Slack connection, cache, sign-in, demo mode |
+| [`phone/`](phone/README.md) | The Symbian app (QML + a little C++) |
+| [`docs/`](docs/) | [Protocol v2](docs/PROTOCOL.md), [what needs a live check](docs/VERIFY-LIVE.md), [roadmap](docs/ROADMAP.md), [direct mode](docs/DIRECT-MODE.md), [UI checklist](docs/UI-CHECKLIST.md) |
+| [`tools/uiharness/`](tools/uiharness/run.py) | Runs the phone's real QML on a computer and screenshots every screen |
+| [`pys60/`](pys60/symbslack_pipe.py) | PyS60 pipe test: phone → relay → Slack in two minutes, no SDK |
+
+## Try it
+
+1. **Relay, demo mode** (no Slack account needed):
+   `cd relay && uv venv && uv pip install -e '.[test]' && .venv/bin/python -m slackrelay --demo`
+2. **See the UI on a computer:** add `PySide6-Essentials` to `relay/.venv`, then
+   `relay/.venv/bin/python tools/uiharness/run.py --scenario all` and open `dist/ui/`.
+3. **On the N8:** build the `.sis` (the manual **Build .sis** workflow, or Qt SDK 1.2.1), install,
+   enter the relay's address and key (or pick **Directly** on a Reborn CFW phone), sign in with
+   Email code, SSO or a token.
+4. **Real Slack:** run the relay as a service ([relay/README.md](relay/README.md),
+   `relay/symbslack.service`). Keep it on your LAN.
+
+## Features
+
+- Your workspace like the Slack app: **Home** with your sidebar sections, an Unreads section,
+  Threads and Mentions shortcuts, pull to refresh, and a long-press menu on every conversation
+  (mark read or unread, mute, close a DM, copy link); **DMs** with previews and an All / Unread
+  filter; **Activity** (mentions, thread replies, reactions) with filters; **You** (presence,
+  pause notifications, alert kinds, text size, connection, sign out).
+- **Chat:** day dividers, a "New" line at your first unread, grouped messages, Slack formatting,
+  mention highlights, reaction chips, "N replies" rows, permalink quote cards, link and file
+  cards, app messages, big emoji for emoji-only messages, typing, "N new messages" pill,
+  skeletons while loading, swipe or `‹ ›` to the next channel.
+- **Write:** a composer that grows to 4 lines, `@` people / `#` channel / `:` emoji suggestions,
+  drafts per conversation, photos, edit and delete, reactions with a full picker (frequently
+  used, categories, custom emoji, search; the ~450 common emoji ship inside the app, so it opens
+  instantly and works offline), quick replies, threads with "Also send to #channel".
+  Sends are optimistic, queue offline and retry safely.
+- **Live:** WebSocket with automatic polling fallback, read state synced both ways, alerts for
+  mentions, DMs and thread replies (tone, vibration, banner, and a popup while the app is in the
+  background), Slack's Do Not Disturb respected.
+- Search (messages, people, channels, files), channel info and pins, a full-screen image viewer
+  with pinch zoom.
+
+## Status (honest)
+
+| Part | State |
+|---|---|
+| Relay, relay mode (Phase 1) | Feature-complete against the plan. 112 tests, incl. a fake Slack server, sign-in flows, 429 handling, render vectors, token redaction |
+| Phone UI | Every screen built. Checked by 37 JS tests, the QML structure check and the desktop harness (56 screenshots in relay and direct mode at 360x640, again at 360x360 and in the light theme, 0 QML errors) |
+| Real Slack | **Not tried yet.** Endpoint shapes come from slacklet; guesses are marked in [VERIFY-LIVE.md](docs/VERIFY-LIVE.md) |
+| On an N8 | **Never run.** The C++ is only compiled by CI; see [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) |
+| Direct mode (Phase 2) | **Built, never run on an N8.** Polling only, no photo upload yet. Tested in Node against a fake Slack and in the harness. See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |
+| CI | `tests` on every push (relay, phone JS, UI harness); `Build .sis` by hand |
+
+## Terms of Service and risk (read this)
+
+- **Symbslack signs in as your own Slack account** through Slack's internal web-client API, as
+  slacklet does. Slack's terms don't allow unofficial clients; your workspace admins can see the
+  sessions, and the account may be signed out or flagged. The relay sends at human pace only and
+  never automates anything.
+- In relay mode the session (`xoxc-` token and `d` cookie) lives only in the relay's owner-only
+  token file. It is never on the phone, in git or in logs (log output is redacted and tested for it).
+- In **direct mode** the session is stored on the phone, in the app's private settings database.
+  On a custom firmware anyone who can read the phone's files can copy it. Signing out deletes it.
+- The relay listens on your home network. **Do not forward its port on your router**; reach it
+  over a VPN if you need it away from home. The relay key guards your whole account.
+- If Slack ends the session (password change, admin sign-out), the relay deletes it and the phone
+  goes back to the sign-in page.
+
+## Credits
+
+Emoji pictures bundled in the app (`phone/qml/emoji`) are [Noto Emoji](https://github.com/googlefonts/noto-emoji)
+by Google, Apache License 2.0, made with `phone/tools/gen_emoji_pics.py`.
