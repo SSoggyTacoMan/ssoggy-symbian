@@ -1,0 +1,99 @@
+{
+  "target": "symspot",
+  "caption": "Symspot",
+  "vendor": "Symspot",
+  "uid3": "0xE5F07A01",
+  "version": [
+    0,
+    3,
+    0
+  ],
+  "sources": [
+    "src/main.cpp",
+    "src/settings.cpp",
+    "src/relaynet.cpp",
+    "src/pcmplayer.cpp",
+    "src/mediakeys.cpp",
+    "src/streamproxy.cpp",
+    "src/locallibrary.cpp",
+    "src/nowplaying.cpp"
+  ],
+  "moc_headers": [
+    "src/settings.h",
+    "src/relaynet.h",
+    "src/pcmplayer.h",
+    "src/mediakeys.h",
+    "src/loader.h",
+    "src/streamproxy.h",
+    "src/locallibrary.h",
+    "src/nowplaying.h"
+  ],
+  "qt_modules": [
+    "QtCore",
+    "QtGui",
+    "QtNetwork",
+    "QtDeclarative",
+    "QtMultimedia"
+  ],
+  "capabilities": [
+    "LocalServices",
+    "NetworkServices",
+    "ReadUserData",
+    "WriteUserData"
+  ],
+  "stack": "0x14000",
+  "heap": [
+    "0x20000",
+    "0x4000000"
+  ],
+  "system_libs": [
+    "avkon",
+    "apgrfx",
+    "apmime",
+    "cone",
+    "efsrv",
+    "bafl",
+    "aknicon",
+    "aknnotify",
+    "CommonDialogs",
+    "centralrepository",
+    "dscstore",
+    "libstdcppv5",
+    "libpthread",
+    "libc",
+    "libm",
+    "euser",
+    "libdl",
+    "stdnew",
+    "remconcoreapi",
+    "remconinterfacebase",
+    "remconmediainformationapi",
+    "remconplayerinformation",
+    "hswidgetpublisher"
+  ],
+  "resources": [
+    {
+      "rss": "symspot.rss",
+      "install": "!:\\resource\\apps\\symspot.rsc"
+    },
+    {
+      "rss": "symspot_reg.rss",
+      "install": "!:\\private\\10003a3f\\import\\apps\\symspot_reg.rsc",
+      "uids": [
+        "0x101f8021",
+        "0xE5F07A01"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "src": "../../LICENSE",
+      "install": "!:\\data\\Symspot\\LICENSE.txt"
+    },
+    {
+      "src": "../../NOTICE.md",
+      "install": "!:\\data\\Symspot\\NOTICE.txt"
+    }
+  ],
+  "qml_dir": "../qml"
+}

@@ -1,0 +1,12 @@
+// Localisable app info: the name shown in the Belle app grid.
+#include <appinfo.rh>
+
+RESOURCE LOCALISABLE_APP_INFO r_localisable_app_info
+    {
+    short_caption = "Symspot";
+    caption_and_icon = CAPTION_AND_ICON_INFO
+        {
+        caption = "Symspot";
+        number_of_icons = 0; // TODO(M1): Belle-style SVG icon via mifconv
+        };
+    }

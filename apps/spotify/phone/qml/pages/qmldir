@@ -1,0 +1,15 @@
+ArtistPage ArtistPage.qml
+CollectionPage CollectionPage.qml
+DevicesPage DevicesPage.qml
+HomeTab HomeTab.qml
+LibraryTab LibraryTab.qml
+ListPage ListPage.qml
+MainPage MainPage.qml
+NowPlayingPage NowPlayingPage.qml
+PhoneTestPage PhoneTestPage.qml
+QueuePage QueuePage.qml
+SearchTab SearchTab.qml
+SettingsPage SettingsPage.qml
+WelcomePage WelcomePage.qml
+LocalPage LocalPage.qml
+ReplayPage ReplayPage.qml
