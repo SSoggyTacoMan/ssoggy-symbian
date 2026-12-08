@@ -329,7 +329,7 @@ class SisVersionTests(unittest.TestCase):
             outside = tempfile.mkdtemp()
             self.addCleanup(shutil.rmtree, outside, True)
             self.assertEqual(sv.main([str(sis), "--root", outside]), 1)  # not under the build dir
-            self.assertEqual(sv.main([str(Path(t) / "sub" / ".." / sis.name), "--root", t]), 0)  # ".." resolves inside
+            self.assertEqual(sv.main([str(Path(t) / "sub" / ".." / sis.name), "--root", t]), 0)  # only the file name counts
 
 
 if __name__ == "__main__":

@@ -86,11 +86,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="the build output directory: the package must be inside it")
     ap.add_argument("--expect", help="fail unless the package version is exactly this, e.g. 1.1.64")
     args = ap.parse_args(argv)
-    # Only a .sis/.sisx file that really lies under the build directory is read (symlinks and ".." resolved).
+    # Only a .sis/.sisx file directly inside the build directory is read: the package's own name is taken
+    # from the argument and the directory from --root, so no ".." or other directory part can steer the read.
     root = Path(os.path.realpath(args.root))
-    sis = Path(os.path.realpath(args.sis))
-    if sis.suffix.lower() not in (".sis", ".sisx") or not sis.is_file() or root not in sis.parents:
-        print(f"sis_version: {args.sis} is not a .sis file inside {args.root}", file=sys.stderr)
+    sis = root / os.path.basename(args.sis)
+    if sis.suffix.lower() not in (".sis", ".sisx") or not sis.is_file() or sis.is_symlink():
+        print(f"sis_version: {args.sis} is not a .sis file directly inside {args.root}", file=sys.stderr)
         return 1
     try:
         uid, version = read_sis(sis.read_bytes())
