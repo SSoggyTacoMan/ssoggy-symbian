@@ -14,7 +14,7 @@ LIVE="$BASE/relay"
 SRC="$BASE/src"                      # a plain clone of the repo, used only here
 PREV="$BASE/relay-prev"              # the code before this deploy, for the rollback
 # Private repo: read through a read-only deploy key, via the "github-symbian-apps" alias in the server's ~/.ssh/config.
-REPO="${SYMBIAN_APPS_REPO:-git@github-symbian-apps:SSoggyTacoMan/symbian-apps.git}"
+REPO="${SYMBIAN_APPS_REPO:-git@github-symbian-apps:SSoggyTacoMan/ssoggy-symbian.git}"
 UNIT="symbiscord"
 # Runtime files that live next to the code and must survive a deploy.
 KEEP=(--exclude .venv --exclude .env --exclude 'relay.db*' --exclude '*.token'
@@ -37,7 +37,7 @@ flock -w 600 9 || { log "another deploy is still running"; exit 3; }
 if [ ! -d "$SRC/.git" ]; then
     git clone -q --no-checkout "$REPO" "$SRC"
 fi
-git -C "$SRC" remote set-url origin "$REPO"   # follows the repo if it ever moves (it did: symbiscord -> symbian-apps)
+git -C "$SRC" remote set-url origin "$REPO"   # follows the repo if it ever moves (it did: symbiscord -> symbian-apps -> ssoggy-symbian)
 git -C "$SRC" fetch -q origin main
 if ! git -C "$SRC" merge-base --is-ancestor "$SHA" origin/main; then
     log "refused: $SHA is not on main"

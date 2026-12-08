@@ -31,3 +31,7 @@ Everything on server `a1` was switched on 2026-12-08. Nothing is left to do.
 - `SYMSPOT_SIGN_KEY` is set (the key from `~/.config/symspot/signing/symspot.key`, checked against `symspot.cer`).
 - The three old CI keys were removed from `a1`'s `authorized_keys` (backup: `~/.ssh/authorized_keys.pre-old-ci-removal`).
 - `belle-chat`, `symspot` and `symbiscord` are archived, their descriptions point here, and this repo is public.
+
+## Rename
+
+The repo was renamed `symbian-apps` -> `ssoggy-symbian` (2026-12-08). GitHub redirects the old URL for git and web, so existing server checkouts keep working. The `github-symbian-apps` ssh alias on a1 is just a host alias and was left as is.
