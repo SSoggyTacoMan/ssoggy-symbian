@@ -11,6 +11,7 @@ Item {
     property variant app
     // Read once: a theme change rebuilds this tab (main.qml setTheme).
     property string themeMode: client ? client.setting("theme", "auto") : "auto"
+    property alias contentY: flick.contentY   // the harness scrolls to Appearance
 
     function dndLabel() {
         if (!client || !client.dndActive) return "Off";
@@ -140,7 +141,7 @@ Item {
                 onToggled: you.client.setFlag("unreadsSection", on)
             }
             SettingRow {
-                title: "Emoji in messages"; detail: "Show emoji as pictures, not :names: (may scroll slower)"
+                title: "Emoji in messages"; detail: "Pictures instead of :names: (may scroll slower)"
                 toggle: true; checked: you.client && you.client.emojiInText
                 onToggled: you.client.setFlag("emojiInText", on)
             }

@@ -1,7 +1,7 @@
 # UI checklist: the plan's section 4 and UI lessons, item by item
 
 What "done" means for the UI. Each row was checked against the code and the desktop harness
-(`tools/uiharness/run.py --scenario all`: 55 screenshots in `dist/ui/`, 0 QML errors; the same
+(`tools/uiharness/run.py --scenario all`: 56 screenshots in `dist/ui/`, 0 QML errors; the same
 run with `--size 360x360 --out dist/ui-360` covers square screens, and `--theme light --out
 dist/ui-light` the light theme). The
 harness is not the phone: fonts, the Belle theme and Qt 4.7 differ, and **nothing here has run

@@ -651,6 +651,7 @@ Page {
 
     // ================================================================== You
     YouTab {
+        id: youTab
         anchors.top: header.bottom
         anchors.bottom: parent.bottom
         width: parent.width

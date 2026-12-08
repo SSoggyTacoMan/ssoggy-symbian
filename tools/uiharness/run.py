@@ -343,6 +343,9 @@ class Harness:
             step(1300, lambda: self.shot("03-activity"))
             step(100, lambda: self.pjs("openTab('you')"))
             step(700, lambda: self.shot("04-you"))
+            step(100, lambda: self.pjs("youTab.contentY = youTab.contentY + 520"))
+            step(500, lambda: self.shot("04a-you-appearance"))   # Theme chips, Emoji in messages
+            step(100, lambda: self.pjs("youTab.contentY = 0"))
             step(100, lambda: self.pjs("openTab('home')"))
             step(200, lambda: self.pjs("homePull.busy = true"))
             step(900, lambda: self.shot("04b-home-refreshing"))
