@@ -39,7 +39,7 @@ Page {
 
     tools: ToolBarLayout {
         // Back hides the app (alerts keep coming, as in Symchat); Exit in the menu quits.
-        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-back"; onClicked: native.minimize() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-back"; onClicked: nativeApi.minimize() }
         TabIcon { name: "home"; current: page.tab; mentions: page.client ? page.client.homeMentions : 0
                   dot: page.client && page.client.homeHasUnread; onClicked: page.openTab("home") }
         TabIcon { name: "dms"; current: page.tab; mentions: page.client ? page.client.dmMentions : 0

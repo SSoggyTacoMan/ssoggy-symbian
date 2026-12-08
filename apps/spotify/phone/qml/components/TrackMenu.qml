@@ -59,7 +59,7 @@ Item {
                 text: menu.saved ? "Remove from Liked Songs" : "Save to Liked Songs"
                 onClicked: {
                     var on = !menu.saved;
-                    Relay.command("save", {uri: menu.entry.uri, on: on}, function (err) {
+                    Relay.command("save", {uri: menu.entry.uri, "on": on}, function (err) {
                         if (!err)
                             menu.store.toast(on ? "Added to Liked Songs" : "Removed from Liked Songs");
                     });

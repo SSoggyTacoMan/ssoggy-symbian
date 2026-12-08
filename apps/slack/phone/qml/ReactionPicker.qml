@@ -18,12 +18,7 @@ Sheet {
     property alias filter: filterInput.text
     property variant custom: client ? client.customEmoji : []
     // Tabs: [{key, label, icon}], icons are emoji names.
-    property variant tabs: {
-        var t = [{ key: "top", label: "Frequently used", icon: "" }];
-        for (var i = 0; i < E.CATEGORIES.length; i++) t.push(E.CATEGORIES[i]);
-        if (custom.length > 0) t.push({ key: "custom", label: "Custom", icon: custom[0] });
-        return t;
-    }
+    property variant tabs: tabList(custom)
     property variant names: filter !== ""
         ? E.match(filter.replace(/[: ]/g, "").toLowerCase(), client ? client.topEmoji : [], 70, custom)
         : namesFor(tab)
@@ -31,6 +26,14 @@ Sheet {
         if (filter !== "") return names.length > 0 ? "Search results" : "";
         for (var i = 0; i < tabs.length; i++) if (tabs[i].key === tab) return tabs[i].label;
         return "";
+    }
+
+    function tabList(customEmoji) {
+        var t = [];
+        t.push({ key: "top", label: "Frequently used", icon: "" });
+        for (var i = 0; i < E.CATEGORIES.length; i++) t.push(E.CATEGORIES[i]);
+        if (customEmoji.length > 0) t.push({ key: "custom", label: "Custom", icon: customEmoji[0] });
+        return t;
     }
 
     function namesFor(key) {

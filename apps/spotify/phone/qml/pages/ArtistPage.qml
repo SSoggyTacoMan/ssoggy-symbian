@@ -35,7 +35,7 @@ Page {
     }
 
     function playAll(shuffled) {
-        Relay.command("shuffle", {on: shuffled}, function () {
+        Relay.command("shuffle", {"on": shuffled}, function () {
             page.store.play(page.uri, "");
         });
     }

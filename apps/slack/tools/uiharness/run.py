@@ -233,7 +233,7 @@ class Harness:
             self.seed_settings(eng, {"theme": self.theme}, slot="_theme")
         self.native = Native(self.log, self.base)
         ctx = eng.rootContext()
-        ctx.setContextProperty("native", self.native)
+        ctx.setContextProperty("nativeApi", self.native)
         ctx.setContextProperty("platformStyle", {
             "fontFamilyRegular": "Helvetica Neue", "fontSizeLarge": 22, "fontSizeMedium": 20, "fontSizeSmall": 18,
             "paddingSmall": 4, "paddingMedium": 8, "paddingLarge": 12, "borderSizeMedium": 20, "graphicSizeSmall": 32,

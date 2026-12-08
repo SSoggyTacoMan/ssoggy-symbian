@@ -146,7 +146,7 @@ Item {
                               client.voiceState = voiceLoader.item.playing ? "playing" : "paused"
     }
     function stopVoice() {
-        if (voiceDownload) native.httpAbort(voiceDownload);
+        if (voiceDownload) nativeApi.httpAbort(voiceDownload);
         voiceDownload = 0;
         if (voiceLoader.item) voiceLoader.item.stop();
         playingVoice = "";
@@ -168,7 +168,7 @@ Item {
             url = relayUrl + src;
             headers["X-Relay-Key"] = relayKey;
         }
-        var id = url !== "" ? native.download(url, headers) : 0;
+        var id = url !== "" ? nativeApi.download(url, headers) : 0;
         if (!id) return notice("Couldn't play the voice message.");
         playingVoice = mid;
         voiceState = "loading";
@@ -208,7 +208,7 @@ Item {
 
     function scanGallery() {
         galleryScanning = true;
-        native.galleryScan(240);
+        nativeApi.galleryScan(240);
     }
     ListModel { id: channelModel }    // cid, name, category, topic, unread, mentions, hasUnread
     ListModel { id: messageModel }    // see U.toItem()
@@ -238,8 +238,8 @@ Item {
         mode = setting("mode", "relay") === "direct" ? "direct" : "relay";
         relayUrl = setting("relayUrl", "");
         relayKey = setting("relayKey", "");
-        native.setRelayUrl(relayUrl);   // the only host whose certificate may be pinned
-        native.setRelayUploadTarget(relayUrl, relayKey);
+        nativeApi.setRelayUrl(relayUrl);   // the only host whose certificate may be pinned
+        nativeApi.setRelayUploadTarget(relayUrl, relayKey);
         // Drafts survive an app restart; they are cleared on sign-out.
         var d = setting("drafts", "");
         try { S.drafts = d ? (JSON.parse(d) || {}) : {}; } catch (e) { S.drafts = {}; }
@@ -274,10 +274,10 @@ Item {
         }
         relayUrl = url;
         relayKey = key;
-        native.setRelayUploadTarget(relayUrl, relayKey);
+        nativeApi.setRelayUploadTarget(relayUrl, relayKey);
         setSetting("relayUrl", relayUrl);
         setSetting("relayKey", relayKey);
-        native.setRelayUrl(relayUrl);
+        nativeApi.setRelayUrl(relayUrl);
     }
 
     // Switch between relay and direct mode. Everything shown so far belongs to the old
@@ -435,7 +435,7 @@ Item {
         if (url.indexOf("://") < 0) url = "https://" + url;
         url = url.replace(/\/+$/, "");
         var previous = relayUrl;
-        native.setRelayUrl(url);        // its certificate is remembered on this first contact
+        nativeApi.setRelayUrl(url);        // its certificate is remembered on this first contact
         request("GET", "/health", null, function (status, d) {
             var ok = false, msg;
             if (status === 0) msg = "Can't reach " + url + ". Same WLAN? Is the relay running?";
@@ -446,7 +446,7 @@ Item {
             else { ok = true; msg = "Connected as " + d.me.name + "."; }
             // Restore the saved host either way: the setup page calls saveRelay() on
             // success, and an abandoned test must not leave the pin on an unsaved host.
-            native.setRelayUrl(previous);
+            nativeApi.setRelayUrl(previous);
             cb(ok, msg);
         }, 8000, url, key);
     }
@@ -465,9 +465,9 @@ Item {
         }, 9000, "https://discord.com", "");
         if (C.DEFAULT_RELAY === "") { one(); return; }
         var previous = relayUrl;
-        native.setRelayUrl(C.DEFAULT_RELAY);   // first contact remembers its certificate
+        nativeApi.setRelayUrl(C.DEFAULT_RELAY);   // first contact remembers its certificate
         request("GET", "/health", null, function (st, d) {
-            native.setRelayUrl(previous);
+            nativeApi.setRelayUrl(previous);
             found.relay = st === 200 && !!(d && d.app === "symrelay");
             one();
         }, 9000, C.DEFAULT_RELAY, "");
@@ -522,7 +522,7 @@ Item {
                 clearMutes();
                 outboxGen++;
                 stopVoice();
-                native.clearVoiceCache();   // recordings and played voice messages
+                nativeApi.clearVoiceCache();   // recordings and played voice messages
                 signInNeeded();
                 bootstrap(null);
             }
@@ -1495,8 +1495,8 @@ Item {
     function relayUpload(fields, path, cb, voice) {
         var f = {};
         for (var k in fields) if (fields.hasOwnProperty(k)) f[k] = String(fields[k]);
-        var id = voice ? native.uploadVoice(relayUrl + "/voice", { "X-Relay-Key": relayKey }, f, "file", path)
-                       : native.uploadPhoto(relayUrl + "/upload", { "X-Relay-Key": relayKey }, f, "file", path);
+        var id = voice ? nativeApi.uploadVoice(relayUrl + "/voice", { "X-Relay-Key": relayKey }, f, "file", path)
+                       : nativeApi.uploadPhoto(relayUrl + "/upload", { "X-Relay-Key": relayKey }, f, "file", path);
         if (!id) {
             var later = timerComponent.createObject(client, { interval: 0 });
             later.triggered.connect(function () {
@@ -1512,7 +1512,7 @@ Item {
             entry.guard.destroy();
             if (Pending.uploads[id] !== entry) return;
             delete Pending.uploads[id];
-            native.httpAbort(id);
+            nativeApi.httpAbort(id);
             cb(0, null);
         });
         entry.guard.start();
@@ -1520,7 +1520,7 @@ Item {
     }
 
     Connections {
-        target: native
+        target: nativeApi
         onHttpDone: {
             var entry = Pending.uploads[id];
             if (!entry) return;                  // not ours (DirectBackend's)
@@ -1565,7 +1565,7 @@ Item {
     }
 
     function react(cid, mid, key, on) {
-        messageAction("/react", { channel: cid, message: mid, emoji: key, on: on }, function (ok, why) {
+        messageAction("/react", { channel: cid, message: mid, emoji: key, "on": on }, function (ok, why) {
             if (!ok) client.notice("Couldn't react: " + why + ".");
             else if (on) noteEmoji(key, S.channels[cid] ? S.channels[cid].guild : "");
         });

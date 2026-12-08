@@ -57,7 +57,7 @@ PageStackWindow {
 
     // A background pop-up was tapped: come forward on that conversation.
     Connections {
-        target: native
+        target: nativeApi
         onNotificationTapped: app.openFromPopup(tag)
     }
 
@@ -95,7 +95,7 @@ PageStackWindow {
             toast(author + where + ": " + text);
         } else {
             // In the background the in-app banner can't be seen: ask the system instead.
-            native.systemNotify(author + where, text, channelId);
+            nativeApi.systemNotify(author + where, text, channelId);
         }
     }
 
@@ -108,11 +108,11 @@ PageStackWindow {
     }
     function leaveHome() {
         if (backAtHome() === "quit") Qt.quit();
-        else native.sendToBackground();
+        else nativeApi.sendToBackground();
     }
 
     function openFromPopup(cid) {
-        native.bringToForeground();
+        nativeApi.bringToForeground();
         var page = pageStack.currentPage;
         if (!page || !client.signedIn || cid === "") return;
         // Not while signing in or setting up: those pages own the whole screen.

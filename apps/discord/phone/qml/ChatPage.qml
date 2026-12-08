@@ -274,15 +274,15 @@ Page {
             var r = rs[i];
             have[r.key] = true;
             var label = String(r.label).replace(/</g, "\u2039");   // never markup in a menu row
-            reactModel.append({ name: (r.me ? "Remove " : "") + label + " (" + (r.n | 0) + ")", key: String(r.key), on: !!r.me });
+            reactModel.append({ name: (r.me ? "Remove " : "") + label + " (" + (r.n | 0) + ")", key: String(r.key), "on": !!r.me });
         }
         for (var j = 0; j < quickReactions.length; j++) {
             var q = quickReactions[j];
-            if (!have[q[0]]) reactModel.append({ name: q[1], key: q[0], on: false });
+            if (!have[q[0]]) reactModel.append({ name: q[1], key: q[0], "on": false });
         }
         // DMs have no server emoji of their own.
         if (page.client.currentGuild !== page.client.dmGuild)
-            reactModel.append({ name: "Server emoji\u2026", key: "", on: false });
+            reactModel.append({ name: "Server emoji\u2026", key: "", "on": false });
         reactDialog.cid = page.client.currentChannel;
         reactDialog.mid = msgMenu.mid;
         reactDialog.selectedIndex = -1;

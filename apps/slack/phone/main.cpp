@@ -75,7 +75,9 @@ int main(int argc, char *argv[])
     // Photo picker and uploads, alerts, links, and direct mode's Slack session.
     static Native native;  // static: outlives the engine, like the factory above
     native.setNetworkAccessManager(namFactory.create(&native));  // same certificate pinning
-    view.rootContext()->setContextProperty(QLatin1String("native"), &native);
+    // Not "native": that is an ES3 reserved word, and Qt 4.7's QML parser rejects it as a name
+    // (the whole UI then fails to load and the app shows a white screen).
+    view.rootContext()->setContextProperty(QLatin1String("nativeApi"), &native);
 
     view.setSource(pickSource());
     view.showFullScreen();

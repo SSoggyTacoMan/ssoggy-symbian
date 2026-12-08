@@ -154,7 +154,7 @@ test("opening channels prunes old and missing entries, caps history and keeps it
 
 test("server and channel mutes survive settings reload and silence pings without clearing mentions", () => {
     const { ctx, S, settings, chatModel, pings } = clientFixture({ muted: '{"10":1}' });
-    ctx.native = { setRelayUrl() {}, setRelayUploadTarget() {} };
+    ctx.nativeApi = { setRelayUrl() {}, setRelayUploadTarget() {} };
     S.channels = {
         "11": { guild: "10", name: "help", kind: "text" },
         "12": { guild: "0", name: "Kai", kind: "dm" },
@@ -273,7 +273,7 @@ test("mention alerts follow the profile and app visibility, with a fallback when
         sound: { status: "ready", item: { ping: () => calls.push("sound") } },
         buzz: () => calls.push("buzz"), tap: () => calls.push("tap"),
         toast: (message) => calls.push(["banner", message]),
-        native: { systemNotify: (...args) => calls.push(["system", ...args]) },
+        nativeApi: { systemNotify: (...args) => calls.push(["system", ...args]) },
     });
 
     ctx.mentioned("Kai", "Hello", "#help", "10");
@@ -310,7 +310,7 @@ test("a tapped pop-up comes forward on that chat over Home, but never over sign-
     const client = { signedIn: true, currentChannel: "10", hasChannel: (cid) => known.has(cid) };
     const ctx = methods("main.qml", "openFromPopup", {
         pageStack, client, toast: (message) => calls.push(["banner", message]),
-        native: { bringToForeground: () => calls.push("front") },
+        nativeApi: { bringToForeground: () => calls.push("front") },
         openChat: (cid) => { calls.push(["open", cid]); stack.push({ objectName: "chat" }); client.currentChannel = cid; },
     });
 
@@ -344,7 +344,7 @@ test("Back on Home hides like Messaging unless backAtHome says quit", () => {
     const calls = [];
     const ctx = methods("main.qml", "backAtHome leaveHome", {
         Qt: { quit: () => calls.push("quit") },
-        native: { sendToBackground: () => calls.push("hide") },
+        nativeApi: { sendToBackground: () => calls.push("hide") },
     });
     ctx.leaveHome();
     assert.deepEqual(calls.splice(0), ["hide"]);

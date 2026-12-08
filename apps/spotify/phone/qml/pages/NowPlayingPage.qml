@@ -98,7 +98,7 @@ Page {
             return;
         var on = !saved;
         saved = on;   // show it at once; undo if Spotify refuses
-        Relay.command("save", {uri: track.uri, on: on}, function (err) {
+        Relay.command("save", {uri: track.uri, "on": on}, function (err) {
             if (err)
                 page.saved = !on;
         });
@@ -524,7 +524,7 @@ Page {
                 anchors.verticalCenter: parent.verticalCenter
                 source: page.store.shuffle ? "../images/shuffle_on.png" : "../images/shuffle.png"
                 haptic: page.store.shuffle ? "toggleOff" : "toggleOn"
-                onClicked: page.store.command("shuffle", {on: !page.store.shuffle})
+                onClicked: page.store.command("shuffle", {"on": !page.store.shuffle})
             }
 
             IconButton {
