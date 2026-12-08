@@ -1,7 +1,7 @@
 # CLAUDE.md: working on Symstore
 
 - Run the release-tool tests with `python3 -m unittest discover -s apps/store/tools`; they also check that each app's UID3, workflow and artifact name agree with `catalog/apps.json`.
-- Run the phone-logic tests with `node --test apps/store/phone/tests/`, and the SHA-256 test as the README shows.
+- Run the phone-logic tests with `node --test apps/store/phone/tests/*.test.js` (Node 24, as in CI, takes no folder), and the SHA-256 test as the README shows.
 - Check QML with `python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml`.
 - Keep the phone C++ to what Symbian's GCCE 4.4 and Qt 4.7 accept: no C++11 (`auto`, `nullptr`, lambdas, `override`), no `QStringLiteral`, `SIGNAL`/`SLOT` string connects, `int`/`double` (not `qint64`) in signals QML uses.
 - When adding a file under `phone/src` or `phone/qml`, list it in `Symstore.pro` / `app.qrc`; a test fails if you forget.

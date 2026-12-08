@@ -26,7 +26,7 @@ jobs:
         run: python3 -m unittest discover -s apps/store/tools -v
 
       - name: Phone logic (catalog parsing, version compare, update state)
-        run: node --test apps/store/phone/tests/
+        run: node --test apps/store/phone/tests/*.test.js
 
       - name: SHA-256 against the standard vectors
         run: |

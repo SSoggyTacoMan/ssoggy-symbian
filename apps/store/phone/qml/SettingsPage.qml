@@ -18,14 +18,26 @@ Page {
         }
     }
 
+    // Saved when the page goes, however it goes (back, or the app closing), not only on Back.
+    // A changed fetch path loads the catalog again through the new one.
+    // Safe to call more than once: it only reloads when the path really changed.
     function save() {
+        var before = fetchPath();
         config.set("mode", relay ? "relay" : "direct");
-        config.set("relayHost", hostField.text.replace(/^\s+|\s+$/g, ""));
+        config.set("relayHost", hostField.text.replace(/^\s+|\s+$/g, "").toLowerCase());
         var port = parseInt(portField.text, 10);
         config.set("relayPort", (port > 0 && port < 65536) ? "" + port : "9447");
         config.set("relayKey", keyField.text.replace(/^\s+|\s+$/g, ""));
         config.set("autoCheck", autoSwitch.checked ? "1" : "0");
+        if (fetchPath() !== before)
+            app.refresh(true);
     }
+    function fetchPath() {
+        return config.get("mode", "direct") === "relay"
+            ? "relay " + config.get("relayHost", "belle.ssoggy.com") + ":" + config.get("relayPort", "9447") + " " + config.get("relayKey", "")
+            : "direct";
+    }
+    Component.onDestruction: save()
 
     Rectangle {
         id: header

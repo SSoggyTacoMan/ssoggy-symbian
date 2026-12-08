@@ -15,7 +15,7 @@ Page {
         return i >= 0 ? app.rows.get(i) : null;
     }
 
-    // idle | downloading | installing | done | failed
+    // idle | checking | downloading | installing | done | failed
     property string phase: "idle"
     property int received: 0
     property int jobId: 0
@@ -36,6 +36,14 @@ Page {
     function start() {
         if (!row)
             return;
+        // A list from the cache (offline start, or no check on open) may name a build the release no
+        // longer has: its checksum would fail. Fetch the catalog first, then go on (onCatalogLoaded).
+        if (!app.fresh) {
+            phase = "checking";
+            message = "";
+            app.refresh(false);
+            return;
+        }
         var free = installer.freeBytes();
         if (free >= 0 && free < row.size * 3) {
             phase = "failed";
@@ -68,6 +76,24 @@ Page {
         message = isSelf
             ? "The installer is open. Symstore closes while it updates itself; open it again afterwards."
             : "The installer is open. Accept it, then come back here.";
+    }
+
+    Connections {
+        target: app
+        onCatalogLoaded: {
+            if (page.phase !== "checking")
+                return;
+            if (!ok) {
+                page.phase = "failed";
+                page.message = app.catalogError;
+            } else if (!page.row) {
+                page.phase = "failed";
+                page.message = "The store no longer lists this app.";
+            } else {
+                page.phase = "idle";
+                page.start();
+            }
+        }
     }
 
     Connections {
@@ -118,7 +144,7 @@ Page {
 
             Button {
                 width: parent.width
-                text: row ? Catalog.actionText(row.appState) : ""
+                text: page.phase === "checking" ? "Checking for the newest build…" : (row ? Catalog.actionText(row.appState) : "")
                 enabled: row !== null && (page.phase === "idle" || page.phase === "failed" || page.phase === "done")
                 visible: page.phase !== "downloading"
                 onClicked: page.start()

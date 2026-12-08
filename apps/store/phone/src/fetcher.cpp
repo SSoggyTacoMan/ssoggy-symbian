@@ -403,10 +403,10 @@ void Fetcher::release(Job *job, bool removePart)
     delete job;
 }
 
-// Relay only: trust on first use. The first certificate seen at host:port is remembered (SHA-1
-// fingerprint: Qt 4's QCryptographicHash stops there, and an attacker would need a second
-// preimage of this exact certificate), and from then on only that one is accepted. A different
-// one leaves the error in place, so the request fails instead of reaching a stranger.
+// Relay only: trust on first use. The first certificate seen at host:port is remembered (SHA-256
+// of its DER encoding) and from then on only that one is accepted. A different one leaves the error
+// in place, so the request fails instead of reaching a stranger. A pin from an early build (SHA-1,
+// 40 hex digits) is accepted once more and upgraded to SHA-256 in place.
 // Direct mode never lands here with an exception: a certificate error is a failed request.
 void Fetcher::onSslErrors(QNetworkReply *reply, const QList<QSslError> &)
 {
@@ -419,13 +419,21 @@ void Fetcher::onSslErrors(QNetworkReply *reply, const QList<QSslError> &)
     const QSslCertificate cert = reply->sslConfiguration().peerCertificate();
     if (cert.isNull())
         return;
-    const QString fingerprint = QString::fromLatin1(
-        QCryptographicHash::hash(cert.toDer(), QCryptographicHash::Sha1).toHex());
+    const QByteArray der = cert.toDer();
+    Sha256 hash;
+    hash.update(der.constData(), size_t(der.size()));
+    char hex[65];
+    hash.finalHex(hex);
+    const QString fingerprint = QString::fromLatin1(hex);
     const QString pinned = m_config->get(pinKey());
     if (pinned.isEmpty()) {
         m_config->set(pinKey(), fingerprint);
         reply->ignoreSslErrors();
     } else if (pinned == fingerprint) {
+        reply->ignoreSslErrors();
+    } else if (pinned.size() == 40
+               && pinned == QString::fromLatin1(QCryptographicHash::hash(der, QCryptographicHash::Sha1).toHex())) {
+        m_config->set(pinKey(), fingerprint);
         reply->ignoreSslErrors();
     }
 }

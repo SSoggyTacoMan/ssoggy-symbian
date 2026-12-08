@@ -49,19 +49,26 @@ function validateEntry(e, why) {
     };
 }
 
-// text -> { ok, apps, skipped, error }. Unusable entries are skipped, not fatal; an unusable
-// catalog (not JSON, wrong schema, nothing valid in it) is an error.
-function parseCatalog(text) {
+// text -> { ok, apps, skipped, error, release, selfOnly }. Unusable entries are skipped, not fatal; an
+// unusable catalog (not JSON, nothing valid in it) is an error.
+//
+// A catalog with a newer schema than this manager knows still yields the manager's own entry
+// (selfId), alone and with selfOnly set: otherwise an old Symstore could never update itself to one
+// that reads the new format. build_catalog.py keeps the symstore entry readable by schema 1.
+function parseCatalog(text, selfId) {
     var data;
     try {
         data = JSON.parse(text);
     } catch (e) {
         return { ok: false, apps: [], skipped: [], error: "The catalog is not valid JSON" };
     }
-    if (!data || data.schema !== 1 || !(data.apps instanceof Array))
-        return { ok: false, apps: [], skipped: [], error: "The catalog is from a newer store; update Symstore" };
+    if (!data || typeof data.schema !== "number" || !(data.apps instanceof Array))
+        return { ok: false, apps: [], skipped: [], error: "This is not a store catalog" };
+    var selfOnly = data.schema !== 1;
     var apps = [], skipped = [], seen = {};
     for (var i = 0; i < data.apps.length; i++) {
+        if (selfOnly && !(data.apps[i] && data.apps[i].id === selfId))
+            continue;
         var entry = validateEntry(data.apps[i], skipped);
         if (!entry)
             continue;
@@ -72,9 +79,29 @@ function parseCatalog(text) {
         seen[entry.id] = true;
         apps.push(entry);
     }
+    if (selfOnly && apps.length === 0)
+        return { ok: false, apps: [], skipped: skipped, error: "The catalog is from a newer store. Install the newest Symstore by hand." };
     if (apps.length === 0)
         return { ok: false, apps: [], skipped: skipped, error: "The catalog lists no usable apps" };
-    return { ok: true, apps: apps, skipped: skipped, error: "" };
+    return {
+        ok: true, apps: apps, skipped: skipped, error: "", selfOnly: selfOnly,
+        release: typeof data.release === "string" ? clean(data.release, 40) : ""
+    };
+}
+
+// "just now", "5 min ago", "3 h ago", "2 days ago" for a time in ms since the epoch; "" when unknown.
+function ago(thenMs, nowMs) {
+    if (!(thenMs > 0))
+        return "";
+    var s = Math.floor((nowMs - thenMs) / 1000);
+    if (s < 60)
+        return "just now";
+    if (s < 3600)
+        return Math.floor(s / 60) + " min ago";
+    if (s < 86400)
+        return Math.floor(s / 3600) + " h ago";
+    var d = Math.floor(s / 86400);
+    return d === 1 ? "yesterday" : d + " days ago";
 }
 
 function versionParts(v) {

@@ -21,9 +21,9 @@ symbian {
     TARGET.EPOCHEAPSIZE = 0x40000 0x2000000
     ICON = icons/symstore.svg
 
-    # sisregistry: installed version by UID (swi/sisregistry*.h). apgrfx: RApaLsSession::StartDocument,
+    # sisregistryclient: installed version by UID (swi/sisregistry*.h). apgrfx: RApaLsSession::StartDocument,
     # the fallback that hands a .sis to the installer.
-    LIBS += -lsisregistry -lapgrfx -lefsrv
+    LIBS += -lsisregistryclient -lapgrfx -lefsrv
 
     # The same Qt Quick Components dependency the other apps declare (in Belle firmware).
     vendorinfo = "%{\"Symstore\"}" ":\"Symstore\""

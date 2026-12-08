@@ -1,4 +1,4 @@
-// Tests for qml/js/Catalog.js (what the manager shows and decides).   node --test apps/store/phone/tests/
+// Tests for qml/js/Catalog.js (what the manager shows and decides).   node --test apps/store/phone/tests/*.test.js
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -33,6 +33,7 @@ test("parseCatalog rejects what is not a catalog", () => {
     assert.equal(C.parseCatalog("<html>").ok, false);
     assert.equal(C.parseCatalog("{}").ok, false);
     assert.match(C.parseCatalog(catalog([entry()], { schema: 2 })).error, /newer store/);
+    assert.match(C.parseCatalog(JSON.stringify({ apps: [entry()] })).error, /not a store catalog/);
     assert.equal(C.parseCatalog(catalog([])).ok, false);
 });
 
@@ -123,4 +124,27 @@ test("the catalog the release tool writes parses (shape contract with build_cata
     const fromTool = { id: "symspot", name: "Symspot", uid3: "0xE5F07A01", version: "0.3.0", versionCode: 61,
         sisFile: "symspot.sis", size: 219384, sha256: SHA, changelog: "", minFirmware: "Belle", commit: "abc1234" };
     assert.equal(C.parseCatalog(catalog([fromTool], { generated: "2026-12-08T12:00:00Z" })).ok, true);
+});
+
+test("a newer catalog schema still offers the manager its own update, and nothing else", () => {
+    const self = entry({ id: "symstore", name: "Symstore", uid3: "0xE5707E01", version: "1.1.0", sisFile: "Symstore.sis" });
+    const r = C.parseCatalog(catalog([self, entry(), { id: "symspot", someNewShape: true }], { schema: 2 }), "symstore");
+    assert.equal(r.ok, true);
+    assert.equal(r.selfOnly, true);
+    assert.deepEqual(plain(r.apps.map((a) => a.id)), ["symstore"]);
+    assert.deepEqual(plain(r.skipped), []);
+    // A current catalog is not "self only", and carries its release tag.
+    const cur = C.parseCatalog(catalog([self, entry()]), "symstore");
+    assert.equal(cur.selfOnly, false);
+    assert.equal(cur.release, "store/build-1");
+});
+
+test("ago", () => {
+    const now = 1_800_000_000_000;
+    assert.equal(C.ago(0, now), "");
+    assert.equal(C.ago(now - 5_000, now), "just now");
+    assert.equal(C.ago(now - 5 * 60_000, now), "5 min ago");
+    assert.equal(C.ago(now - 3 * 3600_000, now), "3 h ago");
+    assert.equal(C.ago(now - 30 * 3600_000, now), "yesterday");
+    assert.equal(C.ago(now - 5 * 86400_000, now), "5 days ago");
 });

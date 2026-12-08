@@ -16,12 +16,20 @@ PageStackWindow {
     property string catalogError: ""
     property string skippedNote: ""     // entries the catalog listed but the phone refused
     property bool loadedOnce: false
+    property bool fresh: false          // fetched in this session (not only the cached copy)
+    property bool selfOnly: false       // the catalog is newer than this manager: only its own update is shown
+    property bool selfUpdate: false     // the store has a newer Symstore
+    property string release: ""         // "store/build-N" of the catalog shown
+    property variant checkedAt: 0       // when that catalog was fetched, ms since the epoch (variant: qreal is float on ARM)
     property int updates: 0
     // After handing a .sis to the installer the rows are re-read every few seconds for a while,
     // so the list catches up when the user comes back from the install prompt.
     property int watchTicks: 0
     property int catalogJob: 0
     property int rebuilds: 0            // bumped by rebuild(): pages bind to it to re-read their row
+
+    // Every finished catalog fetch, good or not (the detail page waits on it before a download).
+    signal catalogLoaded(bool ok)
 
     ListModel { id: rowsModel }
     property alias rows: rowsModel
@@ -31,9 +39,12 @@ PageStackWindow {
         banner.open();
     }
 
-    function refresh() {
-        if (loading)
+    // force: drop a fetch in flight and start again (the fetch path just changed).
+    function refresh(force) {
+        if (loading && !force)
             return;
+        if (loading)
+            fetcher.cancel(catalogJob);
         loading = true;
         catalogError = "";
         catalogJob = fetcher.fetchText("catalog.json");
@@ -45,17 +56,44 @@ PageStackWindow {
         loading = false;
         if (status !== 200) {
             catalogError = text;
+            catalogLoaded(false);
             return;
         }
-        var parsed = Catalog.parseCatalog(text);
+        if (!applyCatalog(text)) {
+            catalogLoaded(false);
+            return;
+        }
+        fresh = true;
+        checkedAt = new Date().getTime();
+        // Kept for the next start, so the list shows at once and offline. It is checked again when read.
+        config.set("catalog/text", text);
+        config.set("catalog/checkedAt", "" + checkedAt);
+        catalogLoaded(true);
+    }
+
+    function applyCatalog(text) {
+        var parsed = Catalog.parseCatalog(text, config.selfId);
         if (!parsed.ok) {
             catalogError = parsed.error;
-            return;
+            return false;
         }
         apps = parsed.apps;
+        selfOnly = parsed.selfOnly;
+        release = parsed.release;
         loadedOnce = true;
         skippedNote = parsed.skipped.length > 0 ? parsed.skipped.length + " entries in the catalog were ignored" : "";
         rebuild();
+        return true;
+    }
+
+    // The list from the last good fetch, before (or instead of, when offline) a new one.
+    function loadCached() {
+        var text = config.get("catalog/text", "");
+        if (text === "" || !applyCatalog(text)) {
+            catalogError = "";
+            return;
+        }
+        checkedAt = parseFloat(config.get("catalog/checkedAt", "0")) || 0;
     }
 
     // The registry and this manager's own memory decide each row's state.
@@ -87,6 +125,8 @@ PageStackWindow {
             plain.push({ state: s.state });
         }
         updates = Catalog.updateCount(plain);
+        var mine = rowIndex(config.selfId);
+        selfUpdate = mine >= 0 && rowsModel.get(mine).appState === "update";
         rebuilds++;
     }
 
@@ -117,6 +157,7 @@ PageStackWindow {
     }
 
     Component.onCompleted: {
+        loadCached();
         if (config.get("autoCheck", "1") === "1")
             refresh();
     }

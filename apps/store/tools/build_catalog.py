@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Bumping SCHEMA: an older Symstore then reads only the "symstore" entry (Catalog.parseCatalog), so it can
+# still update itself. Keep that entry valid under schema 1 (same fields, same types) in any new format.
 SCHEMA = 1
 # Tie-break order when two candidates are the same build: previous = identical bytes.
 PREFERENCE = {"previous": 0, "artifact": 1, "legacy": 2}

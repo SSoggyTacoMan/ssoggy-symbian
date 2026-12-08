@@ -51,6 +51,21 @@ Upgrades over an installed copy only work if the signing certificate and vendor 
 re-signs or repackages: it ships exactly what each workflow built. Symspot builds signed with Qt's expired test
 certificate (no `SYMSPOT_SIGN_KEY` secret) are refused by the release.
 
+### What the manager keeps
+
+In its private settings (QSettings): the fetch path, the relay address/port/key, the pinned relay
+certificate (SHA-256), the build it last handed to the installer per app, and **the last good catalog** with
+the time it was fetched. So the list shows at once and offline ("Checked 2 h ago · store/build-7"); it is
+validated again when read, and a download from a cached list first fetches the catalog again, so it never
+asks for a build the release no longer has. Downloads go to `E:\Symstore` (`.part` until the size and hash
+match); leftovers are cleared on start.
+
+### Self-update
+
+Symstore is in its own catalog, and the list puts a banner on top when a newer one is out. If the catalog
+format ever changes (`schema` > 1), an old Symstore still reads the `symstore` entry alone and offers that
+update, so no phone is stranded on a manager that can't read the store any more.
+
 ## Fetch paths
 
 | | Direct (default) | Relay (fallback) |
@@ -82,7 +97,7 @@ ci/build-qt.cmd         the Windows build (SDK assembled by apps/whatsapp/ci)
 
 ```sh
 python3 -m unittest discover -s apps/store/tools          # release tools + repo consistency (UIDs, workflows, file lists)
-node --test apps/store/phone/tests/                       # catalog parsing, version compare, update state
+node --test apps/store/phone/tests/*.test.js                    # catalog parsing, version compare, update state
 python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml
 cd apps/store/phone/tests && c++ -std=c++98 -I../src sha256_test.cpp ../src/sha256.cpp && ./a.out
 ```

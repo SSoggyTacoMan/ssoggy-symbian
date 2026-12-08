@@ -56,5 +56,8 @@ On the phone: Symstore > Settings > Relay (host `belle.ssoggy.com`, port `9447`,
 Settings > Test this phone. The first connection pins the certificate. If you ever replace `relay.crt`,
 press **Reset pinned certificate** on each phone.
 
+Check that the pin is your certificate and not one in between: Settings shows the pinned SHA-256, which must
+equal `sudo openssl x509 -in relay.crt -outform DER | sha256sum` on a1.
+
 The firewall rule is the only thing that can't be tested from a1 itself: check it from another network
 (`curl -sk https://belle.ssoggy.com:9447/health`).

@@ -40,7 +40,7 @@ public:
     Q_INVOKABLE int download(const QString &file, int size, const QString &sha256);
     Q_INVOKABLE void cancel(int id);
 
-    // The pinned relay certificate as "AB:CD:...", "" if none yet.
+    // The pinned relay certificate (SHA-256) as "AB:CD:...", "" if none yet.
     Q_INVOKABLE QString pinnedFingerprint() const;
     Q_INVOKABLE void resetPin();
     // "direct" or "relay", as configured.

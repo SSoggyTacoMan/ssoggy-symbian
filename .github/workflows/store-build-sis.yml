@@ -41,6 +41,12 @@ jobs:
         shell: cmd
         run: call apps\store\ci\build-qt.cmd
 
+      # When the link fails, say which SIS registry import libraries this SDK actually has.
+      - name: List registry libraries (on failure)
+        if: failure()
+        shell: cmd
+        run: dir /b C:\QtSDK\Symbian\SDKs\SymbianSR1Qt474\epoc32\release\armv5\lib\*sis*
+
       # The build counter is the key the manager compares: it starts at 1 and counts runs of this workflow.
       - name: Write build info for the store release
         shell: pwsh

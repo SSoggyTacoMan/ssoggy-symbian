@@ -62,7 +62,7 @@ Page {
             return;
         }
         add(true, "catalog.json arrived in " + elapsed());
-        var parsed = Catalog.parseCatalog(text);
+        var parsed = Catalog.parseCatalog(text, config.selfId);
         if (!parsed.ok) {
             add(false, "Catalog unusable: " + parsed.error);
             finish();
