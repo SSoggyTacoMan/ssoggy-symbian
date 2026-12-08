@@ -72,8 +72,12 @@ jobs:
           relay/.venv/bin/pip install -e 'relay[test]' PySide6-Essentials
       - name: UI harness (fails on any QML error)
         run: relay/.venv/bin/python tools/uiharness/run.py --scenario all
+      - name: UI harness, light theme
+        run: relay/.venv/bin/python tools/uiharness/run.py --scenario all --theme light --out dist/ui-light
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ui-screenshots
-          path: dist/ui/
+          path: |
+            dist/ui/
+            dist/ui-light/

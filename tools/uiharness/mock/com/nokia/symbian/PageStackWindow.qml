@@ -12,12 +12,13 @@ Rectangle {
     property alias pageStack: stack
     default property alias content: extra.data
 
-    Rectangle { id: sbar; width: parent.width; height: showStatusBar ? 26 : 0; color: "black"; z: 5
-        Text { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: "12:34"; color: "white"; font.pixelSize: 14 } }
+    // platformInverted: Belle's light (inverted) style for the status bar and toolbar.
+    Rectangle { id: sbar; width: parent.width; height: showStatusBar ? 26 : 0; color: win.platformInverted ? "#F2F2F2" : "black"; z: 5
+        Text { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: "12:34"; color: win.platformInverted ? "black" : "white"; font.pixelSize: 14 } }
     PageStack { id: stack; anchors { top: sbar.bottom; left: parent.left; right: parent.right; bottom: tbar.top } }
     Rectangle { id: tbar; width: parent.width; height: showToolBar ? 52 : 0; anchors.bottom: parent.bottom; z: 5
-        gradient: Gradient { GradientStop { position: 0; color: "#2E2E2E" } GradientStop { position: 1; color: "#0E0E0E" } }
-        Rectangle { width: parent.width; height: 1; color: "#4A4A4A" }
+        gradient: Gradient { GradientStop { position: 0; color: win.platformInverted ? "#FAFAFA" : "#2E2E2E" } GradientStop { position: 1; color: win.platformInverted ? "#DCDCDC" : "#0E0E0E" } }
+        Rectangle { width: parent.width; height: 1; color: win.platformInverted ? "#C8C8C8" : "#4A4A4A" }
         Item { id: toolHost; anchors.fill: parent }
     }
     Item { id: extra; anchors.fill: parent; z: 10 }

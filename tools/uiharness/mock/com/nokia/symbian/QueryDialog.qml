@@ -5,6 +5,7 @@ Item {
     property string message: ""
     property string acceptButtonText: ""
     property string rejectButtonText: ""
+    property bool platformInverted: false
     signal accepted
     signal rejected
     visible: false; z: 3000
@@ -13,10 +14,10 @@ Item {
     function accept() { close(); accepted() }
     function reject() { close(); rejected() }
     Rectangle { anchors.fill: parent; color: "#AA000000" }
-    Rectangle { anchors.centerIn: parent; width: parent.width - 32; height: c.height + 24; color: "#2B2B2B"; radius: 6
+    Rectangle { anchors.centerIn: parent; width: parent.width - 32; height: c.height + 24; color: d.platformInverted ? "#F4F4F4" : "#2B2B2B"; radius: 6
         Column { id: c; x: 12; y: 12; width: parent.width - 24; spacing: 12
-            Text { text: d.titleText; color: "white"; font.pixelSize: 22; font.bold: true }
-            Text { width: parent.width; text: d.message; color: "#DDD"; font.pixelSize: 18; wrapMode: Text.WordWrap }
+            Text { text: d.titleText; color: d.platformInverted ? "black" : "white"; font.pixelSize: 22; font.bold: true }
+            Text { width: parent.width; text: d.message; color: d.platformInverted ? "#333" : "#DDD"; font.pixelSize: 18; wrapMode: Text.WordWrap }
             Row { spacing: 12
                 Button { width: 140; text: d.acceptButtonText; onClicked: d.accept() }
                 Button { width: 140; text: d.rejectButtonText; onClicked: d.reject() } } } }

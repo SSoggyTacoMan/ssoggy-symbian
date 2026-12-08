@@ -197,8 +197,10 @@ class SlackImages(QQuickImageProvider):
 # ----------------------------------------------------------------------------- scenarios
 
 class Harness:
-    def __init__(self, out: Path, scenario: str, port: int, slack: str, size: tuple[int, int] = (360, 640)):
+    def __init__(self, out: Path, scenario: str, port: int, slack: str, size: tuple[int, int] = (360, 640),
+                 theme: str = ""):
         self.out, self.scenario, self.port, self.slack, self.size = out, scenario, port, slack, size
+        self.theme = theme
         self.base = f"http://127.0.0.1:{port}"
         self.log: list[str] = []
         self.shots: list[str] = []
@@ -226,6 +228,8 @@ class Harness:
                                table="direct_kv", slot="_seed2")
         elif scenario != "setup":
             self.seed_settings(eng, {"relayUrl": self.base, "relayKey": KEY, "mode": "relay"})
+        if self.theme:   # You tab > Theme, read at start-up (main.qml applyTheme)
+            self.seed_settings(eng, {"theme": self.theme}, slot="_theme")
         self.native = Native(self.log, self.base)
         ctx = eng.rootContext()
         ctx.setContextProperty("native", self.native)
@@ -356,11 +360,21 @@ class Harness:
             # Connection states, set by hand: the live long-poll puts them back at once.
             # The pill's mode is pinned (the long-poll would reset connState before the shot).
             step(300, lambda: self.pjs("client.everOnline = true; pill.mode = 'connecting'"))
-            step(800, lambda: self.shot("08-reconnecting"))   # the pill fades in
+            step(1500, lambda: self.shot("08-reconnecting"))   # the pill fades in (late when the desktop is busy)
             step(0, lambda: self.check(self.pjs("pill.visible"), "reconnecting pill shown"))
             step(100, lambda: self.js("client.bootstrapped = false; client.connState = 'offline'"))
             step(300, lambda: self.shot("09-relay-unreachable"))
             step(100, lambda: self.check(self.pjs("failed"), "unreachable relay screen shown"))
+            # Last, as the rebuild is slow: You > Theme rebuilds every page in the other look
+            # (theme.js values are read once, so a page left standing would keep the old colours).
+            flip = "dark" if self.theme == "light" else "light"
+            want = "#000000" if flip == "dark" else "#ffffff"
+            step(100, lambda: self.js(f"client.bootstrapped = true; client.connState = 'online'; app.setTheme('{flip}')"))
+            step(1500, lambda: self.shot("10-you-" + flip))
+            step(0, lambda: self.check(self.pjs("tab") == "you" and str(self.pjs("String(pageBg.color)")).lower() == want,
+                                       f"after setTheme('{flip}') the rebuilt home page is on You with a {want} background"))
+            step(0, lambda: self.check(bool(self.js("app.platformInverted")) == (flip == "light"),
+                                       "setTheme sets platformInverted for the Belle components"))
         elif s == "login":
             # The demo relay has no sign-in (GET /login is 404), so the steps are rendered from
             # the relay's login states directly; error is cleared after each poll lands.
@@ -535,6 +549,8 @@ def main():
     ap.add_argument("--scenario", default="all")
     # The plan's second screen: 360x360 (E6-like square phones). Use another --out folder.
     ap.add_argument("--size", default="360x640", help="window size, WIDTHxHEIGHT")
+    # The light theme: e.g. --theme light --out dist/ui-light
+    ap.add_argument("--theme", default="", choices=["", "dark", "light", "auto"])
     a = ap.parse_args()
     size = tuple(int(v) for v in a.size.lower().split("x"))
     out = Path(a.out)
@@ -544,7 +560,7 @@ def main():
         bad = 0
         for s in scenarios:
             bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s,
-                                   "--size", a.size]).returncode
+                                   "--size", a.size, "--theme", a.theme]).returncode
         sys.exit(bad)
     port = free_port()
     tmp = Path(tempfile.mkdtemp(prefix="symbslack-relay-"))
@@ -559,7 +575,7 @@ def main():
         except OSError:
             time.sleep(0.1)
     try:
-        log, shots = Harness(out, scenarios[0], port, f"http://127.0.0.1:{slack_port}", size).run()
+        log, shots = Harness(out, scenarios[0], port, f"http://127.0.0.1:{slack_port}", size, a.theme).run()
     finally:
         relay.terminate()
         slack.terminate()
