@@ -13,8 +13,8 @@ Page {
     orientationLock: PageOrientation.LockPortrait
 
     tools: ToolBarLayout {
-        ToolButton { iconSource: "toolbar-back"; onClicked: pageStack.pop() }
-        ToolButton { iconSource: "toolbar-refresh"; onClicked: page.client.loadThreads() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-back"; onClicked: pageStack.pop() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-refresh"; onClicked: page.client.loadThreads() }
     }
 
     Rectangle { anchors.fill: parent; color: T.bg }
@@ -56,7 +56,7 @@ Page {
                 smooth: true
                 color: mouse.pressed ? T.pressed : T.raised
                 border.width: 1
-                border.color: model.unread ? "#2A4A5C" : T.line
+                border.color: model.unread ? T.unreadLine : T.line
                 Column {
                     id: cardCol
                     x: 12; y: 12
@@ -131,7 +131,7 @@ Page {
         }
         footer: Item { width: list.width; height: 12 }
     }
-    ScrollDecorator { flickableItem: list }
+    ScrollDecorator { platformInverted: T.isLight; flickableItem: list }
 
     Skeleton {
         x: T.pad; y: header.height + 20

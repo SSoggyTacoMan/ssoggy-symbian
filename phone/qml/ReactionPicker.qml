@@ -66,7 +66,7 @@ Sheet {
         smooth: true
         color: T.bg
         border.width: 1
-        border.color: filterInput.activeFocus ? "#5E6064" : T.lineStrong
+        border.color: filterInput.activeFocus ? T.focusLine : T.lineStrong
         Image { x: 12; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20
                 sourceSize.width: 20; sourceSize.height: 20; source: "images/search-dim.png" }
         TextInput {

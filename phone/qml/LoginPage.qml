@@ -39,20 +39,22 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: T.isLight
             iconSource: "toolbar-back"
             onClicked: {
                 if (page.view === "workspace") Qt.quit();
                 else page.run("reset", {});
             }
         }
-        ToolButton { iconSource: "toolbar-menu"; onClicked: menu.open() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-menu"; onClicked: menu.open() }
     }
     Menu {
+        platformInverted: T.isLight
         id: menu
         content: MenuLayout {
-            MenuItem { text: "Start over"; onClicked: page.run("reset", {}) }
-            MenuItem { text: "Connection settings"; onClicked: page.app.openSetup(false) }
-            MenuItem { text: "Exit"; onClicked: Qt.quit() }
+            MenuItem { platformInverted: T.isLight; text: "Start over"; onClicked: page.run("reset", {}) }
+            MenuItem { platformInverted: T.isLight; text: "Connection settings"; onClicked: page.app.openSetup(false) }
+            MenuItem { platformInverted: T.isLight; text: "Exit"; onClicked: Qt.quit() }
         }
     }
 
@@ -380,7 +382,7 @@ Page {
                     }
                     Row {
                         spacing: 10
-                        BusyIndicator { width: 22; height: 22; running: page.view === "handoff" }
+                        BusyIndicator { platformInverted: T.isLight; width: 22; height: 22; running: page.view === "handoff" }
                         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
                                text: "Waiting for the computer…"; color: T.text2; font.pixelSize: T.fontTiny }
                     }
@@ -400,9 +402,9 @@ Page {
                 height: visible ? errText.height + 24 : 0
                 radius: 8
                 smooth: true
-                color: "#2A0F17"
+                color: T.badBox
                 border.width: 1
-                border.color: "#7A1E3A"
+                border.color: T.badLine
                 Text {
                     id: errText
                     x: 14; y: 12
@@ -410,7 +412,7 @@ Page {
                     textFormat: Text.PlainText
                     text: page.error
                     wrapMode: Text.Wrap
-                    color: "#F2A1BA"
+                    color: T.badText
                     font.pixelSize: T.fontSmall
                 }
             }

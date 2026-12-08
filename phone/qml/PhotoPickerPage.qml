@@ -16,7 +16,7 @@ Page {
     signal picked(string path)
 
     tools: ToolBarLayout {
-        ToolButton { iconSource: "toolbar-back"; onClicked: pageStack.pop() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-back"; onClicked: pageStack.pop() }
     }
 
     Rectangle { anchors.fill: parent; color: T.bg }
@@ -62,9 +62,10 @@ Page {
             }
         }
     }
-    ScrollDecorator { flickableItem: grid }
+    ScrollDecorator { platformInverted: T.isLight; flickableItem: grid }
 
     BusyIndicator {
+        platformInverted: T.isLight
         anchors.centerIn: parent
         visible: page.client && page.client.galleryScanning && grid.count === 0
         running: visible

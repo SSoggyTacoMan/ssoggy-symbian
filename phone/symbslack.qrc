@@ -532,6 +532,26 @@
         <file>qml/images/tab-you.png</file>
         <file>qml/images/thread-on.png</file>
         <file>qml/images/thread.png</file>
+        <file>qml/images/presence-active-lt.png</file>
+        <file>qml/images/presence-away-lt.png</file>
+        <file>qml/images/tab-home-on-lt.png</file>
+        <file>qml/images/tab-dms-on-lt.png</file>
+        <file>qml/images/tab-activity-on-lt.png</file>
+        <file>qml/images/tab-you-on-lt.png</file>
+        <file>qml/images/at-lt.png</file>
+        <file>qml/images/bell-lt.png</file>
+        <file>qml/images/bell-off-lt.png</file>
+        <file>qml/images/hash-on-lt.png</file>
+        <file>qml/images/link-on-lt.png</file>
+        <file>qml/images/lock-on-lt.png</file>
+        <file>qml/images/mask-lt-aubergine.png</file>
+        <file>qml/images/mask-lt-bg.png</file>
+        <file>qml/images/mask-lt-mention.png</file>
+        <file>qml/images/mask-lt-raised.png</file>
+        <file>qml/images/mask-lt-unread.png</file>
+        <file>qml/images/moon-lt.png</file>
+        <file>qml/images/search-on-lt.png</file>
+        <file>qml/images/thread-on-lt.png</file>
         <file>qml/images/offline.png</file>
         <file>qml/images/bell.png</file>
         <file>qml/images/bell-off.png</file>

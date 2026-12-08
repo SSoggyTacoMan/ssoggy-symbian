@@ -72,6 +72,6 @@ Item {
                 Item { width: 1; height: 12 }
             }
         }
-        ScrollDecorator { flickableItem: body; visible: body.interactive }
+        ScrollDecorator { platformInverted: T.isLight; flickableItem: body; visible: body.interactive }
     }
 }

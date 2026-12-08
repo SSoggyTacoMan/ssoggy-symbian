@@ -57,6 +57,7 @@ Item {
         }
     }
     Switch {
+        platformInverted: T.isLight
         id: sw
         visible: sr.toggle
         anchors.right: parent.right; anchors.rightMargin: T.pad

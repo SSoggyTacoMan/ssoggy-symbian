@@ -9,6 +9,8 @@ Item {
     id: you
     property variant client
     property variant app
+    // Read once: a theme change rebuilds this tab (main.qml setTheme).
+    property string themeMode: client ? client.setting("theme", "auto") : "auto"
 
     function dndLabel() {
         if (!client || !client.dndActive) return "Off";
@@ -87,13 +89,13 @@ Item {
             Rectangle { width: parent.width; height: 1; color: T.line }
 
             SettingRow {
-                icon: you.client && you.client.dndActive ? "images/moon.png" : "images/moon-dim.png"
+                icon: you.client && you.client.dndActive ? T.icon("moon") : "images/moon-dim.png"
                 title: "Pause notifications"
                 detail: you.dndLabel()
                 onClicked: { you.app.tap(); dndMenu.open(); }
             }
             SettingRow {
-                icon: you.client && you.client.presence === "away" ? "images/presence-away.png" : "images/presence-active.png"
+                icon: you.client && you.client.presence === "away" ? T.icon("presence-away") : T.icon("presence-active")
                 title: you.client && you.client.presence === "away" ? "Set yourself as active" : "Set yourself as away"
                 chevron: false
                 onClicked: you.client.setPresence(you.client.presence === "away" ? "active" : "away")
@@ -164,12 +166,52 @@ Item {
                                 anchors.centerIn: parent
                                 textFormat: Text.PlainText
                                 text: "Aa"
-                                color: parent.on ? "#000000" : T.text
+                                color: parent.on ? T.bg : T.text
                                 font.pixelSize: 15 + 3 * (modelData + 1)
                                 font.bold: parent.on
                             }
                             MouseArea { id: sizeMouse; anchors.fill: parent
                                         onClicked: { you.app.tap(); you.client.setFontStep(modelData); } }
+                        }
+                    }
+                }
+            }
+
+            // Dark is true black for the AMOLED; Light is Slack's light look with Belle's
+            // inverted components; Phone follows the phone's theme. Changing it rebuilds the pages.
+            Item {
+                width: parent.width
+                height: T.touch + 8
+                Text {
+                    x: T.pad + 2; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: "Theme"
+                    color: T.textBright
+                    font.pixelSize: T.fontNormal - 1
+                }
+                Row {
+                    anchors.right: parent.right; anchors.rightMargin: T.pad
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    Repeater {
+                        model: [{ key: "dark", label: "Dark" }, { key: "light", label: "Light" }, { key: "auto", label: "Phone" }]
+                        delegate: Rectangle {
+                            property bool on: you.themeMode === modelData.key
+                            width: 70; height: 40; radius: 8
+                            smooth: true
+                            color: on ? T.textBright : (themeMouse.pressed ? T.pressed : T.bg)
+                            border.width: on ? 0 : 1
+                            border.color: T.lineStrong
+                            Text {
+                                anchors.centerIn: parent
+                                textFormat: Text.PlainText
+                                text: modelData.label
+                                color: parent.on ? T.bg : T.text
+                                font.pixelSize: T.fontTiny
+                                font.bold: parent.on
+                            }
+                            MouseArea { id: themeMouse; anchors.fill: parent
+                                        onClicked: if (!parent.on) { you.app.tap(); you.app.setTheme(modelData.key); } }
                         }
                     }
                 }
@@ -200,15 +242,17 @@ Item {
             }
         }
     }
-    ScrollDecorator { flickableItem: flick }
+    ScrollDecorator { platformInverted: T.isLight; flickableItem: flick }
 
     ContextMenu {
+        platformInverted: T.isLight
         id: dndMenu
         MenuLayout {
-            MenuItem { text: "For 30 minutes"; onClicked: you.client.setDnd(30) }
-            MenuItem { text: "For 1 hour"; onClicked: you.client.setDnd(60) }
-            MenuItem { text: "For 2 hours"; onClicked: you.client.setDnd(120) }
+            MenuItem { platformInverted: T.isLight; text: "For 30 minutes"; onClicked: you.client.setDnd(30) }
+            MenuItem { platformInverted: T.isLight; text: "For 1 hour"; onClicked: you.client.setDnd(60) }
+            MenuItem { platformInverted: T.isLight; text: "For 2 hours"; onClicked: you.client.setDnd(120) }
             MenuItem {
+                platformInverted: T.isLight
                 text: "Until tomorrow"
                 onClicked: {
                     // 09:00 tomorrow, local time, as Slack offers.
@@ -216,7 +260,7 @@ Item {
                     you.client.setDnd(Math.max(1, Math.round((t.getTime() - now.getTime()) / 60000)));
                 }
             }
-            MenuItem { text: "Resume notifications"; visible: you.client && you.client.dndActive
+            MenuItem { platformInverted: T.isLight; text: "Resume notifications"; visible: you.client && you.client.dndActive
                        onClicked: you.client.setDnd(0) }
         }
     }

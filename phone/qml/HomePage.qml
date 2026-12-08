@@ -39,7 +39,7 @@ Page {
 
     tools: ToolBarLayout {
         // Back hides the app (alerts keep coming, as in Symchat); Exit in the menu quits.
-        ToolButton { iconSource: "toolbar-back"; onClicked: native.minimize() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-back"; onClicked: native.minimize() }
         TabIcon { name: "home"; current: page.tab; mentions: page.client ? page.client.homeMentions : 0
                   dot: page.client && page.client.homeHasUnread; onClicked: page.openTab("home") }
         TabIcon { name: "dms"; current: page.tab; mentions: page.client ? page.client.dmMentions : 0
@@ -48,23 +48,24 @@ Page {
                   onClicked: page.openTab("activity") }
         TabIcon { name: "you"; current: page.tab; onClicked: page.openTab("you")
                   dot: page.client && page.client.dndActive }
-        ToolButton { iconSource: "toolbar-menu"; onClicked: menu.open() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-menu"; onClicked: menu.open() }
     }
 
     Menu {
+        platformInverted: T.isLight
         id: menu
         content: MenuLayout {
-            MenuItem { text: "Search"; onClicked: page.app.openSearch() }
-            MenuItem { text: "Threads"; onClicked: page.app.openThreads() }
-            MenuItem { text: "Mark all as read"; onClicked: page.client.markAllRead() }
-            MenuItem { text: "Reconnect"; onClicked: page.client.start() }
-            MenuItem { text: "Connection settings"; onClicked: page.app.openSetup(false) }
-            MenuItem { text: "Sign out"; onClicked: page.app.confirmSignOut() }
-            MenuItem { text: "Exit"; onClicked: Qt.quit() }
+            MenuItem { platformInverted: T.isLight; text: "Search"; onClicked: page.app.openSearch() }
+            MenuItem { platformInverted: T.isLight; text: "Threads"; onClicked: page.app.openThreads() }
+            MenuItem { platformInverted: T.isLight; text: "Mark all as read"; onClicked: page.client.markAllRead() }
+            MenuItem { platformInverted: T.isLight; text: "Reconnect"; onClicked: page.client.start() }
+            MenuItem { platformInverted: T.isLight; text: "Connection settings"; onClicked: page.app.openSetup(false) }
+            MenuItem { platformInverted: T.isLight; text: "Sign out"; onClicked: page.app.confirmSignOut() }
+            MenuItem { platformInverted: T.isLight; text: "Exit"; onClicked: Qt.quit() }
         }
     }
 
-    Rectangle { anchors.fill: parent; color: T.bg }
+    Rectangle { id: pageBg; anchors.fill: parent; color: T.bg }
 
     // Connection pill: floats under the header as on the chat page, so the title keeps its room.
     StatusPill {
@@ -170,7 +171,7 @@ Page {
                 onClicked: page.app.openThreads()
             }
             HomeShortcut {
-                icon: "images/at.png"
+                icon: T.icon("at")
                 iconOpacity: 0.65
                 title: "Mentions & reactions"
                 onClicked: { page.openTab("activity"); }
@@ -234,7 +235,8 @@ Page {
                     x: T.pad + 4; anchors.verticalCenter: parent.verticalCenter
                     width: 20; height: 20
                     sourceSize.width: 20; sourceSize.height: 20
-                    source: (model.kind === "private" ? "images/lock" : "images/hash") + (parent.bright ? "-on.png" : ".png")
+                    source: parent.bright ? T.icon(model.kind === "private" ? "lock-on" : "hash-on")
+                                          : (model.kind === "private" ? "images/lock.png" : "images/hash.png")
                     smooth: true
                     opacity: model.muted ? 0.45 : 1
                 }
@@ -275,7 +277,7 @@ Page {
             }
         }
     }
-    ScrollDecorator { flickableItem: homeList; visible: homeList.visible }
+    ScrollDecorator { platformInverted: T.isLight; flickableItem: homeList; visible: homeList.visible }
     PullRefresh {
         id: homePull
         anchors.top: header.bottom
@@ -393,7 +395,7 @@ Page {
             }
         }
     }
-    ScrollDecorator { flickableItem: dmList; visible: dmList.visible }
+    ScrollDecorator { platformInverted: T.isLight; flickableItem: dmList; visible: dmList.visible }
     EmptyState {
         visible: page.tab === "dms" && page.connected && dmList.count === 0
         anchors.centerIn: dmList
@@ -561,6 +563,7 @@ Page {
                 width: activityList.width
                 height: page.client && page.client.activityMore ? T.touch + 16 : 16
                 Button {
+                    platformInverted: T.isLight
                     visible: page.client && page.client.activityMore
                     anchors.centerIn: parent
                     width: parent.width - 2 * T.pad
@@ -570,9 +573,10 @@ Page {
                 }
             }
         }
-        ScrollDecorator { flickableItem: activityList }
+        ScrollDecorator { platformInverted: T.isLight; flickableItem: activityList }
 
         BusyIndicator {
+            platformInverted: T.isLight
             anchors.centerIn: activityList
             visible: page.client && page.client.activityLoading && activityList.count === 0
             running: visible
@@ -602,6 +606,7 @@ Page {
         rowMenu.open();
     }
     ContextMenu {
+        platformInverted: T.isLight
         id: rowMenu
         property string cid: ""
         property string kind: ""
@@ -609,20 +614,24 @@ Page {
         property bool unread: false
         MenuLayout {
             MenuItem {
+                platformInverted: T.isLight
                 text: rowMenu.unread ? "Mark as read" : "Mark as unread"
                 onClicked: rowMenu.unread ? page.client.markConversationRead(rowMenu.cid)
                                           : page.client.markConversationUnread(rowMenu.cid)
             }
             MenuItem {
+                platformInverted: T.isLight
                 text: rowMenu.muted ? "Unmute" : "Mute"
                 onClicked: page.client.setConversationMuted(rowMenu.cid, !rowMenu.muted)
             }
             MenuItem {
+                platformInverted: T.isLight
                 visible: rowMenu.kind === "dm" || rowMenu.kind === "group"
                 text: "Close conversation"
                 onClicked: page.client.closeConversation(rowMenu.cid)
             }
             MenuItem {
+                platformInverted: T.isLight
                 text: "Copy link"
                 onClicked: page.app.copy(page.client.conversationLink(rowMenu.cid))
             }
@@ -630,11 +639,12 @@ Page {
     }
 
     ContextMenu {
+        platformInverted: T.isLight
         id: actMenu
         property int index: -1
         property bool unread: false
         MenuLayout {
-            MenuItem { text: actMenu.unread ? "Mark as read" : "Mark as unread"
+            MenuItem { platformInverted: T.isLight; text: actMenu.unread ? "Mark as read" : "Mark as unread"
                        onClicked: page.client.markActivity(actMenu.index, actMenu.unread) }
         }
     }

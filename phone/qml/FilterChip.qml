@@ -20,7 +20,7 @@ Rectangle {
         anchors.centerIn: parent
         textFormat: Text.PlainText
         text: chip.text
-        color: chip.on ? "#000000" : T.text
+        color: chip.on ? T.bg : T.text
         font.pixelSize: T.fontTiny + 1
         font.bold: chip.on
     }

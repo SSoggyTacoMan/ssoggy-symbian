@@ -181,7 +181,7 @@ Rectangle {
             smooth: true
             color: T.container
             border.width: 1
-            border.color: input.activeFocus ? "#5E6064" : T.lineStrong
+            border.color: input.activeFocus ? T.focusLine : T.lineStrong
 
             Flickable {
                 id: flick

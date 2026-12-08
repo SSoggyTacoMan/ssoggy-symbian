@@ -46,6 +46,7 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: T.isLight
             iconSource: "toolbar-back"
             onClicked: { page.saveDraft(); pageStack.pop(); }
             Badge {
@@ -55,19 +56,20 @@ Page {
                 unread: page.elsewhereMentions === 0 && page.elsewhereDm
             }
         }
-        ToolButton { iconSource: "toolbar-search"; onClicked: { page.saveDraft(); page.app.openSearch(); } }
-        ToolButton { iconSource: "toolbar-menu"; onClicked: menu.open() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-search"; onClicked: { page.saveDraft(); page.app.openSearch(); } }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-menu"; onClicked: menu.open() }
     }
 
     Menu {
+        platformInverted: T.isLight
         id: menu
         content: MenuLayout {
-            MenuItem { text: page.isDm ? "Conversation details" : "Channel details"; onClicked: { page.saveDraft(); page.app.openInfo(); } }
-            MenuItem { text: "Threads"; onClicked: { page.saveDraft(); page.app.openThreads(); } }
-            MenuItem { text: "Jump to latest"; onClicked: page.jumpToEnd() }
-            MenuItem { text: "Mark as read"; onClicked: page.client.markRead() }
-            MenuItem { text: "Reload"; onClicked: page.client.openChannel(page.client.currentChannel, true) }
-            MenuItem { text: "Reconnect"; onClicked: page.client.start() }
+            MenuItem { platformInverted: T.isLight; text: page.isDm ? "Conversation details" : "Channel details"; onClicked: { page.saveDraft(); page.app.openInfo(); } }
+            MenuItem { platformInverted: T.isLight; text: "Threads"; onClicked: { page.saveDraft(); page.app.openThreads(); } }
+            MenuItem { platformInverted: T.isLight; text: "Jump to latest"; onClicked: page.jumpToEnd() }
+            MenuItem { platformInverted: T.isLight; text: "Mark as read"; onClicked: page.client.markRead() }
+            MenuItem { platformInverted: T.isLight; text: "Reload"; onClicked: page.client.openChannel(page.client.currentChannel, true) }
+            MenuItem { platformInverted: T.isLight; text: "Reconnect"; onClicked: page.client.start() }
         }
     }
 
@@ -331,6 +333,7 @@ Page {
     }
 
     QueryDialog {
+        platformInverted: T.isLight
         id: deleteDialog
         property string cid: ""
         property string mid: ""
@@ -523,7 +526,7 @@ Page {
             x: T.pad; anchors.verticalCenter: parent.verticalCenter
             width: 22; height: 22
             sourceSize.width: 22; sourceSize.height: 22
-            source: page.client && page.client.currentKind === "private" ? "images/lock-on.png" : "images/hash-on.png"
+            source: page.client && page.client.currentKind === "private" ? T.icon("lock-on") : T.icon("hash-on")
             smooth: true
         }
         Avatar {
@@ -630,6 +633,7 @@ Page {
                 property bool start: page.client && !page.client.moreBefore && page.client.messageModel.count > 0
                 height: start ? introCol.height + 32 : 44
                 BusyIndicator {
+                    platformInverted: T.isLight
                     anchors.centerIn: parent
                     width: 28; height: 28
                     running: page.client && page.client.loadingOlder
@@ -647,7 +651,7 @@ Page {
                         smooth: true
                         color: T.elevated
                         Image { anchors.centerIn: parent; width: 32; height: 32; sourceSize.width: 32; sourceSize.height: 32
-                                source: page.client && page.client.currentKind === "private" ? "images/lock-on.png" : "images/hash-on.png"; smooth: true }
+                                source: page.client && page.client.currentKind === "private" ? T.icon("lock-on") : T.icon("hash-on"); smooth: true }
                     }
                     Avatar {
                         visible: page.isDm

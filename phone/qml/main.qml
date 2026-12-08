@@ -2,12 +2,13 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import com.nokia.extras 1.1
+import "js/theme.js" as T
 
 PageStackWindow {
     id: app
     showStatusBar: true      // native Belle status bar + pull-down notification shade
     showToolBar: true        // native bottom toolbar (Back / tabs / Options)
-    platformInverted: false  // dark
+    platformInverted: false  // dark; applyTheme() turns on Belle's light (inverted) style
 
     Client {
         id: client
@@ -40,6 +41,26 @@ PageStackWindow {
 
     // QML 1 has no clipboard API, but TextEdit can copy its own selection.
     TextEdit { id: clip; visible: false }
+
+    // Dark (true black, the default), Light, or "auto": follow the phone's theme. Runs before
+    // any page is made, because pages read T.* once when they are built.
+    function applyTheme() {
+        var mode = client.setting("theme", "auto");
+        var light = mode === "light" || (mode === "auto" && typeof platformStyle !== "undefined"
+                                         && T.isLightText(platformStyle.colorNormalLight));
+        T.apply(light ? "light" : "dark");
+        app.platformInverted = light;
+        signOutDialog.platformInverted = light;
+    }
+    // A theme change: rebuild the pages so every colour is read again, back on the You tab.
+    function setTheme(mode) {
+        client.setSetting("theme", mode);
+        applyTheme();
+        if (!client.configured) return;
+        goHome();
+        var home = pageStack.currentPage;
+        if (home && home.openTab) home.openTab("you");
+    }
 
     function tap() { if (haptics.status === Loader.Ready) haptics.item.tap(); }
     function buzz() { if (client.alertVibrate && haptics.status === Loader.Ready) haptics.item.buzz(); }
@@ -129,6 +150,7 @@ PageStackWindow {
 
     Component.onCompleted: {
         client.loadSettings();
+        applyTheme();
         if (!client.configured) {
             pageStack.push(Qt.resolvedUrl("SetupPage.qml"), pages({ firstRun: true }), true);
             return;

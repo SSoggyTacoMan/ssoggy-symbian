@@ -42,7 +42,7 @@ Page {
     }
 
     tools: ToolBarLayout {
-        ToolButton { iconSource: "toolbar-back"; onClicked: pageStack.pop() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-back"; onClicked: pageStack.pop() }
     }
 
     Component.onCompleted: refreshJump()
@@ -132,7 +132,7 @@ Page {
                 border.width: on ? 0 : 1
                 border.color: T.lineStrong
                 Text { id: chipText; anchors.centerIn: parent; textFormat: Text.PlainText; text: label
-                       color: parent.on ? "#000000" : T.text; font.pixelSize: T.fontTiny; font.bold: parent.on }
+                       color: parent.on ? T.bg : T.text; font.pixelSize: T.fontTiny; font.bold: parent.on }
                 MouseArea { id: chipMouse; anchors.fill: parent; anchors.margins: -4; onClicked: { page.app.tap(); page.setModule(mid); } }
             }
         }
@@ -225,7 +225,7 @@ Page {
                 smooth: true
                 color: model.kind === "file" ? T.blue : T.elevated
                 Image { visible: model.kind === "channel"; anchors.centerIn: parent; width: 20; height: 20
-                        sourceSize.width: 20; sourceSize.height: 20; source: "images/hash-on.png"; smooth: true }
+                        sourceSize.width: 20; sourceSize.height: 20; source: T.icon("hash-on"); smooth: true }
                 Text { visible: model.kind === "file"; anchors.centerIn: parent; textFormat: Text.PlainText
                        text: "FILE"; color: "white"; font.pixelSize: 10; font.bold: true }
             }
@@ -283,9 +283,10 @@ Page {
             MouseArea { id: rm; anchors.fill: parent; onClicked: page.openResult(index) }
         }
     }
-    ScrollDecorator { flickableItem: results; visible: results.visible }
+    ScrollDecorator { platformInverted: T.isLight; flickableItem: results; visible: results.visible }
 
     BusyIndicator {
+        platformInverted: T.isLight
         anchors.centerIn: results
         visible: page.searched && page.client && page.client.searchLoading
         running: visible

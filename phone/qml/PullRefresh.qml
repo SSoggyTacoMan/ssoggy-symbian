@@ -41,6 +41,7 @@ Item {
         anchors.centerIn: parent
         spacing: 8
         BusyIndicator {
+            platformInverted: T.isLight
             visible: pr.busy
             running: pr.busy
             width: 22; height: 22

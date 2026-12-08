@@ -40,9 +40,10 @@ Item {
         smooth: false
     }
     Image {
-        visible: av.corners !== "" && !av.square && img.status === Image.Ready
+        // Hides the relay's black-baked corners on a tinted row, and on every row in the light theme.
+        visible: source !== "" && !av.square && img.status === Image.Ready
         anchors.fill: parent
-        source: av.corners !== "" ? "images/mask-" + av.corners + ".png" : ""
+        source: T.cornerMask(av.corners)
         smooth: true
     }
     Image {
@@ -50,7 +51,7 @@ Item {
         x: av.size - width + 3; y: av.size - height + 3
         width: Math.max(12, Math.round(av.size * 0.36)); height: width
         sourceSize.width: width; sourceSize.height: height
-        source: av.presence === "active" ? "images/presence-active.png" : "images/presence-away.png"
+        source: av.presence === "active" ? T.icon("presence-active") : T.icon("presence-away")
         smooth: true
     }
 }

@@ -15,8 +15,8 @@ Page {
     property bool chrome: true              // the header; a single tap hides it
 
     tools: ToolBarLayout {
-        ToolButton { iconSource: "toolbar-back"; onClicked: page.pageStack.pop() }
-        ToolButton { iconSource: "toolbar-refresh"; visible: img.status === Image.Error
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-back"; onClicked: page.pageStack.pop() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-refresh"; visible: img.status === Image.Error
                      onClicked: { img.source = ""; img.source = page.client.mediaUrl(page.path); } }
     }
 
@@ -71,6 +71,7 @@ Page {
     }
 
     BusyIndicator {
+        platformInverted: T.isLight
         anchors.centerIn: parent
         visible: img.status === Image.Loading
         running: visible

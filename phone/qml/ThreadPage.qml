@@ -26,19 +26,21 @@ Page {
     property alias msgMenu: msgMenu
 
     tools: ToolBarLayout {
-        ToolButton { iconSource: "toolbar-back"; onClicked: page.leave() }
-        ToolButton { iconSource: "toolbar-menu"; onClicked: menu.open() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-back"; onClicked: page.leave() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-menu"; onClicked: menu.open() }
     }
 
     Menu {
+        platformInverted: T.isLight
         id: menu
         content: MenuLayout {
             MenuItem {
+                platformInverted: T.isLight
                 text: page.client && page.client.threadFollowing ? "Unfollow thread" : "Get notified about new replies"
                 onClicked: page.client.followThread(!page.client.threadFollowing)
             }
-            MenuItem { text: "Go to channel"; onClicked: { page.saveDraft(); page.app.openChat(page.client.threadChannel, page.client.threadTs); } }
-            MenuItem { text: "Reload"; onClicked: page.client.openThread(page.client.threadChannel, page.client.threadTs) }
+            MenuItem { platformInverted: T.isLight; text: "Go to channel"; onClicked: { page.saveDraft(); page.app.openChat(page.client.threadChannel, page.client.threadTs); } }
+            MenuItem { platformInverted: T.isLight; text: "Reload"; onClicked: page.client.openThread(page.client.threadChannel, page.client.threadTs) }
         }
     }
 
@@ -195,6 +197,7 @@ Page {
     }
 
     QueryDialog {
+        platformInverted: T.isLight
         id: deleteDialog
         property string mid: ""
         titleText: "Delete message?"
@@ -301,7 +304,7 @@ Page {
         footer: Item { width: list.width; height: 8 }
         onContentYChanged: page.atBottom = contentHeight <= height || contentY + height >= contentHeight - 40
     }
-    ScrollDecorator { flickableItem: list }
+    ScrollDecorator { platformInverted: T.isLight; flickableItem: list }
 
     Skeleton {
         x: T.pad; y: header.height + 20

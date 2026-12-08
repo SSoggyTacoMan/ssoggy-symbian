@@ -19,6 +19,7 @@ GREY = (139, 141, 144, 255)        # theme.js textTertiary-ish, readable on blac
 DIM = (154, 156, 158, 255)         # list glyphs (# / lock), theme.js textSecondary
 GREEN = (0, 122, 90, 255)
 BLUE = (29, 155, 209, 255)
+INK = (29, 28, 29, 255)            # theme.js light text, for the light theme's glyphs
 
 
 def canvas(w, h=None):
@@ -224,10 +225,11 @@ def failed(n=14):
     return im
 
 
-def ring(color, n=18, inner=True):
-    """Presence: green dot (active) or hollow ring (away), drawn on black so it 'cuts' the avatar."""
+def ring(color, n=18, inner=True, cut=(0, 0, 0, 255)):
+    """Presence: green dot (active) or hollow ring (away), on a disc of the page colour (`cut`)
+    so it 'cuts' the avatar."""
     im, d = canvas(n)
-    d.ellipse([0, 0, n * S - 1, n * S - 1], fill=(0, 0, 0, 255))
+    d.ellipse([0, 0, n * S - 1, n * S - 1], fill=cut)
     pad = 3 * S
     if inner:
         d.ellipse([pad, pad, n * S - 1 - pad, n * S - 1 - pad], fill=color)
@@ -423,6 +425,25 @@ def main():
     save(link_glyph(WHITE), "link-on.png", 22)
     save(search_glyph(WHITE), "search-on.png", 22)
     save(offline_glyph(DIM), "offline.png", 64)
+
+    # Light theme (theme.js icon / cornerMask): dark-ink twins of the white glyphs that sit on
+    # theme surfaces, and corner masks in the light theme's row colours.
+    save(hash_glyph(INK), "hash-on-lt.png", 22)
+    save(lock_glyph(INK), "lock-on-lt.png", 22)
+    save(thread_glyph(INK), "thread-on-lt.png", 22)
+    save(at_glyph(INK), "at-lt.png", 22)
+    save(moon(INK), "moon-lt.png", 22)
+    save(bell_glyph(INK), "bell-lt.png", 22)
+    save(bell_glyph(INK, slash=True), "bell-off-lt.png", 22)
+    save(link_glyph(INK), "link-on-lt.png", 22)
+    save(search_glyph(INK), "search-on-lt.png", 22)
+    for name, fn in (("home", tab_home), ("dms", tab_dms), ("activity", tab_activity), ("you", tab_you)):
+        save(fn(INK), f"tab-{name}-on-lt.png", 40)
+    save(ring(GREEN, cut=WHITE), "presence-active-lt.png", 18)
+    save(ring(GREY, inner=False, cut=WHITE), "presence-away-lt.png", 18)
+    for name, rgb in (("bg", (0xFF, 0xFF, 0xFF)), ("aubergine", (0x3F, 0x0E, 0x40)), ("mention", (0xFE, 0xF7, 0xE1)),
+                      ("raised", (0xF8, 0xF8, 0xF8)), ("unread", (0xEE, 0xF6, 0xFB))):
+        save(corner_mask(rgb), f"mask-lt-{name}.png", 64)
 
 
 if __name__ == "__main__":

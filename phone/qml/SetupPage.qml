@@ -85,6 +85,7 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: T.isLight
             iconSource: "toolbar-back"
             onClicked: page.firstRun ? Qt.quit() : pageStack.pop()
         }
@@ -168,6 +169,7 @@ Page {
                 Row {
                     spacing: 10
                     BusyIndicator {
+                        platformInverted: T.isLight
                         visible: page.probe === "checking"
                         running: visible
                         width: 22; height: 22
@@ -178,7 +180,7 @@ Page {
                             : page.probe === "ok" ? "This phone can reach Slack securely."
                             : page.probe === "fail" ? "This phone can't reach slack.com securely. Use a relay."
                             : ""
-                        color: page.probe === "ok" ? "#7BD3B0" : page.probe === "fail" ? "#F2A1BA" : T.text2
+                        color: page.probe === "ok" ? T.okText : page.probe === "fail" ? T.badText : T.text2
                         font.pixelSize: T.fontSmall
                         width: form.width - 32
                         wrapMode: Text.Wrap
@@ -227,9 +229,9 @@ Page {
                 height: visible ? resultText.height + 24 : 0
                 radius: 8
                 smooth: true
-                color: page.okResult ? "#0B2A1F" : "#2A0F17"
+                color: page.okResult ? T.okBox : T.badBox
                 border.width: 1
-                border.color: page.okResult ? T.greenDeep : "#7A1E3A"
+                border.color: page.okResult ? T.greenDeep : T.badLine
                 Text {
                     id: resultText
                     x: 14; y: 12
@@ -237,7 +239,7 @@ Page {
                     textFormat: Text.PlainText
                     text: page.result
                     wrapMode: Text.Wrap
-                    color: page.okResult ? "#7BD3B0" : "#F2A1BA"
+                    color: page.okResult ? T.okText : T.badText
                     font.pixelSize: T.fontSmall
                 }
             }

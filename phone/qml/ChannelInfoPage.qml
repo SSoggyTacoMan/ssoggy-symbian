@@ -17,9 +17,9 @@ Page {
 
     // A group DM has no one name to search in, so no Search there.
     function actions(isMuted, kind) {
-        var a = [{ key: "mute", label: isMuted ? "Unmute" : "Mute", icon: isMuted ? "images/bell-off.png" : "images/bell.png" }];
-        if (kind !== "group") a.push({ key: "search", label: "Search", icon: "images/search-on.png" });
-        a.push({ key: "link", label: "Copy link", icon: "images/link-on.png" });
+        var a = [{ key: "mute", label: isMuted ? "Unmute" : "Mute", icon: isMuted ? T.icon("bell-off") : T.icon("bell") }];
+        if (kind !== "group") a.push({ key: "search", label: "Search", icon: T.icon("search-on") });
+        a.push({ key: "link", label: "Copy link", icon: T.icon("link-on") });
         return a;
     }
     function act(key) {
@@ -36,7 +36,7 @@ Page {
     }
 
     tools: ToolBarLayout {
-        ToolButton { iconSource: "toolbar-back"; onClicked: pageStack.pop() }
+        ToolButton { platformInverted: T.isLight; iconSource: "toolbar-back"; onClicked: pageStack.pop() }
     }
 
     Rectangle { anchors.fill: parent; color: T.bg }
@@ -69,7 +69,7 @@ Page {
                         smooth: true
                         color: T.elevated
                         Image { anchors.centerIn: parent; width: 40; height: 40; sourceSize.width: 40; sourceSize.height: 40
-                                source: page.client && page.client.currentKind === "private" ? "images/lock-on.png" : "images/hash-on.png"; smooth: true }
+                                source: page.client && page.client.currentKind === "private" ? T.icon("lock-on") : T.icon("hash-on"); smooth: true }
                     }
                     Avatar {
                         visible: page.isDm
@@ -172,6 +172,7 @@ Page {
                 font.pixelSize: T.fontSmall
             }
             BusyIndicator {
+                platformInverted: T.isLight
                 visible: page.client && page.client.pinsLoading && list.count === 0
                 running: visible
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -186,5 +187,5 @@ Page {
         }
         footer: Item { width: list.width; height: 16 }
     }
-    ScrollDecorator { flickableItem: list }
+    ScrollDecorator { platformInverted: T.isLight; flickableItem: list }
 }

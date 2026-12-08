@@ -5,6 +5,7 @@ import com.nokia.symbian 1.1
 import "js/theme.js" as T
 
 ToolButton {
+    platformInverted: T.isLight
     id: tb
     property string name: "home"
     property string current: ""
@@ -13,7 +14,7 @@ ToolButton {
     property bool on: current === name
 
     flat: true
-    iconSource: Qt.resolvedUrl("images/tab-" + name + (on ? "-on" : "") + ".png")
+    iconSource: Qt.resolvedUrl(T.icon("tab-" + name + (on ? "-on" : "")))
 
     // Slack's selected-tab mark, a short bar under the open tab.
     Rectangle {
