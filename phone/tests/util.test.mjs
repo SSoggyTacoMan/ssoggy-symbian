@@ -98,3 +98,10 @@ test("jumbo: emoji-only messages keep up to three image paths as one flat role",
     assert.equal(U.toItem({ ...base, jumbo: [] }).jumbo, "");
     assert.equal(U.toItem({ ...base, jumbo: undefined }).jumbo, "");
 });
+
+test("groupCount counts the people a group DM title names", () => {
+    assert.equal(U.groupCount("Aino, Ville"), 2);
+    assert.equal(U.groupCount("a, b, c +2"), 5);
+    assert.equal(U.groupCount("solo"), 1);
+    assert.equal(U.groupCount(""), 0);
+});

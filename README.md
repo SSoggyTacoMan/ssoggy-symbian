@@ -36,7 +36,8 @@ WebSocket work off the N8's 680 MHz CPU.
 ## Features
 
 - Your workspace like the Slack app: **Home** with your sidebar sections, an Unreads section,
-  Threads and Mentions shortcuts, pull to refresh; **DMs** with previews and an All / Unread
+  Threads and Mentions shortcuts, pull to refresh, and a long-press menu on every conversation
+  (mark read or unread, mute, close a DM, copy link); **DMs** with previews and an All / Unread
   filter; **Activity** (mentions, thread replies, reactions) with filters; **You** (presence,
   pause notifications, alert kinds, text size, connection, sign out).
 - **Chat:** day dividers, a "New" line at your first unread, grouped messages, Slack formatting,
@@ -58,7 +59,7 @@ WebSocket work off the N8's 680 MHz CPU.
 | Part | State |
 |---|---|
 | Relay, relay mode (Phase 1) | Feature-complete against the plan. 112 tests, incl. a fake Slack server, sign-in flows, 429 handling, render vectors, token redaction |
-| Phone UI | Every screen built. Checked by 11 JS tests, the QML structure check and the desktop harness (36 screenshots, 0 QML errors) |
+| Phone UI | Every screen built. Checked by 35 JS tests, the QML structure check and the desktop harness (37 screenshots, 0 QML errors) |
 | Real Slack | **Not tried yet.** Endpoint shapes come from slacklet; guesses are marked in [VERIFY-LIVE.md](docs/VERIFY-LIVE.md) |
 | On an N8 | **Never run.** The C++ is only compiled by CI; see [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) |
 | Direct mode (Phase 2) | **Not started.** See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |

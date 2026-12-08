@@ -240,7 +240,7 @@ Page {
                     x: T.pad + 2; anchors.verticalCenter: parent.verticalCenter
                     size: 24
                     square: model.kind === "group"
-                    name: model.kind === "group" ? String(model.name).split(",").length - 1 + "" : model.name
+                    name: model.kind === "group" ? U.groupCount(model.name) + "" : model.name
                     uid: model.cid
                     source: model.kind === "dm" && model.icon !== "" && page.client ? page.client.avatarUrl(model.icon, 24) : ""
                     presence: model.kind === "dm" ? model.presence : ""
@@ -263,7 +263,12 @@ Page {
                     anchors.verticalCenter: parent.verticalCenter
                     mentions: model.mentions
                 }
-                MouseArea { id: chMouse; anchors.fill: parent; onClicked: page.app.openChat(model.cid, "") }
+                MouseArea {
+                    id: chMouse
+                    anchors.fill: parent
+                    onClicked: page.app.openChat(model.cid, "")
+                    onPressAndHold: page.openRowMenu(model.cid)
+                }
             }
         }
     }
@@ -377,7 +382,12 @@ Page {
                 unread: model.hasUnread && model.mentions === 0
             }
             Rectangle { anchors.bottom: parent.bottom; x: dmName.x; width: parent.width - x; height: 1; color: T.line }
-            MouseArea { id: dmMouse; anchors.fill: parent; onClicked: page.app.openChat(model.cid, "") }
+            MouseArea {
+                id: dmMouse
+                anchors.fill: parent
+                onClicked: page.app.openChat(model.cid, "")
+                onPressAndHold: page.openRowMenu(model.cid)
+            }
         }
     }
     ScrollDecorator { flickableItem: dmList; visible: dmList.visible }
@@ -573,6 +583,46 @@ Page {
                                                             : "Mentions, thread replies and reactions show up here."
             action: page.client && page.client.activityFailed ? "Try again" : ""
             onActionClicked: page.client.loadActivity(false)
+        }
+    }
+
+    // Long-press on a conversation (Home and DMs), as the Slack app's sidebar menu.
+    function openRowMenu(cid) {
+        var c = page.client ? page.client.conversation(cid) : null;
+        if (!c) return;
+        var u = page.client.unreadOf(cid);
+        rowMenu.cid = cid;
+        rowMenu.kind = c.kind;
+        rowMenu.muted = c.muted;
+        rowMenu.unread = u.has_unread || u.unread > 0 || u.mentions > 0;
+        page.app.tap();
+        rowMenu.open();
+    }
+    ContextMenu {
+        id: rowMenu
+        property string cid: ""
+        property string kind: ""
+        property bool muted: false
+        property bool unread: false
+        MenuLayout {
+            MenuItem {
+                text: rowMenu.unread ? "Mark as read" : "Mark as unread"
+                onClicked: rowMenu.unread ? page.client.markConversationRead(rowMenu.cid)
+                                          : page.client.markConversationUnread(rowMenu.cid)
+            }
+            MenuItem {
+                text: rowMenu.muted ? "Unmute" : "Mute"
+                onClicked: page.client.setConversationMuted(rowMenu.cid, !rowMenu.muted)
+            }
+            MenuItem {
+                visible: rowMenu.kind === "dm" || rowMenu.kind === "group"
+                text: "Close conversation"
+                onClicked: page.client.closeConversation(rowMenu.cid)
+            }
+            MenuItem {
+                text: "Copy link"
+                onClicked: page.app.copy(page.client.conversationLink(rowMenu.cid))
+            }
         }
     }
 

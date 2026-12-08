@@ -108,6 +108,15 @@ function nonce() {
 }
 
 // A relay avatar path at another size: "/avatar?s=32&id=U1&name=A" -> s=72.
+// How many people a group DM title names: "Aino, Ville" -> 2, "a, b, c +2" -> 5.
+function groupCount(name) {
+    name = String(name || "");
+    if (name === "") return 0;
+    var n = name.split(",").length;
+    var more = /\+(\d+)\s*$/.exec(name);
+    return more ? n + parseInt(more[1], 10) : n;
+}
+
 function sized(path, size) {
     path = String(path || "");
     if (path === "") return "";

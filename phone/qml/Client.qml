@@ -515,7 +515,8 @@ Item {
                                      topic: c.topic || c.purpose || "", icon: c.icon || "", muted: !!c.muted,
                                      section: c.section || "", members: c.member_count | 0,
                                      preview: c.preview || "", previewTs: c.preview_ts || "",
-                                     presence: c.presence || "", user: c.user || "" };
+                                     presence: c.presence || "", user: c.user || "",
+                                     latest: c.latest || c.preview_ts || "" };
                 if (c.user) S.userNames[c.user] = c.name;
                 S.unread[c.id] = { unread: c.unread | 0, mentions: c.mentions | 0, has_unread: !!c.has_unread };
                 S.order[g.id].push(c.id);
@@ -1282,6 +1283,42 @@ Item {
         var cid = currentChannel;
         messageAction("/unread-from", { channel: cid, ts: ts }, function (ok, why) {
             if (!ok) client.notice("Couldn't mark unread: " + why + ".");
+        });
+    }
+    // ---- long-press on a conversation row (Home and DMs)
+    function conversation(cid) { return S.channels[cid] || null; }
+    function unreadOf(cid) { return S.unread[cid] || { unread: 0, mentions: 0, has_unread: false }; }
+    function conversationLink(cid) { return "https://" + teamDomain + ".slack.com/archives/" + cid; }
+    function markConversationRead(cid) {
+        request("POST", "/read", { channel: cid }, function (status) {
+            if (status !== 200) client.notice("Couldn't mark it as read.");
+        }, 10000);
+    }
+    function markConversationUnread(cid) {
+        var c = S.channels[cid];
+        var ts = c ? (c.latest || c.previewTs) : "";
+        if (!ts) { client.notice("Nothing to mark unread yet."); return; }
+        messageAction("/unread-from", { channel: cid, ts: ts }, function (ok, why) {
+            if (!ok) client.notice("Couldn't mark unread: " + why + ".");
+        });
+    }
+    // Shown at once; the relay's tree event brings the rest of the sidebar in line.
+    function setConversationMuted(cid, on) {
+        var c = S.channels[cid];
+        if (!c) return;
+        var was = c.muted;
+        c.muted = on;
+        rebuildHomeModel();
+        messageAction("/mute", { channel: cid, on: on }, function (ok, why) {
+            if (ok) { client.notice(on ? "Muted. It won't show as unread." : "Unmuted"); return; }
+            c.muted = was;
+            rebuildHomeModel();
+            client.notice("Couldn't change that: " + why + ".");
+        });
+    }
+    function closeConversation(cid) {
+        messageAction("/close", { channel: cid }, function (ok, why) {
+            client.notice(ok ? "Closed. It comes back with the next message." : "Couldn't close it: " + why + ".");
         });
     }
     function markAllRead() {
