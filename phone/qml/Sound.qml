@@ -10,6 +10,6 @@ Item {
     SoundEffect {
         id: tone
         source: Qt.resolvedUrl("sounds/ping.wav").toString().indexOf("qrc:") === 0
-                ? "file:///C:/Data/Symbiscord/sounds/ping.wav" : "sounds/ping.wav"
+                ? "file:///C:/Data/Symbslack/sounds/ping.wav" : "sounds/ping.wav"
     }
 }

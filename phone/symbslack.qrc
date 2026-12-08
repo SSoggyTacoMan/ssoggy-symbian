@@ -1,28 +1,81 @@
 <RCC>
     <qresource prefix="/">
         <file>qml/main.qml</file>
-        <file>qml/Client.qml</file>
-        <file>qml/SetupPage.qml</file>
-        <file>qml/HomePage.qml</file>
-        <file>qml/PinsPage.qml</file>
-        <file>qml/PhotoPickerPage.qml</file>
-        <file>qml/ChannelsPage.qml</file>
-        <file>qml/ChatPage.qml</file>
-        <file>qml/MessageDelegate.qml</file>
-        <file>qml/LoginPage.qml</file>
-        <file>qml/PageHeader.qml</file>
+        <file>qml/Avatar.qml</file>
         <file>qml/Badge.qml</file>
-        <file>qml/StatusPill.qml</file>
-        <file>qml/Skeleton.qml</file>
+        <file>qml/ChannelInfoPage.qml</file>
+        <file>qml/ChatPage.qml</file>
+        <file>qml/Client.qml</file>
+        <file>qml/Composer.qml</file>
+        <file>qml/EmojiCell.qml</file>
+        <file>qml/EmptyState.qml</file>
+        <file>qml/Field.qml</file>
         <file>qml/Haptics.qml</file>
+        <file>qml/HomePage.qml</file>
+        <file>qml/HomeShortcut.qml</file>
+        <file>qml/ImageViewerPage.qml</file>
+        <file>qml/LoginPage.qml</file>
+        <file>qml/MessageDelegate.qml</file>
+        <file>qml/PhotoPickerPage.qml</file>
+        <file>qml/PrimaryButton.qml</file>
+        <file>qml/ReactionPicker.qml</file>
+        <file>qml/SearchPage.qml</file>
+        <file>qml/SectionLabel.qml</file>
+        <file>qml/SettingRow.qml</file>
+        <file>qml/SetupPage.qml</file>
+        <file>qml/Sheet.qml</file>
+        <file>qml/SheetItem.qml</file>
+        <file>qml/Skeleton.qml</file>
         <file>qml/Sound.qml</file>
-        <file>qml/DirectBackend.qml</file>
+        <file>qml/StatusPill.qml</file>
+        <file>qml/TabIcon.qml</file>
+        <file>qml/ThreadPage.qml</file>
+        <file>qml/ThreadsPage.qml</file>
+        <file>qml/YouTab.qml</file>
         <file>qml/js/theme.js</file>
+        <file>qml/js/emojis.js</file>
         <file>qml/js/util.js</file>
         <file>qml/js/state.js</file>
-        <file>qml/js/direct.js</file>
-        <file>qml/js/emoji.js</file>
         <file>qml/js/pending.js</file>
+        <file>qml/images/at.png</file>
+        <file>qml/images/check-white.png</file>
+        <file>qml/images/check.png</file>
+        <file>qml/images/chevron-down.png</file>
+        <file>qml/images/chevron-next.png</file>
+        <file>qml/images/chevron-right.png</file>
+        <file>qml/images/close.png</file>
+        <file>qml/images/failed.png</file>
+        <file>qml/images/hash-big.png</file>
+        <file>qml/images/hash-on.png</file>
+        <file>qml/images/hash.png</file>
+        <file>qml/images/lock-on.png</file>
+        <file>qml/images/lock.png</file>
+        <file>qml/images/mask-aubergine.png</file>
+        <file>qml/images/mask-mention.png</file>
+        <file>qml/images/mask-raised.png</file>
+        <file>qml/images/mask-unread.png</file>
+        <file>qml/images/moon-dim.png</file>
+        <file>qml/images/moon.png</file>
+        <file>qml/images/pending.png</file>
+        <file>qml/images/plus.png</file>
+        <file>qml/images/presence-active.png</file>
+        <file>qml/images/presence-away.png</file>
+        <file>qml/images/react-add.png</file>
+        <file>qml/images/search-dim.png</file>
+        <file>qml/images/send-off.png</file>
+        <file>qml/images/send.png</file>
+        <file>qml/images/tab-activity-on.png</file>
+        <file>qml/images/tab-activity.png</file>
+        <file>qml/images/tab-dms-on.png</file>
+        <file>qml/images/tab-dms.png</file>
+        <file>qml/images/tab-home-on.png</file>
+        <file>qml/images/tab-home.png</file>
+        <file>qml/images/tab-search-on.png</file>
+        <file>qml/images/tab-search.png</file>
+        <file>qml/images/tab-you-on.png</file>
+        <file>qml/images/tab-you.png</file>
+        <file>qml/images/thread-on.png</file>
+        <file>qml/images/thread.png</file>
         <file>qml/sounds/ping.wav</file>
     </qresource>
 </RCC>

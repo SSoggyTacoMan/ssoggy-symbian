@@ -1,5 +1,4 @@
-// Symbiscord: a Discord client for Symbian Belle, talking to its own relay or, in
-// direct mode, to Discord itself.
+// Symbslack: a Slack client for Symbian Belle, talking to its own relay (relay/slackrelay).
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import com.nokia.extras 1.1
@@ -7,16 +6,16 @@ import com.nokia.extras 1.1
 PageStackWindow {
     id: app
     showStatusBar: true      // native Belle status bar + pull-down notification shade
-    showToolBar: true        // native bottom toolbar (Back / Options), no hamburger
+    showToolBar: true        // native bottom toolbar (Back / tabs / Options)
     platformInverted: false  // dark
 
     Client {
         id: client
-        onPing: app.mentioned(author, text, channelName, channelId)
+        onPing: app.alert(author, text, channelName, channelId, kind)
         onNotice: app.toast(text)
         onSignInNeeded: app.openLogin()
         onChannelGone: app.channelGone()
-        // Signed in (QR approved on the other phone): leave the login page.
+        // Signed in on the login page: on to the workspace.
         onSignedInChanged: if (client.signedIn && pageStack.currentPage
                                && pageStack.currentPage.objectName === "login") app.goHome()
     }
@@ -30,10 +29,8 @@ PageStackWindow {
     // One sign-out dialog for every page: the action means the same thing everywhere.
     QueryDialog {
         id: signOutDialog
-        titleText: "Sign out?"
-        message: client.direct
-                 ? "This phone forgets your Discord token and Discord signs it out. To use Symbiscord again you sign in again."
-                 : "The relay forgets your Discord token. To use Symbiscord again you scan a new QR code."
+        titleText: "Sign out of Slack?"
+        message: "The relay forgets your Slack session and Slack signs it out. To use Symbslack again you sign in again."
         acceptButtonText: "Sign out"
         rejectButtonText: "Cancel"
         onAccepted: client.signOut(function (ok) {
@@ -45,9 +42,9 @@ PageStackWindow {
     TextEdit { id: clip; visible: false }
 
     function tap() { if (haptics.status === Loader.Ready) haptics.item.tap(); }
-    function buzz() { if (haptics.status === Loader.Ready) haptics.item.buzz(); }
+    function buzz() { if (client.alertVibrate && haptics.status === Loader.Ready) haptics.item.buzz(); }
     // Remote text (names, message snippets) must never be parsed as markup.
-    function toast(t) { banner.text = String(t).replace(/</g, "\u2039"); banner.open(); }
+    function toast(t) { banner.text = String(t).replace(/</g, "‹"); banner.open(); }
     function copy(t) {
         clip.text = t;
         clip.selectAll();
@@ -55,7 +52,8 @@ PageStackWindow {
         toast("Copied");
     }
 
-    function mentioned(author, text, channelName, channelId) {
+    // A mention, DM or thread reply (filtered by the Alerts settings in Client.shouldAlert).
+    function alert(author, text, channelName, channelId, kind) {
         var page = pageStack.currentPage;
         var looking = Qt.application.active && page && page.objectName === "chat" &&
                       channelId === client.currentChannel && client.viewerAtBottom;
@@ -63,12 +61,10 @@ PageStackWindow {
             tap();                                   // already reading it: a subtle nudge
             return;
         }
-        if (sound.status === Loader.Ready) sound.item.ping();
+        if (client.alertTone && sound.status === Loader.Ready) sound.item.ping();
         buzz();
         channelName = String(channelName || "");
-        var where = "";
-        if (channelName.charAt(0) === "#") where = " in " + channelName;
-        else if (channelName !== "" && channelName !== author) where = " in " + channelName;
+        var where = channelName !== "" && channelName !== author ? " in " + channelName : "";
         toast(author + where + ": " + text);
     }
 
@@ -80,10 +76,10 @@ PageStackWindow {
     function openSetup(firstRun) { pageStack.push(Qt.resolvedUrl("SetupPage.qml"), pages({ firstRun: firstRun })); }
     function confirmSignOut() { signOutDialog.open(); }
     function channelGone() {
-        // The open conversation disappeared (deleted or access lost): go up a level.
+        // The open conversation disappeared (archived, left, access lost): go up a level.
         if (!pageStack.currentPage || pageStack.currentPage.objectName !== "chat") return;
         pageStack.pop();
-        toast("That channel is no longer available.");
+        toast("That conversation is no longer available.");
     }
     function openLogin() {
         signOutDialog.close();
@@ -96,21 +92,30 @@ PageStackWindow {
         pageStack.clear();
         pageStack.push(Qt.resolvedUrl("HomePage.qml"), pages({}), true);
     }
-    function openGuild(gid) {
-        client.openGuild(gid);
-        pageStack.push(Qt.resolvedUrl("ChannelsPage.qml"), pages({}));
-    }
-    function openPins() {
-        if (client.currentChannel === "") return;
-        client.loadPins(client.currentChannel);
-        pageStack.push(Qt.resolvedUrl("PinsPage.qml"), pages({}));
-    }
     function openChat(cid, mid) {
-        // Re-opening the channel that is already current (after Back) reloads it:
+        // Re-opening the conversation that is already current (after Back) reloads it:
         // it may have failed to load, or be stale.
-        client.focusMid = mid || "";      // a ping from Mentions: show that message
+        client.focusMid = mid || "";      // from search or activity: show that message
         client.openChannel(cid, cid === client.currentChannel);
         pageStack.push(Qt.resolvedUrl("ChatPage.qml"), pages({}));
+    }
+    function openThread(cid, ts) {
+        client.openThread(cid, ts);
+        pageStack.push(Qt.resolvedUrl("ThreadPage.qml"), pages({}));
+    }
+    function openThreads() {
+        client.loadThreads();
+        pageStack.push(Qt.resolvedUrl("ThreadsPage.qml"), pages({}));
+    }
+    function openImage(path, title, w, h) {
+        if (!path) return;
+        pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), pages({ path: path, title: title || "", imgW: w || 0, imgH: h || 0 }));
+    }
+    function openSearch() { pageStack.push(Qt.resolvedUrl("SearchPage.qml"), pages({})); }
+    function openInfo() {
+        if (client.currentChannel === "") return;
+        client.loadPins(client.currentChannel);
+        pageStack.push(Qt.resolvedUrl("ChannelInfoPage.qml"), pages({}));
     }
 
     Component.onCompleted: {
@@ -122,11 +127,8 @@ PageStackWindow {
         goHome();
         var last = client.lastChannel();
         if (last.channel !== "") {
-            // Straight back into the last conversation; Back still walks up the stack.
+            // Straight back into the last conversation; Back goes to Home.
             client.resume(last);
-            // A DM goes back to the DMs tab; a server channel to its channel list.
-            if (last.guild !== client.dmGuild)
-                pageStack.push(Qt.resolvedUrl("ChannelsPage.qml"), pages({}), true);
             pageStack.push(Qt.resolvedUrl("ChatPage.qml"), pages({}), true);
         }
         client.start();

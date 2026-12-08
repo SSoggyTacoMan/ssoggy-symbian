@@ -1,0 +1,62 @@
+// A calm centred message for empty or failed views: optional glyph, a title, one line of
+// help, and up to two actions. Never a dialog.
+import QtQuick 1.1
+import com.nokia.symbian 1.1
+import "js/theme.js" as T
+
+Column {
+    id: es
+    property string icon: ""
+    property string title: ""
+    property string text: ""
+    property string action: ""
+    property string secondary: ""
+    signal actionClicked
+    signal secondaryClicked
+
+    width: 300
+    spacing: 10
+
+    Image {
+        visible: es.icon !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        source: es.icon
+        smooth: true
+    }
+    Item { width: 1; height: es.icon !== "" ? 4 : 0 }
+    Text {
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
+        text: es.title
+        wrapMode: Text.Wrap
+        color: T.textBright
+        font.pixelSize: T.fontNormal
+        font.bold: true
+    }
+    Text {
+        visible: es.text !== ""
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
+        text: es.text
+        wrapMode: Text.Wrap
+        color: T.text2
+        font.pixelSize: T.fontSmall
+    }
+    Item { width: 1; height: es.action !== "" ? 6 : 0 }
+    Button {
+        visible: es.action !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: 220
+        text: es.action
+        onClicked: es.actionClicked()
+    }
+    Button {
+        visible: es.secondary !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: 220
+        text: es.secondary
+        onClicked: es.secondaryClicked()
+    }
+}

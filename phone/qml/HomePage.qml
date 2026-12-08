@@ -1,10 +1,9 @@
-// Home: Discord mobile's layout on a Belle phone. Four tabs under the title strip:
-//   DMs       your conversations, most recent first (like Discord's Messages tab)
-//   Servers   your servers; a server opens its channel list (ChannelsPage)
-//   Mentions  recent pings from everywhere; tap one to open that conversation
-//   You       your status (Online / Idle / Do Not Disturb / Invisible) and the app's settings
-// Lists use the platform's ListItem / ListItemText / ListHeading so they follow the
-// phone's theme; Discord-only meanings (badges, status colours) come from js/theme.js.
+// Home: Slack mobile's four tabs on a Belle phone. The tabs live in the native bottom
+// toolbar (Back left, Options right, as every Belle app), the aubergine strip on top:
+//   Home      Threads, Unreads, your sidebar sections, direct messages
+//   DMs       conversations with people, most recent first, with a preview line
+//   Activity  mentions, thread replies and reactions, with filters
+//   You       presence, Do Not Disturb, notification and app settings
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/theme.js" as T
@@ -17,559 +16,584 @@ Page {
     objectName: "home"
     orientationLock: PageOrientation.LockPortrait
 
+    property string tab: "home"
     property bool connected: page.client && page.client.bootstrapped
     property bool failed: page.client && !page.client.bootstrapped
                           && (page.client.connState === "offline" || page.client.connState === "auth")
 
     function openTab(name) {
-        var t = name === "servers" ? serversTab : name === "mentions" ? mentionsTab : name === "you" ? youTab : dmsTab;
-        tabs.currentTab = t;
-    }
-    function tabName(t) {
-        return t === serversTab ? "servers" : t === mentionsTab ? "mentions" : t === youTab ? "you" : "dms";
+        if (name !== "dms" && name !== "activity" && name !== "you") name = "home";
+        if (tab === name) {
+            // Tapping the open tab again scrolls back to the top, as on Slack.
+            if (name === "home") homeList.positionViewAtBeginning();
+            else if (name === "dms") dmList.positionViewAtBeginning();
+            else if (name === "activity") activityList.positionViewAtBeginning();
+            return;
+        }
+        tab = name;
+        if (!client) return;
+        client.setSetting("homeTab", name);
+        // Activity is fetched fresh each time the tab opens: it is small and changes.
+        if (name === "activity" && connected) client.loadActivity(false);
     }
 
     tools: ToolBarLayout {
         ToolButton { iconSource: "toolbar-back"; onClicked: Qt.quit() }
-        ToolButton {
-            iconSource: "toolbar-refresh"
-            visible: tabs.currentTab === mentionsTab
-            onClicked: page.client.loadMentions(false)
-        }
+        TabIcon { name: "home"; current: page.tab; mentions: page.client ? page.client.homeMentions : 0
+                  dot: page.client && page.client.homeHasUnread; onClicked: page.openTab("home") }
+        TabIcon { name: "dms"; current: page.tab; mentions: page.client ? page.client.dmMentions : 0
+                  dot: page.client && page.client.dmUnread > 0; onClicked: page.openTab("dms") }
+        TabIcon { name: "activity"; current: page.tab; mentions: page.client ? page.client.activityUnread : 0
+                  onClicked: page.openTab("activity") }
+        TabIcon { name: "you"; current: page.tab; onClicked: page.openTab("you")
+                  dot: page.client && page.client.dndActive }
         ToolButton { iconSource: "toolbar-menu"; onClicked: menu.open() }
     }
 
     Menu {
         id: menu
         content: MenuLayout {
+            MenuItem { text: "Search"; onClicked: page.app.openSearch() }
+            MenuItem { text: "Threads"; onClicked: page.app.openThreads() }
+            MenuItem { text: "Mark all as read"; onClicked: page.client.markAllRead() }
             MenuItem { text: "Reconnect"; onClicked: page.client.start() }
             MenuItem { text: "Connection settings"; onClicked: page.app.openSetup(false) }
-            MenuItem { text: "Sign out of Discord"; onClicked: page.app.confirmSignOut() }
+            MenuItem { text: "Sign out"; onClicked: page.app.confirmSignOut() }
             MenuItem { text: "Exit"; onClicked: Qt.quit() }
         }
     }
 
-    Rectangle { anchors.fill: parent; color: T.bgChat }
+    Rectangle { anchors.fill: parent; color: T.bg }
 
-    PageHeader {
+    // ---- aubergine header ---------------------------------------------------------
+    Rectangle {
         id: header
-        title: tabs.currentTab === serversTab ? "Servers"
-             : tabs.currentTab === mentionsTab ? "Mentions"
-             : tabs.currentTab === youTab ? "You" : "Direct Messages"
-        client: page.client
-    }
-
-    TabBar {
-        id: tabBar
-        anchors.top: header.bottom
         width: parent.width
-        TabButton {
-            tab: dmsTab
-            text: page.client && page.client.dmMentions > 0 ? "DMs (" + page.client.dmMentions + ")" : "DMs"
+        height: page.tab === "home" ? 108 : 56
+        color: T.aubergine
+        z: 2
+
+        Avatar {
+            id: teamTile
+            x: T.pad; y: 10
+            size: 36
+            square: true
+            name: page.client ? page.client.teamName : ""
+            uid: page.client ? page.client.teamDomain : ""
+            visible: page.tab === "home"
         }
-        TabButton { tab: serversTab; text: "Servers" }
-        TabButton { tab: mentionsTab; text: "Mentions" }
-        TabButton { tab: youTab; text: "You" }
+        Text {
+            anchors.left: page.tab === "home" ? teamTile.right : parent.left
+            anchors.leftMargin: page.tab === "home" ? 10 : T.pad + 2
+            anchors.right: pill.visible ? pill.left : meAvatar.left
+            anchors.rightMargin: 8
+            y: 14
+            textFormat: Text.PlainText
+            text: page.tab === "dms" ? "Direct messages" : page.tab === "activity" ? "Activity"
+                : page.tab === "you" ? "You" : (page.client && page.client.teamName !== "" ? page.client.teamName : "Symbslack")
+            elide: Text.ElideRight
+            color: "white"
+            font.pixelSize: T.fontLarge
+            font.bold: true
+        }
+        StatusPill {
+            id: pill
+            client: page.client
+            anchors.right: meAvatar.left; anchors.rightMargin: 8
+            y: 15
+        }
+        Avatar {
+            id: meAvatar
+            anchors.right: parent.right; anchors.rightMargin: T.pad
+            y: 12
+            size: 32
+            corners: "aubergine"
+            name: page.client ? page.client.meName : ""
+            uid: page.client ? page.client.meId : ""
+            source: page.client && page.client.meAvatar !== "" ? page.client.avatarUrl(page.client.meAvatar, 32) : ""
+            presence: page.client && page.client.bootstrapped ? page.client.presence : ""
+            MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: page.openTab("you") }
+        }
+
+        // "Jump to or search…", inside the strip like Slack's.
+        Rectangle {
+            visible: page.tab === "home"
+            x: T.pad; y: 58
+            width: parent.width - 2 * T.pad
+            height: 38
+            radius: 8
+            smooth: true
+            color: searchMouse.pressed ? "#6E3D6F" : "#5A2A5B"
+            Image {
+                id: searchIcon
+                x: 10; anchors.verticalCenter: parent.verticalCenter
+                width: 22; height: 22
+                sourceSize.width: 22; sourceSize.height: 22
+                source: "images/tab-search-on.png"
+                opacity: 0.75
+                smooth: true
+            }
+            Text {
+                anchors.left: searchIcon.right; anchors.leftMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: "Jump to or search…"
+                color: "#E3CFE3"
+                font.pixelSize: T.fontSmall
+            }
+            MouseArea { id: searchMouse; anchors.fill: parent; onClicked: page.app.openSearch() }
+        }
     }
 
-    TabGroup {
-        id: tabs
-        anchors.top: tabBar.bottom
+    // ================================================================== Home
+    ListView {
+        id: homeList
+        anchors.top: header.bottom
         anchors.bottom: parent.bottom
         width: parent.width
-        currentTab: dmsTab
-        visible: !page.failed
+        visible: page.tab === "home" && !page.failed
+        clip: true
+        cacheBuffer: 480
+        model: page.client ? page.client.homeModel : null
 
-        onCurrentTabChanged: {
-            if (!page.client) return;
-            page.client.setSetting("homeTab", page.tabName(currentTab));
-            // Pings are fetched fresh each time the tab is opened: they are few and change.
-            if (currentTab === mentionsTab && page.connected) page.client.loadMentions(false);
-        }
-
-        // ---------------------------------------------------------------- DMs
-        Item {
-            id: dmsTab
-            anchors.fill: parent
-
-            ListView {
-                id: dmList
-                anchors.fill: parent
-                clip: true
-                model: page.client ? page.client.dmModel : null
-                cacheBuffer: 400
-
-                delegate: ListItem {
-                    id: item
-                    height: Math.max(implicitHeight, 60)
-                    onClicked: page.app.openChat(cid)
-
-                    Image {
-                        id: dmIcon
-                        anchors.left: item.paddingItem.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: T.avatar; height: T.avatar
-                        sourceSize.width: T.avatar; sourceSize.height: T.avatar
-                        source: page.client && icon !== "" ? page.client.mediaUrl(icon) : ""
-                        asynchronous: true
-                        smooth: false
-                        Rectangle { anchors.fill: parent; radius: width / 2; color: T.skeleton; visible: dmIcon.status !== Image.Ready }
-                    }
-                    ListItemText {
-                        textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                        role: "Title"
-                        anchors.left: dmIcon.right; anchors.leftMargin: platformStyle.paddingLarge
-                        anchors.right: dmBadge.left; anchors.rightMargin: platformStyle.paddingMedium
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: name
-                        elide: Text.ElideRight
-                        // No `mode` passed: ListItemText would overwrite this binding on press.
-                        color: item.mode === "pressed" ? platformStyle.colorPressed
-                             : hasUnread ? platformStyle.colorNormalLight : platformStyle.colorNormalMid
-                    }
-                    Badge {
-                        id: dmBadge
-                        anchors.right: item.paddingItem.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        mentions: model.mentions
-                        unread: model.hasUnread && model.mentions === 0
-                    }
-                }
+        header: Column {
+            width: homeList.width
+            Item { width: parent.width; height: 6 }
+            HomeShortcut {
+                icon: "images/thread.png"
+                title: "Threads"
+                onClicked: page.app.openThreads()
             }
-            ScrollDecorator { flickableItem: dmList }
+            HomeShortcut {
+                icon: "images/at.png"
+                iconOpacity: 0.65
+                title: "Mentions & reactions"
+                onClicked: { page.openTab("activity"); }
+            }
+            Rectangle { x: T.pad; width: parent.width - 2 * T.pad; height: 1; color: T.line }
+            Item { width: parent.width; height: 4 }
+        }
+        footer: Item { width: homeList.width; height: 16 }
 
+        delegate: Item {
+            id: row
+            width: homeList.width
+            height: model.row === "heading" ? 44 : 44
+
+            // ---- section heading: tap to fold
+            Item {
+                visible: model.row === "heading"
+                anchors.fill: parent
+                Rectangle { anchors.fill: parent; color: headMouse.pressed ? T.pressed : "transparent" }
+                Image {
+                    id: chev
+                    x: T.pad; anchors.verticalCenter: parent.verticalCenter
+                    width: 16; height: 16
+                    sourceSize.width: 16; sourceSize.height: 16
+                    source: model.collapsed ? "images/chevron-right.png" : "images/chevron-down.png"
+                }
+                Text {
+                    anchors.left: chev.right; anchors.leftMargin: 10
+                    anchors.right: headBadge.left; anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: model.title
+                    elide: Text.ElideRight
+                    color: T.text2
+                    font.pixelSize: T.fontSmall
+                    font.bold: true
+                }
+                Badge {
+                    id: headBadge
+                    anchors.right: parent.right; anchors.rightMargin: T.pad + 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    unread: model.collapsed && model.count > 0
+                }
+                MouseArea { id: headMouse; anchors.fill: parent; onClicked: { page.app.tap(); page.client.toggleSection(model.sid); } }
+            }
+
+            // ---- a conversation
+            Item {
+                visible: model.row === "channel"
+                anchors.fill: parent
+                property bool bright: model.hasUnread && !model.muted || model.mentions > 0
+                Rectangle {
+                    x: 6; width: parent.width - 12; height: parent.height
+                    radius: 6
+                    smooth: true
+                    color: chMouse.pressed ? T.pressed : "transparent"
+                }
+                Image {
+                    id: glyph
+                    visible: model.kind === "text" || model.kind === "private"
+                    x: T.pad + 4; anchors.verticalCenter: parent.verticalCenter
+                    width: 20; height: 20
+                    sourceSize.width: 20; sourceSize.height: 20
+                    source: (model.kind === "private" ? "images/lock" : "images/hash") + (parent.bright ? "-on.png" : ".png")
+                    smooth: true
+                    opacity: model.muted ? 0.45 : 1
+                }
+                Avatar {
+                    visible: model.kind === "dm" || model.kind === "group"
+                    x: T.pad + 2; anchors.verticalCenter: parent.verticalCenter
+                    size: 24
+                    square: model.kind === "group"
+                    name: model.kind === "group" ? String(model.name).split(",").length - 1 + "" : model.name
+                    uid: model.cid
+                    source: model.kind === "dm" && model.icon !== "" && page.client ? page.client.avatarUrl(model.icon, 24) : ""
+                    presence: model.kind === "dm" ? model.presence : ""
+                    opacity: model.muted ? 0.45 : 1
+                }
+                Text {
+                    anchors.left: parent.left; anchors.leftMargin: T.pad + 36
+                    anchors.right: chBadge.left; anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: model.name
+                    elide: Text.ElideRight
+                    color: parent.bright ? T.textBright : (model.muted ? T.text3 : T.text2)
+                    font.pixelSize: T.fontNormal - 1
+                    font.bold: parent.bright
+                }
+                Badge {
+                    id: chBadge
+                    anchors.right: parent.right; anchors.rightMargin: T.pad + 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    mentions: model.mentions
+                }
+                MouseArea { id: chMouse; anchors.fill: parent; onClicked: page.app.openChat(model.cid, "") }
+            }
+        }
+    }
+    ScrollDecorator { flickableItem: homeList; visible: homeList.visible }
+
+    // ================================================================== DMs
+    ListView {
+        id: dmList
+        anchors.top: header.bottom
+        anchors.bottom: parent.bottom
+        width: parent.width
+        visible: page.tab === "dms" && !page.failed
+        clip: true
+        cacheBuffer: 480
+        model: page.client ? page.client.dmModel : null
+
+        delegate: Item {
+            width: dmList.width
+            height: 72
+            Rectangle { anchors.fill: parent; color: dmMouse.pressed ? T.pressed : "transparent" }
+            Avatar {
+                id: dmAvatar
+                x: T.pad; anchors.verticalCenter: parent.verticalCenter
+                size: 44
+                square: model.kind === "group"
+                name: model.name
+                uid: model.cid
+                source: model.kind === "dm" && model.icon !== "" && page.client ? page.client.avatarUrl(model.icon, 44) : ""
+                presence: model.kind === "dm" ? model.presence : ""
+            }
             Text {
+                id: dmName
+                anchors.left: dmAvatar.right; anchors.leftMargin: 12
+                anchors.right: dmTime.left; anchors.rightMargin: 8
+                y: 13
                 textFormat: Text.PlainText
-                visible: page.connected && page.client.ready && dmList.count === 0
-                anchors.centerIn: parent
-                width: parent.width - 48
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: "No direct messages yet."
-                color: platformStyle.colorNormalMid
+                text: model.name
+                elide: Text.ElideRight
+                color: T.textBright
                 font.pixelSize: T.fontNormal
+                font.bold: model.hasUnread
             }
-        }
-
-        // ---------------------------------------------------------------- Servers
-        // A list (not an icon grid) on purpose: at 360 px wide, names and unread counts
-        // stay readable, and it scales to many servers without guessing icons.
-        Item {
-            id: serversTab
-            anchors.fill: parent
-
-            ListView {
-                id: serverList
-                anchors.fill: parent
-                clip: true
-                model: page.client ? page.client.guildModel : null
-                cacheBuffer: 400
-
-                // Native Belle row: themed press highlight, separator, drill-down arrow.
-                delegate: ListItem {
-                    id: sItem
-                    height: Math.max(implicitHeight, 64)
-                    subItemIndicator: true
-                    onClicked: page.app.openGuild(gid)
-
-                    Image {
-                        id: sIcon
-                        anchors.left: sItem.paddingItem.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 48; height: 48
-                        sourceSize.width: 48; sourceSize.height: 48
-                        source: page.client ? page.client.mediaUrl(model.icon) : ""
-                        asynchronous: true
-                        smooth: false
-                        Rectangle { anchors.fill: parent; radius: 24; color: T.skeleton; visible: sIcon.status !== Image.Ready }
-                    }
-                    ListItemText {
-                        textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                        role: "Title"
-                        anchors.left: sIcon.right; anchors.leftMargin: platformStyle.paddingLarge
-                        anchors.right: sBadge.left; anchors.rightMargin: platformStyle.paddingMedium
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: name
-                        elide: Text.ElideRight
-                        color: sItem.mode === "pressed" ? platformStyle.colorPressed
-                             : hasUnread ? platformStyle.colorNormalLight : platformStyle.colorNormalMid
-                    }
-                    Badge {
-                        id: sBadge
-                        // Leave room for the drill-down arrow ListItem draws on the right.
-                        anchors.right: sItem.paddingItem.right; anchors.rightMargin: platformStyle.graphicSizeSmall + platformStyle.paddingMedium
-                        anchors.verticalCenter: parent.verticalCenter
-                        mentions: model.mentions
-                        unread: model.hasUnread && model.mentions === 0
-                    }
-                }
-            }
-            ScrollDecorator { flickableItem: serverList }
-
             Text {
+                id: dmTime
+                anchors.right: parent.right; anchors.rightMargin: T.pad
+                anchors.baseline: dmName.baseline
                 textFormat: Text.PlainText
-                visible: page.connected && page.client.ready && serverList.count === 0
-                anchors.centerIn: parent
-                width: parent.width - 48
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: "You're not in any servers yet."
-                color: platformStyle.colorNormalMid
-                font.pixelSize: T.fontNormal
+                text: U.shortTime(model.previewTs)
+                color: model.hasUnread ? T.textBright : T.text3
+                font.pixelSize: T.fontTiny
+            }
+            Text {
+                anchors.left: dmName.left
+                anchors.right: dmBadge.visible ? dmBadge.left : parent.right
+                anchors.rightMargin: T.pad
+                y: 40
+                textFormat: Text.PlainText
+                text: model.preview !== "" ? model.preview : "No messages yet"
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                color: model.hasUnread ? T.text : T.text3
+                font.pixelSize: T.fontSmall
+            }
+            Badge {
+                id: dmBadge
+                anchors.right: parent.right; anchors.rightMargin: T.pad
+                y: 41
+                mentions: model.mentions
+                unread: model.hasUnread && model.mentions === 0
+            }
+            Rectangle { anchors.bottom: parent.bottom; x: dmName.x; width: parent.width - x; height: 1; color: T.line }
+            MouseArea { id: dmMouse; anchors.fill: parent; onClicked: page.app.openChat(model.cid, "") }
+        }
+    }
+    ScrollDecorator { flickableItem: dmList; visible: dmList.visible }
+    EmptyState {
+        visible: page.tab === "dms" && page.connected && dmList.count === 0
+        anchors.centerIn: dmList
+        title: "No direct messages yet"
+        text: "Conversations with people show up here."
+    }
+
+    // ================================================================== Activity
+    Item {
+        id: activityTab
+        anchors.top: header.bottom
+        anchors.bottom: parent.bottom
+        width: parent.width
+        visible: page.tab === "activity" && !page.failed
+
+        // Filter chips (Slack's activity views).
+        Row {
+            id: chips
+            x: T.pad; y: 10
+            spacing: 8
+            Repeater {
+                model: ListModel {
+                    ListElement { vid: "all"; label: "All" }
+                    ListElement { vid: "mentions"; label: "Mentions" }
+                    ListElement { vid: "threads"; label: "Threads" }
+                    ListElement { vid: "reactions"; label: "Reactions" }
+                }
+                delegate: Rectangle {
+                    property bool on: page.client && page.client.activityView === vid
+                    width: chipText.paintedWidth + 26
+                    height: 34
+                    radius: 17
+                    smooth: true
+                    color: on ? T.textBright : (chipMouse.pressed ? T.pressed : T.bg)
+                    border.width: on ? 0 : 1
+                    border.color: T.lineStrong
+                    Text {
+                        id: chipText
+                        anchors.centerIn: parent
+                        textFormat: Text.PlainText
+                        text: label
+                        color: parent.on ? "#000000" : T.text
+                        font.pixelSize: T.fontTiny + 1
+                        font.bold: parent.on
+                    }
+                    MouseArea { id: chipMouse; anchors.fill: parent; anchors.margins: -4
+                                onClicked: { page.app.tap(); page.client.loadActivity(false, vid); } }
+                }
             }
         }
 
-        // ---------------------------------------------------------------- Mentions
-        Item {
-            id: mentionsTab
-            anchors.fill: parent
+        ListView {
+            id: activityList
+            anchors.top: chips.bottom; anchors.topMargin: 8
+            anchors.bottom: parent.bottom
+            width: parent.width
+            clip: true
+            cacheBuffer: 600
+            model: page.client ? page.client.activityModel : null
 
-            ListView {
-                id: mentionList
-                anchors.fill: parent
-                clip: true
-                model: page.client ? page.client.mentionModel : null
-                cacheBuffer: 600
-
-                // Where each ping was posted, as native list headings.
-                section.property: "where"
-                section.delegate: ListHeading {
-                    width: mentionList.width
-                    ListItemText {
-                        textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                        anchors.fill: parent.paddingItem
-                        role: "Heading"
-                        text: section
+            delegate: Column {
+                width: activityList.width
+                Item {
+                    visible: model.day !== ""
+                    width: parent.width
+                    height: visible ? 34 : 0
+                    Text {
+                        x: T.pad; anchors.bottom: parent.bottom; anchors.bottomMargin: 6
+                        textFormat: Text.PlainText
+                        text: model.day
+                        color: T.text2
+                        font.pixelSize: T.fontTiny
+                        font.bold: true
                     }
                 }
-
-                delegate: Item {
-                    id: mRow
-                    width: mentionList.width
-                    height: Math.max(mCol.height + 16, T.touch)
-
+                Item {
+                    width: parent.width
+                    height: Math.max(actCol.height + 24, 76)
                     Rectangle {
                         anchors.fill: parent
-                        color: mMouse.pressed ? T.bgPressed : "transparent"
+                        color: actMouse.pressed ? T.pressed : (model.unread ? T.unreadTint : "transparent")
                     }
-                    Image {
-                        id: mAvatar
-                        x: T.pad; y: 8
-                        width: T.avatar; height: T.avatar
-                        sourceSize.width: T.avatar; sourceSize.height: T.avatar
-                        source: page.client ? page.client.mediaUrl(avatar) : ""
-                        asynchronous: true
-                        smooth: false
-                        Rectangle { anchors.fill: parent; radius: width / 2; color: T.skeleton; visible: mAvatar.status !== Image.Ready }
+                    Rectangle {
+                        visible: model.unread
+                        x: 4; y: 30
+                        width: 7; height: 7; radius: 4
+                        color: T.blue
+                        smooth: true
+                    }
+                    Avatar {
+                        id: actAvatar
+                        x: T.pad + 2; y: 12
+                        size: 40
+                        corners: model.unread ? "unread" : ""
+                        name: model.title
+                        source: model.avatar !== "" && page.client ? page.client.avatarUrl(model.avatar, 40) : ""
+                    }
+                    // What happened, as a small badge on the avatar.
+                    Rectangle {
+                        x: actAvatar.x + 26; y: actAvatar.y + 26
+                        width: 22; height: 22; radius: 11
+                        smooth: true
+                        color: model.kind === "mention" ? T.red : model.kind === "thread" ? T.blue
+                             : model.kind === "reaction" ? T.elevated : T.greenDeep
+                        border.width: 2
+                        border.color: T.bg
+                        Image {
+                            anchors.centerIn: parent
+                            width: model.kind === "reaction" ? 14 : 13; height: width
+                            sourceSize.width: width; sourceSize.height: height
+                            smooth: true
+                            source: model.kind === "reaction" && model.reaction !== "" && page.client ? page.client.emojiUrl(model.reaction, 16)
+                                  : model.kind === "thread" ? "images/thread-on.png" : "images/at.png"
+                        }
                     }
                     Column {
-                        id: mCol
-                        x: T.pad + T.avatar + 12; y: 8
-                        width: mRow.width - x - T.pad
+                        id: actCol
+                        anchors.left: actAvatar.right; anchors.leftMargin: 14
+                        anchors.right: parent.right; anchors.rightMargin: T.pad
+                        y: 11
                         spacing: 2
                         Item {
                             width: parent.width
-                            height: mName.height
+                            height: whereText.height
                             Text {
-                                id: mName
-                                textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                                width: Math.min(implicitWidth, parent.width - mTime.width - 8)
-                                text: author
+                                id: whereText
+                                width: parent.width - actTime.width - 8
+                                textFormat: Text.PlainText
+                                text: model.where
                                 elide: Text.ElideRight
-                                color: authorColor !== "" ? authorColor : platformStyle.colorNormalLight
-                                font.pixelSize: T.fontNormal
-                                font.bold: true
+                                color: T.text2
+                                font.pixelSize: T.fontTiny
                             }
                             Text {
-                                id: mTime
+                                id: actTime
+                                anchors.right: parent.right
                                 textFormat: Text.PlainText
-                                anchors.left: mName.right; anchors.leftMargin: 8
-                                anchors.baseline: mName.baseline
-                                text: U.dayLabel(ts) + " " + U.clock(ts)
-                                color: platformStyle.colorNormalDark
+                                text: U.clock(model.ts)
+                                color: T.text3
                                 font.pixelSize: T.fontTiny
                             }
                         }
                         Text {
-                            textFormat: Text.PlainText  // remote strings: never auto-detect rich text
                             width: parent.width
-                            text: body !== "" ? body : (attachLabel !== "" || thumb !== "" ? "[attachment]" : "")
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 3
+                            textFormat: Text.PlainText
+                            text: model.title
                             elide: Text.ElideRight
-                            color: platformStyle.colorNormalLight
+                            color: T.textBright
+                            font.pixelSize: T.fontSmall + 1
+                            font.bold: true
+                        }
+                        Text {
+                            width: parent.width
+                            textFormat: Text.PlainText
+                            text: model.text
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            color: T.text
                             font.pixelSize: T.fontSmall
                         }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; x: T.pad; width: parent.width - 2 * T.pad; height: 1; color: T.line }
                     MouseArea {
-                        id: mMouse
+                        id: actMouse
                         anchors.fill: parent
-                        onClicked: page.app.openChat(cid, mid)
-                    }
-                }
-
-                footer: Item {
-                    width: mentionList.width
-                    height: page.client && page.client.mentionsMore ? T.touch + 16 : 0
-                    Button {
-                        visible: page.client && page.client.mentionsMore
-                        anchors.centerIn: parent
-                        width: parent.width - 2 * T.pad
-                        text: page.client && page.client.mentionsLoading ? "Loading…" : "Older mentions"
-                        enabled: page.client && !page.client.mentionsLoading
-                        onClicked: page.client.loadMentions(true)
+                        onClicked: {
+                            if (model.unread) page.client.markActivity(index, true);
+                            if (model.threadTs !== "" && model.threadTs !== model.messageTs) page.app.openThread(model.cid, model.threadTs);
+                            else page.app.openChat(model.cid, model.messageTs);
+                        }
+                        onPressAndHold: {
+                            actMenu.index = index;
+                            actMenu.unread = model.unread;
+                            page.app.tap();
+                            actMenu.open();
+                        }
                     }
                 }
             }
-            ScrollDecorator { flickableItem: mentionList }
-
-            BusyIndicator {
-                anchors.centerIn: parent
-                visible: page.client && page.client.mentionsLoading && mentionList.count === 0
-                running: visible
-            }
-
-            Column {
-                anchors.centerIn: parent
-                width: parent.width - 48
-                spacing: 16
-                visible: page.client && !page.client.mentionsLoading && mentionList.count === 0
-                         && (page.client.mentionsFailed || page.client.mentionsLoaded)
-                Text {
-                    textFormat: Text.PlainText
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    text: page.client && page.client.mentionsFailed ? "Couldn't load your mentions."
-                                                                   : "No mentions in the last week."
-                    color: platformStyle.colorNormalMid
-                    font.pixelSize: T.fontNormal
-                }
+            footer: Item {
+                width: activityList.width
+                height: page.client && page.client.activityMore ? T.touch + 16 : 16
                 Button {
-                    width: parent.width
-                    visible: page.client && page.client.mentionsFailed
-                    text: "Try again"
-                    onClicked: page.client.loadMentions(false)
+                    visible: page.client && page.client.activityMore
+                    anchors.centerIn: parent
+                    width: parent.width - 2 * T.pad
+                    text: page.client && page.client.activityLoading ? "Loading…" : "Older"
+                    enabled: page.client && !page.client.activityLoading
+                    onClicked: page.client.loadActivity(true)
                 }
             }
         }
+        ScrollDecorator { flickableItem: activityList }
 
-        // ---------------------------------------------------------------- You
-        Item {
-            id: youTab
-            anchors.fill: parent
-
-            Flickable {
-                id: youFlick
-                anchors.fill: parent
-                contentHeight: youCol.height
-                clip: true
-
-                Column {
-                    id: youCol
-                    width: parent.width
-
-                    // Who is signed in, with the status everyone sees.
-                    Item {
-                        width: parent.width
-                        height: 96
-                        Image {
-                            id: meImg
-                            x: platformStyle.paddingLarge
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 64; height: 64
-                            sourceSize.width: 64; sourceSize.height: 64
-                            source: page.client && page.client.meAvatar !== "" ? page.client.mediaUrl(page.client.meAvatar) : ""
-                            asynchronous: true
-                            smooth: false
-                            Rectangle { anchors.fill: parent; radius: 32; color: T.skeleton; visible: meImg.status !== Image.Ready }
-                        }
-                        // Status dot on the avatar, ringed in the background colour like Discord's.
-                        Rectangle {
-                            x: meImg.x + 64 - 20; y: meImg.y + 64 - 20
-                            width: 22; height: 22; radius: 11
-                            color: T.bgChat
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: 16; height: 16; radius: 8
-                                color: page.client ? T.statusColor(page.client.myStatus) : T.offline
-                            }
-                        }
-                        Column {
-                            anchors.left: meImg.right; anchors.leftMargin: platformStyle.paddingLarge
-                            anchors.right: parent.right; anchors.rightMargin: platformStyle.paddingLarge
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
-                            Text {
-                                textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                                width: parent.width
-                                text: page.client ? page.client.meName : ""
-                                elide: Text.ElideRight
-                                color: platformStyle.colorNormalLight
-                                font.pixelSize: T.fontLarge
-                                font.bold: true
-                            }
-                            Text {
-                                textFormat: Text.PlainText
-                                width: parent.width
-                                text: page.client ? T.statusLabel(page.client.myStatus) : ""
-                                color: platformStyle.colorNormalMid
-                                font.pixelSize: T.fontSmall
-                            }
-                        }
-                    }
-
-                    ListHeading {
-                        width: parent.width
-                        ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Status" }
-                    }
-
-                    Repeater {
-                        model: ListModel {
-                            ListElement { key: "online";    hint: "" }
-                            ListElement { key: "idle";      hint: "" }
-                            ListElement { key: "dnd";       hint: "No notifications on your other devices" }
-                            ListElement { key: "invisible"; hint: "Look offline, still use Discord as usual" }
-                        }
-                        delegate: ListItem {
-                            id: stItem
-                            width: youCol.width
-                            enabled: page.connected && page.client.signedIn
-                            onClicked: page.client.setStatus(key)
-
-                            Rectangle {
-                                id: stDot
-                                anchors.left: stItem.paddingItem.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 16; height: 16; radius: 8
-                                color: T.statusColor(key)
-                            }
-                            Column {
-                                anchors.left: stDot.right; anchors.leftMargin: platformStyle.paddingLarge
-                                anchors.right: stCheck.left; anchors.rightMargin: platformStyle.paddingMedium
-                                anchors.verticalCenter: parent.verticalCenter
-                                ListItemText { role: "Title"; width: parent.width; text: T.statusLabel(key) }
-                                ListItemText { role: "SubTitle"; width: parent.width; text: hint; visible: hint !== "" }
-                            }
-                            Text {
-                                id: stCheck
-                                textFormat: Text.PlainText
-                                anchors.right: stItem.paddingItem.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "✓"
-                                visible: page.client && page.client.myStatus === key
-                                color: platformStyle.colorNormalLight
-                                font.pixelSize: T.fontLarge
-                            }
-                        }
-                    }
-
-                    ListHeading {
-                        width: parent.width
-                        ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "App" }
-                    }
-                    ListItem {
-                        width: parent.width
-                        subItemIndicator: true
-                        onClicked: page.app.openSetup(false)
-                        Column {
-                            anchors.left: parent.paddingItem.left; anchors.right: parent.paddingItem.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            ListItemText { role: "Title"; width: parent.width; text: "Connection settings" }
-                            ListItemText {
-                                role: "SubTitle"
-                                width: parent.width
-                                textFormat: Text.PlainText
-                                text: page.client ? (page.client.direct ? "Direct mode: this phone talks to Discord"
-                                                                        : "Relay: " + page.client.relayUrl) : ""
-                                elide: Text.ElideRight
-                            }
-                        }
-                    }
-                    ListItem {
-                        width: parent.width
-                        onClicked: page.app.confirmSignOut()
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            text: "Sign out of Discord"
-                            color: T.red
-                        }
-                    }
-                }
-            }
-            ScrollDecorator { flickableItem: youFlick }
+        BusyIndicator {
+            anchors.centerIn: activityList
+            visible: page.client && page.client.activityLoading && activityList.count === 0
+            running: visible
         }
+        EmptyState {
+            anchors.centerIn: activityList
+            visible: page.client && !page.client.activityLoading && activityList.count === 0
+                     && (page.client.activityFailed || page.client.activityLoaded)
+            title: page.client && page.client.activityFailed ? "Couldn't load activity" : "You're all caught up"
+            text: page.client && page.client.activityFailed ? "Check the connection and try again."
+                                                            : "Mentions, thread replies and reactions show up here."
+            action: page.client && page.client.activityFailed ? "Try again" : ""
+            onActionClicked: page.client.loadActivity(false)
+        }
+    }
+
+    ContextMenu {
+        id: actMenu
+        property int index: -1
+        property bool unread: false
+        MenuLayout {
+            MenuItem { text: actMenu.unread ? "Mark as read" : "Mark as unread"
+                       onClicked: page.client.markActivity(actMenu.index, actMenu.unread) }
+        }
+    }
+
+    // ================================================================== You
+    YouTab {
+        anchors.top: header.bottom
+        anchors.bottom: parent.bottom
+        width: parent.width
+        visible: page.tab === "you"
+        client: page.client
+        app: page.app
     }
 
     // ---- before the first /bootstrap: loading, or why it can't connect ----------
     Skeleton {
-        x: platformStyle.paddingLarge; y: tabBar.y + tabBar.height + 18
-        width: parent.width - 2 * platformStyle.paddingLarge
-        visible: page.client && !page.client.bootstrapped && !page.failed
-                 && tabs.currentTab !== youTab && tabs.currentTab !== mentionsTab
+        x: T.pad; y: header.height + 24
+        width: parent.width - 2 * T.pad
+        avatars: false
+        visible: page.client && !page.client.bootstrapped && !page.failed && (page.tab === "home" || page.tab === "dms")
     }
 
-    // Unreachable / bad key on launch: say what to check, offer the fix.
-    Column {
+    EmptyState {
         visible: page.failed
         anchors.centerIn: parent
-        width: parent.width - 48
-        spacing: 16
-        Text {
-            textFormat: Text.PlainText
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            text: page.client && page.client.connState === "auth" ? "The relay rejected the key"
-                : page.client && page.client.directBroken ? "Direct mode didn't start"
-                : page.client && page.client.direct ? "Can't reach Discord" : "Can't reach the relay"
-            color: platformStyle.colorNormalLight
-            font.pixelSize: T.fontLarge
-            font.bold: true
-        }
-        Text {
-            textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            text: page.client ? (page.client.connState === "auth"
-                    ? "Check RELAY_KEY in the relay's .env."
-                    : page.client.directBroken ? "This build's in-app relay failed to load. Use relay mode in Connection settings."
-                    : page.client.direct ? "Check the connection. Retrying automatically."
-                    : page.client.relayUrl + "\nIs the relay running? Retrying automatically.") : ""
-            color: platformStyle.colorNormalMid
-            font.pixelSize: T.fontSmall
-        }
-        Button { width: parent.width; visible: !(page.client && page.client.directBroken); text: "Retry now"; onClicked: page.client.start() }
-        Button { width: parent.width; text: "Connection settings"; onClicked: page.app.openSetup(false) }
+        title: page.client && page.client.connState === "auth" ? "The relay rejected the key" : "Can't reach the relay"
+        text: page.client ? (page.client.connState === "auth" ? "Check RELAY_KEY in the relay's .env."
+                             : page.client.relayUrl + "\nIs the relay running? Retrying automatically.") : ""
+        action: "Retry now"
+        secondary: "Connection settings"
+        onActionClicked: page.client.start()
+        onSecondaryClicked: page.app.openSetup(false)
     }
 
-    // Connected, but the lists are still empty: say why (DMs and Servers only).
-    Text {
-        textFormat: Text.PlainText
-        visible: page.connected && (tabs.currentTab === dmsTab || tabs.currentTab === serversTab)
-                 && page.client.guildModel.count === 0 && page.client.dmModel.count === 0
-                 && (!page.client.ready || page.client.stopped !== "")
-        anchors.centerIn: parent
-        width: parent.width - 48
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.Wrap
-        text: page.client && page.client.stopped !== "" ? "Connection stopped: a Discord message was too large for this phone.\nOptions > Reconnect tries again."
-            : page.client && page.client.connState === "online" ? "Loading your servers…"
-            : "Waiting for the connection…"
-        color: platformStyle.colorNormalMid
-        font.pixelSize: T.fontNormal
-    }
-
-    // Opened on the Mentions tab before the first /bootstrap: load once it's in.
+    // Opened on the Activity tab before the first /bootstrap: load once it's in.
     Connections {
         target: page.client
-        onBootstrappedChanged: if (page.connected && tabs.currentTab === mentionsTab && !page.client.mentionsLoaded)
-                                   page.client.loadMentions(false)
+        onBootstrappedChanged: if (page.connected && page.tab === "activity" && !page.client.activityLoaded)
+                                   page.client.loadActivity(false)
     }
 
-    Component.onCompleted: if (page.client) openTab(page.client.setting("homeTab", "dms"))
+    Component.onCompleted: if (page.client) openTab(page.client.setting("homeTab", "home"))
 }

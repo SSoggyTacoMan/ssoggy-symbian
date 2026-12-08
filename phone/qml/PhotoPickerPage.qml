@@ -19,7 +19,7 @@ Page {
         ToolButton { iconSource: "toolbar-back"; onClicked: pageStack.pop() }
     }
 
-    Rectangle { anchors.fill: parent; color: T.bgChat }
+    Rectangle { anchors.fill: parent; color: T.bg }
 
     PageHeader { id: header; title: "Send a photo"; client: page.client }
 

@@ -1,9 +1,10 @@
-// One chat message. Performance rules followed here (680 MHz ARM11, Qt 4 raster/OpenVG):
+// One Slack message. Performance rules (680 MHz ARM11, Qt 4 raster/OpenVG):
 //  * Shallow tree, no Loaders, no clip, no per-item timers or animations.
-//  * Images: asynchronous, fixed sourceSize, smooth off. The relay sends JPEGs at
-//    the exact display size with round avatars pre-baked, so nothing is scaled or masked here.
-//  * Text.StyledText (cheap tag subset) instead of RichText (full HTML layout engine).
-//  * Grouped follow-ups skip avatar + header entirely.
+//  * Images asynchronous at a fixed sourceSize, smooth off: the relay sends JPEGs at the
+//    exact display size with round avatar corners pre-baked, so nothing scales or masks.
+//  * Text.StyledText (cheap tag subset) instead of RichText.
+//  * Grouped follow-ups skip the avatar and the name line entirely.
+// Used by the channel (inThread false) and by the thread page (inThread true).
 import QtQuick 1.1
 import "js/theme.js" as T
 import "js/util.js" as U
@@ -11,182 +12,352 @@ import "js/util.js" as U
 Item {
     id: row
     property variant client
+    property bool inThread: false
+    property bool isRoot: false            // the thread page's first message
+    property int fs: client ? client.fontStep * 2 : 0
     signal longPressed()
+    signal threadClicked()
+    signal reactionClicked(string key, bool on)
+    signal addReactionClicked()
+    signal imageClicked()
 
     width: ListView.view ? ListView.view.width : 360
-    height: content.y + content.height + 6
+    height: body.y + body.height + (grouped && !isRoot ? 4 : 10)
 
-    // ---- day separator -----------------------------------------------------
+    // ---- day divider: a hairline with the day in a pill, as in Slack ----------------
     Item {
         id: dayHeader
         width: parent.width
-        height: day !== "" ? 36 : 0
+        height: day !== "" ? 44 : 0
         visible: day !== ""
-        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: T.pad; width: parent.width - 2 * T.pad; height: 1; color: T.line }
+        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 1; color: T.line }
         Rectangle {
             anchors.centerIn: parent
-            width: dayText.paintedWidth + 16; height: 22
-            color: T.bgChat
-            Text { textFormat: Text.PlainText; id: dayText; anchors.centerIn: parent; text: day; color: platformStyle.colorNormalMid; font.pixelSize: T.fontTiny; font.bold: true }
+            width: dayText.paintedWidth + 24; height: 26; radius: 13
+            smooth: true
+            color: T.bg
+            border.width: 1
+            border.color: T.lineStrong
+            Text { id: dayText; anchors.centerIn: parent; textFormat: Text.PlainText; text: day
+                   color: T.text; font.pixelSize: T.fontTiny - 1; font.bold: true }
         }
     }
 
-    // ---- backgrounds: mention highlight / press feedback -----------------------
-    Rectangle {
+    // ---- "New" divider: red line, label on the right ----------------------------------
+    Item {
+        id: newHeader
         y: dayHeader.height
         width: parent.width
-        height: parent.height - dayHeader.height
-        color: mouse.pressed ? T.bgPressed : (hl ? T.bgMention : "transparent")
-        Rectangle { visible: hl; width: 3; height: parent.height; color: T.barMention }
+        height: newLine ? 26 : 0
+        visible: newLine
+        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width - newLabel.width - T.pad - 6; height: 1; color: T.red }
+        Text { id: newLabel; anchors.right: parent.right; anchors.rightMargin: T.pad; anchors.verticalCenter: parent.verticalCenter
+               textFormat: Text.PlainText; text: "New"; color: T.red; font.pixelSize: T.fontTiny - 1; font.bold: true }
     }
 
-    Image {
-        id: avatarImg
-        visible: !grouped
+    // ---- backgrounds: press feedback, a mention of you, the thread's root -------------
+    Rectangle {
+        y: body.y - (grouped && !isRoot ? 2 : 8)
+        width: parent.width
+        height: row.height - y
+        color: mouse.pressed ? T.pressed : (hl ? T.bgMention : (isRoot ? T.raised : "transparent"))
+        Rectangle { visible: hl; width: 3; height: parent.height; color: T.amber }
+    }
+    MouseArea {
+        id: mouse
+        y: body.y - (grouped && !isRoot ? 2 : 8)
+        width: parent.width
+        height: row.height - y
+        onPressAndHold: row.longPressed()
+        onClicked: if (sendState === "failed") row.longPressed()
+    }
+
+    Avatar {
+        id: av
+        visible: !grouped || isRoot
         x: T.pad
-        y: content.y + 2
-        width: T.avatar; height: T.avatar
-        sourceSize.width: T.avatar; sourceSize.height: T.avatar
-        source: grouped || !client ? "" : client.mediaUrl(avatar)
-        asynchronous: true
-        smooth: false
-        // Placeholder disc while the JPEG streams in.
-        Rectangle { anchors.fill: parent; radius: width / 2; color: T.skeleton; visible: avatarImg.status !== Image.Ready }
+        y: body.y + 2
+        size: T.avatar
+        square: app || bot
+        corners: hl ? "mention" : (isRoot ? "raised" : "")
+        name: author
+        uid: authorId
+        source: (grouped && !isRoot) || !row.client || avatar === "" ? "" : row.client.avatarUrl(avatar, T.avatar)
+    }
+    // Grouped follow-ups: the time shows in the gutter while pressed.
+    Text {
+        visible: grouped && !isRoot && mouse.pressed
+        x: 4; width: T.pad + T.avatar - 4
+        y: body.y + 3
+        horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
+        text: U.clock(ts)
+        color: T.text3
+        font.pixelSize: 12
     }
 
     Column {
-        id: content
-        x: T.pad + T.avatar + 12
-        y: dayHeader.height + (grouped ? 1 : 8)
+        id: body
+        x: T.pad + T.avatar + 10
+        y: dayHeader.height + newHeader.height + (grouped && !isRoot ? 2 : 10)
         width: row.width - x - T.pad
-        spacing: 3
+        spacing: 4
 
+        // name · APP · time
         Item {
-            visible: !grouped
+            visible: !grouped || isRoot
             width: parent.width
-            height: nameText.height
+            height: visible ? nameText.height : 0
             Text {
-                textFormat: Text.PlainText  // remote strings: never auto-detect rich text
                 id: nameText
-                width: Math.min(implicitWidth, parent.width - timeText.width - botTag.width - 16)
+                width: Math.min(implicitWidth, parent.width - 60 - (appTag.visible ? appTag.width + 6 : 0))
+                textFormat: Text.PlainText
                 text: author
                 elide: Text.ElideRight
-                color: authorColor !== "" ? authorColor : platformStyle.colorNormalLight
-                font.pixelSize: T.fontNormal
+                color: isSystem ? T.text2 : T.textBright
+                font.pixelSize: T.fontSmall + row.fs
                 font.bold: true
             }
             Rectangle {
-                id: botTag
-                visible: bot
-                width: visible ? 34 : 0; height: 18; radius: 3
+                id: appTag
+                visible: app || bot
                 anchors.left: nameText.right; anchors.leftMargin: 6
                 anchors.verticalCenter: nameText.verticalCenter
-                color: T.accent
-                Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "BOT"; color: "white"; font.pixelSize: 11; font.bold: true }
+                width: appText.paintedWidth + 8; height: 16; radius: 3
+                color: T.elevated
+                Text { id: appText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "APP"
+                       color: T.text2; font.pixelSize: 11; font.bold: true }
             }
             Text {
-                textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                id: timeText
-                anchors.left: botTag.right; anchors.leftMargin: 8
+                anchors.left: appTag.visible ? appTag.right : nameText.right; anchors.leftMargin: 8
                 anchors.baseline: nameText.baseline
-                text: U.clock(ts)
-                color: platformStyle.colorNormalDark
-                font.pixelSize: T.fontTiny
+                textFormat: Text.PlainText
+                text: sendState === "" ? U.clock(ts) : ""
+                color: T.text3
+                font.pixelSize: T.fontTiny - 2 + row.fs
             }
         }
 
+        // A reply that was also sent to the channel.
         Text {
-            textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-            visible: replyAuthor !== ""
-            width: parent.width
-            text: "↳ " + replyAuthor + ": " + replyText
-            elide: Text.ElideRight
-            color: platformStyle.colorNormalMid
-            font.pixelSize: T.fontSmall
+            visible: broadcast && !row.inThread
+            textFormat: Text.PlainText
+            text: "replied to a thread"
+            color: T.text3
+            font.pixelSize: T.fontTiny - 1 + row.fs
         }
 
         Text {
-            visible: bodyHtml !== ""
+            visible: text !== ""
             width: parent.width
-            text: bodyHtml + (edited ? ' <font color="#6d6f78">(edited)</font>' : "")
             textFormat: Text.StyledText
+            text: (bodyHtml !== "" ? bodyHtml : U.escapeHtml(body))
+                  + (edited ? " <font color=\"" + T.text3 + "\">(edited)</font>" : "")
             wrapMode: Text.Wrap
-            color: isSystem ? platformStyle.colorNormalMid : platformStyle.colorNormalLight
-            font.pixelSize: T.fontNormal
+            color: isSystem ? T.text2 : (sendState === "" || sendState === "failed" ? T.text : T.text2)
             font.italic: isSystem
-            opacity: sendState !== "" ? 0.55 : 1
+            font.pixelSize: T.fontSmall + 1 + row.fs
+            onLinkActivated: Qt.openUrlExternally(link)
         }
 
-        Image {
-            id: thumbImg
-            visible: thumb !== ""
-            width: visible ? Math.min(240, parent.width) : 0
-            height: visible ? (thumbW > 0 && thumbH > 0 ? Math.round(width * Math.min(thumbH / thumbW, 1.4)) : 160) : 0
-            source: thumb !== "" && client ? client.mediaUrl(thumb) : ""
-            sourceSize.width: 240
-            fillMode: Image.PreserveAspectFit
-            asynchronous: true
-            smooth: false
-            Rectangle { anchors.fill: parent; color: T.skeleton; visible: thumbImg.status !== Image.Ready }
-        }
-
-        Text {
-            textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-            visible: attachLabel !== ""
+        // A permalink to another message: a card with a grey bar.
+        Item {
+            visible: quoteText !== "" || quoteAuthor !== ""
             width: parent.width
-            text: "[file] " + attachLabel
-            elide: Text.ElideMiddle
-            color: T.link
-            font.pixelSize: T.fontSmall
+            height: visible ? quoteCol.height + 4 : 0
+            Rectangle { width: 4; height: parent.height; radius: 2; color: T.lineStrong }
+            Column {
+                id: quoteCol
+                x: 14; width: parent.width - 14
+                spacing: 2
+                Row {
+                    spacing: 6
+                    Avatar { size: 18; name: quoteAuthor; anchors.verticalCenter: parent.verticalCenter
+                             source: quoteAvatar !== "" && row.client ? row.client.avatarUrl(quoteAvatar, 18) : "" }
+                    Text { textFormat: Text.PlainText; text: quoteAuthor; color: T.textBright
+                           font.pixelSize: T.fontTiny + row.fs; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                }
+                Text { width: parent.width; textFormat: Text.PlainText; text: quoteText; wrapMode: Text.Wrap
+                       maximumLineCount: 4; elide: Text.ElideRight; color: T.text; font.pixelSize: T.fontTiny + 1 + row.fs }
+                Text { visible: quoteWhere !== ""; textFormat: Text.PlainText; text: "Posted in " + quoteWhere
+                       color: T.text3; font.pixelSize: T.fontTiny - 2 + row.fs }
+            }
         }
 
+        // An attachment or unfurl: coloured bar, title, text.
         Item {
             visible: embedTitle !== "" || embedText !== ""
             width: parent.width
-            height: visible ? embedCol.height + 12 : 0
-            Rectangle { anchors.fill: parent; color: T.bgRaised; radius: 3 }
-            Rectangle { width: 4; height: parent.height; color: embedColor !== "" ? embedColor : T.accent }
+            height: visible ? embCol.height + 4 : 0
+            Rectangle { width: 4; height: parent.height; radius: 2; color: embedColor !== "" ? embedColor : T.lineStrong }
             Column {
-                id: embedCol
-                x: 12; y: 6
-                width: parent.width - 20
+                id: embCol
+                x: 14; width: parent.width - 14
                 spacing: 2
-                Text { textFormat: Text.PlainText; visible: embedTitle !== ""; width: parent.width; text: embedTitle; color: platformStyle.colorNormalLight; font.bold: true; font.pixelSize: T.fontSmall; wrapMode: Text.Wrap }
-                Text { textFormat: Text.PlainText; visible: embedText !== ""; width: parent.width; text: embedText; color: platformStyle.colorNormalLight; font.pixelSize: T.fontSmall; wrapMode: Text.Wrap }
+                Text { visible: embedTitle !== ""; width: parent.width; textFormat: Text.PlainText; text: embedTitle
+                       wrapMode: Text.Wrap; color: T.link; font.pixelSize: T.fontSmall + row.fs; font.bold: true }
+                Text { visible: embedText !== ""; width: parent.width; textFormat: Text.PlainText; text: embedText
+                       wrapMode: Text.Wrap; maximumLineCount: 5; elide: Text.ElideRight; color: T.text; font.pixelSize: T.fontTiny + 1 + row.fs }
             }
         }
 
-        // Reactions: one StyledText line built by util.js (labels escaped there); yours
-        // are in the accent colour. Long-press, React… to add or remove one.
-        Text {
-            visible: reactLine !== ""
-            width: parent.width
-            text: reactLine
-            textFormat: Text.StyledText
-            wrapMode: Text.Wrap
-            color: platformStyle.colorNormalMid
-            font.pixelSize: T.fontSmall
+        // A picture: the relay's thumbnail at its real size (at most 240 wide).
+        Image {
+            id: thumbImg
+            visible: thumb !== ""
+            property int w: thumbW > 0 ? Math.min(thumbW, body.width, 240) : 200
+            width: visible ? w : 0
+            height: visible ? (thumbW > 0 && thumbH > 0 ? Math.round(w * thumbH / thumbW) : 150) : 0
+            sourceSize.width: width; sourceSize.height: height
+            source: thumb !== "" && row.client ? row.client.mediaUrl(thumb) : ""
+            asynchronous: true
+            smooth: false
+            Rectangle { anchors.fill: parent; color: T.skeleton; radius: 6; visible: thumbImg.status !== Image.Ready }
+            MouseArea { anchors.fill: parent; onClicked: row.imageClicked(); onPressAndHold: row.longPressed() }
         }
 
-        Text {
-            textFormat: Text.PlainText  // remote strings: never auto-detect rich text
+        // A file that isn't a picture: a rounded card with type, name and size.
+        Rectangle {
+            visible: fileName !== ""
+            width: visible ? Math.min(body.width, Math.max(fileTitle.paintedWidth, fileMeta.paintedWidth) + 68) : 0
+            height: visible ? 54 : 0
+            radius: 8
+            smooth: true
+            color: T.raised
+            border.width: 1
+            border.color: T.lineStrong
+            Rectangle {
+                x: 10; anchors.verticalCenter: parent.verticalCenter
+                width: 34; height: 34; radius: 6
+                color: T.blue
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText
+                       text: fileName.lastIndexOf(".") > 0 ? fileName.substring(fileName.lastIndexOf(".") + 1).substring(0, 4).toUpperCase() : "FILE"
+                       color: "white"; font.pixelSize: 10; font.bold: true }
+            }
+            Column {
+                x: 54; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 62
+                Text { id: fileTitle; width: parent.width; textFormat: Text.PlainText; text: fileName; elide: Text.ElideMiddle
+                       color: T.textBright; font.pixelSize: T.fontTiny + row.fs; font.bold: true }
+                Text { id: fileMeta; textFormat: Text.PlainText; text: fileSize + (moreFiles > 0 ? " · +" + moreFiles + " more" : "")
+                       color: T.text2; font.pixelSize: T.fontTiny - 2 + row.fs }
+            }
+        }
+
+        // Reactions: rounded chips, yours outlined in blue, then the add-reaction chip.
+        Flow {
+            id: reactFlow
+            property variant items: U.parseReactions(reactions)
+            visible: reactions !== "" && sendState === ""
+            width: parent.width
+            spacing: 6
+            Repeater {
+                model: reactFlow.visible ? reactFlow.items : []
+                delegate: Rectangle {
+                    width: chipRow.width + 18
+                    height: 30
+                    radius: 15
+                    smooth: true
+                    color: chipMouse.pressed ? T.pressed : (modelData.me ? T.blueTint : T.elevated)
+                    border.width: 1
+                    border.color: modelData.me ? T.blue : T.elevated
+                    Row {
+                        id: chipRow
+                        anchors.centerIn: parent
+                        spacing: 5
+                        Image {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 18; height: 18
+                            sourceSize.width: 18; sourceSize.height: 18
+                            source: row.client ? (modelData.img ? row.client.mediaUrl(modelData.img) : row.client.emojiUrl(modelData.key, 18)) : ""
+                            asynchronous: true
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
+                            text: modelData.n
+                            color: modelData.me ? T.blue : T.text
+                            font.pixelSize: T.fontTiny
+                            font.bold: modelData.me
+                        }
+                    }
+                    MouseArea { id: chipMouse; anchors.fill: parent; anchors.margins: -3
+                                onClicked: row.reactionClicked(modelData.key, !modelData.me)
+                                onPressAndHold: row.longPressed() }
+                }
+            }
+            Rectangle {
+                width: 44; height: 30; radius: 15
+                smooth: true
+                color: addMouse.pressed ? T.pressed : T.elevated
+                Image { anchors.centerIn: parent; width: 20; height: 20; sourceSize.width: 20; sourceSize.height: 20
+                        source: "images/react-add.png"; smooth: true }
+                MouseArea { id: addMouse; anchors.fill: parent; anchors.margins: -3; onClicked: row.addReactionClicked() }
+            }
+        }
+
+        // "N replies  Last reply 2h ago" with the repliers' faces.
+        Item {
+            visible: threadReplies > 0 && !row.inThread
+            width: parent.width
+            height: visible ? 34 : 0
+            Rectangle {
+                anchors.fill: parent; anchors.leftMargin: -6; anchors.rightMargin: -2
+                radius: 6
+                smooth: true
+                color: threadMouse.pressed ? T.pressed : "transparent"
+            }
+            Row {
+                id: faces
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Repeater {
+                    model: threadUsers !== "" ? threadUsers.split(",") : []
+                    delegate: Avatar { size: 22; uid: modelData; name: row.client ? row.client.userName(modelData) : ""
+                                       source: row.client ? row.client.userAvatar(modelData, 22) : "" }
+                }
+            }
+            Text {
+                id: repliesText
+                anchors.left: faces.right; anchors.leftMargin: faces.width > 0 ? 8 : 0
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: threadReplies + (threadReplies === 1 ? " reply" : " replies")
+                color: T.link
+                font.pixelSize: T.fontTiny + 1 + row.fs
+                font.bold: true
+            }
+            Text {
+                anchors.left: repliesText.right; anchors.leftMargin: 8
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: threadUnread ? "New replies" : (threadLatest !== "" ? "Last reply " + U.ago(threadLatest) : "")
+                elide: Text.ElideRight
+                color: threadUnread ? T.textBright : T.text3
+                font.pixelSize: T.fontTiny - 1 + row.fs
+                font.bold: threadUnread
+            }
+            MouseArea { id: threadMouse; anchors.fill: parent; onClicked: row.threadClicked() }
+        }
+
+        // Your message on its way, or not delivered.
+        Row {
             visible: sendState !== ""
-            width: parent.width
-            text: sendState !== "sending" ? sendNote
-                : thumb !== "" && client && client.uploadPct >= 0 ? "Sending photo… " + client.uploadPct + "%"
-                : "Sending…"
-            color: sendState === "failed" ? T.red : platformStyle.colorNormalMid
-            font.pixelSize: T.fontTiny
-            wrapMode: Text.Wrap
-        }
-    }
-
-    MouseArea {
-        id: mouse
-        anchors.fill: parent
-        onPressAndHold: row.longPressed()
-        onClicked: {
-            if (sendState === "failed" && client) client.retry(nonce);
+            spacing: 6
+            Image {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 14; height: 14
+                sourceSize.width: 14; sourceSize.height: 14
+                source: sendState === "failed" ? "images/failed.png" : "images/pending.png"
+                smooth: true
+            }
+            Text {
+                textFormat: Text.PlainText
+                text: sendNote !== "" ? sendNote : (sendState === "failed" ? "Not sent. Tap to retry." : "Sending…")
+                color: sendState === "failed" ? T.red : T.text3
+                font.pixelSize: T.fontTiny - 1
+            }
         }
     }
 }

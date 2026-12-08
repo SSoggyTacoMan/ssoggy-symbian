@@ -1,42 +1,63 @@
 .pragma library
-// What is NOT the platform's: Discord meanings and layout numbers.
+// What is NOT the platform's: Slack meanings and layout numbers.
 //
-// Everything that should look native (text colours, list rows, headings, press
-// feedback, fonts) comes from Qt Quick Components' platformStyle / ListItem /
-// ListItemText / ListHeading instead, so the app follows the phone's Belle theme.
-// platformStyle is a QML context property; this .pragma library can't see it.
+// Native-looking parts (menus, dialogs, toolbar, list press feedback) come from Qt Quick
+// Components; everything Slack-specific is drawn with these values. platformStyle is a
+// QML context property; this .pragma library can't see it.
 
-// Surfaces. True black like Belle's own apps, which also switches the N8's AMOLED
-// pixels off. The relay bakes bgChat into round avatar corners (relay/symrelay/media.py BG).
-var bgChat     = "#000000";
-var bgRaised   = "#161616";   // embeds, placeholders' base
-var bgPressed  = "#262626";   // press feedback on custom rows (messages)
-var line       = "#2a2a2a";   // hairlines between header/composer and content
-var skeleton   = "#262626";
+// Surfaces: true black (the N8's AMOLED switches those pixels off), Slack dark greys above it.
+// The relay bakes bg into round avatar corners (relay/slackrelay/media.py BG).
+var bg         = "#000000";
+var raised     = "#101214";   // cards, quote cards, thread root
+var container  = "#1A1D21";   // headers, composer field, search pill
+var elevated   = "#232529";   // chips, skeleton base
+var pressed    = "#262626";   // press feedback on custom rows
+var line       = "#26282B";   // hairlines
+var lineStrong = "#323538";   // chip borders, field borders
+var skeleton   = "#1E2023";
 
-// Discord meanings, used sparingly as accents on black.
-var accent     = "#5865f2";   // Discord blurple: BOT tag, "new messages" pill, embed default
-var bgMention  = "#231d0c";   // a message that mentions you
-var barMention = "#f0b232";
-var green      = "#23a55a";
-var orange     = "#f0b232";
-var red        = "#f23f43";   // mention count badge, errors
-var offline    = "#80848e";   // invisible / offline status
-var link       = "#00a8fc";
+// Text
+var text       = "#D1D2D3";
+var textBright = "#F8F8F8";
+var text2      = "#9A9C9E";   // secondary
+var text3      = "#75777A";   // tertiary: times, hints
 
-// nHD (360x640) sizes for the custom-drawn chat. Touch targets never below 48 px.
+// Slack meanings, used sparingly on black.
+var aubergine  = "#3F0E40";   // header strip
+var aubergineHi = "#8B3A8D";  // selected tab mark, readable on black
+var blue       = "#1D9BD1";   // links, "new messages" pill, your reaction chips
+var blueTint   = "#0F2A38";   // your reaction chip fill (blue at ~15% on black)
+var red        = "#E01E5A";   // mention badge, errors, "new" divider
+var green      = "#2BAC76";   // presence active, send button
+var greenDeep  = "#007A5A";
+var amber      = "#ECB22E";   // mentions band
+var bgMention  = "#1D1A0F";   // a message that mentions you
+var unreadTint = "#0A1820";   // an unread Activity row
+var link       = "#1D9BD1";
+
+// nHD (360x640) sizes. Touch targets never below 48 px.
 var fontLarge  = 22;
 var fontNormal = 20;
 var fontSmall  = 17;
 var fontTiny   = 15;
 var touch      = 56;
-var pad        = 10;
-var avatar     = 40;
+var pad        = 12;
+var avatar     = 36;          // messages
+var avatarList = 40;          // DM rows
+var rowH       = 48;          // sidebar rows
 
-// Your status (Client.myStatus), with Discord's colours and names.
-function statusColor(s) {
-    return s === "online" ? green : s === "idle" ? orange : s === "dnd" ? red : offline;
+// Slack's avatar palette (slacklet AvatarPalette): workspace tile and letter fallbacks.
+var palette = ["#E8912D", "#2BAC76", "#1D9BD1", "#E01E5A", "#4A154B", "#3AA3E3", "#9F69E7", "#DE4E2B", "#50A0A0", "#ECB22E"];
+function colorFor(id) {
+    var s = String(id || ""), h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 1000003;
+    return palette[h % palette.length];
 }
-function statusLabel(s) {
-    return s === "online" ? "Online" : s === "idle" ? "Idle" : s === "dnd" ? "Do Not Disturb" : "Invisible";
+function initials(name) {
+    var parts = String(name || "?").replace(/[^A-Za-z0-9 ]/g, " ").split(" ");
+    var out = "";
+    for (var i = 0; i < parts.length && out.length < 2; i++) if (parts[i] !== "") out += parts[i].charAt(0);
+    return (out || "?").toUpperCase();
 }
+
+function presenceLabel(p) { return p === "away" ? "Away" : "Active"; }

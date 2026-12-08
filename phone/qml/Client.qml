@@ -1,5 +1,8 @@
 // Client: all networking, state and models. Pages bind to its properties and
 // call its functions; nothing in here ever blocks the UI thread (XHR is async).
+//
+// It speaks docs/PROTOCOL.md (v2) to the relay. Slack ids are strings (C…, D…, G…, U…);
+// a message id is its ts ("1700000000.000100") and stays a string everywhere.
 import QtQuick 1.1
 import "js/util.js" as U
 import "js/state.js" as S
@@ -10,41 +13,54 @@ Item {
     visible: false
 
     // ---- configuration (persisted) ------------------------------------------
-    // mode "relay": everything goes through your relay (docs/PROTOCOL.md).
-    // mode "direct": the same protocol, answered in process by DirectBackend.qml, which
-    // talks to Discord itself (docs/DIRECT-MODE.md). Everything below works the same.
-    property string mode: "relay"
-    property bool direct: mode === "direct"
+    property string mode: "relay"          // direct mode is Phase 2 (docs/DIRECT-MODE.md)
+    property bool direct: false
     property string relayUrl: ""
     property string relayKey: ""
-    property int connectionId: 0  // changes with backend settings or account logout
-    property bool configured: direct || relayUrl !== ""
+    property int connectionId: 0           // changes with relay settings or sign-out
+    property bool configured: relayUrl !== ""
 
     // ---- connection --------------------------------------------------------
-    property string connState: "idle"     // idle | connecting | online | offline | auth
+    property string connState: "idle"      // idle | connecting | online | offline | auth
     property string connDetail: ""
     property bool everOnline: false
-    property bool ready: true             // relay <-> Discord gateway up
-    property string stopped: ""           // direct mode: why the gateway stopped retrying
+    property bool ready: true              // relay <-> Slack up
+    property string stopped: ""
+    property bool directBroken: false
     property string epoch: ""
     property int seq: 0
     property bool bootstrapped: false
-    property bool signedIn: true          // relay is signed in to a Discord account
+    property bool signedIn: true           // the relay holds a Slack session
 
-    // ---- navigation ----------------------------------------------------------
+    // ---- you and your workspace ----------------------------------------------
+    property string meId: ""
     property string meName: ""
     property string meAvatar: ""
-    property string myStatus: "online"    // online | idle | dnd | invisible (the account's)
-    property int dmMentions: 0            // unread pings across DMs, for the DMs tab
-    property int dmUnread: 0              // DM conversations with anything unread
+    property string presence: "active"     // active | away (what Slack shows others)
+    property string teamName: ""
+    property string teamDomain: ""
+    property bool dndActive: false         // notifications paused (snooze or schedule)
+    property string dndUntil: ""           // unix seconds as a string, "" = no end
+    property variant topEmoji: ["+1", "joy", "heart", "eyes", "fire", "pray", "white_check_mark", "raised_hands"]
+
+    // Unread totals for the tab badges.
+    property int homeMentions: 0
+    property bool homeHasUnread: false
+    property int dmMentions: 0
+    property int dmUnread: 0
+    property int activityUnread: 0
+
+    // ---- the open conversation -------------------------------------------------
     property string currentGuild: ""
-    property string currentGuildName: ""
     property string currentChannel: ""
     property string currentChannelName: ""
     property string currentChannelPrefix: "#"   // "#" channel, "@" DM, "" group DM
+    property string currentKind: "text"         // text | private | dm | group
     property string currentTopic: ""
-
-    // ---- conversation ------------------------------------------------------
+    property int currentMembers: 0
+    property string currentPresence: ""         // a DM: the other person's
+    property string currentIcon: ""             // a DM: their avatar path
+    property string currentUser: ""             // a DM: their user id
     property bool loadingMessages: false
     property bool messagesFailed: false
     property bool loadingOlder: false
@@ -52,83 +68,97 @@ Item {
     property string typingText: ""
     property string rateNote: ""
     property bool viewerAtBottom: true    // set by ChatPage
-    property string focusMid: ""          // a message to show when the channel loads (from Mentions)
+    property string focusMid: ""          // a message to show when the channel loads (search, activity)
     property bool chatVisible: false      // ChatPage is the active page
     property bool appActive: Qt.application.active
+    property string lastRead: ""          // where "New" goes when a channel opens
 
-    property alias guildModel: guildModel
-    property alias channelModel: channelModel
-    property alias messageModel: messageModel
-    // A new backend or account: pings and pins fetched for the old one don't apply.
-    onConnectionIdChanged: {
-        mentionModel.clear();
-        mentionsLoaded = false;
-        mentionsMore = false;
-        mentionsNext = "";
-        mentionsLoading = false;
-        mentionsFailed = false;
-        pinModel.clear();
-        pinsChannel = "";
-        pinsLoading = false;
-        pinsFailed = false;
-    }
+    // ---- the open thread ---------------------------------------------------------
+    property string threadChannel: ""
+    property string threadTs: ""
+    property string threadWhere: ""
+    property bool threadLoading: false
+    property bool threadFailed: false
+    property bool threadFollowing: false
+    property bool threadVisible: false
 
+    property alias homeModel: homeModel
     property alias dmModel: dmModel
-    property alias mentionModel: mentionModel
+    property alias messageModel: messageModel
+    property alias threadModel: threadModel
+    property alias activityModel: activityModel
+    property alias threadsModel: threadsModel
+    property alias searchModel: searchModel
     property alias pinModel: pinModel
+    property alias galleryModel: galleryModel
 
-    // Mentions inbox and pins: fetched on demand, never cached.
-    property bool mentionsLoading: false
-    property bool mentionsFailed: false
-    property bool mentionsMore: false
-    property string mentionsNext: ""     // where "Older mentions" continues from
-    property bool mentionsLoaded: false
-    property int mentionsGen: 0
+    // Fetched on demand, never cached.
+    property bool activityLoading: false
+    property bool activityFailed: false
+    property bool activityLoaded: false
+    property bool activityMore: false
+    property string activityNext: ""
+    property string activityView: "all"
+    property int activityGen: 0
+    property bool threadsLoading: false
+    property bool threadsFailed: false
+    property bool threadsLoaded: false
+    property int threadsGen: 0
+    property bool searchLoading: false
+    property bool searchFailed: false
+    property string searchQuery: ""
+    property int searchGen: 0
     property string pinsChannel: ""
     property bool pinsLoading: false
     property bool pinsFailed: false
     property int pinsGen: 0
+    property bool galleryScanning: false
+
+    // A new relay or account: what was fetched for the old one doesn't apply.
+    onConnectionIdChanged: {
+        activityModel.clear();
+        activityLoaded = false;
+        activityMore = false;
+        activityNext = "";
+        threadsModel.clear();
+        threadsLoaded = false;
+        searchModel.clear();
+        searchQuery = "";
+        pinModel.clear();
+        pinsChannel = "";
+    }
 
     signal appended(int count, bool mine)
     signal prepended(int count)
     signal reloaded()
     signal channelOpened(string cid)
     signal channelGone()
-    signal ping(string author, string text, string channelName, string channelId)
+    signal threadAppended(int count, bool mine)
+    signal threadReloaded()
+    signal ping(string author, string text, string channelName, string channelId, string kind)
     signal notice(string text)
     signal signInNeeded()
 
-    // Direct mode's in-app relay. Loaded only in direct mode (its emoji table is big).
-    Loader {
-        id: directLoader
-        source: client.direct ? "DirectBackend.qml" : ""
-        onStatusChanged: if (status === Loader.Error)
-            console.log("direct: DirectBackend.qml failed to load; direct mode can't work in this build");
-    }
-    // The in-app relay didn't load (a QML/JS error this phone's engine rejects). Pages
-    // say so instead of "Can't reach Discord", which would send the user to their WLAN.
-    property bool directBroken: direct && directLoader.status === Loader.Error
-
-    ListModel { id: guildModel }      // gid, name, icon, unread, mentions, hasUnread (servers only)
-    ListModel { id: dmModel }         // cid, name, icon, kind, unread, mentions, hasUnread (most recent first)
-    ListModel { id: mentionModel }    // U.toItem() + cid, where
-    ListModel { id: pinModel }        // U.toItem()
-    ListModel { id: galleryModel }    // path: the phone's pictures, newest first
-    property alias galleryModel: galleryModel
-    property bool galleryScanning: false
+    ListModel { id: homeModel }      // Home tab rows, see rebuildHomeModel()
+    ListModel { id: dmModel }        // DMs tab: cid, name, icon, kind, preview, previewTs, presence, unread, mentions, hasUnread
+    ListModel { id: messageModel }   // U.toItem()
+    ListModel { id: threadModel }    // U.toItem(): the root first, then replies
+    ListModel { id: activityModel }  // see loadActivity()
+    ListModel { id: threadsModel }   // see loadThreads()
+    ListModel { id: searchModel }    // see search()
+    ListModel { id: pinModel }       // U.toItem()
+    ListModel { id: galleryModel }   // path: the phone's pictures, newest first
 
     function scanGallery() {
         galleryScanning = true;
         native.galleryScan(240);
     }
-    ListModel { id: channelModel }    // cid, name, category, topic, unread, mentions, hasUnread
-    ListModel { id: messageModel }    // see U.toItem()
 
     // ======================================================================
     // Settings (QML offline storage = SQLite on the phone)
     // ======================================================================
     function db() {
-        return openDatabaseSync("Symbiscord", "1.0", "Symbiscord settings", 100000);
+        return openDatabaseSync("symbslack", "1.0", "Symbslack settings", 100000);
     }
     function setting(k, dflt) {
         var v = dflt;
@@ -145,15 +175,44 @@ Item {
             tx.executeSql("INSERT OR REPLACE INTO kv VALUES(?, ?)", [k, String(v)]);
         });
     }
+
+    // Alerts and appearance (You tab). Defaults: owner decisions in SYMBSLACK-PLAN.md §10.
+    property bool alertMentions: true
+    property bool alertDms: true
+    property bool alertThreads: true
+    property bool alertAll: false
+    property bool alertTone: true
+    property bool alertVibrate: true
+    property bool unreadsSection: true
+    property int fontStep: 0                // -1 small, 0 normal, +1 large
+
     function loadSettings() {
-        mode = setting("mode", "relay") === "direct" ? "direct" : "relay";
         relayUrl = setting("relayUrl", "");
         relayKey = setting("relayKey", "");
         native.setRelayUrl(relayUrl);   // the only host whose certificate may be pinned
-        // Drafts survive an app restart; they are cleared on sign-out.
         var d = setting("drafts", "");
         try { S.drafts = d ? (JSON.parse(d) || {}) : {}; } catch (e) { S.drafts = {}; }
+        var c = setting("collapsed", "");
+        try { S.collapsed = c ? (JSON.parse(c) || {}) : {}; } catch (e2) { S.collapsed = {}; }
+        alertMentions = setting("alertMentions", "1") === "1";
+        alertDms = setting("alertDms", "1") === "1";
+        alertThreads = setting("alertThreads", "1") === "1";
+        alertAll = setting("alertAll", "0") === "1";
+        alertTone = setting("alertTone", "1") === "1";
+        alertVibrate = setting("alertVibrate", "1") === "1";
+        unreadsSection = setting("unreadsSection", "1") === "1";
+        fontStep = parseInt(setting("fontStep", "0"), 10) || 0;
     }
+    function setFlag(name, on) {
+        client[name] = on;
+        setSetting(name, on ? "1" : "0");
+        if (name === "unreadsSection") rebuildHomeModel();
+    }
+    function setFontStep(n) {
+        fontStep = n;
+        setSetting("fontStep", n);
+    }
+
     function saveRelay(url, key) {
         url = U.trim(url);
         if (url.indexOf("://") < 0) url = "https://" + url;
@@ -161,19 +220,15 @@ Item {
         key = U.trim(key);
         if (url !== relayUrl || key !== relayKey) {
             connectionId++;
-            // In-flight history from the old connection is now rejected; don't leave
-            // its loading state behind.
             loadingMessages = false;
             loadingOlder = false;
-            // A different relay address can be a different Discord account: don't show
-            // its channels the previous account's drafts. A key correction keeps them.
+            // A different relay can be a different Slack account: its drafts aren't yours.
             if (url !== relayUrl) {
                 S.drafts = {};
                 setSetting("drafts", "");
             }
-            // Sends that were in flight belonged to the old relay. Never flush them
-            // automatically through a possibly different account; leave them for the
-            // user to retry or discard.
+            // Sends in flight belonged to the old relay. Never flush them through a possibly
+            // different account; leave them for the user to retry or discard.
             outboxGen++;
             for (var i = 0; i < S.outbox.length; i++) {
                 S.outbox[i].state = "failed";
@@ -187,78 +242,15 @@ Item {
         native.setRelayUrl(relayUrl);
     }
 
-    // Switch between relay and direct mode. Everything shown so far belongs to the old
-    // mode's account and connection, so it is dropped; start() then loads the new one.
-    function setMode(m) {
-        m = m === "direct" ? "direct" : "relay";
-        if (m === mode) return;
-        connectionId++;
-        if (directLoader.item) directLoader.item.shutdown();
-        pollGen++;
-        connGen++;
-        outboxGen++;
-        if (S.pollXhr) {
-            try { S.pollXhr.abort(); } catch (e) {}
-            S.pollXhr = null;
-        }
-        reconnectTimer.stop();
-        S.guilds = [];
-        S.channels = {};
-        S.order = {};
-        S.unread = {};
-        S.cache = {};
-        S.cacheOrder = [];
-        S.typing = {};
-        S.outbox = [];
-        S.drafts = {};
-        S.lastTypingSent = 0;
-        setSetting("drafts", "");
-        guildModel.clear();
-        channelModel.clear();
-        messageModel.clear();
-        dmModel.clear();
-        dmMentions = 0;
-        dmUnread = 0;
-        meAvatar = "";
-        myStatus = "online";
-        currentGuild = "";
-        currentGuildName = "";
-        currentChannel = "";
-        currentChannelName = "";
-        currentChannelPrefix = "#";
-        currentTopic = "";
-        typingText = "";
-        rateNote = "";
-        loadingMessages = false;
-        messagesFailed = false;
-        loadingOlder = false;
-        moreBefore = false;
-        pendingChannel = "";
-        setSetting("lastChannel", "");
-        epoch = "";
-        seq = 0;
-        bootstrapped = false;
-        everOnline = false;
-        stopped = "";
-        signedIn = true;
-        connState = "idle";
-        connDetail = "";
-        backoffStep = 0;
-        mode = m;
-        setSetting("mode", m);
-    }
     function lastChannel() {
-        return { guild: setting("lastGuild", ""), channel: setting("lastChannel", ""),
-                 guildName: setting("lastGuildName", ""), channelName: setting("lastChannelName", ""),
+        return { channel: setting("lastChannel", ""), channelName: setting("lastChannelName", ""),
                  channelPrefix: setting("lastChannelPrefix", "#") };
     }
 
-    // Show the last channel immediately (names from settings, skeleton rows) and
-    // load it for real as soon as /bootstrap lands.
+    // Show the last channel immediately (name from settings, skeleton rows) and load it for
+    // real as soon as /bootstrap lands.
     property string pendingChannel: ""
     function resume(last) {
-        currentGuild = last.guild;
-        currentGuildName = last.guildName;
         currentChannelName = last.channelName;
         currentChannelPrefix = last.channelPrefix !== undefined ? last.channelPrefix : "#";
         loadingMessages = true;
@@ -271,25 +263,15 @@ Item {
     // ======================================================================
     Component { id: timerComponent; Timer { repeat: false } }
 
+    function later(ms, fn) {
+        var t = timerComponent.createObject(client, { interval: ms });
+        t.triggered.connect(function () { t.destroy(); fn(); });
+        t.start();
+        return t;
+    }
+
     // cb(status, json). status 0 = network error / timeout. Returns the xhr.
     function request(method, path, body, cb, timeoutMs, baseOverride, keyOverride) {
-        if (direct && !baseOverride) {
-            if (directLoader.item) return directLoader.item.request(method, path, body, cb, timeoutMs);
-            if (directLoader.status === Loader.Error) {
-                cb(0, null);    // directBroken tells the pages why
-                return null;
-            }
-            // First direct-mode launch: the backend's Loader is still loading. Give it
-            // a moment instead of reporting a false connection failure.
-            var waiter = timerComponent.createObject(client, { interval: 100 });
-            waiter.triggered.connect(function () {
-                waiter.destroy();
-                if (direct && directLoader.item) directLoader.item.request(method, path, body, cb, timeoutMs);
-                else cb(0, null);
-            });
-            waiter.start();
-            return null;
-        }
         var xhr = new XMLHttpRequest();
         var finished = false;
         var timer = timerComponent.createObject(client, { interval: timeoutMs || 15000 });
@@ -325,9 +307,21 @@ Item {
     // Absolute URL for a relay-relative media path (Image can't send headers: key goes in the query).
     function mediaUrl(path) {
         if (!path) return "";
-        if (path.indexOf("file:") === 0) return path;   // a local photo (being sent)
-        if (direct) return directLoader.item ? directLoader.item.imageUrl(path) : "";
-        return relayUrl + path + "&key=" + encodeURIComponent(relayKey);
+        path = String(path);
+        if (path.indexOf("file:") === 0 || path.indexOf("images/") === 0) return path;
+        return relayUrl + path + (path.indexOf("?") >= 0 ? "&" : "?") + "key=" + encodeURIComponent(relayKey);
+    }
+    function avatarUrl(path, size) { return mediaUrl(U.sized(path, size)); }
+    function userAvatar(uid, size) {
+        return mediaUrl("/avatar?s=" + size + "&id=" + encodeURIComponent(uid) + "&name=" + encodeURIComponent(S.userNames[uid] || "?"));
+    }
+    // Slack's own message link, which opens in the official app or browser.
+    function permalink(cid, ts) {
+        return "https://" + teamDomain + ".slack.com/archives/" + cid + "/p" + String(ts).replace(".", "");
+    }
+    function userName(uid) { return S.userNames[uid] || ""; }
+    function emojiUrl(name, size) {
+        return mediaUrl("/emoji?name=" + encodeURIComponent(name) + "&s=" + (size || 20));
     }
 
     // Onboarding check. cb(ok, message)
@@ -339,48 +333,29 @@ Item {
         native.setRelayUrl(url);        // its certificate is remembered on this first contact
         request("GET", "/health", null, function (status, d) {
             var ok = false, msg;
-            if (status === 0) msg = "Can't reach " + url + ". Same WLAN? Is the relay running?";
-            else if (!d || d.app !== "symrelay") msg = "Something answered, but it isn't the relay.";
+            if (status === 0) msg = "Can't reach " + url + ". Same Wi-Fi? Is the relay running?";
+            else if (!d || d.app !== "slackrelay") msg = "Something answered, but it isn't a Symbslack relay.";
             else if (!d.authed) msg = "Wrong relay key.";
-            else if (d.me && !d.me.id) { ok = true; msg = "Connected. Next: sign in to Discord."; }
-            else if (!d.ready) { ok = true; msg = "Connected. The relay is still logging in to Discord."; }
-            else { ok = true; msg = "Connected as " + d.me.name + "."; }
-            // Restore the saved host either way: the setup page calls saveRelay() on
-            // success, and an abandoned test must not leave the pin on an unsaved host.
+            else if (d.demo) { ok = true; msg = "Connected to a demo relay."; }
+            else { ok = true; msg = "Connected."; }
             native.setRelayUrl(previous);
             cb(ok, msg);
         }, 8000, url, key);
     }
 
     // ======================================================================
-    // Discord sign-in. Relay mode: the token stays on the relay; the phone only shows
-    // the QR. Direct mode: the phone signs in itself and keeps the token.
+    // Slack sign-in: the relay runs it and keeps the session; the phone only drives it.
+    // cb(status, data) with data = { signed_in, login: { step, team, error, … } }
     // ======================================================================
-    // cb(status, data): the login page needs the status to show relay/Discord errors.
-    function loginStatus(cb) {
-        request("GET", "/login", null, function (st, d) { cb(st, d); }, 10000);
-    }
-    function startQr(cb) { request("POST", "/login/qr", {}, function (st, d) { cb(st === 200 ? d : null); }, 10000); }
-    function qrUrl(serial) {
-        if (direct) return "image://symbiscord/qr/" + serial;
-        return relayUrl + "/login/qr.png?n=" + serial + "&key=" + encodeURIComponent(relayKey);
-    }
-    // Direct mode only. cb(ok, message)
-    function signInWithToken(token, cb) {
-        request("POST", "/login/token", { token: token }, function (st, d) {
-            if (st === 200) return cb(true, "");
-            if (st === 0) return cb(false, "Can't reach Discord. Check the connection.");
-            cb(false, d && d.detail ? d.detail : "Sign-in failed (" + st + ").");
-        }, 10000);
-    }
+    function loginStatus(cb) { request("GET", "/login", null, cb, 10000); }
+    function loginStep(path, body, cb) { request("POST", "/login/" + path, body || {}, cb, 30000); }
+
     function signOut(cb) {
-        var originalMode = mode;
         var originalConnection = connectionId;
         request("POST", "/logout", { confirm: "yes" }, function (st, d) {
-            if (mode !== originalMode || connectionId !== originalConnection) return;
+            if (connectionId !== originalConnection) return;
             if (st === 200) {
                 connectionId++;
-                // Leave the old account's screens at once, even if bootstrap is slow.
                 connGen++;          // a bootstrap from before the logout must not win
                 pollGen++;
                 if (S.pollXhr) {
@@ -390,7 +365,6 @@ Item {
                 reconnectTimer.stop();
                 backoffStep = 0;
                 ready = false;
-                stopped = "";
                 everOnline = false;
                 signedIn = false;
                 S.outbox = [];
@@ -409,7 +383,7 @@ Item {
     // ======================================================================
     function start() {
         connGen++;              // a newer connection attempt supersedes older replies
-        pollGen++;              // and stop the old long-poll from delivering stale events
+        pollGen++;              // and stops the old long-poll from delivering stale events
         if (S.pollXhr) {
             try { S.pollXhr.abort(); } catch (e) {}
             S.pollXhr = null;
@@ -421,7 +395,7 @@ Item {
     }
 
     function bootstrap(done) {
-        var gen = connGen;      // a mode change invalidates this reply
+        var gen = connGen;
         request("GET", "/bootstrap", null, function (status, d) {
             if (gen !== connGen) return;
             if (status === 200 && d) {
@@ -435,61 +409,79 @@ Item {
         }, 20000);
     }
 
+    function forgetAccount() {
+        S.guilds = [];
+        S.channels = {};
+        S.order = {};
+        S.unread = {};
+        S.cache = {};
+        S.cacheOrder = [];
+        S.typing = {};
+        S.drafts = {};
+        S.outbox = [];
+        S.sections = [];
+        S.userNames = {};
+        S.lastTypingSent = 0;
+        setSetting("drafts", "");
+        outboxGen++;
+        homeModel.clear();
+        dmModel.clear();
+        messageModel.clear();
+        threadModel.clear();
+        activityModel.clear();
+        threadsModel.clear();
+        searchModel.clear();
+        pinModel.clear();
+        activityLoaded = false;
+        threadsLoaded = false;
+        homeMentions = 0;
+        homeHasUnread = false;
+        dmMentions = 0;
+        dmUnread = 0;
+        activityUnread = 0;
+        currentChannel = "";
+        currentChannelName = "";
+        currentChannelPrefix = "#";
+        currentTopic = "";
+        threadChannel = "";
+        threadTs = "";
+        typingText = "";
+        rateNote = "";
+        loadingMessages = false;
+        messagesFailed = false;
+        loadingOlder = false;
+        moreBefore = false;
+        pendingChannel = "";
+        ready = false;
+        everOnline = false;
+        setSetting("lastChannel", "");
+    }
+
     function applyBootstrap(d) {
         epoch = d.epoch;
         seq = d.seq;
         ready = d.ready;
         stopped = d.stopped || "";
-        meName = d.me ? d.me.name : "";
-        meAvatar = d.me && d.me.avatar ? d.me.avatar : "";
-        if (d.me && /^(online|idle|dnd|invisible)$/.test(d.me.status || "")) myStatus = d.me.status;
         signedIn = d.signed_in !== false;
         if (!signedIn) {
-            S.guilds = [];
-            S.channels = {};
-            S.order = {};
-            S.unread = {};
-            S.cache = {};
-            S.cacheOrder = [];
-            S.typing = {};
-            S.drafts = {};
-            S.outbox = [];
-            S.lastTypingSent = 0;
-            setSetting("drafts", "");           // the next account must not see these
-            outboxGen++;                        // pending 429 retries belong to no one
-            guildModel.clear();
-            channelModel.clear();
-            messageModel.clear();
-            dmModel.clear();
-            mentionModel.clear();
-            pinModel.clear();
-            mentionsLoaded = false;
-            mentionsMore = false;
-            mentionsNext = "";
-            pinsChannel = "";
-            myStatus = "online";
-            dmMentions = 0;
-            dmUnread = 0;
-            currentGuild = "";
-            currentGuildName = "";
-            currentChannel = "";
-            currentChannelName = "";
-            currentChannelPrefix = "#";
-            currentTopic = "";
-            typingText = "";
-            rateNote = "";
-            loadingMessages = false;
-            messagesFailed = false;
-            loadingOlder = false;
-            moreBefore = false;
-            pendingChannel = "";
-            ready = false;
-            everOnline = false;
-            setSetting("lastChannel", "");      // the next account won't have it
+            forgetAccount();
             bootstrapped = true;
             signInNeeded();
             return;
         }
+        meId = d.me ? String(d.me.id || "") : "";
+        meName = d.me ? d.me.name : "";
+        meAvatar = d.me && d.me.avatar ? d.me.avatar : "";
+        presence = d.presence === "away" ? "away" : "active";
+        if (d.team) {
+            teamName = d.team.name || "";
+            teamDomain = d.team.domain || "";
+        }
+        applyDnd(d.dnd);
+        if (d.top_emoji && d.top_emoji.length) topEmoji = d.top_emoji;
+        if (d.dm_guild !== undefined) dmGuild = String(d.dm_guild);
+        S.userNames = {};
+        if (meId !== "") S.userNames[meId] = meName;
         S.guilds = d.guilds;
         S.channels = {};
         S.order = {};
@@ -499,17 +491,21 @@ Item {
             S.order[g.id] = [];
             for (var j = 0; j < g.channels.length; j++) {
                 var c = g.channels[j];
-                S.channels[c.id] = { id: c.id, name: c.name, guild: g.id, category: c.category || "",
-                                     topic: c.topic || "", kind: c.kind || "text", icon: c.icon || "" };
-                S.unread[c.id] = { unread: c.unread, mentions: c.mentions, has_unread: c.has_unread };
+                S.channels[c.id] = { id: c.id, name: c.name, guild: g.id, kind: c.kind || "text",
+                                     topic: c.topic || c.purpose || "", icon: c.icon || "", muted: !!c.muted,
+                                     section: c.section || "", members: c.member_count | 0,
+                                     preview: c.preview || "", previewTs: c.preview_ts || "",
+                                     presence: c.presence || "", user: c.user || "" };
+                if (c.user) S.userNames[c.user] = c.name;
+                S.unread[c.id] = { unread: c.unread | 0, mentions: c.mentions | 0, has_unread: !!c.has_unread };
                 S.order[g.id].push(c.id);
             }
         }
-        rebuildGuildModel();
-        if (currentGuild !== "") openGuild(currentGuild);
+        S.sections = d.sections || [];
+        rebuildHomeModel();
+        rebuildDmModel();
         var currentGone = currentChannel !== "" && !S.channels[currentChannel];
         if (currentGone) {
-            // The open channel was deleted, or we lost access to it.
             currentChannel = "";
             currentChannelName = "";
             currentChannelPrefix = "#";
@@ -519,6 +515,8 @@ Item {
             messagesFailed = false;
             loadingOlder = false;
             moreBefore = false;
+        } else if (currentChannel !== "") {
+            setCurrentInfo(S.channels[currentChannel]);
         }
         bootstrapped = true;
         if (currentGone) channelGone();
@@ -534,74 +532,139 @@ Item {
         }
     }
 
-    function guildTotals(gid) {
-        var t = { unread: 0, mentions: 0, has: false };
-        var ids = S.order[gid] || [];
+    property string dmGuild: "0"          // DMs and group DMs: one pseudo-workspace (PROTOCOL.md)
+
+    function prefixFor(kind) { return kind === "dm" ? "@" : kind === "group" ? "" : "#"; }
+    function isDm(cid) { var c = S.channels[cid]; return !!c && (c.kind === "dm" || c.kind === "group"); }
+    function channelName(cid) { var c = S.channels[cid]; return c ? c.name : ""; }
+    function where(cid) {
+        var c = S.channels[cid];
+        if (!c) return "";
+        return c.kind === "dm" ? c.name : c.kind === "group" ? c.name : "#" + c.name;
+    }
+
+    // ---- Home tab rows --------------------------------------------------------
+    // One flat ListModel (cheap to scroll): `row` is "heading" or "channel".
+    //   heading: sid, title, collapsed, count (unread conversations, shown when collapsed)
+    //   channel: sid, cid, name, kind, muted, icon, presence, unread, mentions, hasUnread
+    // Order: Threads shortcut, then Unreads (optional), Slack's sidebar sections, DMs last.
+    function homeRow(sid, cid) {
+        var c = S.channels[cid];
+        var u = S.unread[cid] || { unread: 0, mentions: 0, has_unread: false };
+        return { row: "channel", sid: sid, title: "", collapsed: false, count: 0,
+                 cid: cid, name: c.name, kind: c.kind, muted: c.muted, icon: c.icon || "",
+                 presence: c.presence || "", unread: u.unread, mentions: u.mentions, hasUnread: u.has_unread };
+    }
+    function headingRow(sid, title, collapsed, count) {
+        return { row: "heading", sid: sid, title: title, collapsed: collapsed, count: count,
+                 cid: "", name: "", kind: "", muted: false, icon: "", presence: "",
+                 unread: 0, mentions: 0, hasUnread: false };
+    }
+    function hasActivity(cid) {
+        var u = S.unread[cid];
+        var c = S.channels[cid];
+        return !!u && !!c && (u.mentions > 0 || (u.has_unread && !c.muted));
+    }
+
+    function rebuildHomeModel() {
+        homeModel.clear();
+        S.homeOrder = [];
+        var seen = {}, i, j, cid;
+        var unreads = [];
+        if (unreadsSection) {
+            for (i = 0; i < S.sections.length; i++) {
+                var ids = S.sections[i].channels || [];
+                for (j = 0; j < ids.length; j++)
+                    if (S.channels[ids[j]] && hasActivity(ids[j]) && !seen[ids[j]]) { unreads.push(ids[j]); seen[ids[j]] = true; }
+            }
+            if (unreads.length) {
+                var uc = !!S.collapsed.unreads;
+                homeModel.append(headingRow("unreads", "Unreads", uc, unreads.length));
+                for (j = 0; j < unreads.length; j++) {
+                    S.homeOrder.push(unreads[j]);
+                    if (!uc) homeModel.append(homeRow("unreads", unreads[j]));
+                }
+            }
+        }
+        for (i = 0; i < S.sections.length; i++) {
+            var s = S.sections[i];
+            if (s.hidden) continue;
+            var rows = [], n = 0;
+            for (j = 0; j < (s.channels || []).length; j++) {
+                cid = s.channels[j];
+                if (!S.channels[cid] || seen[cid]) continue;
+                rows.push(cid);
+                if (S.unread[cid] && S.unread[cid].has_unread && !S.channels[cid].muted) n++;
+            }
+            if (rows.length === 0) continue;
+            var collapsed = !!S.collapsed[s.id];
+            homeModel.append(headingRow(s.id, s.title, collapsed, n));
+            for (j = 0; j < rows.length; j++) {
+                S.homeOrder.push(rows[j]);
+                // A collapsed section still shows what has mentions, like Slack.
+                if (!collapsed || (S.unread[rows[j]] && S.unread[rows[j]].mentions > 0))
+                    homeModel.append(homeRow(s.id, rows[j]));
+            }
+        }
+        homeTotals();
+    }
+
+    function toggleSection(sid) {
+        if (S.collapsed[sid]) delete S.collapsed[sid];
+        else S.collapsed[sid] = true;
+        setSetting("collapsed", JSON.stringify(S.collapsed));
+        rebuildHomeModel();
+    }
+
+    function homeTotals() {
+        var m = 0, has = false;
+        for (var cid in S.unread) {
+            var c = S.channels[cid];
+            if (!c || c.guild === dmGuild) continue;
+            m += S.unread[cid].mentions;
+            if (S.unread[cid].has_unread && !c.muted) has = true;
+        }
+        homeMentions = m;
+        homeHasUnread = has;
+    }
+
+    // ---- DMs tab ---------------------------------------------------------------
+    function dmRow(cid) {
+        var c = S.channels[cid];
+        var u = S.unread[cid] || { unread: 0, mentions: 0, has_unread: false };
+        return { cid: cid, name: c.name, icon: c.icon || "", kind: c.kind, preview: c.preview || "",
+                 previewTs: c.previewTs || "", presence: c.presence || "", user: c.user || "",
+                 unread: u.unread, mentions: u.mentions, hasUnread: u.has_unread };
+    }
+    function rebuildDmModel() {
+        dmModel.clear();
+        var ids = (S.order[dmGuild] || []).slice(0);
+        ids.sort(function (a, b) { return U.tsCmp(S.channels[b].previewTs, S.channels[a].previewTs); });
+        S.order[dmGuild] = ids;
+        for (var i = 0; i < ids.length; i++) dmModel.append(dmRow(ids[i]));
+        dmTotals();
+    }
+    function dmTotals() {
+        var m = 0, n = 0;
+        var ids = S.order[dmGuild] || [];
         for (var i = 0; i < ids.length; i++) {
             var u = S.unread[ids[i]];
             if (!u) continue;
-            t.unread += u.unread;
-            t.mentions += u.mentions;
-            t.has = t.has || u.has_unread;
+            m += u.mentions;
+            if (u.has_unread) n++;
         }
-        return t;
-    }
-
-    property string dmGuild: "0"          // DMs and group DMs: one pseudo-server (PROTOCOL.md)
-
-    function rebuildGuildModel() {
-        guildModel.clear();
-        rebuildDmModel();
-        for (var i = 0; i < S.guilds.length; i++) {
-            var g = S.guilds[i];
-            if (g.id === dmGuild) continue;   // shown on the DMs tab instead
-            var t = guildTotals(g.id);
-            guildModel.append({ gid: g.id, name: g.name, icon: g.icon || "",
-                                unread: t.unread, mentions: t.mentions, hasUnread: t.has });
-        }
-    }
-
-    function rebuildChannelModel(gid) {
-        channelModel.clear();
-        var ids = S.order[gid] || [];
-        for (var i = 0; i < ids.length; i++) {
-            var c = S.channels[ids[i]];
-            var u = S.unread[c.id] || { unread: 0, mentions: 0, has_unread: false };
-            channelModel.append({ cid: c.id, name: c.name, category: c.category, topic: c.topic,
-                                  prefix: prefixFor(c.kind),
-                                  unread: u.unread, mentions: u.mentions, hasUnread: u.has_unread });
-        }
-    }
-
-    function rebuildDmModel() {
-        dmModel.clear();
-        var ids = S.order[dmGuild] || [];
-        for (var i = 0; i < ids.length; i++) {
-            var c = S.channels[ids[i]];
-            var u = S.unread[c.id] || { unread: 0, mentions: 0, has_unread: false };
-            dmModel.append({ cid: c.id, name: c.name, icon: c.icon || "", kind: c.kind,
-                             unread: u.unread, mentions: u.mentions, hasUnread: u.has_unread });
-        }
-        dmTotals();
-    }
-
-    function dmTotals() {
-        var t = guildTotals(dmGuild), n = 0;
-        var ids = S.order[dmGuild] || [];
-        for (var i = 0; i < ids.length; i++)
-            if (S.unread[ids[i]] && S.unread[ids[i]].has_unread) n++;
-        dmMentions = t.mentions;
+        dmMentions = m;
         dmUnread = n;
     }
-
-    // A DM with new activity moves to the top, like Discord's DM list.
-    function updateDmRow(cid, u) {
+    // A DM with new activity moves to the top, like Slack's DM list.
+    function touchDm(cid, preview, ts) {
+        var c = S.channels[cid];
+        if (!c) return;
+        if (preview !== undefined) { c.preview = preview; c.previewTs = ts; }
         for (var i = 0; i < dmModel.count; i++) {
             if (dmModel.get(i).cid !== cid) continue;
-            dmModel.setProperty(i, "unread", u.unread);
-            dmModel.setProperty(i, "mentions", u.mentions);
-            dmModel.setProperty(i, "hasUnread", u.has_unread);
-            if (u.has_unread && i > 0) {
+            dmModel.set(i, dmRow(cid));
+            if (i > 0 && preview !== undefined) {
                 dmModel.move(i, 0, 1);
                 var ids = S.order[dmGuild] || [];
                 var j = ids.indexOf(cid);
@@ -612,21 +675,12 @@ Item {
         dmTotals();
     }
 
-    function prefixFor(kind) { return kind === "dm" ? "@" : kind === "group" ? "" : "#"; }
-
-    function openGuild(gid) {
-        currentGuild = gid;
-        for (var i = 0; i < S.guilds.length; i++)
-            if (S.guilds[i].id === gid) currentGuildName = S.guilds[i].name;
-        rebuildChannelModel(gid);
-    }
-
     // ======================================================================
     // Connection state + long-poll
     // ======================================================================
     property int pollGen: 0
-    property int connGen: 0              // bumped by setMode: old mode's replies are dead
-    property int outboxGen: 0            // bumped by setMode: old sends must not retry
+    property int connGen: 0
+    property int outboxGen: 0
     property int backoffStep: 0
 
     function setOnline() {
@@ -638,20 +692,12 @@ Item {
         if (wasDown) {
             flushOutbox();
             scheduleRead();     // a read that failed while offline goes through now
-            // A channel opened while offline has no page yet: load it now.
             if (currentChannel !== "" && messageModel.count === 0 && !loadingMessages)
                 openChannel(currentChannel, true);
         }
     }
 
     function failConnection(status) {
-        if (directBroken) {
-            // The in-app relay failed to load: retrying cannot fix this build.
-            connState = "offline";
-            connDetail = "Direct mode didn't start";
-            ready = false;
-            return;
-        }
         if (status === 401) {
             connState = "auth";
             connDetail = "The relay rejected the key.";
@@ -683,7 +729,8 @@ Item {
 
     function poll(gen) {
         var path = "/events?since=" + seq + "&epoch=" + epoch + "&timeout=25" +
-                   (currentChannel !== "" ? "&channel=" + currentChannel : "");
+                   (currentChannel !== "" ? "&channel=" + currentChannel : "") +
+                   (threadVisible && threadTs !== "" ? "&thread=" + threadTs : "");
         S.pollXhr = request("GET", path, null, function (status, d) {
             if (gen !== client.pollGen) return;           // superseded (channel switch)
             if (status === 200 && d) {
@@ -707,6 +754,7 @@ Item {
         bootstrap(function (ok) {
             if (!ok) return;
             if (currentChannel !== "") openChannel(currentChannel, true);
+            if (threadVisible && threadTs !== "") openThread(threadChannel, threadTs);
             restartPoll();
         });
     }
@@ -718,17 +766,24 @@ Item {
         for (var i = 0; i < events.length; i++) {
             var e = events[i];
             if (e.type === "msg") {
+                var m = e.message;
+                if (isDm(e.channel)) touchDm(e.channel, m.text || "", String(m.ts));
                 if (e.channel === currentChannel) {
-                    delete S.typing[e.message.author.name];
-                    addToCache(e.channel, [e.message]);
-                    appendMessages([e.message]);
+                    delete S.typing[m.author.name];
+                    updateTyping();
+                    addToCache(e.channel, [m]);
+                    appendMessages([m]);
                 }
+            } else if (e.type === "thread") {
+                applyThreadEvent(e);
             } else if (e.type === "edit") {
                 updateCached(e.channel, e.message);
-                if (e.channel === currentChannel) applyEdit(e.message);
+                if (e.channel === currentChannel) applyEdit(messageModel, e.message);
+                if (e.channel === threadChannel) applyEdit(threadModel, e.message);
             } else if (e.type === "del") {
                 removeCached(e.channel, e.id);
-                if (e.channel === currentChannel) removeMessage(e.id);
+                if (e.channel === currentChannel) removeMessage(messageModel, e.id);
+                if (e.channel === threadChannel) removeMessage(threadModel, e.id);
             } else if (e.type === "typing") {
                 if (e.channel === currentChannel) {
                     S.typing[e.user] = new Date().getTime();
@@ -740,46 +795,68 @@ Item {
                 ready = e.ready;
                 stopped = e.stopped || "";
             } else if (e.type === "presence") {
-                if (/^(online|idle|dnd|invisible)$/.test(e.status || "")) myStatus = e.status;
-            } else if (e.type === "tree") {
+                if (e.status) presence = e.status === "away" ? "away" : "active";
+                else if (e.user) applyUserPresence(String(e.user), String(e.presence || ""));
+            } else if (e.type === "dnd") {
+                applyDnd(e);
+            } else if (e.type === "tree" || e.type === "sections") {
                 bootstrap(null);
             }
         }
     }
 
-    function applyUnread(e) {
-        S.unread[e.channel] = { unread: e.unread, mentions: e.mentions, has_unread: e.has_unread };
-        var i;
-        for (i = 0; i < channelModel.count; i++) {
-            if (channelModel.get(i).cid === e.channel) {
-                channelModel.setProperty(i, "unread", e.unread);
-                channelModel.setProperty(i, "mentions", e.mentions);
-                channelModel.setProperty(i, "hasUnread", e.has_unread);
-                break;
-            }
+    function applyDnd(d) {
+        if (!d) return;
+        dndActive = !!d.active;
+        dndUntil = d.until ? String(d.until) : "";
+    }
+
+    function applyUserPresence(uid, p) {
+        if (p !== "active" && p !== "away") return;
+        for (var cid in S.channels) {
+            var c = S.channels[cid];
+            if (c.user !== uid) continue;
+            c.presence = p;
+            if (cid === currentChannel) currentPresence = p;
+            touchDm(cid);
         }
+    }
+
+    function applyUnread(e) {
+        var before = S.unread[e.channel];
+        S.unread[e.channel] = { unread: e.unread | 0, mentions: e.mentions | 0, has_unread: !!e.has_unread };
         var ch = S.channels[e.channel];
-        if (ch && ch.guild === dmGuild) updateDmRow(e.channel, S.unread[e.channel]);
-        else if (ch) {
-            var t = guildTotals(ch.guild);
-            for (i = 0; i < guildModel.count; i++) {
-                if (guildModel.get(i).gid === ch.guild) {
-                    guildModel.setProperty(i, "unread", t.unread);
-                    guildModel.setProperty(i, "mentions", t.mentions);
-                    guildModel.setProperty(i, "hasUnread", t.has);
-                    break;
+        // Unreads moves conversations between sections: rebuild. Else just patch the row.
+        var moved = unreadsSection && ch && ch.guild !== dmGuild && (!before || hasActivity(e.channel) !== (before.mentions > 0 || (before.has_unread && !ch.muted)));
+        if (moved || (ch && ch.guild === dmGuild && unreadsSection)) rebuildHomeModel();
+        else {
+            for (var i = 0; i < homeModel.count; i++) {
+                var r = homeModel.get(i);
+                if (r.cid === e.channel) {
+                    homeModel.setProperty(i, "unread", e.unread | 0);
+                    homeModel.setProperty(i, "mentions", e.mentions | 0);
+                    homeModel.setProperty(i, "hasUnread", !!e.has_unread);
                 }
             }
+            homeTotals();
         }
-        if (e.ping) {
-            var pch = S.channels[e.channel];
+        if (ch && ch.guild === dmGuild) touchDm(e.channel);
+        if (e.ping && shouldAlert(e)) {
             var pname = String(e.ping.channel_name || "");
-            if (pch && (pch.kind === "dm" || pch.kind === "group")) {
-                ping(e.ping.author, e.ping.text, pname, e.channel);   // no "#" in DMs
-            } else {
-                ping(e.ping.author, e.ping.text, "#" + pname, e.channel);
-            }
+            if (ch && (ch.kind === "dm" || ch.kind === "group")) ping(e.ping.author, e.ping.text, pname, e.channel, e.ping.kind || "dm");
+            else ping(e.ping.author, e.ping.text, "#" + pname, e.channel, e.ping.kind || "channel");
         }
+    }
+
+    // Alerts settings (You tab): which pings make a sound. The relay already holds back
+    // everything while Slack's Do Not Disturb is on.
+    function shouldAlert(e) {
+        if (dndActive) return false;
+        var k = e.ping.kind || "";
+        if (k === "mention") return alertMentions;
+        if (k === "dm") return alertDms;
+        if (k === "thread") return alertThreads;
+        return alertAll;
     }
 
     function updateTyping() {
@@ -797,11 +874,12 @@ Item {
     Timer { interval: 1000; repeat: true; running: client.typingText !== ""; onTriggered: client.updateTyping() }
 
     // ======================================================================
-    // Messages
+    // Messages (a model is messageModel or threadModel: same rows, same helpers)
     // ======================================================================
     function addToCache(cid, msgs) {
         var arr = S.cache[cid] || [];
         for (var i = 0; i < msgs.length; i++) {
+            if (msgs[i].thread_ts && msgs[i].thread_ts !== msgs[i].ts && !msgs[i].broadcast) continue;  // replies live in threads
             var replaced = false;
             for (var j = arr.length - 1; j >= 0; j--)
                 if (String(arr[j].id) === String(msgs[i].id)) { arr[j] = msgs[i]; replaced = true; break; }
@@ -812,11 +890,8 @@ Item {
         var idx = S.cacheOrder.indexOf(cid);
         if (idx >= 0) S.cacheOrder.splice(idx, 1);
         S.cacheOrder.push(cid);
-        while (S.cacheOrder.length > 6) delete S.cache[S.cacheOrder.shift()];
+        while (S.cacheOrder.length > 8) delete S.cache[S.cacheOrder.shift()];
     }
-
-    // Keep the cached copy in step with edits/deletes: switching away and back must
-    // never show the old text or a deleted message again.
     function updateCached(cid, m) {
         var arr = S.cache[cid];
         if (!arr) return;
@@ -833,48 +908,56 @@ Item {
     function decorate(item, prev) {
         item.grouped = U.grouped(prev, item);
         item.day = U.dayBreak(prev, item);
+        if (item.authorId !== "" && !item.isSystem) S.userNames[item.authorId] = item.author;
         return item;
     }
-
-    function lastItem() {
-        return messageModel.count > 0 ? messageModel.get(messageModel.count - 1) : null;
-    }
-
-    function indexOfMid(mid) {
-        for (var i = messageModel.count - 1; i >= 0; i--)
-            if (messageModel.get(i).mid === mid) return i;
+    function lastOf(model) { return model.count > 0 ? model.get(model.count - 1) : null; }
+    function indexIn(model, mid) {
+        for (var i = model.count - 1; i >= 0; i--)
+            if (model.get(i).mid === mid) return i;
         return -1;
     }
-
-    function indexOfNonce(nonce) {
+    function indexOfMid(mid) { return indexIn(messageModel, mid); }
+    function indexOfNonce(model, nonce) {
         if (!nonce) return -1;
-        for (var i = messageModel.count - 1; i >= 0; i--)
-            if (messageModel.get(i).nonce === nonce && messageModel.get(i).sendState !== "") return i;
+        for (var i = model.count - 1; i >= 0; i--)
+            if (model.get(i).nonce === nonce && model.get(i).sendState !== "") return i;
         return -1;
     }
 
     // Append server messages (oldest first), de-duplicating and resolving pending sends.
-    function appendMessages(msgs) {
+    function appendTo(model, msgs) {
         var added = 0, mine = false;
         for (var i = 0; i < msgs.length; i++) {
             var m = msgs[i];
-            if (indexOfMid(String(m.id)) >= 0) continue;
+            if (indexIn(model, String(m.id)) >= 0) continue;
             var item = U.toItem(m);
-            var p = indexOfNonce(item.nonce);
+            var p = indexOfNonce(model, item.nonce);
             if (p >= 0) {
-                // Our optimistic bubble came back from Discord: swap in the real thing in place.
-                decorate(item, p > 0 ? messageModel.get(p - 1) : null);
-                messageModel.set(p, item);
+                // Our optimistic message came back from Slack: swap in the real thing in place.
+                decorate(item, p > 0 ? model.get(p - 1) : null);
+                model.set(p, item);
                 dropFromOutbox(item.nonce);
                 continue;
             }
-            messageModel.append(decorate(item, lastItem()));
+            model.append(decorate(item, lastOf(model)));
             added++;
             mine = mine || item.mine;
         }
-        if (added > 0) {
+        return { added: added, mine: mine };
+    }
+
+    function appendMessages(msgs) {
+        var top = [];
+        for (var i = 0; i < msgs.length; i++) {
+            var m = msgs[i];
+            if (m.thread_ts && m.thread_ts !== m.ts && !m.broadcast) continue;
+            top.push(m);
+        }
+        var r = appendTo(messageModel, top);
+        if (r.added > 0) {
             trimModel();
-            appended(added, mine);
+            appended(r.added, r.mine);
             scheduleRead();
         }
     }
@@ -890,62 +973,72 @@ Item {
         moreBefore = true;
     }
 
-    // An "edit" event is a new copy of the message: text, edited flag and reactions.
-    function applyEdit(m) {
-        var i = indexOfMid(String(m.id));
+    // An "edit" event is a new copy of the message: text, edited flag, reactions, thread.
+    function applyEdit(model, m) {
+        var i = indexIn(model, String(m.id));
         if (i < 0) return;
         var item = U.toItem(m);
-        messageModel.setProperty(i, "body", item.body);
-        messageModel.setProperty(i, "bodyHtml", item.bodyHtml);
-        messageModel.setProperty(i, "edited", item.edited);
-        messageModel.setProperty(i, "raw", item.raw);
-        messageModel.setProperty(i, "reactions", item.reactions);
-        messageModel.setProperty(i, "reactLine", item.reactLine);
+        var keep = ["body", "bodyHtml", "edited", "raw", "reactions", "threadReplies", "threadLatest",
+                    "threadUnread", "threadFollowing", "threadUsers", "quoteAuthor", "quoteText", "quoteWhere", "quoteAvatar"];
+        for (var k = 0; k < keep.length; k++) model.setProperty(i, keep[k], item[keep[k]]);
     }
 
-    function removeMessage(mid) {
-        var i = indexOfMid(String(mid));
+    function removeMessage(model, mid) {
+        var i = indexIn(model, String(mid));
         if (i < 0) return;
-        messageModel.remove(i);
-        if (i < messageModel.count) {
-            var prev = i > 0 ? messageModel.get(i - 1) : null;
-            var cur = messageModel.get(i);
-            messageModel.setProperty(i, "grouped", U.grouped(prev, cur));
-            messageModel.setProperty(i, "day", U.dayBreak(prev, cur));
+        model.remove(i);
+        if (i < model.count) {
+            var prev = i > 0 ? model.get(i - 1) : null;
+            var cur = model.get(i);
+            model.setProperty(i, "grouped", U.grouped(prev, cur));
+            model.setProperty(i, "day", U.dayBreak(prev, cur));
         }
     }
 
     function fillModel(msgs) {
         messageModel.clear();
-        var prev = null;
+        var prev = null, marked = false;
         for (var i = 0; i < msgs.length; i++) {
             var item = decorate(U.toItem(msgs[i]), prev);
+            // The red "New" line above the first message you haven't read.
+            if (!marked && lastRead !== "" && !item.mine && U.tsCmp(item.ts, lastRead) > 0 && i > 0) {
+                item.newLine = true;
+                item.grouped = false;
+                marked = true;
+            }
             messageModel.append(item);
             prev = item;
         }
-        // Re-attach pending sends for this channel so nothing typed is ever lost.
         for (var j = 0; j < S.outbox.length; j++)
-            if (S.outbox[j].channel === currentChannel)
+            if (S.outbox[j].channel === currentChannel && S.outbox[j].threadTs === "")
                 appendPending(S.outbox[j], S.outbox[j].state || "queued", S.outbox[j].sendNote || "");
         reloaded();
-        scheduleRead();     // opening a channel clears its unread state without a scroll
+        scheduleRead();
+    }
+
+    function setCurrentInfo(c) {
+        currentChannelName = c.name;
+        currentChannelPrefix = prefixFor(c.kind);
+        currentKind = c.kind;
+        currentTopic = c.topic;
+        currentMembers = c.members;
+        currentPresence = c.presence || "";
+        currentIcon = c.icon || "";
+        currentUser = c.user || "";
+        currentGuild = c.guild;
     }
 
     function openChannel(cid, force) {
         if (cid === currentChannel && !force) return;
         var c = S.channels[cid];
         if (!c) return;
-        if (c.guild !== currentGuild) openGuild(c.guild);
+        var switching = cid !== currentChannel;
         currentChannel = cid;
-        currentChannelName = c.name;
-        currentChannelPrefix = prefixFor(c.kind);
-        currentTopic = c.topic;
+        setCurrentInfo(c);
         S.typing = {};
         typingText = "";
         rateNote = "";
-        setSetting("lastGuild", c.guild);
         setSetting("lastChannel", cid);
-        setSetting("lastGuildName", currentGuildName);
         setSetting("lastChannelName", c.name);
         setSetting("lastChannelPrefix", currentChannelPrefix);
         channelOpened(cid);
@@ -955,6 +1048,7 @@ Item {
             loadingMessages = false;
             messagesFailed = false;
             loadingOlder = false;
+            if (switching) lastRead = "";
             fillModel(cached);                 // instant: show what we had...
             moreBefore = true;
             fetchNewer();                      // ...then catch up quietly
@@ -971,11 +1065,11 @@ Item {
                 client.loadingMessages = false;
                 if (status === 200 && d) {
                     client.messagesFailed = false;
+                    client.lastRead = d.last_read ? String(d.last_read) : "";
                     S.cache[cid] = [];
                     client.addToCache(cid, d.messages);
                     client.moreBefore = !!d.more_before;
                     client.fillModel(d.messages);
-                    client.scheduleRead();
                 } else {
                     client.messagesFailed = true;
                     client.notice(status === 0 ? "Couldn't load messages, will retry when online"
@@ -1017,7 +1111,7 @@ Item {
         var cid = currentChannel;
         var conn = connectionId;
         request("GET", "/messages?channel=" + cid + "&before=" + first.mid + "&limit=40", null, function (status, d) {
-            if (client.currentChannel !== cid || client.connectionId !== conn) return;   // switched away or connection changed while loading
+            if (client.currentChannel !== cid || client.connectionId !== conn) return;
             client.loadingOlder = false;
             if (status !== 200 || !d) return;
             client.moreBefore = !!d.more_before;
@@ -1029,7 +1123,6 @@ Item {
                 messageModel.insert(i, item);
                 prev = item;
             }
-            // The old first message may now be a continuation of the new last one.
             var n = msgs.length;
             if (n < messageModel.count) {
                 messageModel.setProperty(n, "grouped", U.grouped(messageModel.get(n - 1), messageModel.get(n)));
@@ -1039,18 +1132,115 @@ Item {
         }, 20000);
     }
 
-    // Swipe support: neighbour channel in the current guild (delta = -1 / +1).
+    // Swipe and ‹ › support: the neighbouring conversation in the Home tab's order.
     function neighbor(delta) {
-        var ids = S.order[currentGuild] || [];
+        var ids = S.homeOrder || [];
         var i = ids.indexOf(currentChannel);
         if (i < 0 || ids.length < 2) return "";
         return ids[(i + delta + ids.length) % ids.length];
     }
 
     // ======================================================================
+    // Threads
+    // ======================================================================
+    function openThread(cid, ts) {
+        var switching = cid !== threadChannel || ts !== threadTs;
+        threadChannel = cid;
+        threadTs = ts;
+        threadWhere = where(cid);
+        threadVisible = true;
+        if (switching) threadModel.clear();
+        threadLoading = true;
+        threadFailed = false;
+        var conn = connectionId;
+        request("GET", "/thread?channel=" + cid + "&ts=" + ts, null, function (status, d) {
+            if (client.threadChannel !== cid || client.threadTs !== ts || client.connectionId !== conn) return;
+            client.threadLoading = false;
+            if (status !== 200 || !d || !d.root) {
+                client.threadFailed = true;
+                return;
+            }
+            if (d.where) client.threadWhere = d.where;
+            client.threadFollowing = d.root.thread ? !!d.root.thread.following : false;
+            threadModel.clear();
+            var prev = null;
+            var all = [d.root].concat(d.messages || []);
+            for (var i = 0; i < all.length; i++) {
+                if (i > 0 && String(all[i].id) === String(d.root.id)) continue;   // the root again
+                var item = client.decorate(U.toItem(all[i]), prev);
+                if (i === 0) { item.grouped = false; item.day = ""; }
+                if (i === 1) item.grouped = false;
+                threadModel.append(item);
+                prev = item;
+            }
+            for (var j = 0; j < S.outbox.length; j++)
+                if (S.outbox[j].channel === cid && S.outbox[j].threadTs === ts)
+                    client.appendPending(S.outbox[j], S.outbox[j].state || "queued", S.outbox[j].sendNote || "");
+            client.threadReloaded();
+            client.markThreadRead();
+        }, 20000);
+        restartPoll();
+    }
+
+    function closeThread() {
+        threadVisible = false;
+        restartPoll();
+    }
+
+    function applyThreadEvent(e) {
+        // A reply: bump the parent's "N replies" row wherever it shows.
+        if (e.message && !e.edit) {
+            var m = e.message;
+            if (e.channel === currentChannel) {
+                var pi = indexOfMid(String(e.ts));
+                if (pi >= 0) {
+                    var p = messageModel.get(pi);
+                    if (indexIn(threadModel, String(m.id)) < 0 || e.channel !== threadChannel) {
+                        messageModel.setProperty(pi, "threadReplies", p.threadReplies + 1);
+                        messageModel.setProperty(pi, "threadLatest", String(m.ts));
+                    }
+                }
+                if (m.broadcast) appendMessages([m]);
+            }
+            if (e.channel === threadChannel && String(e.ts) === threadTs) {
+                var r = appendTo(threadModel, [m]);
+                if (r.added > 0) {
+                    threadAppended(r.added, r.mine);
+                    if (threadVisible) markThreadRead();
+                }
+            }
+        } else if (e.message && e.edit) {
+            if (e.channel === threadChannel) applyEdit(threadModel, e.message);
+        } else if (e.deleted) {
+            if (e.channel === threadChannel) removeMessage(threadModel, e.deleted);
+        }
+    }
+
+    function markThreadRead() {
+        if (!threadVisible || threadTs === "" || threadModel.count === 0) return;
+        var last = threadModel.get(threadModel.count - 1);
+        if (last.sendState !== "") return;
+        request("POST", "/threads/read", { channel: threadChannel, thread_ts: threadTs, ts: last.ts }, function () {}, 10000);
+        for (var i = 0; i < threadsModel.count; i++)
+            if (threadsModel.get(i).ts === threadTs) threadsModel.setProperty(i, "unread", false);
+        var pi = indexOfMid(threadTs);
+        if (pi >= 0) messageModel.setProperty(pi, "threadUnread", false);
+    }
+
+    function followThread(on) {
+        var cid = threadChannel, ts = threadTs;
+        threadFollowing = on;
+        messageAction(on ? "/threads/follow" : "/threads/unfollow", { channel: cid, thread_ts: ts, on: on }, function (ok, why) {
+            if (ok) return;
+            if (client.threadTs === ts) client.threadFollowing = !on;
+            client.notice("Couldn't change that: " + why + ".");
+        });
+    }
+
+    // ======================================================================
     // Read markers
     // ======================================================================
-    Timer { id: readTimer; interval: 1200; onTriggered: client.markRead() }
+    Timer { id: readTimer; interval: 1500; onTriggered: client.markRead() }
     function scheduleRead() {
         if (appActive && chatVisible && viewerAtBottom && currentChannel !== "") readTimer.restart();
     }
@@ -1061,31 +1251,59 @@ Item {
         if (currentChannel === "") return;
         var u = S.unread[currentChannel];
         if (u && !u.has_unread && u.unread === 0) return;
-        request("POST", "/read", { channel: currentChannel }, function () {}, 10000);
+        var last = null;
+        for (var i = messageModel.count - 1; i >= 0; i--)
+            if (messageModel.get(i).sendState === "") { last = messageModel.get(i); break; }
+        var body = { channel: currentChannel };
+        if (last) body.ts = last.ts;
+        request("POST", "/read", body, function () {}, 10000);
+    }
+    function markUnreadFrom(ts) {
+        var cid = currentChannel;
+        messageAction("/unread-from", { channel: cid, ts: ts }, function (ok, why) {
+            if (!ok) client.notice("Couldn't mark unread: " + why + ".");
+        });
+    }
+    function markAllRead() {
+        for (var cid in S.unread) {
+            var u = S.unread[cid];
+            if (u.has_unread || u.unread > 0) request("POST", "/read", { channel: cid }, function () {}, 10000);
+        }
     }
 
     // ======================================================================
-    // Sending: optimistic bubble -> outbox -> POST with nonce (safe to retry)
+    // Sending: optimistic row -> outbox -> POST with nonce (safe to retry)
     // ======================================================================
+    function nowTs() {
+        var ms = new Date().getTime();
+        var frac = String(ms % 1000);
+        while (frac.length < 3) frac = "0" + frac;
+        return Math.floor(ms / 1000) + "." + frac + "000";
+    }
+
     function appendPending(entry, state, note) {
+        var model = entry.threadTs !== "" ? threadModel : messageModel;
         var item = U.toItem({
-            id: "local-" + entry.nonce, nonce: entry.nonce, ts: Math.floor(new Date().getTime() / 1000),
-            author: { id: "me", name: meName || "You", avatar: "/avatar?s=40&name=" + encodeURIComponent(meName || "Y") },
+            id: "local-" + entry.nonce, ts: entry.ts, nonce: entry.nonce,
+            author: { id: meId, name: meName || "You", avatar: meAvatar },
             text: entry.content, html: U.escapeHtml(entry.content), mine: true,
-            attachments: entry.photo ? [{ name: "photo.jpg", size: 0, image: true, w: 0, h: 0,
-                                          thumb: U.fileUrl(entry.photo) }] : []
+            files: entry.photo ? [{ name: "photo.jpg", size: 0, image: true, w: 0, h: 0, thumb: U.fileUrl(entry.photo) }] : []
         });
         item.sendState = state;
         item.sendNote = note;
-        messageModel.append(decorate(item, lastItem()));
-        appended(1, true);
+        model.append(decorate(item, lastOf(model)));
+        if (model === threadModel) threadAppended(1, true);
+        else appended(1, true);
     }
 
     function setSendState(nonce, state, note) {
-        var i = indexOfNonce(nonce);
-        if (i >= 0) {
-            messageModel.setProperty(i, "sendState", state);
-            messageModel.setProperty(i, "sendNote", note);
+        var models = [messageModel, threadModel];
+        for (var k = 0; k < models.length; k++) {
+            var i = indexOfNonce(models[k], nonce);
+            if (i >= 0) {
+                models[k].setProperty(i, "sendState", state);
+                models[k].setProperty(i, "sendNote", note);
+            }
         }
         for (var j = 0; j < S.outbox.length; j++)
             if (S.outbox[j].nonce === nonce) { S.outbox[j].state = state; S.outbox[j].sendNote = note; }
@@ -1097,13 +1315,16 @@ Item {
         }
     }
 
+    // threadTs: reply in that thread ("" = the channel). broadcast: also send to the channel.
     // photo: a picture file's path (PhotoPickerPage), sent with `text` as its caption.
-    function send(text, replyTo, photo) {
+    function send(text, threadTs_, photo, broadcast) {
         text = U.trim(text);
         photo = photo || "";
-        if ((text === "" && photo === "") || currentChannel === "") return false;
-        var entry = { nonce: U.nonce(), channel: currentChannel, content: text, replyTo: replyTo || "",
-                      photo: photo, state: "sending" };
+        threadTs_ = threadTs_ || "";
+        var cid = threadTs_ !== "" ? threadChannel : currentChannel;
+        if ((text === "" && photo === "") || cid === "") return false;
+        var entry = { nonce: U.nonce(), channel: cid, content: text, threadTs: threadTs_, broadcast: !!broadcast,
+                      photo: photo, state: "sending", ts: nowTs() };
         S.outbox.push(entry);
         appendPending(entry, "sending", "");
         if (connState === "online") deliver(entry);
@@ -1115,31 +1336,37 @@ Item {
         var gen = outboxGen;
         setSendState(entry.nonce, "sending", "");
         var body = { channel: entry.channel, content: entry.content, nonce: entry.nonce };
-        if (entry.replyTo) body.reply_to = entry.replyTo;
+        if (entry.threadTs) body.thread_ts = entry.threadTs;
+        if (entry.broadcast) body.broadcast = true;
         var answer = function (status, d) {
-            if (gen !== client.outboxGen) return;    // the mode changed: this send is gone
+            if (gen !== client.outboxGen) return;    // the relay changed: this send is gone
             if (entry.photo) client.uploadPct = -1;
             if (d && d.error === "bad_photo") {
-                // The picture itself can't be sent: retrying won't help.
                 client.setSendState(entry.nonce, "failed", "Not sent: " + (d.detail || "can't send that picture") + ".");
                 return;
             }
             if (status === 200 && d && d.message) {
-                if (entry.channel === client.currentChannel) client.appendMessages([d.message]);
+                if (entry.threadTs !== "") {
+                    if (entry.channel === client.threadChannel && entry.threadTs === client.threadTs) {
+                        var r = client.appendTo(threadModel, [d.message]);
+                        if (r.added) client.threadAppended(r.added, true);
+                    }
+                    if (entry.broadcast && entry.channel === client.currentChannel) client.appendMessages([d.message]);
+                } else if (entry.channel === client.currentChannel) {
+                    client.appendMessages([d.message]);
+                }
+                if (client.isDm(entry.channel)) client.touchDm(entry.channel, d.message.text || entry.content, String(d.message.ts));
                 client.dropFromOutbox(entry.nonce);
                 client.rateNote = "";
             } else if (status === 429) {
                 var wait = d && d.retry_after ? d.retry_after : 2;
                 client.rateNote = "Slow down: sending again in " + Math.ceil(wait) + " s";
-                client.setSendState(entry.nonce, "waiting", "Rate limited, retrying…");
-                var t = timerComponent.createObject(client, { interval: Math.ceil(wait * 1000) + 100 });
-                t.triggered.connect(function () {
-                    t.destroy();
+                client.setSendState(entry.nonce, "waiting", "Slow down, retrying…");
+                client.later(Math.ceil(wait * 1000) + 100, function () {
                     if (gen !== client.outboxGen) return;
                     client.rateNote = "";
                     client.deliver(entry);
                 });
-                t.start();
             } else if (status === 0) {
                 // Unknown fate. Retrying with the same nonce is safe: the relay de-duplicates.
                 client.setSendState(entry.nonce, "queued", "Waiting for connection");
@@ -1148,41 +1375,27 @@ Item {
                 client.setSendState(entry.nonce, "failed", "Not sent: " + why + ". Tap to retry.");
             }
         };
-        if (!entry.photo) {
-            request("POST", "/messages", body, answer, 20000);
-        } else if (direct) {
-            body.path = entry.photo;
-            request("POST", "/upload", body, answer, 130000);
-        } else {
-            relayUpload(body, entry.photo, answer);
-        }
+        if (!entry.photo) request("POST", "/messages", body, answer, 20000);
+        else relayUpload(body, entry.photo, answer);
     }
 
-    // ---- photos in relay mode: native multipart POST to the relay's /upload (XHR
-    // can't send binary). Direct mode does the same inside DirectBackend.
+    // ---- photos: native multipart POST to the relay's /upload (XHR can't send binary).
     property int uploadPct: -1           // the photo being sent, -1 = none
     function relayUpload(fields, path, cb) {
         var f = {};
         for (var k in fields) if (fields.hasOwnProperty(k)) f[k] = String(fields[k]);
         var id = native.uploadPhoto(relayUrl + "/upload", { "X-Relay-Key": relayKey }, f, "file", path);
         if (!id) {
-            var later = timerComponent.createObject(client, { interval: 0 });
-            later.triggered.connect(function () {
-                later.destroy();
-                cb(0, { error: "bad_photo", detail: "sending photos needs the relay's https address" });
-            });
-            later.start();
+            later(0, function () { cb(0, { error: "bad_photo", detail: "sending photos needs the relay's https address" }); });
             return;
         }
-        var entry = { cb: cb, guard: timerComponent.createObject(client, { interval: 130000 }) };
-        entry.guard.triggered.connect(function () {
-            entry.guard.destroy();
+        var entry = { cb: cb };
+        entry.guard = later(130000, function () {
             if (Pending.uploads[id] !== entry) return;
             delete Pending.uploads[id];
             native.httpAbort(id);
             cb(0, null);
         });
-        entry.guard.start();
         Pending.uploads[id] = entry;
     }
 
@@ -1190,7 +1403,7 @@ Item {
         target: native
         onHttpDone: {
             var entry = Pending.uploads[id];
-            if (!entry) return;                  // not ours (DirectBackend's)
+            if (!entry) return;
             delete Pending.uploads[id];
             entry.guard.stop();
             entry.guard.destroy();
@@ -1207,30 +1420,64 @@ Item {
     }
 
     // ---- your own messages and reactions. done(ok, why) runs only if nothing changed
-    // connection meanwhile; Discord's echo (an edit/del event) updates every view.
+    // connection meanwhile; Slack's echo (an edit/del event) updates every view.
     function messageAction(path, body, done) {
         var conn = connectionId;
         request("POST", path, body, function (status, d) {
             if (conn !== client.connectionId) return;
             if (status === 200) return done(true, d);
-            var why = status === 0 ? (direct ? "Can't reach Discord" : "Can't reach the relay")
+            var why = status === 0 ? "Can't reach the relay"
                     : status === 429 ? "Too fast: wait a moment"
                     : d && d.detail ? d.detail : (d && d.error ? d.error : "error " + status);
             done(false, why);
         }, 20000);
     }
 
+    // Toggle a reaction at once (Slack feels instant); put it back if Slack says no.
     function react(cid, mid, key, on) {
+        var models = [messageModel, threadModel];
+        for (var k = 0; k < models.length; k++) {
+            var i = indexIn(models[k], mid);
+            if (i >= 0) models[k].setProperty(i, "reactions", toggledReactions(models[k].get(i).reactions, key, on));
+        }
+        bumpEmoji(key);
         messageAction("/react", { channel: cid, message: mid, emoji: key, on: on }, function (ok, why) {
-            if (!ok) client.notice("Couldn't react: " + why + ".");
+            if (ok) return;
+            for (var k2 = 0; k2 < models.length; k2++) {
+                var j = client.indexIn(models[k2], mid);
+                if (j >= 0) models[k2].setProperty(j, "reactions", client.toggledReactions(models[k2].get(j).reactions, key, !on));
+            }
+            client.notice("Couldn't react: " + why + ".");
         });
+    }
+    function toggledReactions(json, key, on) {
+        var rs = U.parseReactions(json), found = false;
+        for (var i = 0; i < rs.length; i++) {
+            if (rs[i].key !== key) continue;
+            found = true;
+            if (on && !rs[i].me) { rs[i].n++; rs[i].me = true; }
+            else if (!on && rs[i].me) { rs[i].n--; rs[i].me = false; }
+            if (rs[i].n <= 0) { rs.splice(i, 1); }
+            break;
+        }
+        if (!found && on) rs.push({ key: key, label: ":" + key + ":", n: 1, me: true, img: "/emoji?name=" + encodeURIComponent(key) + "&s=16" });
+        return rs.length ? JSON.stringify(rs) : "";
+    }
+    // "Most used" in the reaction picker: Slack's top list, then what you use here.
+    function bumpEmoji(key) {
+        var t = topEmoji.slice(0), i = t.indexOf(key);
+        if (i === 0) return;
+        if (i > 0) t.splice(i, 1);
+        t.unshift(key);
+        topEmoji = t.slice(0, 16);
     }
 
     function editMessage(cid, mid, text, done) {
         messageAction("/edit", { channel: cid, message: mid, content: text }, function (ok, d) {
             if (ok && d && d.message) {
                 client.updateCached(cid, d.message);
-                if (cid === client.currentChannel) client.applyEdit(d.message);
+                client.applyEdit(messageModel, d.message);
+                client.applyEdit(threadModel, d.message);
             } else if (!ok) client.notice("Not edited: " + d + ".");
             if (done) done(ok);
         });
@@ -1240,53 +1487,159 @@ Item {
         messageAction("/delete", { channel: cid, message: mid }, function (ok, why) {
             if (!ok) return client.notice("Not deleted: " + why + ".");
             client.removeCached(cid, mid);
-            if (cid === client.currentChannel) client.removeMessage(mid);
+            if (cid === client.currentChannel) client.removeMessage(messageModel, mid);
+            if (cid === client.threadChannel) client.removeMessage(threadModel, mid);
         });
     }
 
-    // ---- status, mentions inbox, pins ------------------------------------------
-    function setStatus(st) {
-        if (st === myStatus) return;
-        var old = myStatus;
-        myStatus = st;                         // at once; put back if Discord says no
-        messageAction("/status", { status: st }, function (ok, why) {
+    // ---- presence, Do Not Disturb ----------------------------------------------------
+    function setPresence(p) {
+        if (p === presence) return;
+        var old = presence;
+        presence = p;                         // at once; put back if Slack says no
+        messageAction("/status", { status: p }, function (ok, why) {
             if (ok) return;
-            if (client.myStatus === st) client.myStatus = old;
+            if (client.presence === p) client.presence = old;
             client.notice("Status not changed: " + why + ".");
         });
     }
+    // minutes > 0 snoozes notifications; 0 ends the snooze.
+    function setDnd(minutes) {
+        messageAction("/dnd", { minutes: minutes > 0 ? minutes : 0 }, function (ok, d) {
+            if (ok) client.applyDnd(d);
+            else client.notice("Do Not Disturb not changed: " + d + ".");
+        });
+    }
 
-    function loadMentions(more, hops) {
-        if (more && (mentionsLoading || !mentionsMore)) return;
-        var gen = ++mentionsGen, conn = connectionId;
-        var before = more ? mentionsNext : "";
-        mentionsLoading = true;
-        mentionsFailed = false;
-        request("GET", "/mentions?limit=25" + (before !== "" ? "&before=" + before : ""), null, function (status, d) {
-            if (gen !== client.mentionsGen || conn !== client.connectionId) return;
-            client.mentionsLoading = false;
-            if (status !== 200 || !d || !d.messages) {
-                client.mentionsFailed = true;
+    // ---- Activity -----------------------------------------------------------------------
+    // Rows: key, type, kind (mention|thread|reaction|dm|other), title, where, text, ts,
+    // unread, avatar, reaction (emoji name), cid, messageTs, threadTs, day
+    function loadActivity(more, view) {
+        if (view !== undefined && view !== activityView) { activityView = view; more = false; }
+        if (more && (activityLoading || !activityMore)) return;
+        var gen = ++activityGen, conn = connectionId;
+        activityLoading = true;
+        activityFailed = false;
+        var q = "/activity?view=" + encodeURIComponent(activityView) + (more ? "&cursor=" + encodeURIComponent(activityNext) : "");
+        request("GET", q, null, function (status, d) {
+            if (gen !== client.activityGen || conn !== client.connectionId) return;
+            client.activityLoading = false;
+            if (status !== 200 || !d || !d.items) {
+                client.activityFailed = true;
                 return;
             }
-            if (!more) mentionModel.clear();
-            for (var i = 0; i < d.messages.length; i++) {
-                var m = d.messages[i];
-                var it = U.toItem(m);
-                it.cid = String(m.channel);
-                it.where = String(m.where || "");
-                mentionModel.append(it);
+            if (!more) activityModel.clear();
+            var lastDay = activityModel.count ? activityModel.get(activityModel.count - 1).dayLabel : "";
+            for (var i = 0; i < d.items.length; i++) {
+                var it = d.items[i];
+                var day = U.dayLabel(it.feed_ts);
+                activityModel.append({
+                    key: String(it.key || it.id), type: String(it.type || ""), kind: String(it.kind || "other"),
+                    title: String(it.title || ""), where: String(it.where || ""), text: String(it.text || ""),
+                    ts: String(it.feed_ts || ""), unread: !!it.unread, count: it.count | 0,
+                    avatar: it.author ? String(it.author.avatar || "") : "",
+                    reaction: String(it.reaction || ""), cid: String(it.channel || ""),
+                    messageTs: String(it.message_ts || ""), threadTs: String(it.thread_ts || ""),
+                    dayLabel: day, day: day !== lastDay ? day : ""
+                });
+                lastDay = day;
             }
-            client.mentionsNext = d.next ? String(d.next)
-                                : (mentionModel.count > 0 ? mentionModel.get(mentionModel.count - 1).mid : "");
-            client.mentionsMore = !!d.more && client.mentionsNext !== "";
-            client.mentionsLoaded = true;
-            // A page of only hidden-channel pings showed nothing: look a little further.
-            if (d.messages.length === 0 && client.mentionsMore && (hops || 0) < 3)
-                client.loadMentions(true, (hops || 0) + 1);
+            client.activityNext = d.next ? String(d.next) : "";
+            client.activityMore = !!d.more && client.activityNext !== "";
+            client.activityLoaded = true;
+            client.countActivity();
+        }, 20000);
+    }
+    function countActivity() {
+        var n = 0;
+        for (var i = 0; i < activityModel.count; i++) if (activityModel.get(i).unread) n++;
+        activityUnread = n;
+    }
+    function markActivity(i, read) {
+        var it = activityModel.get(i);
+        activityModel.setProperty(i, "unread", !read);
+        countActivity();
+        request("POST", read ? "/activity/read" : "/activity/unread",
+                { entries: [{ key: it.key, ts: it.ts }] }, function () {}, 10000);
+    }
+
+    // ---- Threads inbox -------------------------------------------------------------------
+    function loadThreads() {
+        var gen = ++threadsGen, conn = connectionId;
+        threadsLoading = true;
+        threadsFailed = false;
+        request("GET", "/threads", null, function (status, d) {
+            if (gen !== client.threadsGen || conn !== client.connectionId) return;
+            client.threadsLoading = false;
+            if (status !== 200 || !d || !d.items) {
+                client.threadsFailed = true;
+                return;
+            }
+            threadsModel.clear();
+            for (var i = 0; i < d.items.length; i++) {
+                var it = d.items[i];
+                var root = U.toItem(it.root);
+                var reps = it.replies || [];
+                var last = reps.length ? U.toItem(reps[reps.length - 1]) : null;
+                threadsModel.append({
+                    cid: String(it.channel), ts: String(it.ts), where: client.where(String(it.channel)),
+                    rootAuthor: root.author, rootAvatar: root.avatar, rootHtml: root.bodyHtml,
+                    replies: root.threadReplies, unread: !!it.unread,
+                    lastAuthor: last ? last.author : "", lastAvatar: last ? last.avatar : "",
+                    lastHtml: last ? last.bodyHtml : "", lastTs: last ? last.ts : root.ts
+                });
+            }
+            client.threadsLoaded = true;
         }, 20000);
     }
 
+    // "Jump to": conversations whose name matches, best first (no network).
+    function jumpList(q, max) {
+        var items = [];
+        for (var cid in S.channels) {
+            var c = S.channels[cid];
+            items.push({ id: cid, name: c.name, kind: c.kind, icon: c.icon || "", presence: c.presence || "",
+                         unread: S.unread[cid] ? !!S.unread[cid].has_unread : false });
+        }
+        // Ties go to conversations with something unread, then DMs by recency.
+        var first = [];
+        for (var i = 0; i < items.length; i++) if (items[i].unread) first.push(items[i].id);
+        for (var j = 0; j < dmModel.count; j++) first.push(dmModel.get(j).cid);
+        var ranked = U.rank(items, q, first);
+        return ranked.slice(0, max || 8);
+    }
+
+    // ---- Search -------------------------------------------------------------------------
+    function search(q, module) {
+        q = U.trim(q);
+        searchQuery = q;
+        var gen = ++searchGen, conn = connectionId;
+        searchModel.clear();
+        if (q === "") { searchLoading = false; return; }
+        searchLoading = true;
+        searchFailed = false;
+        request("GET", "/search?q=" + encodeURIComponent(q) + "&module=" + (module || "messages"), null, function (status, d) {
+            if (gen !== client.searchGen || conn !== client.connectionId) return;
+            client.searchLoading = false;
+            if (status !== 200 || !d || !d.items) {
+                client.searchFailed = true;
+                return;
+            }
+            for (var i = 0; i < d.items.length; i++) {
+                var it = d.items[i];
+                // People open their DM; files have nowhere to go yet (cid "").
+                searchModel.append({ kind: String(it.kind || "message"),
+                                     cid: String(it.channel || it.dm || ""),
+                                     ts: String(it.ts || ""), threadTs: String(it.thread_ts || ""),
+                                     where: String(it.where || ""), name: String(it.name || ""),
+                                     author: String(it.author || ""), avatar: String(it.avatar || ""),
+                                     user: String(it.user || ""), size: it.size ? U.humanSize(it.size) : "",
+                                     text: String(it.text || it.title || "") });
+            }
+        }, 20000);
+    }
+
+    // ---- Pins ---------------------------------------------------------------------------
     function loadPins(cid) {
         var gen = ++pinsGen, conn = connectionId;
         if (cid !== pinsChannel) pinModel.clear();
@@ -1304,7 +1657,6 @@ Item {
             var lastDay = "";
             for (var i = 0; i < d.messages.length; i++) {
                 var it = U.toItem(d.messages[i]);
-                // Pins span months: a date heading wherever the day changes.
                 var day = U.dayLabel(it.ts);
                 it.day = day !== lastDay ? day : "";
                 lastDay = day;
@@ -1320,8 +1672,11 @@ Item {
 
     function discard(nonce) {
         dropFromOutbox(nonce);
-        var i = indexOfNonce(nonce);
-        if (i >= 0) messageModel.remove(i);
+        var models = [messageModel, threadModel];
+        for (var k = 0; k < models.length; k++) {
+            var i = indexOfNonce(models[k], nonce);
+            if (i >= 0) models[k].remove(i);
+        }
     }
 
     function flushOutbox() {
@@ -1336,6 +1691,32 @@ Item {
         if (now - S.lastTypingSent < 8000 || currentChannel === "" || connState !== "online") return;
         S.lastTypingSent = now;
         request("POST", "/typing", { channel: currentChannel }, function () {}, 10000);
+    }
+
+    // People and channels for the composer's @ and # suggestions.
+    function people() {
+        var out = [], seen = {};
+        for (var uid in S.userNames) {
+            if (uid === meId || seen[uid]) continue;
+            seen[uid] = true;
+            out.push({ id: uid, name: S.userNames[uid] });
+        }
+        // Recent speakers in the open channel know names the DM list doesn't.
+        for (var i = messageModel.count - 1; i >= 0 && i > messageModel.count - 60; i--) {
+            var m = messageModel.get(i);
+            if (m.mine || m.app || seen[m.authorId]) continue;
+            seen[m.authorId] = true;
+            out.push({ id: m.authorId, name: m.author });
+        }
+        return out;
+    }
+    function channelsForMention() {
+        var out = [];
+        for (var cid in S.channels) {
+            var c = S.channels[cid];
+            if (c.kind === "text" || c.kind === "private") out.push({ id: cid, name: c.name });
+        }
+        return out;
     }
 
     function draft(cid) { return S.drafts[cid] || ""; }

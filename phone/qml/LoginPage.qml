@@ -1,10 +1,13 @@
-// Sign in to Discord by QR code. Relay mode: the relay talks to Discord; this page only
-// shows the code the relay made and polls how it's going, and the token never reaches
-// the phone. Direct mode: the same, answered by the in-app relay (DirectBackend.qml),
-// which keeps the token on the phone; a typed token is the fallback there.
+// Sign in to Slack. The relay holds the session: this page drives its sign-in steps and
+// never sees the token or cookie.
+//   1. Workspace: "acme" or "acme.slack.com" (the relay looks the team up).
+//   2. A way in, as tabs: Email code (Slack mails a code or link; paste it here, 2FA pin
+//      if asked), SSO (finish on a computer's browser via the relay's one-time page), or
+//      Token (paste an existing session on that same computer page).
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/theme.js" as T
+import "js/util.js" as U
 
 Page {
     id: page
@@ -13,293 +16,360 @@ Page {
     objectName: "login"
     orientationLock: PageOrientation.LockPortrait
 
-    property string qrState: "starting"   // the relay's QR state: [preparing|]starting|qr|scanned|done|expired|cancelled|failed
-    property bool direct: client ? client.direct : false
-    property bool showToken: false
-    property string tokenError: ""
-    property int serial: 0
-    property string scannedBy: ""
+    property variant st: ({})                  // the relay's login state (GET /login .login)
+    property string method: "email"            // email | sso | token
+    property bool busy: false
     property string error: ""
-    property int expiresIn: 0
-    property int autoRenewals: 0         // renew expired codes on our own a few times, then ask
-    property bool signingIn: false       // token sign-in request in flight
-    property bool tokenPending: false    // a typed token was accepted; Discord may still refuse it
     property bool gone: false
+    property string lastLink: ""               // the code/link, kept for the 2FA retry
+    Component.onDestruction: gone = true
 
-    Component.onDestruction: page.gone = true
-
-    // A sign-in that ends without an account (Discord refused the token) asks for the
-    // login page again. We may still be on it with the poll stopped at "done": pick the
-    // status back up so the reason shows.
-    Connections {
-        target: page.client
-        onSignInNeeded: if (page.qrState === "done") page.poll()
-    }
+    property string step: st.step ? st.step : "idle"
+    property bool haveTeam: st.team !== undefined && st.team !== "" && step !== "idle"
+    property string view: !haveTeam ? "workspace"
+                        : step === "email_sent" ? "code"
+                        : step === "two_factor" ? "pin"
+                        : (step === "sso" || (st.handoff && st.handoff !== "")) ? "handoff"
+                        : "method"
+    property string handoffUrl: client && st.handoff ? client.relayUrl + "/auth/" + st.handoff : ""
 
     tools: ToolBarLayout {
-        ToolButton { iconSource: "toolbar-back"; onClicked: Qt.quit() }
+        ToolButton {
+            iconSource: "toolbar-back"
+            onClicked: {
+                if (page.view === "workspace") Qt.quit();
+                else page.run("reset", {});
+            }
+        }
         ToolButton { iconSource: "toolbar-menu"; onClicked: menu.open() }
     }
-
     Menu {
         id: menu
         content: MenuLayout {
-            MenuItem { text: "New QR code"; onClicked: page.renew() }
-            MenuItem { text: "Sign in with a token"; visible: page.direct; onClicked: { page.tokenError = ""; page.showToken = true; } }
+            MenuItem { text: "Start over"; onClicked: page.run("reset", {}) }
             MenuItem { text: "Connection settings"; onClicked: page.app.openSetup(false) }
             MenuItem { text: "Exit"; onClicked: Qt.quit() }
         }
     }
 
-    function apply(d) {
-        if (!d || page.gone) return;
-        if (d.signed_in) {                 // done: the relay switches over and says "tree"
-            qrState = "done";
-            client.start();
+    function apply(status, d) {
+        if (gone) return;
+        if (status !== 200 || !d) {
+            error = status === 0 ? "Can't reach the relay." : status === 401 ? "The relay rejected the key."
+                  : status === 404 ? "This relay runs in demo mode: there's nothing to sign in to."
+                  : (d && d.detail ? String(d.detail) : "The relay answered with an error (" + status + ").");
             return;
         }
-        var q = d.qr;
-        qrState = q.state;
-        serial = q.serial;
-        scannedBy = q.user || "";
-        error = q.error || "";
-        expiresIn = q.expires_in || 0;
-        if (page.tokenPending && qrState === "failed") {
-            page.tokenPending = false;
-            page.showToken = true;         // the form the user was using, with the reason
-            page.tokenError = error !== "" ? error : "Discord refused that token.";
+        if (d.signed_in) {
+            client.start();          // bootstrap flips signedIn; main.qml then goes home
             return;
         }
-        if (qrState === "idle" && !page.showToken) renew();
-        else if (qrState === "expired" && autoRenewals < 4 && !page.showToken && status === PageStatus.Active) {
-            autoRenewals++;
-            renew();
-        }
+        st = d.login || {};
+        error = st.error ? String(st.message || st.error) : (d.ended ? String(d.ended) : "");
     }
-
-    function renew() {
-        if (page.client && page.client.directBroken) {
-            qrState = "failed";
-            error = "Direct mode didn't start: this build's in-app relay failed to load. Use relay mode in Connection settings.";
-            return;
-        }
-        showToken = false;                 // a fresh QR is now the active sign-in method
-        tokenPending = false;
-        qrState = "starting";
-        client.startQr(apply);
-    }
-
     function poll() {
-        client.loginStatus(function (st, d) {
-            if (st !== 200) {
-                if (page.showToken) return;   // the token form reports its own failure
-                page.qrState = "failed";
-                page.error = page.client.directBroken
-                    ? "Direct mode didn't start: this build's in-app relay failed to load. Use relay mode in Connection settings."
-                    : st === 0
-                    ? (page.client.direct ? "Can't reach Discord." : "Can't reach the relay.")
-                    : st === 401 ? "The relay rejected the key." : "The relay answered with an error (" + st + ").";
-                return;
+        client.loginStatus(function (status, d) { page.apply(status, d); });
+    }
+    function run(path, body) {
+        if (busy) return;
+        busy = true;
+        error = "";
+        client.loginStep(path, body, function (status, d) {
+            if (page.gone) return;
+            page.busy = false;
+            if (status === 200) page.apply(status, d);
+            else {
+                page.apply(status, d);
+                page.poll();         // the step failed: show where the relay stands now
             }
-            page.apply(d);
         });
     }
 
     onStatusChanged: {
-        if (status !== PageStatus.Active) return;
-        autoRenewals = 0;
-        if (client && client.directBroken) {
-            qrState = "failed";
-            error = "Direct mode didn't start: this build's in-app relay failed to load. Use relay mode in Connection settings.";
-            return;
-        }
-        // Signed in while another page was on top (e.g. Connection settings): leave.
-        if (client && client.signedIn) {
-            qrState = "done";
-            app.goHome();
-            return;
-        }
+        if (status !== PageStatus.Active || !client) return;
+        // Already signed in (another page was on top meanwhile): leave, but not from inside
+        // the page stack's own activation of this page.
+        if (client.signedIn && client.bootstrapped) { client.later(0, function () { page.app.goHome(); }); return; }
         poll();
     }
-
+    // Waiting on a computer (SSO or token page): ask now and then.
     Timer {
-        interval: 2000
+        interval: 3000
         repeat: true
-        running: page.status === PageStatus.Active && page.qrState !== "done"
-                 && !(page.client && page.client.directBroken) && Qt.application.active
+        running: page.status === PageStatus.Active && page.view === "handoff" && Qt.application.active
         onTriggered: page.poll()
     }
 
-    Rectangle { anchors.fill: parent; color: T.bgChat }
-
-    PageHeader { id: header; title: "Sign in to Discord"; client: page.client }
+    Rectangle { anchors.fill: parent; color: T.bg }
 
     Flickable {
-        anchors.top: header.bottom
-        anchors.bottom: parent.bottom
-        width: parent.width
-        contentHeight: col.height + 32
+        anchors.fill: parent
+        contentHeight: body.y + body.height + 40
         flickableDirection: Flickable.VerticalFlick
-        clip: true
+
+        Rectangle {
+            id: band
+            width: parent.width
+            height: 132
+            color: T.aubergine
+            Column {
+                x: 24
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 20
+                width: parent.width - 48
+                spacing: 4
+                Text {
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    text: page.haveTeam ? "Sign in to " + page.st.team : "Sign in to Slack"
+                    elide: Text.ElideRight
+                    color: "white"
+                    font.pixelSize: 26
+                    font.bold: true
+                }
+                Text {
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    text: page.haveTeam ? page.st.domain + ".slack.com" : "Start with your workspace's address."
+                    elide: Text.ElideRight
+                    color: "#E3CFE3"
+                    font.pixelSize: T.fontSmall
+                }
+            }
+        }
 
         Column {
-            id: col
-            x: platformStyle.paddingLarge; y: platformStyle.paddingLarge
-            width: parent.width - 2 * platformStyle.paddingLarge
-            spacing: platformStyle.paddingLarge
+            id: body
+            x: 24
+            y: band.height + 24
+            width: parent.width - 48
+            spacing: 18
 
-            // The code itself: black on white with a quiet zone, shown 1:1 (no scaling).
+            // ---- 1. workspace
+            Field {
+                id: teamField
+                visible: page.view === "workspace"
+                label: "Workspace"
+                placeholder: "your-team.slack.com"
+                hints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                onAccepted: if (U.trim(text) !== "") page.run("team", { domain: U.trim(text) })
+            }
+            PrimaryButton {
+                visible: page.view === "workspace"
+                text: page.busy ? "Looking it up…" : "Continue"
+                enabled: U.trim(teamField.text) !== "" && !page.busy
+                onClicked: page.run("team", { domain: U.trim(teamField.text) })
+            }
+
+            // ---- 2. the way in: segmented tabs
             Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: 300; height: 300
-                visible: !(page.direct && page.showToken)
-                         && page.qrState !== "failed" && page.qrState !== "expired" && page.qrState !== "cancelled"
-                color: page.qrState === "qr" ? "white" : T.bgRaised
-                Image {
-                    id: qr
-                    anchors.centerIn: parent
-                    visible: page.qrState === "qr"
-                    source: page.qrState === "qr" ? page.client.qrUrl(page.serial) : ""
-                    smooth: false
-                    asynchronous: true
-                }
-                BusyIndicator {
-                    anchors.centerIn: parent
-                    width: 48; height: 48
-                    running: visible
-                    visible: page.qrState === "preparing" || page.qrState === "starting" || page.qrState === "done"
-                             || (page.qrState === "qr" && qr.status !== Image.Ready)
-                }
-                Text {
-                    textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                    visible: page.qrState === "scanned"
-                    anchors.centerIn: parent
-                    width: parent.width - 40
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    text: "Scanned by " + page.scannedBy + ".\nTap Log in on that phone."
-                    color: platformStyle.colorNormalLight
-                    font.pixelSize: platformStyle.fontSizeLarge
-                }
-            }
-
-            Text {
-                textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                visible: !(page.direct && page.showToken)
+                visible: page.view === "method"
                 width: parent.width
-                wrapMode: Text.Wrap
-                color: page.qrState === "failed" ? T.red : platformStyle.colorNormalLight
-                font.pixelSize: platformStyle.fontSizeMedium
-                text: page.qrState === "qr" ? "Open Discord on your other phone, tap your avatar, then Settings, Scan QR Code, and point it here."
-                    : page.qrState === "scanned" ? "Almost there."
-                    : page.qrState === "done" ? "Signed in. Loading your servers…"
-                    : page.qrState === "expired" ? "That code expired."
-                    : page.qrState === "cancelled" ? "Sign-in was cancelled on the other phone."
-                    : page.qrState === "failed" ? page.error
-                    : page.qrState === "preparing" ? "Making a sign-in key on this phone. The first time this takes up to a minute…"
-                    : "Getting a code from Discord…"
-            }
-            Text {
-                textFormat: Text.PlainText
-                visible: page.qrState === "qr" && page.expiresIn > 0
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: "Code expires in " + (page.expiresIn >= 60
-                        ? Math.floor(page.expiresIn / 60) + ":" + (page.expiresIn % 60 < 10 ? "0" : "") + (page.expiresIn % 60)
-                        : page.expiresIn + " s")
-                color: platformStyle.colorNormalMid
-                font.pixelSize: platformStyle.fontSizeSmall
-            }
-
-            Button {
-                width: parent.width
-                visible: (page.qrState === "expired" || page.qrState === "cancelled" || page.qrState === "failed")
-                         && !(page.client && page.client.directBroken)
-                text: "New QR code"
-                onClicked: { page.autoRenewals = 0; page.renew(); }
-            }
-            Button {
-                width: parent.width
-                visible: page.direct && !page.showToken
-                         && (page.qrState === "expired" || page.qrState === "cancelled" || page.qrState === "failed")
-                         && !(page.client && page.client.directBroken)
-                text: "Sign in with a token"
-                onClicked: { page.tokenError = ""; page.showToken = true; tokenField.forceActiveFocus(); }
-            }
-            Button {
-                width: parent.width
-                visible: page.qrState === "failed"
-                text: "Connection settings"
-                onClicked: page.app.openSetup(false)
-            }
-
-            // Direct mode's fallback when the QR route fails (a captcha, no second phone).
-            Column {
-                visible: page.direct && page.showToken
-                width: parent.width
-                spacing: platformStyle.paddingMedium
-                TextField {
-                    id: tokenField
-                    width: parent.width
-                    placeholderText: "Discord token"
-                    echoMode: TextInput.PasswordEchoOnEdit
-                    enabled: !page.signingIn
-                    inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-                }
-                Button {
-                    width: parent.width
-                    height: T.touch
-                    text: page.signingIn ? "Signing in…" : "Sign in"
-                    enabled: !page.signingIn && tokenField.text !== ""
-                    onClicked: {
-                        page.tokenError = "";
-                        page.signingIn = true;
-                        page.client.signInWithToken(tokenField.text, function (ok, why) {
-                            if (page.gone) return;
-                            page.signingIn = false;
-                            if (ok) {
-                                tokenField.text = "";
-                                page.tokenPending = true;
-                                page.qrState = "done";
-                                page.client.start();
-                            } else {
-                                page.tokenError = why;
-                            }
-                        });
+                height: 44
+                radius: 10
+                smooth: true
+                color: T.container
+                Row {
+                    anchors.fill: parent
+                    anchors.margins: 3
+                    Repeater {
+                        model: ListModel {
+                            ListElement { key: "email"; label: "Email code" }
+                            ListElement { key: "sso"; label: "SSO" }
+                            ListElement { key: "token"; label: "Token" }
+                        }
+                        delegate: Rectangle {
+                            property bool on: page.method === key
+                            width: (parent.width) / 3
+                            height: parent.height
+                            radius: 8
+                            smooth: true
+                            color: on ? T.elevated : "transparent"
+                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: label
+                                   color: parent.on ? T.textBright : T.text2; font.pixelSize: T.fontTiny + 1; font.bold: parent.on }
+                            MouseArea { anchors.fill: parent; onClicked: { page.app.tap(); page.method = key; page.error = ""; } }
+                        }
                     }
                 }
-                Text {
-                    textFormat: Text.PlainText
-                    visible: page.tokenError !== ""
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    color: T.red
-                    font.pixelSize: platformStyle.fontSizeSmall
-                    text: page.tokenError
+            }
+
+            // Email
+            Field {
+                id: emailField
+                visible: page.view === "method" && page.method === "email"
+                label: "Email address"
+                placeholder: "name@work-email.com"
+                text: page.st.email ? page.st.email : ""
+                hints: Qt.ImhEmailCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                hint: page.st.sso_required ? "This workspace needs SSO: use the SSO tab." : "Slack emails you a sign-in code."
+                onAccepted: if (U.trim(text) !== "") page.run("email", { email: U.trim(text) })
+            }
+            PrimaryButton {
+                visible: page.view === "method" && page.method === "email"
+                text: page.busy ? "Sending…" : "Email me a code"
+                enabled: U.trim(emailField.text) !== "" && !page.busy && !page.st.sso_required
+                onClicked: page.run("email", { email: U.trim(emailField.text) })
+            }
+
+            // SSO
+            Text {
+                visible: page.view === "method" && page.method === "sso"
+                width: parent.width
+                textFormat: Text.PlainText
+                text: page.st.sso || page.st.sso_required
+                      ? "Your company's sign-in page needs a full browser. You'll finish on a computer: this phone waits and continues by itself."
+                      : "This workspace doesn't list single sign-on. Try Email code."
+                wrapMode: Text.Wrap
+                color: T.text
+                font.pixelSize: T.fontSmall
+            }
+            PrimaryButton {
+                visible: page.view === "method" && page.method === "sso"
+                text: page.busy ? "Starting…" : "Sign in with SSO"
+                enabled: !page.busy
+                onClicked: page.run("sso", {})
+            }
+
+            // Token
+            Text {
+                visible: page.view === "method" && page.method === "token"
+                width: parent.width
+                textFormat: Text.PlainText
+                text: "Already signed in to Slack in a browser? Paste that session on a computer, into a page the relay serves for a few minutes. Nothing secret is typed on this phone."
+                wrapMode: Text.Wrap
+                color: T.text
+                font.pixelSize: T.fontSmall
+            }
+            PrimaryButton {
+                visible: page.view === "method" && page.method === "token"
+                text: page.busy ? "Starting…" : "Get a one-time page"
+                enabled: !page.busy
+                onClicked: page.run("handoff", {})
+            }
+
+            // ---- email sent: paste the code or link
+            Text {
+                visible: page.view === "code"
+                width: parent.width
+                textFormat: Text.PlainText
+                text: "Check " + (page.st.email ? page.st.email : "your email") + ". Paste the code, or the whole sign-in link."
+                wrapMode: Text.Wrap
+                color: T.text
+                font.pixelSize: T.fontSmall
+            }
+            Field {
+                id: codeField
+                visible: page.view === "code"
+                label: "Code or link"
+                placeholder: "ABC-123 or https://…"
+                onAccepted: if (U.trim(text) !== "") { page.lastLink = U.trim(text); page.run("code", { link: page.lastLink }); }
+            }
+            PrimaryButton {
+                visible: page.view === "code"
+                text: page.busy ? "Signing in…" : "Sign in"
+                enabled: U.trim(codeField.text) !== "" && !page.busy
+                onClicked: { page.lastLink = U.trim(codeField.text); page.run("code", { link: page.lastLink }); }
+            }
+            PrimaryButton {
+                visible: page.view === "code"
+                subtle: true
+                text: "Send another email"
+                onClicked: page.run("email", { email: page.st.email })
+            }
+
+            // ---- two-factor
+            Field {
+                id: pinField
+                visible: page.view === "pin"
+                label: "Two-factor code"
+                placeholder: "6 digits from your authenticator"
+                hints: Qt.ImhDigitsOnly
+                onAccepted: page.run("code", { link: page.lastLink, pin: U.trim(text) })
+            }
+            PrimaryButton {
+                visible: page.view === "pin"
+                text: page.busy ? "Checking…" : "Verify"
+                enabled: U.trim(pinField.text).length >= 6 && !page.busy
+                onClicked: page.run("code", { link: page.lastLink, pin: U.trim(pinField.text) })
+            }
+
+            // ---- hand-off: finish on a computer
+            Rectangle {
+                visible: page.view === "handoff"
+                width: parent.width
+                height: visible ? handCol.height + 32 : 0
+                radius: 10
+                smooth: true
+                color: T.raised
+                border.width: 1
+                border.color: T.lineStrong
+                Column {
+                    id: handCol
+                    x: 16; y: 16
+                    width: parent.width - 32
+                    spacing: 10
+                    Text { textFormat: Text.PlainText; text: "On a computer, open"; color: T.text2; font.pixelSize: T.fontTiny }
+                    Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: page.handoffUrl !== "" ? page.handoffUrl : "Getting a code…"
+                        wrapMode: Text.WrapAnywhere
+                        color: T.textBright
+                        font.pixelSize: T.fontSmall + 1
+                        font.bold: true
+                    }
+                    Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: page.step === "sso" ? "Sign in with your company there. This phone carries on by itself."
+                                                  : "Paste your Slack session there. This phone carries on by itself."
+                        wrapMode: Text.Wrap
+                        color: T.text2
+                        font.pixelSize: T.fontTiny
+                    }
+                    Row {
+                        spacing: 10
+                        BusyIndicator { width: 22; height: 22; running: page.view === "handoff" }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
+                               text: "Waiting for the computer…"; color: T.text2; font.pixelSize: T.fontTiny }
+                    }
                 }
-                Button {
-                    width: parent.width
-                    text: "Use a QR code instead"
-                    enabled: !page.signingIn
-                    onClicked: { page.autoRenewals = 0; page.renew(); }
+            }
+            PrimaryButton {
+                visible: page.view === "handoff"
+                subtle: true
+                text: "New code"
+                onClicked: page.run("handoff", {})
+            }
+
+            // ---- errors
+            Rectangle {
+                visible: page.error !== ""
+                width: parent.width
+                height: visible ? errText.height + 24 : 0
+                radius: 8
+                smooth: true
+                color: "#2A0F17"
+                border.width: 1
+                border.color: "#7A1E3A"
+                Text {
+                    id: errText
+                    x: 14; y: 12
+                    width: parent.width - 28
+                    textFormat: Text.PlainText
+                    text: page.error
+                    wrapMode: Text.Wrap
+                    color: "#F2A1BA"
+                    font.pixelSize: T.fontSmall
                 }
             }
 
-            Rectangle { width: parent.width; height: 1; color: T.line }
-
             Text {
-                textFormat: Text.PlainText
                 width: parent.width
+                textFormat: Text.PlainText
+                text: "This signs in as you, with an unofficial app, which Slack's terms don't allow: your workspace may notice. The session stays on your relay."
                 wrapMode: Text.Wrap
-                color: platformStyle.colorNormalMid
-                font.pixelSize: platformStyle.fontSizeSmall
-                text: page.direct
-                    ? "This signs in as your own account, which breaks Discord's rules: the account can be banned. "
-                      + "In direct mode your token is stored on this phone; Sign out removes it and signs it out at Discord.\n\n"
-                      + "No other phone to scan with? Options, Sign in with a token."
-                    : "This signs in as your own account, which breaks Discord's rules: the account can be banned. "
-                      + "Your token stays on your relay and is never stored on this phone.\n\n"
-                      + "No other phone to scan with? On the server run:  symrelay --set-token"
+                color: T.text3
+                font.pixelSize: T.fontTiny - 1
             }
         }
     }
