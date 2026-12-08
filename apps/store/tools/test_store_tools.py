@@ -90,6 +90,20 @@ class BuildCatalogTests(unittest.TestCase):
         self.assertEqual(entry["changelog"], "Fix chat list")
         self.assertEqual((e.out / "Symchat.sis").read_bytes(), b"new")
 
+    def test_release_notes_offer_offline_install_alongside_the_plain_manager(self):
+        e = self.env
+        e.put_build(e.artifacts, "symchat", 34, b"app")
+        e.run()
+
+        notes = (e.out / "notes.md").read_text(encoding="utf-8")
+        self.assertIn("`Symstore.sis`", notes)
+        offline = next(paragraph for paragraph in notes.split("\n\n") if "`Symstore-full.sis`" in paragraph)
+        self.assertIn("No network", offline)
+        self.assertIn("apps inside", offline)
+        self.assertIn("after the release", offline)
+        self.assertFalse((e.out / "Symstore-full.sis").exists())
+        self.assertNotIn("Symstore-full.sis", {entry["sisFile"] for entry in e.catalog()["apps"]})
+
     def test_same_build_keeps_previous_bytes_and_reports_no_change(self):
         e = self.env
         e.put_previous({"symchat": (33, b"old")})
