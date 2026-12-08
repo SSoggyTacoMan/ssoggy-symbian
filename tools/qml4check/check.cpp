@@ -68,7 +68,7 @@ int main(int argc, char **argv)
         f.open(QIODevice::ReadOnly);
         QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
         for (int i = 0; i < lines.size(); ++i)  // QML directives, not JavaScript
-            if (lines[i].trimmed().startsWith(QLatin1Char('.')))
+            if (lines[i].trimmed().startsWith(QLatin1String(".pragma")) || lines[i].trimmed().startsWith(QLatin1String(".import")))
                 lines[i] = QString();
         QScriptSyntaxCheckResult r = js.checkSyntax(lines.join(QLatin1String("\n")));
         if (r.state() != QScriptSyntaxCheckResult::Valid) {

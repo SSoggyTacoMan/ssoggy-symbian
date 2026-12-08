@@ -35,6 +35,13 @@ transitions state rotation scale smooth transform transformOrigin implicitWidth 
 activeFocus baselineOffset childrenRect objectName id
 """.split())
 
+JS_RESERVED = set("""
+break case catch class const continue debugger default delete do else enum export extends false finally for
+function if import in instanceof new null return super switch this throw true try typeof var void while with
+abstract boolean byte char double final float goto implements int interface long native package private
+protected public short static synchronized throws transient volatile on
+""".split())
+
 MODULE_OF = {}
 for t in "InfoBanner RatingIndicator Tumbler TumblerColumn DatePickerDialog TimePickerDialog CountBubble PageIndicator ProgressBar".split():
     MODULE_OF[t] = "com.nokia.extras"
@@ -80,7 +87,7 @@ def scan(path, local_types, uses, imports_of):
     stack = []
     depth = 0
     i = 0
-    tokens = re.finditer(r"([A-Z]\w*)\s*\{|\{|\}|(?m:^\s*(?:property\s+\S+\s+)?([a-z]\w*)(?:\.\w+)*\s*:\s*(\[\s*)?([A-Z]\w*\s*\{)?)", text)
+    tokens = re.finditer(r"([A-Z]\w*)\s*\{|(?<![\w.])([a-z]\w*(?:\.\w+)*)\s*\{|\{|\}|(?:(?<=[{;])|(?m:^))\s*(?:property\s+\S+\s+)?([a-z]\w*)(?:\.\w+)*\s*:(?!:)\s*(\[\s*)?([A-Z]\w*\s*\{)?", text)
     for m in tokens:
         tok = m.group(0)
         if m.group(1):
@@ -96,20 +103,25 @@ def scan(path, local_types, uses, imports_of):
             if stack:
                 stack.pop()
             depth -= 1
-        elif m.group(2):
-            name = m.group(2)
+        elif m.group(2):  # a grouped property (anchors { ... }) or a JS keyword block: not the type's
+            depth += 1
+            stack.append(("#group", depth))
+        elif m.group(3):
+            name = m.group(3)
+            if name in JS_RESERVED:
+                continue
             if tok.lstrip().startswith("property"):
                 continue
             # the innermost real QML object
             owner = next((t for t, d in reversed(stack) if t), None)
-            if owner and owner not in BUILTIN and owner not in local_types:
-                kind = "list" if m.group(3) else ("object" if m.group(4) else "value")
+            if owner and owner != "#group" and owner not in BUILTIN and owner not in local_types:
+                kind = "list" if m.group(4) else ("object" if m.group(5) else "value")
                 prev = uses[owner].get(name)
                 if prev and prev != kind:
                     kind = "value" if "value" in (prev, kind) else kind
                 uses[owner][name] = kind
-            if m.group(4):
-                t = m.group(4).split("{")[0].strip()
+            if m.group(5):
+                t = m.group(5).split("{")[0].strip()
                 depth += 1
                 stack.append((t, depth))
                 if t not in BUILTIN and t not in local_types:
