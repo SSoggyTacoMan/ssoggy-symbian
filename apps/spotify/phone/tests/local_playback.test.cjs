@@ -287,18 +287,18 @@ test("older shells can omit the now playing object", () => {
 
 function newLocalPlayer() {
     const calls = [];
-    const Audio = { Loading: 1, Buffering: 2, Stalled: 3, Buffered: 4 };
+    const Audio = { Loading: 1, Buffering: 2, Stalled: 3, Buffered: 4, Loaded: 5 };
     const audio = {
-        position: 0, source: "", seekable: true, playing: false, paused: false,
+        position: 0, source: "", seekable: true, playing: false, paused: false, status: 5, duration: 0,
         stop() { calls.push("stop"); this.playing = false; },
         play() { calls.push("play"); this.playing = true; this.paused = false; },
         pause() { calls.push("pause"); this.paused = true; },
     };
     const player = vm.createContext({
-        Audio, audio, switching: false, wanted: false, errorString: "", position: 0,
+        Audio, audio, switching: false, wanted: false, errorString: "", position: 0, pendingSeek: -1,
     });
     loadRootFunctions(qmlSource("components/LocalPlayer.qml"), "LocalPlayer.qml", player,
-        ["load", "play", "pause", "stop", "seek", "poll", "update"]);
+        ["load", "play", "pause", "stop", "seek", "canSeekNow", "applySeek", "poll", "update"]);
     return { player, audio, Audio, calls };
 }
 
@@ -344,6 +344,7 @@ test("buffering states and errors override normal local playback display", () =>
 
 test("seek clamps negative positions and leaves nonseekable audio untouched", () => {
     const { player, audio } = newLocalPlayer();
+    audio.playing = true;
     audio.position = 600;
     audio.seekable = false;
     player.seek(1500);
@@ -355,4 +356,49 @@ test("seek clamps negative positions and leaves nonseekable audio untouched", ()
     player.seek(-20);
     assert.equal(audio.position, 0);
     assert.equal(player.position, 0);
+});
+
+// Belle: writing Audio.position while loading, stopped or paused can raise -12014 and kill all sound.
+test("seek waits until the file is loaded and playing", () => {
+    const { player, audio, Audio } = newLocalPlayer();
+    audio.position = 0;
+    audio.status = Audio.Loading;
+    player.seek(30000);
+    assert.equal(audio.position, 0, "not written while stopped and loading");
+    assert.equal(player.position, 30000, "the bar shows where it will go");
+    player.poll();
+    assert.equal(player.position, 30000, "polling keeps the waiting position");
+
+    audio.playing = true;
+    player.applySeek();
+    assert.equal(audio.position, 0, "still loading");
+
+    audio.status = Audio.Buffered;
+    audio.paused = true;
+    player.applySeek();
+    assert.equal(audio.position, 0, "paused");
+
+    audio.paused = false;
+    player.applySeek();
+    assert.equal(audio.position, 30000);
+    assert.equal(player.pendingSeek, -1);
+});
+
+test("a new file drops a waiting seek", () => {
+    const { player, audio, Audio } = newLocalPlayer();
+    audio.status = Audio.Loading;
+    player.seek(5000);
+    player.load(song("Next").uri, true);
+    assert.equal(player.pendingSeek, -1);
+    audio.status = Audio.Loaded;
+    player.applySeek();
+    assert.equal(audio.position, 0);
+});
+
+test("seek past the end stays inside the file", () => {
+    const { player, audio } = newLocalPlayer();
+    audio.playing = true;
+    audio.duration = 10000;
+    player.seek(99999);
+    assert.equal(audio.position, 9999);
 });
