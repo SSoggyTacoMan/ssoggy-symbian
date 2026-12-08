@@ -19,6 +19,8 @@ point at that local fake, so the harness never talks to Slack.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import os
 import re
@@ -162,14 +164,32 @@ class SlackImages(QQuickImageProvider):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(QColor(0, 0, 0, 0))
         if parts[0] == "l" and len(parts) > 2:
+            # imageprovider.cpp letterAvatar: the colour disc and the name's first letter
             p.setBrush(QColor("#" + parts[2]))
             p.drawEllipse(0, 0, px, px)
+            name = ""
+            if len(parts) > 3:
+                try:
+                    raw = parts[3] + "=" * (-len(parts[3]) % 4)
+                    name = base64.urlsafe_b64decode(raw).decode("utf-8", "replace").strip()
+                except (ValueError, binascii.Error):
+                    name = ""
+            f = p.font()
+            f.setPixelSize(max(8, px // 2))
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor("white"))
+            p.drawText(img.rect(), Qt.AlignmentFlag.AlignCenter, (name[:1] or "?").upper())
         elif parts[0] == "e":
             p.setBrush(QColor("#232529"))
             p.drawRoundedRect(0, 0, px, px, px / 4, px / 4)
         else:
-            p.setBrush(QColor("#1264a3"))
+            # A real photo on the phone: here a grey disc with a head-and-shoulders mark.
+            p.setBrush(QColor("#4A4D52"))
             p.drawEllipse(0, 0, px, px)
+            p.setBrush(QColor("#9A9C9E"))
+            p.drawEllipse(int(px * 0.34), int(px * 0.18), int(px * 0.32), int(px * 0.32))
+            p.drawEllipse(int(px * 0.18), int(px * 0.56), int(px * 0.64), int(px * 0.6))
         p.end()
         return img
 
@@ -333,6 +353,12 @@ class Harness:
             step(500, lambda: self.pjs("field.text = 'nokia'; submit()"))
             step(1300, lambda: self.shot("07-search"))
             step(100, lambda: self.js("app.pageStack.pop()"))
+            # Connection states, set by hand: the live long-poll puts them back at once.
+            step(300, lambda: self.js("client.everOnline = true; client.connState = 'connecting'"))
+            step(300, lambda: self.shot("08-reconnecting"))
+            step(100, lambda: self.js("client.bootstrapped = false; client.connState = 'offline'"))
+            step(300, lambda: self.shot("09-relay-unreachable"))
+            step(100, lambda: self.check(self.pjs("failed"), "unreachable relay screen shown"))
         elif s == "login":
             # The demo relay has no sign-in (GET /login is 404), so the steps are rendered from
             # the relay's login states directly; error is cleared after each poll lands.

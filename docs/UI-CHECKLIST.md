@@ -1,7 +1,7 @@
 # UI checklist: the plan's section 4 and UI lessons, item by item
 
 What "done" means for the UI. Each row was checked against the code and the desktop harness
-(`tools/uiharness/run.py --scenario all`: 51 screenshots in `dist/ui/`, 0 QML errors; the same
+(`tools/uiharness/run.py --scenario all`: 53 screenshots in `dist/ui/`, 0 QML errors; the same
 run with `--size 360x360 --out dist/ui-360` covers square screens). The
 harness is not the phone: fonts, the Belle theme and Qt 4.7 differ, and **nothing here has run
 on an N8**. The hardware lists in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm)
@@ -67,7 +67,8 @@ Status: **Done**, **Differs** (built another way, with the reason), **Not built*
 |---|---|---|
 | Search: field, Messages / People / Channels / Files, open at the message, "Jump to latest" | Done | `main-07-search` |
 | Threads inbox | Done | `main-06-threads` |
-| Status: small reconnecting / offline pill, never modal; "Can't reach the relay" with Retry / Change relay; session ended → sign-in | Done | `StatusPill.qml`, `HomePage.qml` |
+| Status: small reconnecting / offline pill, never modal; "Can't reach the relay" with Retry / Change relay; session ended → sign-in | Done | `main-08-reconnecting`, `main-09-relay-unreachable` |
+| Empty and failed views share one look: glyph, title, help line, the app's green and outlined buttons (not Belle's stock blue) | Done | `EmptyState.qml`; `main-09-relay-unreachable` |
 | Sign-in: workspace, Email code · SSO · Token, code page, computer hand-off | Done | `login-01` to `login-06` |
 | Direct mode sign-in on the phone: SSO in the phone's browser then paste the `ul-slack://` address; paste token and d cookie | Done | `login-07` to `login-09` |
 | Error screens and the sign-out dialog name Slack, not the relay, in direct mode | Done | `HomePage.qml`, `ChatPage.qml`, `main.qml` |
