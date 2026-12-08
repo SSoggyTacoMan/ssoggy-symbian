@@ -6,7 +6,7 @@ set -eu
 if ! command -v qmake-qt4 >/dev/null 2>&1; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends libqt4-dev libqt4-declarative qt4-qmake g++ make python3 xvfb xauth >/dev/null
+    apt-get install -y -qq --no-install-recommends libqt4-dev libqt4-declarative libqt4-sql-sqlite qt4-qmake g++ make python3 xvfb xauth >/dev/null
 fi
 build=/tmp/qml4check-build
 mkdir -p "$build" dist/qml4check

@@ -71,6 +71,7 @@ protected:
     bool eventFilter(QObject *obj, QEvent *event);
 
 private slots:
+    void startWidget();
     void onCoverFinished();
     void announce();
     void tick();

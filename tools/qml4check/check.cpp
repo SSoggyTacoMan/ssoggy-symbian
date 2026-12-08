@@ -39,7 +39,7 @@ static void handler(QtMsgType type, const char *msg)
 // Context properties the phones' C++ shells set. Any name works: unknown members are
 // undefined at run time, which only matters for the run-time warnings.
 static const char *kContextNames[] = {
-    "native", "relay", "settings", "mediaKeys", "pcm", "streamProxy", "localLibrary", "nowPlaying",
+    "native", "nativeApi", "relay", "settings", "mediaKeys", "pcm", "streamProxy", "localLibrary", "nowPlaying",
     "appVersion", "qtVersion", "sslSupported", "devMode", "loadErrors", "loadSource", "audioCache",
     "bundle", "config", "fetcher", "installer", "platform", "recorder", "registry", "uploader",
     "platformStyle", "privateStyle", "screen", "symbian", "platformPopupManager", 0};

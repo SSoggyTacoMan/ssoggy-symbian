@@ -65,6 +65,21 @@ static QString cacheDir()
     return QDir::tempPath() + QLatin1String("/symspot-cache");
 }
 
+// E:\Data\Symspot\startup.log: one line per start-up step, rewritten at every launch. If
+// Symspot closes before its window shows, the last line says which step it died in.
+static void startupStep(const char *what)
+{
+    static bool first = true;
+    QDir().mkpath(dataDir());
+    QFile file(dataDir() + QLatin1String("/startup.log"));
+    if (!file.open(first ? (QIODevice::WriteOnly | QIODevice::Truncate) : (QIODevice::WriteOnly | QIODevice::Append)))
+        return;
+    first = false;
+    file.write(what);
+    file.write("\n");
+    file.flush();
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -72,6 +87,7 @@ int main(int argc, char *argv[])
     app.setOrganizationName(QLatin1String("Symspot"));
     app.setApplicationVersion(QLatin1String(kVersion));
     Q_INIT_RESOURCE(qml);
+    startupStep("start");
 
     bool sslSupported = false;
 #ifndef QT_NO_OPENSSL
@@ -100,20 +116,26 @@ int main(int argc, char *argv[])
     QDir().mkpath(cache);
     view.engine()->setNetworkAccessManagerFactory(new RelayNamFactory(cache));
 
+    startupStep("network cache");
     Settings settings;
     RelayNet relay;
     relay.setBase(settings.value(QLatin1String("relay/base")).toString());
     relay.setToken(settings.value(QLatin1String("relay/token")).toString());
     relay.setPin(settings.value(QLatin1String("relay/pin")).toString());
+    startupStep("settings, relay");
     MediaKeys keys;
+    startupStep("media keys");
     RelayNam audioNam;  // the stream gets its own manager: no cache, own connection
     PcmPlayer pcm(&audioNam);
     RelayNam proxyNam;  // MP3 through the local proxy (see streamproxy.h)
     StreamProxy streamProxy(&proxyNam);
     // Music files on the phone itself, played without the relay.
+    startupStep("players");
     LocalLibrary library(dataDir() + QLatin1String("/library.dat"), cache + QLatin1String("/art"));
     RelayNam artNam;    // the home screen widget's covers
+    startupStep("library");
     NowPlaying nowPlaying(&artNam, &keys, &settings);
+    startupStep("now playing");
 
     QString devBase = devQmlBase();
     QDeclarativeContext *ctx = view.rootContext();
@@ -135,8 +157,11 @@ int main(int argc, char *argv[])
                                     : QUrl(devBase + QLatin1String("/qml/main.qml"));
     QmlLoader shell(&view, source, QUrl(QLatin1String("qrc:/qml/LoadError.qml")));
     shell.start();
+    startupStep(view.rootContext()->contextProperty(QLatin1String("loadErrors")).toString().isEmpty()
+                    ? "ui loaded" : "ui failed, error page shown");
     QObject::connect(view.engine(), SIGNAL(quit()), &app, SLOT(quit()));
     view.showFullScreen();
+    startupStep("shown");
 
     int rc = app.exec();
     pcm.stop();

@@ -242,6 +242,16 @@ NowPlaying::NowPlaying(QNetworkAccessManager *nam, MediaKeys *keys, Settings *se
     connect(&m_tickTimer, SIGNAL(timeout()), this, SLOT(tick()));
 
     qApp->installEventFilter(this);
+    // The home screen widget talks to the phone's content publishing server, and that is not
+    // tried on an N8 yet. Start it once the UI is on screen, so a slow or failing server can
+    // never keep Symspot from opening.
+    QTimer::singleShot(2000, this, SLOT(startWidget()));
+}
+
+void NowPlaying::startWidget()
+{
+    if (m_widget)
+        return;
     m_widget = new NowPlayingWidget(this);
     publish();
 }
