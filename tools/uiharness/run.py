@@ -354,8 +354,10 @@ class Harness:
             step(1300, lambda: self.shot("07-search"))
             step(100, lambda: self.js("app.pageStack.pop()"))
             # Connection states, set by hand: the live long-poll puts them back at once.
-            step(300, lambda: self.js("client.everOnline = true; client.connState = 'connecting'"))
-            step(300, lambda: self.shot("08-reconnecting"))
+            # The pill's mode is pinned (the long-poll would reset connState before the shot).
+            step(300, lambda: self.pjs("client.everOnline = true; pill.mode = 'connecting'"))
+            step(800, lambda: self.shot("08-reconnecting"))   # the pill fades in
+            step(0, lambda: self.check(self.pjs("pill.visible"), "reconnecting pill shown"))
             step(100, lambda: self.js("client.bootstrapped = false; client.connState = 'offline'"))
             step(300, lambda: self.shot("09-relay-unreachable"))
             step(100, lambda: self.check(self.pjs("failed"), "unreachable relay screen shown"))

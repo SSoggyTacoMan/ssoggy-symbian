@@ -66,6 +66,15 @@ Page {
 
     Rectangle { anchors.fill: parent; color: T.bg }
 
+    // Connection pill: floats under the header as on the chat page, so the title keeps its room.
+    StatusPill {
+        id: pill
+        client: page.client
+        anchors.top: header.bottom; anchors.topMargin: 8
+        anchors.horizontalCenter: parent.horizontalCenter
+        z: 3
+    }
+
     // ---- aubergine header ---------------------------------------------------------
     Rectangle {
         id: header
@@ -86,7 +95,7 @@ Page {
         Text {
             anchors.left: page.tab === "home" ? teamTile.right : parent.left
             anchors.leftMargin: page.tab === "home" ? 10 : T.pad + 2
-            anchors.right: pill.visible ? pill.left : meAvatar.left
+            anchors.right: meAvatar.left
             anchors.rightMargin: 8
             y: 14
             textFormat: Text.PlainText
@@ -96,12 +105,6 @@ Page {
             color: "white"
             font.pixelSize: T.fontLarge
             font.bold: true
-        }
-        StatusPill {
-            id: pill
-            client: page.client
-            anchors.right: meAvatar.left; anchors.rightMargin: 8
-            y: 15
         }
         Avatar {
             id: meAvatar
