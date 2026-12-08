@@ -456,7 +456,8 @@ class Harness:
             step(300, lambda: self.shot("06g-quick-reply"))
             step(100, lambda: self.pjs("sendQuickReply()"))
             step(1200, lambda: self.check(self.pjs("!quick.shown && quick.error === '' && quickBar.text === ''"), "quick reply sent and sheet closed"))
-            step(100, lambda: self.js("app.openInfo()"))
+            step(0, lambda: self.check(self.js("banner.visible"), "quick reply confirmed with a banner"))
+            step(100, lambda: self.js("banner.close(); app.openInfo()"))   # the banner would cover the header
             step(1500, lambda: self.shot("06h-channel-info"))
             step(0, lambda: self.check(self.pjs("list.contentY <= list.originY + 1"), "channel details open at the top"))
             step(100, lambda: self.pjs("act('mute')"))

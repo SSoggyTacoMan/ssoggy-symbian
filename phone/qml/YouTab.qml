@@ -136,7 +136,7 @@ Item {
 
             SectionLabel { text: "Appearance" }
             SettingRow {
-                title: "Unreads section"; detail: "Collect unread channels at the top of Home"
+                title: "Unreads section"; detail: "Unread channels at the top of Home"
                 toggle: true; checked: you.client && you.client.unreadsSection
                 onToggled: you.client.setFlag("unreadsSection", on)
             }
