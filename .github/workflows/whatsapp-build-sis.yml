@@ -34,11 +34,11 @@ jobs:
 
       - name: Build Symchat .sis
         shell: cmd
-        run: call ci\build-qt.cmd app Symchat
+        run: call apps\whatsapp\ci\build-qt.cmd app Symchat
 
       - name: Build device probe .sis
         shell: cmd
-        run: call ci\build-qt.cmd probe BelleProbe
+        run: call apps\whatsapp\ci\build-qt.cmd probe BelleProbe
 
       - name: Upload Symchat .sis
         uses: actions/upload-artifact@v4

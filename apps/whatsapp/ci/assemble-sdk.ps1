@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $root   = 'C:\QtSDK'
 $carved = 'D:\carved'
 
-python -I ci/carve7z.py D:\dl\QtSdk-offline-win-x86-v1.2.1.exe $carved
+python -I (Join-Path $PSScriptRoot 'carve7z.py') D:\dl\QtSdk-offline-win-x86-v1.2.1.exe $carved
 if ($LASTEXITCODE -ne 0) { throw 'carve failed' }
 
 $picked = 0

@@ -48,6 +48,9 @@ jobs:
     name: UI harness
     runs-on: ubuntu-24.04
     needs: unit
+    env:
+      # The harness imports `tools.uiharness...`, so the app folder (not the repo root) must be on the path.
+      PYTHONPATH: ${{ github.workspace }}/apps/whatsapp
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
