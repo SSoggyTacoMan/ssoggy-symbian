@@ -306,3 +306,14 @@ async def test_handoff_page_bad_paste_stays(signed_out):
     code = (await post(client, "/login/handoff", {}))["login"]["handoff"]
     r = await client.post("/auth/" + code, data={"kind": "token", "token": "nope", "d": "nope"})
     assert r.status == 400 and "xoxc-" in await r.text() and not started
+
+
+async def test_mentions_typed_on_the_phone(env):
+    client, relay, backend = env
+    relay.store.put({"channel": GEN, "id": "1700000000.000100", "author": {"id": "U0LONG", "name": "Aino Virtanen"},
+                     "text": "hi"})
+    relay.store.put({"channel": GEN, "id": "1700000000.000200", "author": {"id": "U0AINO", "name": "Aino"},
+                     "text": "hi"})
+    out = relay._expand_mentions(GEN, "@aino virtanen and @Aino: see #general, not #42 or #nope")
+    assert out == "<@U0LONG> and <@U0AINO>: see <#C0GENERAL>, not #42 or #nope"
+    assert relay._expand_mentions(GEN, "@here") != "@here"

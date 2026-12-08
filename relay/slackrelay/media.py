@@ -177,13 +177,18 @@ def emoji_tile(name: str, size: int) -> bytes:
 
 
 def draw_emoji(ch: str, size: int, font_path: str) -> bytes | None:
-    """Draw a unicode emoji with a colour emoji font (Noto Color Emoji is a bitmap font that
-    only loads at 109 px)."""
-    try:
-        font = ImageFont.truetype(font_path, 109)
-    except Exception:
+    """Draw a unicode emoji with a colour emoji font. Bitmap emoji fonts only load at their
+    strike sizes: 109 px for Noto Color Emoji, 160 (or 96, 64) for Apple Color Emoji."""
+    font = None
+    for px in (109, 160, 96, 64):
+        try:
+            font = ImageFont.truetype(font_path, px)
+            break
+        except Exception:
+            continue
+    if font is None:
         return None
-    img = Image.new("RGBA", (160, 136), (0, 0, 0, 0))
+    img = Image.new("RGBA", (px * 3 // 2, px * 5 // 4), (0, 0, 0, 0))
     try:
         ImageDraw.Draw(img).text((0, 0), ch, font=font, embedded_color=True)
     except Exception:

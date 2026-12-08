@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import getpass
 import logging
+import os
 import socket
 import sys
 from pathlib import Path
@@ -38,7 +39,10 @@ async def run(cfg: Config) -> None:
     if cfg.demo:
         from .demo import DemoBackend
 
-        backend = DemoBackend()
+        # Screenshot runs (tools/uiharness) want the same chat every time and no random chatter.
+        seed = os.environ.get("DEMO_SEED")
+        backend = DemoBackend(autoplay=os.environ.get("DEMO_AUTOPLAY", "1") != "0",
+                              seed=int(seed) if seed else None)
         store = Store(":memory:")
     else:
         from .account import LoggedOut

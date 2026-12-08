@@ -536,6 +536,11 @@ class Relay:
         as in Symbiscord): they are escaped so Slack shows them as plain text."""
         content = re.sub(r"(?<![\w<])@(here|channel|everyone)\b", "@​\\1", content)
         authors = self.store.recent_authors(channel_id)
+        # Names with spaces first ("@Aino Virtanen", as the phone's autocomplete inserts them),
+        # longest first so "@Aino Virtanen" wins over a person called "Aino".
+        for name in sorted((n for n in authors if " " in n), key=len, reverse=True):
+            content = re.sub(r"(?<![\w<])@" + re.escape(name) + r"(?![\w])",
+                             "<@" + authors[name] + ">", content, flags=re.IGNORECASE)
 
         def sub(m: re.Match) -> str:
             uid = authors.get(m.group(1).lower())
@@ -543,6 +548,20 @@ class Relay:
 
         if authors:
             content = re.sub(r"(?<![\w<])@([^\s@<>:,.!?]+)", sub, content)
+
+        # "#general" becomes a channel link when such a channel exists ("#42" stays text).
+        names = {}
+        for g in self.backend.guilds():
+            for c in self.backend.channels(g["id"]):
+                if c.get("kind") in ("text", "private") and c.get("name"):
+                    names.setdefault(c["name"].lower(), c["id"])
+
+        def chan(m: re.Match) -> str:
+            cid = names.get(m.group(1).lower())
+            return "<#" + cid + ">" if cid else m.group(0)
+
+        if names:
+            content = re.sub(r"(?<![\w<&#])#([a-z0-9_\-]+)", chan, content, flags=re.IGNORECASE)
         return content
 
     @staticmethod
