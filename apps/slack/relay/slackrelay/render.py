@@ -217,7 +217,8 @@ class Rendered:
     broadcast: bool = False
 
 
-def mrkdwn(source: str, names: Names | None = None) -> Rendered:  # NOSONAR: one pass over Slack mrkdwn, mirrored by js/render.js; parity tests guard it
+# why: one pass over Slack mrkdwn, mirrored by js/render.js; parity tests guard it
+def mrkdwn(source: str, names: Names | None = None) -> Rendered:  # NOSONAR
     """Slack mrkdwn -> (plain text, StyledText html)."""
     names = names or Names()
     source = demojize(source or "")

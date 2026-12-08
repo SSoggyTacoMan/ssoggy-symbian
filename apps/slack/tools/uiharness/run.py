@@ -573,7 +573,8 @@ def main():
         bad = 0
         for s in scenarios:
             bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s,
-                                   "--size", "%dx%d" % size, "--theme", a.theme]).returncode  # NOSONAR: dev tool, args validated above
+                                   # why: dev tool, args validated above
+                                   "--size", "%dx%d" % size, "--theme", a.theme]).returncode  # NOSONAR
         sys.exit(bad)
     port = free_port()
     tmp = Path(tempfile.mkdtemp(prefix="symbslack-relay-"))

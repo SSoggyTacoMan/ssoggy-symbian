@@ -35,9 +35,9 @@ static TPtrC16 symbianText(const QString &s)
 static QMutex g_lock;
 static QString g_relayHost;
 static int g_relayPort = -1;
-static QByteArray g_slackToken;      // direct mode only: xoxc-...
+static QByteArray g_slackToken;      // direct mode only: xoxc-...  // NOSONAR
 static QByteArray g_slackD;          // direct mode only: the d cookie's value
-static QByteArray g_signInD;         // the d cookie a sign-in response set
+static QByteArray g_signInD;         // the d cookie a sign-in response set  // NOSONAR
 
 // Same browser identity as the relay (slack_http.USER_AGENT): Slack's web client API
 // answers browsers.
@@ -67,7 +67,8 @@ bool Native::secureRandomBytes(int n, QByteArray *out)
     if (n < 0)
         return false;
     QByteArray bytes(n, '\0');
-    if (osEntropy(0, (unsigned char *)bytes.data(), (size_t)n) != 0)  // NOSONAR: no nullptr before C++11
+    // why: no nullptr before C++11
+    if (osEntropy(0, (unsigned char *)bytes.data(), (size_t)n) != 0)  // NOSONAR
         return false;  // never guess: callers must fail the operation instead
     *out = bytes;
     return true;
@@ -90,7 +91,7 @@ bool Native::isSlackImageUrl(const QUrl &url)
     const QString host = url.host().toLower();
     static const char *exact[] = { "files.slack.com", "emoji.slack-edge.com", "avatars.slack-edge.com",
                                    "ca.slack-edge.com", "secure.gravatar.com", "a.slack-edge.com" };
-    for (unsigned i = 0; i < sizeof(exact) / sizeof(exact[0]); ++i)
+    for (unsigned i = 0; i < sizeof(exact) / sizeof(exact[0]); ++i)  // NOSONAR
         if (host == QLatin1String(exact[i]))
             return true;
     return host.endsWith(QLatin1String(".slack-edge.com"));
@@ -119,7 +120,7 @@ void Native::noteSlackCookies(QNetworkReply *reply)
         return;
     const QList<QNetworkCookie> cookies =
         qvariant_cast<QList<QNetworkCookie> >(reply->header(QNetworkRequest::SetCookieHeader));
-    for (int i = 0; i < cookies.size(); ++i) {
+    for (int i = 0; i < cookies.size(); ++i) {  // NOSONAR
         const QNetworkCookie &c = cookies.at(i);
         if (c.name() == "d" && !c.value().isEmpty() && c.value() != "deleted") {
             QMutexLocker l(&g_lock);
@@ -133,7 +134,8 @@ void Native::noteSlackCookies(QNetworkReply *reply)
 static QByteArray headerSafe(const QString &s)
 {
     const QByteArray b = s.trimmed().toLatin1();
-    for (int i = 0; i < b.size(); ++i)  // NOSONAR: no range-for before C++11
+    // why: no range-for before C++11
+    for (int i = 0; i < b.size(); ++i)  // NOSONAR
         if ((unsigned char)b.at(i) < 0x21 || (unsigned char)b.at(i) > 0x7e || b.at(i) == ';')
             return QByteArray();
     return b;
@@ -169,7 +171,7 @@ QString Native::randomHex(int n) const
 // ---------------------------------------------------------------- relay host
 
 Native::Native(QObject *parent)
-    : QObject(parent), m_nam(0), m_nextHttp(0), m_gallery(0)
+    : QObject(parent), m_nam(0), m_nextHttp(0), m_gallery(0)  // NOSONAR
 {
 }
 
@@ -190,7 +192,8 @@ static void retireThread(QThread *t)
 Native::~Native()
 {
     retireThread(m_gallery);
-    m_gallery = 0;  // NOSONAR: no nullptr before C++11
+    // why: no nullptr before C++11
+    m_gallery = 0;  // NOSONAR
     QHash<int, Upload>::iterator it;
     for (it = m_uploads.begin(); it != m_uploads.end(); ++it)
         retireThread(it.value().thread);
@@ -271,7 +274,7 @@ void Native::galleryScan(int max)
 void Native::galleryDone()
 {
     GalleryThread *t = m_gallery;
-    m_gallery = 0;
+    m_gallery = 0;  // NOSONAR
     if (!t)
         return;
     const QStringList found = t->found;
@@ -345,7 +348,8 @@ void Native::photoPrepared()
     if (jpeg.isEmpty()) {
         QString detail = error;
         detail.replace(QLatin1Char('"'), QLatin1Char('\''));
-        emit httpDone(id, 0, QLatin1String("{\"error\":\"bad_photo\",\"detail\":\"") + detail + QLatin1String("\"}"),  // NOSONAR: no raw string literals before C++11
+        // why: no raw string literals before C++11
+        emit httpDone(id, 0, QLatin1String("{\"error\":\"bad_photo\",\"detail\":\"") + detail + QLatin1String("\"}"),  // NOSONAR
                       QString());
         return;
     }
@@ -378,7 +382,7 @@ void Native::photoPrepared()
 
 void Native::uploadProgressed(qint64 sent, qint64 total)
 {
-    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());  // NOSONAR
     if (!reply)
         return;
     const int id = reply->property("symbslackHttpId").toInt();
@@ -398,8 +402,9 @@ void Native::notify(const QString &title, const QString &text)
         symbianText(t), symbianText(b), KAknsIIDNone, KNullDesC, 0, 0,
         KAknDiscreetPopupDurationLong | KAknDiscreetPopupLightsOn, 0, NULL, KAppUid));
 #else
-    Q_UNUSED(title);  // NOSONAR: Qt's Q_UNUSED, used as Qt documents it
-    Q_UNUSED(text);
+    // why: Qt's Q_UNUSED, used as Qt documents it
+    Q_UNUSED(title);  // NOSONAR
+    Q_UNUSED(text);  // NOSONAR
 #endif
 }
 

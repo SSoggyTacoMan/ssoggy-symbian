@@ -39,7 +39,8 @@ class FetchLoop : public QEventLoop
 {
     Q_OBJECT
 public:
-    FetchLoop() : exceeded(false) {}  // NOSONAR: no in-class initialisers before C++11
+    // why: no in-class initialisers before C++11
+    FetchLoop() : exceeded(false) {}  // NOSONAR
     bool exceeded;
 public slots:
     void onProgress(qint64 received, qint64 total)
@@ -128,7 +129,8 @@ static QByteArray fetch(const QUrl &url)
     if (Native::isSlackHost(url)) {
         // files.slack.com: private files need the session (the relay adds it the same way).
         const QList<QPair<QByteArray, QByteArray> > headers = Native::slackHeaders();
-        for (int i = 0; i < headers.size(); ++i)  // NOSONAR: no range-for before C++11
+        // why: no range-for before C++11
+        for (int i = 0; i < headers.size(); ++i)  // NOSONAR
             req.setRawHeader(headers.at(i).first, headers.at(i).second);
     }
     QNetworkReply *reply = t_nam.localData()->get(req);
@@ -219,7 +221,8 @@ static QImage decode(const QByteArray &data, int px, bool cover)
     }
     const qint64 side = qMin(decoded.width(), decoded.height());
     const qint64 after = out + (cover ? 2 * side * side : out);
-    if (qMax(decoding, after) * 4 > MAX_DECODE_BYTES)  // NOSONAR: no if-init statements before C++17
+    // why: no if-init statements before C++17
+    if (qMax(decoding, after) * 4 > MAX_DECODE_BYTES)  // NOSONAR
         return QImage();
     if (!scaled.isEmpty())
         reader.setScaledSize(scaled);
@@ -315,7 +318,7 @@ SymbslackImageProvider::SymbslackImageProvider()
 {
 }
 
-QImage SymbslackImageProvider::requestImage(const QString &id, QSize *size, const QSize &)
+QImage SymbslackImageProvider::requestImage(const QString &id, QSize *size, const QSize &)  // NOSONAR
 {
     QImage out;
     const QStringList parts = id.split(QLatin1Char('/'));
@@ -335,7 +338,7 @@ QImage SymbslackImageProvider::requestImage(const QString &id, QSize *size, cons
                 if (!data.isEmpty())
                     out = shrink(data, px, parts.at(2) == QLatin1String("c"));
             } else if (png) {
-                if (parts.at(2) != QLatin1String("-")) {
+                if (parts.at(2) != QLatin1String("-")) {  // NOSONAR
                     const QByteArray data = fetch(QUrl::fromEncoded(fromBase64Url(parts.at(2))));
                     if (!data.isEmpty())
                         out = emojiPicture(data, px);

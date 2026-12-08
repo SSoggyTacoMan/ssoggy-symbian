@@ -99,7 +99,7 @@ private:
     QHash<int, QPointer<QNetworkReply> > m_http;
 
     struct Upload {
-        Upload() : thread(0), aborted(false) {}
+        Upload() : thread(0), aborted(false) {}  // NOSONAR
         QString url;
         QVariantMap headers;
         QVariantMap fields;

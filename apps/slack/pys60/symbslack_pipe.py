@@ -192,7 +192,7 @@ class App(object):
         self.relay = Relay(host, port, key)
 
         try:
-            status, health = self.relay.call("GET", "/health")
+            _, health = self.relay.call("GET", "/health")
         except Exception, e:
             appuifw.note(u"Can't reach relay: %s" % e, "error")
             return

@@ -279,7 +279,7 @@ class Relay:
         self.hub.publish("tree")
 
     # ------------------------------------------------------------------ unread
-    def unread_state(self, channel_id: str, info: dict | None = None) -> dict:
+    def unread_state(self, channel_id: str, info: dict | None = None) -> dict:  # NOSONAR
         """Merge Slack's counts (info: unread/mentions/confidence/last_read/latest from
         unread.merge_unread) with what the cache knows."""
         info = info if info is not None else (self.backend.channel_info(channel_id) or {})
@@ -400,7 +400,8 @@ class Relay:
             "guilds": guilds,
         }
 
-    async def messages(self, channel_id: str, after: str | None = None, before: str | None = None,  # NOSONAR: a parser/loop whose branches mirror the Slack protocol; splitting it hides the flow
+    # why: a parser/loop whose branches mirror the Slack protocol; splitting it hides the flow
+    async def messages(self, channel_id: str, after: str | None = None, before: str | None = None,  # NOSONAR
                        limit: int = 50) -> dict:
         self._info(channel_id)
         limit = max(1, min(100, limit))

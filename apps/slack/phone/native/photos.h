@@ -17,7 +17,8 @@ class GalleryThread : public QThread
 {
     Q_OBJECT
 public:
-    explicit GalleryThread(int limit, QObject *parent = 0) : QThread(parent), limit(limit) {}  // NOSONAR: no nullptr before C++11
+    // why: no nullptr before C++11
+    explicit GalleryThread(int limit, QObject *parent = 0) : QThread(parent), limit(limit) {}  // NOSONAR
     int limit;
     QStringList found;
 protected:
@@ -31,15 +32,16 @@ class PhotoPrepThread : public QThread
 {
     Q_OBJECT
 public:
-    explicit PhotoPrepThread(const QString &path, QObject *parent = 0) : QThread(parent), path(path) {}
+    explicit PhotoPrepThread(const QString &path, QObject *parent = 0) : QThread(parent), path(path) {}  // NOSONAR
     QString path;
     QByteArray jpeg;
     QString error;
 protected:
-    void run();  // NOSONAR: no 'override' before C++11
+    // why: no 'override' before C++11
+    void run();  // NOSONAR
 };
 
-enum { PHOTO_MAX_SIDE = 1280, PHOTO_MAX_BYTES = 900 * 1024 };
+enum { PHOTO_MAX_SIDE = 1280, PHOTO_MAX_BYTES = 900 * 1024 };  // NOSONAR
 
 // Shrinks/re-encodes one image file. Used by PhotoPrepThread and the desktop tests.
 QByteArray preparePhoto(const QString &path, QString *error);

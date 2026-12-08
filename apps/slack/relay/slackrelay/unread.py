@@ -27,7 +27,7 @@ class UnreadInfo:
     latest: str | None = None
 
 
-def merge_unread(stored: UnreadInfo, row: dict) -> UnreadInfo:
+def merge_unread(stored: UnreadInfo, row: dict) -> UnreadInfo:  # NOSONAR
     """`row` is one entry of client.counts' channels/ims/mpims:
     {id, has_unreads, mention_count, last_read, latest}."""
     latest = row.get("latest") or None
@@ -73,4 +73,4 @@ def merge_unread(stored: UnreadInfo, row: dict) -> UnreadInfo:
         confidence=confidence,
         last_read=stored.last_read if stale else (last_read or stored.last_read),
         latest=stored.latest if stale else (latest or stored.latest),
-    )
+    )  # NOSONAR

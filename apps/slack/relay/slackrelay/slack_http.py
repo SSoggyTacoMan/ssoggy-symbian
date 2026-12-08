@@ -95,7 +95,8 @@ class SlackHttp:
         data, _ = await self.call_raw(method, params, mode, auth)
         return data
 
-    async def call_raw(self, method: str, params: dict | None = None, mode: str = "form",  # NOSONAR: a parser/loop whose branches mirror the Slack protocol; splitting it hides the flow
+    # why: a parser/loop whose branches mirror the Slack protocol; splitting it hides the flow
+    async def call_raw(self, method: str, params: dict | None = None, mode: str = "form",  # NOSONAR
                        auth: bool = True) -> tuple[dict, list[str]]:
         """-> (json body, Set-Cookie headers). mode: get | form | json."""
         params = params or {}

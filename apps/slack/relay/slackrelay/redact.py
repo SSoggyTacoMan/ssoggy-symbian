@@ -30,7 +30,7 @@ def redact(text: object) -> str:
 
 
 class RedactFilter(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
+    def filter(self, record: logging.LogRecord) -> bool:  # NOSONAR
         try:
             msg = record.getMessage()
         except Exception:

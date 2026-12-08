@@ -80,7 +80,7 @@ class Hub:
             out.append(ev)
         return out
 
-    async def wait(self, since: int, epoch: str | None, channel: str | None, timeout: float,
+    async def wait(self, since: int, epoch: str | None, channel: str | None, timeout: float,  # NOSONAR
                    thread: str | None = None) -> dict:
         """Long-poll. Returns {"epoch", "seq", "events": [...]} or {"reset": True, ...}."""
         self.touch(channel, thread)

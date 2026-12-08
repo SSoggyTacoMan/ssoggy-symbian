@@ -65,13 +65,16 @@ class LoggedOut:
     def me(self) -> dict: return {"id": None, "name": "(signed out)", "avatar": None, "status": "away"}
     def team(self) -> dict: return {"id": "", "name": "", "domain": "", "icon": None}
     def guilds(self) -> list[dict]: return []
-    def channels(self, guild_id: str) -> list[dict]: return []
-    def channel_info(self, channel_id: str): return None  # NOSONAR: interface stub, backends use the parameter
+    def channels(self, guild_id: str) -> list[dict]: return []  # NOSONAR
+    # why: interface stub, backends use the parameter
+    def channel_info(self, channel_id: str): return None  # NOSONAR
     def sections(self) -> list[dict]: return []
     def dnd_state(self) -> dict: return {"active": False, "until": "", "snoozed": False}
     def top_emoji(self) -> list[str]: return []
-    def following(self, channel_id: str, thread_ts: str) -> bool: return False  # NOSONAR: interface stub, backends use the parameters
-    def emoji_url(self, name: str): return None  # NOSONAR: interface stub, backends use the parameters
+    # why: interface stub, backends use the parameters
+    def following(self, channel_id: str, thread_ts: str) -> bool: return False  # NOSONAR
+    # why: interface stub, backends use the parameters
+    def emoji_url(self, name: str): return None  # NOSONAR
 
     async def _no(self, *a, **k):
         raise BackendError(409, "signed_out", "The relay isn't signed in to Slack")

@@ -54,7 +54,8 @@ class AuthFailed(Exception):
         self.code, self.message = code, message or FRIENDLY.get(code, "Sign-in failed (%s)." % code)
 
 
-def magic_token_from(raw: str) -> str | None:  # NOSONAR: a parser/loop whose branches mirror the Slack protocol; splitting it hides the flow
+# why: a parser/loop whose branches mirror the Slack protocol; splitting it hides the flow
+def magic_token_from(raw: str) -> str | None:  # NOSONAR
     """InternalSlackAuthenticator.magicTokenFromRedirect: the path segment after
     `magic-login-sso`, else ?magic_token= / ?token=, else the same keys in the fragment.
     Also accepts the bare token and the emailed `z-app-…` link (VERIFY-LIVE)."""

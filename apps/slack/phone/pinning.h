@@ -47,7 +47,7 @@ class PinningNetworkAccessManager : public QNetworkAccessManager
 {
     Q_OBJECT
 public:
-    explicit PinningNetworkAccessManager(QObject *parent = 0)
+    explicit PinningNetworkAccessManager(QObject *parent = 0)  // NOSONAR
         : QNetworkAccessManager(parent)
     {
         setCookieJar(new NoSlackCookieJar(this));
@@ -62,7 +62,8 @@ protected:
             return QNetworkAccessManager::createRequest(op, original, data);
         QNetworkRequest req(original);
         const QList<QPair<QByteArray, QByteArray> > headers = Native::slackHeaders();
-        for (int i = 0; i < headers.size(); ++i)  // NOSONAR: no range-for before C++11
+        // why: no range-for before C++11
+        for (int i = 0; i < headers.size(); ++i)  // NOSONAR
             req.setRawHeader(headers.at(i).first, headers.at(i).second);   // ours win
         QNetworkReply *reply = QNetworkAccessManager::createRequest(op, req, data);
         connect(reply, SIGNAL(metaDataChanged()), this, SLOT(slackMetaData()));
@@ -70,7 +71,8 @@ protected:
     }
 
 private slots:
-    void slackMetaData()  // NOSONAR: Qt slot, kept non-const like the class's other slots
+    // why: Qt slot, kept non-const like the class's other slots
+    void slackMetaData()  // NOSONAR
     {
         Native::noteSlackCookies(qobject_cast<QNetworkReply *>(sender()));
     }

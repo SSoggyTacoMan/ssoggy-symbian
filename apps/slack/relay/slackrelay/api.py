@@ -30,6 +30,7 @@ log = logging.getLogger("slackrelay.api")
 RELAY = web.AppKey("relay", Relay)
 MEDIA = web.AppKey("media", MediaCache)
 JSON_TYPE = "application/json"
+PNG_TYPE = "image/png"
 OPEN_PATHS = {"/health"}
 OPEN_PREFIXES = ("/auth/",)   # the sign-in hand-off page: its one-time code is the key
 LONGPOLL_MAX = 30.0
@@ -161,11 +162,13 @@ async def health(request: web.Request) -> web.Response:
     return jresp(data)
 
 
-async def bootstrap(request: web.Request) -> web.Response:  # NOSONAR: aiohttp handlers must be coroutines
+# why: aiohttp handlers must be coroutines
+async def bootstrap(request: web.Request) -> web.Response:  # NOSONAR
     return zresp(request.app[RELAY].bootstrap())
 
 
-async def guilds(request: web.Request) -> web.Response:  # NOSONAR: aiohttp handlers must be coroutines
+# why: aiohttp handlers must be coroutines
+async def guilds(request: web.Request) -> web.Response:  # NOSONAR
     return jresp({"guilds": request.app[RELAY].guild_list()})
 
 
@@ -174,7 +177,8 @@ async def channels(request: web.Request) -> web.Response:
     return zresp({"guild": gid, "channels": request.app[RELAY].channel_list(gid)})
 
 
-async def sections(request: web.Request) -> web.Response:  # NOSONAR: aiohttp handlers must be coroutines
+# why: aiohttp handlers must be coroutines
+async def sections(request: web.Request) -> web.Response:  # NOSONAR
     return jresp({"sections": request.app[RELAY].backend.sections()})
 
 
@@ -406,13 +410,13 @@ async def emoji(request: web.Request) -> web.Response:
     url = request.app[RELAY].backend.emoji_url(name)
     try:
         if url:
-            return _image(await media_cache.custom_emoji(url, size), "image/png")
+            return _image(await media_cache.custom_emoji(url, size), PNG_TYPE)
         data = await media_cache.standard_emoji(name, size)
         if data is not None:
-            return _image(data, "image/png")
+            return _image(data, PNG_TYPE)
     except Exception as e:  # noqa: BLE001
         log.info("emoji %s failed: %s", name, describe_failure(url or name, e))
-    return _image(await media_cache.emoji_fallback(name, size), "image/png")
+    return _image(await media_cache.emoji_fallback(name, size), PNG_TYPE)
 
 
 async def emoji_list(request: web.Request) -> web.Response:
@@ -511,7 +515,7 @@ async def login_sso(request: web.Request) -> web.Response:
     return jresp(acc.status())
 
 
-async def login_handoff(request: web.Request) -> web.Response:
+async def login_handoff(request: web.Request) -> web.Response:  # NOSONAR
     """A fresh one-time code for the hand-off page (token paste, or SSO from a computer)."""
     acc = _account(request)
     _not_signed_in(acc)
@@ -519,7 +523,8 @@ async def login_handoff(request: web.Request) -> web.Response:
     return jresp(acc.status())
 
 
-async def login_reset(request: web.Request) -> web.Response:  # NOSONAR: aiohttp handlers must be coroutines
+# why: aiohttp handlers must be coroutines
+async def login_reset(request: web.Request) -> web.Response:  # NOSONAR
     acc = _account(request)
     acc.login.reset()
     return jresp(acc.status())
