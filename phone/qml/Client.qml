@@ -13,12 +13,14 @@ Item {
     visible: false
 
     // ---- configuration (persisted) ------------------------------------------
-    property string mode: "relay"          // direct mode is Phase 2 (docs/DIRECT-MODE.md)
-    property bool direct: false
+    property string mode: "relay"          // relay | direct (docs/DIRECT-MODE.md)
+    property bool direct: mode === "direct"
+    property variant backend: null         // direct mode: DirectBackend, the relay inside the app
     property string relayUrl: ""
     property string relayKey: ""
     property int connectionId: 0           // changes with relay settings or sign-out
-    property bool configured: relayUrl !== ""
+    property bool configured: direct || relayUrl !== ""
+    property bool canUploadPhotos: !direct // direct mode has no photo upload yet
 
     // ---- connection --------------------------------------------------------
     property string connState: "idle"      // idle | connecting | online | offline | auth
@@ -189,6 +191,7 @@ Item {
     property int fontStep: 0                // -1 small, 0 normal, +1 large
 
     function loadSettings() {
+        mode = setting("mode", "relay") === "direct" ? "direct" : "relay";
         relayUrl = setting("relayUrl", "");
         relayKey = setting("relayKey", "");
         native.setRelayUrl(relayUrl);   // the only host whose certificate may be pinned
@@ -204,6 +207,39 @@ Item {
         alertVibrate = setting("alertVibrate", "1") === "1";
         unreadsSection = setting("unreadsSection", "1") === "1";
         fontStep = parseInt(setting("fontStep", "0"), 10) || 0;
+        if (direct) startBackend();
+    }
+
+    // ---- direct mode: the relay's protocol answered inside the app (js/direct.js)
+    Component { id: directComponent; DirectBackend {} }
+    function startBackend() {
+        if (backend) return;
+        backend = directComponent.createObject(client, { active: appActive });
+    }
+    function stopBackend() {
+        if (!backend) return;
+        backend.shutdown();
+        backend.destroy();
+        backend = null;
+    }
+    // Relay <-> direct. Like a relay change: a different connection, maybe a different account.
+    function setMode(m) {
+        m = m === "direct" ? "direct" : "relay";
+        if (m === mode) return;
+        connectionId++;
+        loadingMessages = false;
+        loadingOlder = false;
+        S.drafts = {};
+        setSetting("drafts", "");
+        outboxGen++;
+        for (var i = 0; i < S.outbox.length; i++) {
+            S.outbox[i].state = "failed";
+            setSendState(S.outbox[i].nonce, "failed", "Not sent: connection changed. Tap to retry.");
+        }
+        stopBackend();
+        mode = m;
+        setSetting("mode", m);
+        if (direct) startBackend();
     }
     function setFlag(name, on) {
         client[name] = on;
@@ -274,6 +310,9 @@ Item {
 
     // cb(status, json). status 0 = network error / timeout. Returns the xhr.
     function request(method, path, body, cb, timeoutMs, baseOverride, keyOverride) {
+        // Direct mode: the same paths and JSON, answered in process. (baseOverride is the
+        // Setup page testing a relay address: always a real relay.)
+        if (direct && backend && !baseOverride) return backend.request(method, path, body, cb, timeoutMs);
         var xhr = new XMLHttpRequest();
         var finished = false;
         var timer = timerComponent.createObject(client, { interval: timeoutMs || 15000 });
@@ -311,6 +350,7 @@ Item {
         if (!path) return "";
         path = String(path);
         if (path.indexOf("file:") === 0 || path.indexOf("images/") === 0) return path;
+        if (direct && backend) return backend.imageUrl(path);
         return relayUrl + path + (path.indexOf("?") >= 0 ? "&" : "?") + "key=" + encodeURIComponent(relayKey);
     }
     function avatarUrl(path, size) { return mediaUrl(U.sized(path, size)); }
@@ -340,6 +380,30 @@ Item {
     function userName(uid) { return S.userNames[uid] || ""; }
     function emojiUrl(name, size) {
         return mediaUrl("/emoji?name=" + encodeURIComponent(name) + "&s=" + (size || 20));
+    }
+
+    // Direct mode needs TLS 1.2 to slack.com (stock Belle firmware lacks it). api.test
+    // answers anyone with {"ok":true}. cb(ok)
+    function probeDirect(cb) {
+        var xhr = new XMLHttpRequest();
+        var finished = false;
+        var t = later(15000, function () {
+            if (finished) return;
+            finished = true;
+            xhr.abort();
+            cb(false);
+        });
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== 4 || finished) return;
+            finished = true;
+            t.stop();
+            t.destroy();
+            var ok = false;
+            try { ok = xhr.status === 200 && JSON.parse(xhr.responseText).ok === true; } catch (e) { ok = false; }
+            cb(ok);
+        };
+        xhr.open("GET", "https://slack.com/api/api.test");
+        xhr.send();
     }
 
     // Onboarding check. cb(ok, message)
@@ -1266,7 +1330,10 @@ Item {
         if (appActive && chatVisible && viewerAtBottom && currentChannel !== "") readTimer.restart();
     }
     onViewerAtBottomChanged: scheduleRead()
-    onAppActiveChanged: scheduleRead()
+    onAppActiveChanged: {
+        if (backend) backend.active = appActive;
+        scheduleRead();
+    }
     onChatVisibleChanged: scheduleRead()
     function markRead() {
         if (currentChannel === "") return;

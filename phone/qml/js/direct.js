@@ -268,7 +268,7 @@ function pool(fns, limit) {
                     running++;
                     var t;
                     try { t = done(fns[i]()); } catch (e) { t = failed(e); }
-                    t.then(function (v) { out[i] = v; }, function (e) { out[i] = null; lastErr = e; })
+                    t.then(function (v) { out[i] = v; }, function () { out[i] = null; })
                      .then(function () {
                          running--;
                          if (next >= fns.length && running === 0) res(out);
@@ -277,7 +277,6 @@ function pool(fns, limit) {
                 })(next++);
             }
         }
-        var lastErr = null;
         pump();
     });
 }

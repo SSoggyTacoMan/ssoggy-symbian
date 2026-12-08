@@ -7,6 +7,7 @@
         <file>qml/ChatPage.qml</file>
         <file>qml/Client.qml</file>
         <file>qml/Composer.qml</file>
+        <file>qml/DirectBackend.qml</file>
         <file>qml/EmojiCell.qml</file>
         <file>qml/EmptyState.qml</file>
         <file>qml/Field.qml</file>

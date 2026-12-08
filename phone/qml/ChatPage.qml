@@ -763,7 +763,7 @@ Page {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: page.kbHeight
         placeholder: page.client ? "Message " + page.where : ""
-        canAttach: page.editMid === ""
+        canAttach: page.editMid === "" && page.client && page.client.canUploadPhotos
         canSend: (U.trim(text) !== "" || (page.photo !== "" && page.editMid === "")) && !page.editBusy
         busy: page.editBusy
         sendLabel: page.editMid !== "" ? "Save" : ""

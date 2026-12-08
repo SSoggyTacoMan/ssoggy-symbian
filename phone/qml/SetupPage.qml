@@ -1,5 +1,8 @@
-// Onboarding and connection settings: the relay's address and key, tested live before
-// they're saved. The relay holds the Slack session; this phone only ever holds the key.
+// Onboarding and connection settings. Two ways to reach Slack:
+//  - Relay: the relay's address and key, tested live before they're saved. The relay holds
+//    the Slack session; this phone only ever holds the key.
+//  - Direct: the app talks to slack.com itself (js/direct.js). Needs TLS 1.2 on the phone
+//    (Reborn CFW); the Slack session then lives on the phone. Probed before it's offered.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/theme.js" as T
@@ -15,6 +18,41 @@ Page {
     property bool gone: false
     property alias urlField: urlField
     property alias keyField: keyField
+    property string choice: client ? client.mode : "relay"   // relay | direct, the tab shown
+    property string probe: ""          // "" | checking | ok | fail: can this phone reach slack.com?
+    property bool choiceTouched: false // once the user picks a tab, the probe stops choosing
+
+    // OWNER DECISION: which way a fresh install starts when the probe has answered. Default:
+    // direct when this phone can reach Slack itself (no server needed), as in Symbiscord.
+    function chooseMode(directWorks) {
+        return directWorks ? "direct" : "relay";
+    }
+
+    function runProbe() {
+        if (probe === "checking") return;
+        probe = "checking";
+        client.probeDirect(function (ok) {
+            if (page.gone) return;
+            page.probe = ok ? "ok" : "fail";
+            if (page.firstRun && !page.choiceTouched) page.choice = page.chooseMode(ok);
+        });
+    }
+    function pick(m) {
+        choiceTouched = true;
+        choice = m;
+        result = "";
+        if (m === "direct" && probe === "") runProbe();
+    }
+    function useDirect() {
+        if (busy) return;
+        client.setMode("direct");
+        busy = true;
+        okResult = true;
+        result = "Direct mode is on. Sign in to Slack next.";
+        connectNow();
+        saveTimer.start();
+    }
+    Component.onCompleted: if (firstRun || choice === "direct") runProbe()
 
     orientationLock: PageOrientation.LockPortrait
     Component.onDestruction: page.gone = true
@@ -37,6 +75,7 @@ Page {
             page.okResult = ok;
             page.result = msg;
             if (!ok) return;
+            page.client.setMode("relay");
             page.client.saveRelay(urlField.text, keyField.text);
             page.busy = true;          // no second test during the pause
             page.connectNow();
@@ -90,7 +129,7 @@ Page {
                 Text {
                     width: parent.width
                     textFormat: Text.PlainText
-                    text: page.firstRun ? "Slack on your Nokia, through your own relay." : "The relay this phone talks to."
+                    text: page.firstRun ? "Slack on your Nokia." : "How this phone reaches Slack."
                     wrapMode: Text.Wrap
                     color: "#E3CFE3"
                     font.pixelSize: T.fontSmall
@@ -105,8 +144,57 @@ Page {
             width: parent.width - 48
             spacing: 18
 
+            // Relay | Direct
+            Row {
+                spacing: 8
+                FilterChip { text: "Through a relay"; on: page.choice === "relay"; onClicked: page.pick("relay") }
+                FilterChip { text: "Directly"; on: page.choice === "direct"; onClicked: page.pick("direct") }
+            }
+
+            // ---- direct
+            Column {
+                visible: page.choice === "direct"
+                width: parent.width
+                spacing: 14
+                Text {
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    text: "The app talks to slack.com itself: no computer at home needed. "
+                          + "It needs a phone that speaks TLS 1.2 (Reborn CFW) and does more work on the phone."
+                    wrapMode: Text.Wrap
+                    color: T.text
+                    font.pixelSize: T.fontSmall
+                }
+                Row {
+                    spacing: 10
+                    BusyIndicator {
+                        visible: page.probe === "checking"
+                        running: visible
+                        width: 22; height: 22
+                    }
+                    Text {
+                        textFormat: Text.PlainText
+                        text: page.probe === "checking" ? "Checking this phone can reach Slack…"
+                            : page.probe === "ok" ? "This phone can reach Slack securely."
+                            : page.probe === "fail" ? "This phone can't reach slack.com securely. Use a relay."
+                            : ""
+                        color: page.probe === "ok" ? "#7BD3B0" : page.probe === "fail" ? "#F2A1BA" : T.text2
+                        font.pixelSize: T.fontSmall
+                        width: form.width - 32
+                        wrapMode: Text.Wrap
+                    }
+                }
+                PrimaryButton {
+                    text: page.probe === "fail" ? "Check again" : (page.busy ? "Starting…" : "Use direct mode")
+                    enabled: !page.busy && page.probe !== "checking"
+                    busy: page.busy
+                    onClicked: page.probe === "fail" ? page.runProbe() : page.useDirect()
+                }
+            }
+
             Field {
                 id: urlField
+                visible: page.choice === "relay"
                 label: "Relay address"
                 placeholder: "192.168.1.20:8080"
                 text: page.client ? page.client.relayUrl.replace(/^https?:\/\//, "") : ""
@@ -116,6 +204,7 @@ Page {
             }
             Field {
                 id: keyField
+                visible: page.choice === "relay"
                 label: "Relay key"
                 placeholder: "RELAY_KEY from the relay's .env"
                 text: page.client ? page.client.relayKey : ""
@@ -124,6 +213,7 @@ Page {
             }
 
             PrimaryButton {
+                visible: page.choice === "relay"
                 text: page.busy ? (page.okResult ? "Connected" : "Checking…") : "Connect"
                 enabled: !page.busy && urlField.text !== "" && keyField.text !== ""
                 busy: page.busy
@@ -155,7 +245,10 @@ Page {
             Text {
                 width: parent.width
                 textFormat: Text.PlainText
-                text: "Your Slack sign-in stays on the relay. This phone keeps only the relay key."
+                text: page.choice === "relay"
+                      ? "Your Slack sign-in stays on the relay. This phone keeps only the relay key."
+                      : "Your Slack sign-in is kept on this phone, in the app's private storage. "
+                        + "Anyone who can read the phone's files can use it; sign out to remove it."
                 wrapMode: Text.Wrap
                 color: T.text3
                 font.pixelSize: T.fontTiny
