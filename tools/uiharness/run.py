@@ -177,8 +177,8 @@ class SlackImages(QQuickImageProvider):
 # ----------------------------------------------------------------------------- scenarios
 
 class Harness:
-    def __init__(self, out: Path, scenario: str, port: int, slack: str):
-        self.out, self.scenario, self.port, self.slack = out, scenario, port, slack
+    def __init__(self, out: Path, scenario: str, port: int, slack: str, size: tuple[int, int] = (360, 640)):
+        self.out, self.scenario, self.port, self.slack, self.size = out, scenario, port, slack, size
         self.base = f"http://127.0.0.1:{port}"
         self.log: list[str] = []
         self.shots: list[str] = []
@@ -216,7 +216,7 @@ class Harness:
             "colorNormalLink": "#5EA6FF", "colorPressed": "#FFFFFF", "colorBackground": "#000000",
         })
         self.view.setResizeMode(QQuickView.SizeRootObjectToView)
-        self.view.resize(360, 640)
+        self.view.resize(*self.size)
         self.view.setSource(QUrl.fromLocalFile(str(main)))
         self.view.show()
 
@@ -371,7 +371,7 @@ class Harness:
             step(250, lambda: self.shot("03-sending"))
             step(4500, lambda: self.shot("04-sent-and-reply"))
             step(100, lambda: self.pjs("openMenu(client.messageModel.count - 3)"))
-            step(500, lambda: self.shot("05-message-menu"))
+            step(1200, lambda: self.shot("05-message-menu"))  # the first open builds the emoji pictures
             step(100, lambda: self.pjs("msgMenu.close(); openReactionsFor(client.messageModel.count - 3)"))
             step(800, lambda: self.check(self.pjs("picker.shown && !msgMenu.shown"), "reaction picker open, menu closed"))
             step(700, lambda: self.shot("06-reaction-picker"))
@@ -405,6 +405,14 @@ class Harness:
             step(1200, lambda: self.check(self.pjs("!quick.shown && quick.error === '' && quickBar.text === ''"), "quick reply sent and sheet closed"))
             step(200, lambda: self.pjs("openThreadAt(firstThreadIndex())"))
             step(1500, lambda: self.shot("07-thread"))
+            mine = "(function(){for(var i=client.threadModel.count-1;i>0;i--)if(client.threadModel.get(i).mine)return i;return -1})()"
+            step(100, lambda: self.pjs("openMenu(%s)" % mine))
+            step(1200, lambda: self.shot("07b-thread-menu"))
+            step(100, lambda: self.check(self.pjs("msgMenu.shown && msgMenu.mine"), "thread menu opened on your reply"))
+            step(100, lambda: self.pjs("msgMenu.close(); startEdit(msgMenu.mid, msgMenu.raw)"))
+            step(600, lambda: self.shot("07c-thread-edit"))
+            step(100, lambda: self.check(self.pjs("editMid !== '' && composer.text !== ''"), "editing a thread reply"))
+            step(100, lambda: self.pjs("endEdit()"))
             step(100, lambda: self.js("app.pageStack.pop()"))
             step(300, lambda: self.js("app.pageStack.pop()"))
             step(300, lambda: self.js("app.openChat('D0AINO', '')"))
@@ -430,7 +438,8 @@ class Harness:
             step(2000, lambda: self.shot("03-chat"))
             step(100, lambda: self.pjs("composer.text = 'sent without a relay'; sendNow()"))
             step(2500, lambda: self.shot("04-sent"))
-            step(100, lambda: self.check(self.js("client.messageModel.count >= 5"), "history loaded and message sent"))
+            step(100, lambda: self.check(self.js("client.messageModel.count >= 5"),
+                                         "history loaded and message sent (rows: %s)" % self.js("client.messageModel.count")))
             step(100, lambda: self.js("app.pageStack.pop()"))
             step(300, lambda: self.js("app.openSetup(false)"))
             step(1500, lambda: self.shot("05-setup-direct"))
@@ -480,14 +489,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
     ap.add_argument("--scenario", default="all")
+    # The plan's second screen: 360x360 (E6-like square phones). Use another --out folder.
+    ap.add_argument("--size", default="360x640", help="window size, WIDTHxHEIGHT")
     a = ap.parse_args()
+    size = tuple(int(v) for v in a.size.lower().split("x"))
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     scenarios = ["setup", "main", "chat", "login", "direct"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:
-            bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s]).returncode
+            bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s,
+                                   "--size", a.size]).returncode
         sys.exit(bad)
     port = free_port()
     tmp = Path(tempfile.mkdtemp(prefix="symbslack-relay-"))
@@ -502,7 +515,7 @@ def main():
         except OSError:
             time.sleep(0.1)
     try:
-        log, shots = Harness(out, scenarios[0], port, f"http://127.0.0.1:{slack_port}").run()
+        log, shots = Harness(out, scenarios[0], port, f"http://127.0.0.1:{slack_port}", size).run()
     finally:
         relay.terminate()
         slack.terminate()

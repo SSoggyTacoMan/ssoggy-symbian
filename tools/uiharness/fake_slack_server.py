@@ -20,6 +20,7 @@ from fake_slack import FakeSlack, boot_responses  # noqa: E402
 
 
 START = time.time()   # history is fixed at start, so every call sees the same ids
+POSTED: dict[str, list[dict]] = {}   # what the phone sent, so history keeps showing it like Slack
 
 
 def ts(ago_s: float) -> str:
@@ -40,6 +41,8 @@ def history(call) -> dict:
         msgs = [{"type": "message", "user": "U0AINO", "text": "hey you", "ts": ts(600)}]
     else:
         msgs = []
+    # Without this the direct-mode poll (rightly) reads a sent message as deleted.
+    msgs = msgs + POSTED.get(ch, [])
     # Answer like Slack: newest first, within oldest/latest, at most `limit`.
     oldest, latest = call.params.get("oldest"), call.params.get("latest")
     msgs = [m for m in msgs if (not oldest or float(m["ts"]) > float(oldest))
@@ -51,8 +54,9 @@ def history(call) -> dict:
 
 def post(call) -> dict:
     now = "%.6f" % time.time()
-    return {"channel": call.params.get("channel"), "ts": now,
-            "message": {"type": "message", "user": "U0ME", "text": call.params.get("text", ""), "ts": now}}
+    msg = {"type": "message", "user": "U0ME", "text": call.params.get("text", ""), "ts": now}
+    POSTED.setdefault(call.params.get("channel"), []).append(msg)
+    return {"channel": call.params.get("channel"), "ts": now, "message": msg}
 
 
 def main() -> None:
