@@ -103,11 +103,13 @@ jobs:
       # `signer` lets the store release refuse a build signed with Qt's expired test certificate.
       # The check fails the build if the .sis doesn't carry the version meta.json gives the store.
       - name: Write build info for the store release, check the package version
+        env:
+          SIGNER: ${{ steps.build.outputs.signer }}
         run: |
           python apps/store/tools/make_meta.py --app symspot `
             --version-from apps/spotify/phone/shell/project.json `
             --version-code ([int]$env:GITHUB_RUN_NUMBER + 60) --commit $env:GITHUB_SHA `
-            --signer "${{ steps.build.outputs.signer }}" --out build/meta.json
+            --signer "$env:SIGNER" --out build/meta.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $v = (Get-Content "build/meta.json" | ConvertFrom-Json).version
           foreach ($sis in Get-ChildItem build/symspot.sis) {

@@ -51,6 +51,8 @@ jobs:
         run: apps/store/tools/collect.sh "$RUNNER_TEMP/store"
 
       - name: Build the release folder and catalog.json
+        env:
+          TAG: ${{ steps.collect.outputs.tag }}
         run: |
           python3 apps/store/tools/build_catalog.py \
             --artifacts "$RUNNER_TEMP/store/artifacts" \
@@ -58,10 +60,10 @@ jobs:
             --legacy "$RUNNER_TEMP/store/legacy" \
             --changelog-dir "$RUNNER_TEMP/store/changelogs" \
             --out "$RUNNER_TEMP/store/out" \
-            --tag "${{ steps.collect.outputs.tag }}" \
+            --tag "$TAG" \
             --summary "$RUNNER_TEMP/store/summary.json"
           {
-            echo "### ${{ steps.collect.outputs.tag }}"
+            echo "### $TAG"
             echo
             echo "changed: \`$(jq -c '.changedApps' "$RUNNER_TEMP/store/summary.json")\`"
             echo
