@@ -33,17 +33,17 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        working-directory: relay
+        working-directory: apps/slack/relay
         run: |
           python -m venv .venv
           .venv/bin/pip install -e '.[test]'
       - name: Lint
-        working-directory: relay
+        working-directory: apps/slack/relay
         run: |
           .venv/bin/ruff check slackrelay tests
           .venv/bin/python -m compileall -q slackrelay tests
       - name: Tests
-        working-directory: relay
+        working-directory: apps/slack/relay
         run: .venv/bin/python -m pytest -q
       - name: No Slack secrets in the tree
         run: |
