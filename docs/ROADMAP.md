@@ -24,6 +24,8 @@
 
 ## Open decisions for the owner (current default in brackets)
 
+- Follow Belle's light theme [dark only: avatars are baked onto black; see [UI-CHECKLIST.md](UI-CHECKLIST.md)].
+
 - Home tab order, and the Unreads section on by default [on].
 - Emoji in message text as images instead of grey `:shortcodes:` [text; images only in
   reactions, the picker and emoji-only messages, because Qt Quick 1.1 StyledText has no inline images].

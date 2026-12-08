@@ -52,7 +52,7 @@ phone and ends the session at Slack. The Setup page says this before you switch.
 ## Hardware checklist (Reborn CFW, TLS 1.2 patch)
 
 1. Setup → Directly: the probe says "This phone can reach Slack securely".
-2. Sign in by email code, and by pasted token + `d` cookie. Restart the app: still signed in.
+2. Sign in by email code, by SSO in the phone's browser (paste the `ul-slack://` address it ends on), and by pasted token + `d` cookie. Restart the app: still signed in.
 3. Home lists channels and DMs with avatars; unread badges match Slack on a computer.
 4. Open a channel: history shows; scrolling up loads older messages.
 5. Send, edit, delete, react. Another client sees each change within a few seconds.
