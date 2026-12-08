@@ -1,0 +1,5 @@
+- Never load QML from `E:\\Data` in release builds; only dev builds read that path.
+- Run `node --test phone/tests/` for the phone tests; render parity also needs `relay/.venv`.
+- Regenerate `phone/qml/js/emoji.js` with `relay/.venv/bin/python phone/tools/gen_emoji.py` after upgrading `emoji`.
+- Keep bundled `phone/3rdparty` code unmodified, except the mbedTLS config include.
+- Keep the Discord token out of git and off the phone; it lives only in the relay token file.

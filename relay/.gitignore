@@ -1,0 +1,12 @@
+.venv/
+.env
+relay.db*
+media-cache/
+emoji-png/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+# Your Slack session (token + d cookie). Never commit.
+*.token*
+account.json
+session.json
