@@ -41,6 +41,7 @@
         <file>qml/js/pending.js</file>
         <file>qml/js/render.js</file>
         <file>qml/js/emoji.js</file>
+        <file>qml/js/direct.js</file>
         <file>qml/images/at.png</file>
         <file>qml/images/check-white.png</file>
         <file>qml/images/check.png</file>
