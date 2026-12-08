@@ -1,0 +1,72 @@
+# Every push and pull request: relay tests, phone JS tests and QML checks, and the desktop UI
+# harness (the phone's real QML on Qt 6 with Symbian stand-ins; screenshots as an artifact).
+# The .sis build is separate and manual (build-sis.yml).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        working-directory: relay
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -e '.[test]'
+      - name: Lint
+        working-directory: relay
+        run: |
+          .venv/bin/ruff check slackrelay tests
+          .venv/bin/python -m compileall -q slackrelay tests
+      - name: Tests
+        working-directory: relay
+        run: .venv/bin/python -m pytest -q
+      - name: No Slack secrets in the tree
+        run: |
+          ! git grep -n -E 'xox[cdpb]-[0-9A-Za-z]{8,}' -- . ':!relay/tests' ':!docs'
+
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: JS unit tests (util.js, emojis.js)
+        run: node --test phone/tests/
+      - name: QML structure (Qt Quick 1.1 imports, ES3 only)
+        run: sh phone/tools/check_qml.sh
+
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System libraries for Qt offscreen
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-dejavu-core
+      - name: Install
+        run: |
+          python -m venv relay/.venv
+          relay/.venv/bin/pip install -e 'relay[test]' PySide6-Essentials
+      - name: UI harness (fails on any QML error)
+        run: relay/.venv/bin/python tools/uiharness/run.py --scenario all
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: dist/ui/
