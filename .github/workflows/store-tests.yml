@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Release tools (catalog builder, build info)
+      - name: Release tools (catalog builder, build info, catalog signer)
         run: python3 -m unittest discover -s apps/store/tools -v
 
       - name: Phone logic (catalog parsing, version compare, update state)
@@ -33,6 +33,13 @@ jobs:
           c++ -Wall -Wextra -Werror -std=c++98 -pedantic -Iapps/store/phone/src \
             apps/store/phone/tests/sha256_test.cpp apps/store/phone/src/sha256.cpp -o "$RUNNER_TEMP/sha256_test"
           "$RUNNER_TEMP/sha256_test"
+
+      - name: Ed25519 catalog signature (RFC 8032 vectors, tampered and wrong signatures)
+        run: |
+          c++ -Wall -Wextra -Werror -std=c++98 -pedantic -Iapps/store/phone/src \
+            apps/store/phone/tests/ed25519_test.cpp apps/store/phone/src/ed25519.cpp apps/store/phone/src/sha512.cpp \
+            -o "$RUNNER_TEMP/ed25519_test"
+          "$RUNNER_TEMP/ed25519_test" apps/store/phone/tests/fixtures
 
       - name: QML syntax
         run: python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml

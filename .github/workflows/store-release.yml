@@ -1,7 +1,7 @@
 name: store / release
 
 # The GitHub Release IS the store. Each run publishes "store/build-N" (marked Latest) holding:
-#   Symstore.sis (the manager), Symchat.sis, symspot.sis, Symbiscord.sis, catalog.json
+#   Symstore.sis (the manager), Symchat.sis, symspot.sis, Symbiscord.sis, catalog.json, catalog.json.sig
 # plus Symspot's licence files. The manager on the phone reads
 #   https://github.com/<repo>/releases/latest/download/catalog.json
 # and each .sis from the same place (anonymous: workflow artifacts need a login, release assets don't).
@@ -9,6 +9,10 @@ name: store / release
 # Runs after any app build workflow succeeds on main, or by hand. It takes the newest artifact of each
 # app's build workflow, keeps the previous release's file for an app that did not change (same bytes,
 # same sha256), and publishes only when something changed. See apps/store/README.md.
+#
+# catalog.json is signed with the Ed25519 key in the STORE_SIGNING_KEY secret (catalog.json.sig), and the
+# signature is checked against the public key Symstore compiles in (phone/src/version.h) before anything is
+# published. No secret, no release: see "Signing the catalog" in apps/store/README.md.
 
 on:
   workflow_run:
@@ -46,6 +50,16 @@ jobs:
         with:
           fetch-depth: 0          # the changelog is `git log` between two builds
 
+      # First, so a missing secret stops the run before it downloads anything.
+      - name: Check the catalog signing key is set
+        env:
+          STORE_SIGNING_KEY: ${{ secrets.STORE_SIGNING_KEY }}
+        run: |
+          if [ -z "$STORE_SIGNING_KEY" ]; then
+            echo "::error title=STORE_SIGNING_KEY is missing::Set the repository secret STORE_SIGNING_KEY (see apps/store/README.md, 'Signing the catalog'). Without it phones would refuse the catalog, so nothing is released."
+            exit 1
+          fi
+
       - name: Collect builds
         id: collect
         run: apps/store/tools/collect.sh "$RUNNER_TEMP/store"
@@ -71,6 +85,18 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "changed=$(jq -r .changed "$RUNNER_TEMP/store/summary.json")" >> "$GITHUB_OUTPUT"
         id: catalog
+
+      # The check uses the public key from version.h, the one phones have: a secret that does not match it
+      # fails here instead of shipping a catalog every phone refuses.
+      - name: Sign catalog.json
+        if: steps.catalog.outputs.changed == 'true'
+        env:
+          STORE_SIGNING_KEY: ${{ secrets.STORE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/store/out"
+          python3 apps/store/tools/sign_catalog.py sign "$out/catalog.json"
+          python3 apps/store/tools/sign_catalog.py verify "$out/catalog.json" "$out/catalog.json.sig"
 
       # Draft first, publish last: until then "latest" still points at the old, complete release, so a
       # phone never finds a catalog whose .sis files are still uploading.
@@ -105,6 +131,11 @@ jobs:
             echo "catalog.json not live yet (attempt $attempt)"; sleep 10
           done
           [ "$got" = "$want" ] || { echo "::error::The Latest release's catalog.json is not the one just published"; exit 1; }
+          live="$RUNNER_TEMP/store/live"
+          mkdir -p "$live"
+          curl -fsSL -o "$live/catalog.json" "$url/catalog.json"
+          curl -fsSL -o "$live/catalog.json.sig" "$url/catalog.json.sig"
+          python3 apps/store/tools/sign_catalog.py verify "$live/catalog.json" "$live/catalog.json.sig"
           for file in $(jq -r '.apps[].sisFile' "$out/catalog.json"); do
             sha=$(jq -r --arg f "$file" '.apps[] | select(.sisFile == $f) | .sha256' "$out/catalog.json")
             got=$(curl -fsSL "$url/$file" | sha256sum | cut -d' ' -f1)

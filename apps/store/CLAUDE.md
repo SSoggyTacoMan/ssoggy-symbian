@@ -10,3 +10,6 @@
 - The catalog is remote data. QML passes file names, never URLs, to `Fetcher`; keep it that way.
 - a1 is shared with other tenants: only add `nginx-store.conf`, never edit another site's config, run `nginx -t` before a reload.
 - Never create a release by hand: `store-release.yml` is the only thing that publishes `store/build-N`.
+- Run the catalog-signature test with `c++ -std=c++98 -pedantic -I../src ed25519_test.cpp ../src/ed25519.cpp ../src/sha512.cpp && ./a.out fixtures` from `phone/tests`.
+- Never put the private signing key (`STORE_SIGNING_KEY`, `~/.config/symstore/catalog-signing-key`) in chat, logs, tests or git; the tests sign with the RFC 8032 test key only.
+- `Fetcher` must check `catalog.json.sig` on the raw bytes before QML sees a catalog; set `STORE_ACCEPT_UNSIGNED_CATALOG` to 0 in any version after 1.1.0 (tested).

@@ -18,6 +18,7 @@ Symstore > Settings > **Test this phone**, which runs every step of a real insta
 | `Symstore.sis` | the manager (sideload this once, everything else installs from inside it) |
 | `Symchat.sis`, `symspot.sis`, `Symbiscord.sis` | the apps, byte-for-byte what their build workflows produced |
 | `catalog.json` | what the manager reads: id, name, UID3, version, build counter, size, sha256, changelog |
+| `catalog.json.sig` | Ed25519 signature of `catalog.json` (see "Signing the catalog") |
 | `symspot-LICENSE.txt`, `symspot-NOTICE.txt` | Symspot is GPL-3.0; its licence files travel with it |
 
 ```
@@ -26,6 +27,7 @@ whatsapp-/spotify-/discord-/store-build-sis.yml     each builds its .sis, upload
         v
 store-release.yml  ->  tools/collect.sh   newest artifact per app, the previous store release, old per-app releases
                    ->  tools/build_catalog.py   highest build wins; an unchanged app keeps the previous release's exact file
+                   ->  tools/sign_catalog.py    signs catalog.json (STORE_SIGNING_KEY), checks it against version.h's key
                    ->  draft release, upload, publish as Latest, then fetch it back anonymously and compare hashes
 ```
 
@@ -80,6 +82,71 @@ streams into `<name>.part` while hashing, and renames only after the size and SH
 `Installer` hashes the file again right before opening it (the download folder is public), then opens it with the
 system installer, which shows its own prompt.
 
+## Signing the catalog
+
+The sha256 in `catalog.json` protects each `.sis` only as far as the catalog can be trusted. The relay (or
+anything else between GitHub and the phone) could otherwise serve its own catalog with its own files and
+matching hashes. So the release signs `catalog.json` with an **Ed25519** key, and Symstore checks the
+signature before the catalog reaches QML:
+
+- **CI:** `store-release.yml` runs `tools/sign_catalog.py sign` with the private key from the repository secret
+  `STORE_SIGNING_KEY` and publishes `catalog.json.sig` (128 hex digits and a newline) next to `catalog.json`.
+  Before publishing it checks the signature against the public key in `phone/src/version.h`, so a secret that
+  doesn't match the phones' key fails the run instead of shipping a catalog every phone refuses. After
+  publishing it downloads both files again and checks them once more. **No secret, no release:** the job's
+  first step fails with "STORE_SIGNING_KEY is missing".
+- **Phone:** `Fetcher` fetches `catalog.json`, then `catalog.json.sig` from the same place, and checks the bytes
+  exactly as they arrived with `phone/src/ed25519.cpp` (TweetNaCl's verifier, public domain, made C++98, plus
+  RFC 8032's S < L check) and `sha512.cpp` against `STORE_CATALOG_PUBLIC_KEY`. A wrong, malformed or (after the
+  rollout) missing signature fails the fetch: "The catalog's signature is wrong...". The saved copy of the last
+  catalog is kept only if it passed this check. Settings > Test this phone says whether the signature was checked.
+
+### Making the key and setting the secret (once)
+
+```sh
+python3 apps/store/tools/sign_catalog.py keygen --out ~/.config/symstore/catalog-signing-key
+```
+
+It writes the private key (64 hex digits) to that file, readable only by you, and prints the public key as the
+`#define STORE_CATALOG_PUBLIC_KEY {...}` line for `phone/src/version.h`. Then store the private key as the
+repository secret, straight from the file so it never passes through the clipboard or chat:
+
+```sh
+gh secret set STORE_SIGNING_KEY --repo SSoggyTacoMan/ssoggy-symbian < ~/.config/symstore/catalog-signing-key
+```
+
+(or GitHub > Settings > Secrets and variables > Actions > New repository secret, name `STORE_SIGNING_KEY`).
+Keep a copy of the file somewhere safe, such as a password manager: losing it means a new key, and a new key
+means a new Symstore build that every phone has to install before it accepts catalogs signed with that key.
+To check that a key file matches `version.h` without publishing anything:
+
+```sh
+cp apps/store/phone/tests/fixtures/catalog.json /tmp/c.json
+STORE_SIGNING_KEY="$(cat ~/.config/symstore/catalog-signing-key)" python3 apps/store/tools/sign_catalog.py sign /tmp/c.json
+python3 apps/store/tools/sign_catalog.py verify /tmp/c.json /tmp/c.json.sig
+```
+
+**Changing the key** (lost or leaked): make a new pair, put the new public key in `version.h`, bump the version,
+and set the secret to the new private key in the same change. Phones on the old build then refuse the new
+catalog, so the user has to sideload the new `Symstore.sis` once. That is the price of a signature a relay
+can't forge.
+
+### Rollout
+
+Symstore 1.0.0 doesn't know about signatures, and the release it reads has no `catalog.json.sig` yet. The plan:
+
+1. **Set the secret before merging** this change. The merge builds Symstore 1.1.0, and the next
+   `store-release` run publishes it with the first signed catalog. 1.0.0 phones ignore the `.sig` and offer the
+   update as usual; 1.1.0 phones check it.
+2. **1.1.0 only** (`STORE_ACCEPT_UNSIGNED_CATALOG 1` in `version.h`) still takes a catalog when the server has
+   *no* signature file (a 404), so a 1.1.0 installed before the first signed release (a CI artifact, a
+   sideload) can still fetch and update. A signature file that is there but wrong is always refused, and once
+   a phone has seen one good signature (`sig/seen` in its settings) it never takes an unsigned catalog again.
+   The window is: a 1.1.0 phone that has never seen a signed catalog, behind a relay that strips the `.sig`.
+3. **The next version** sets `STORE_ACCEPT_UNSIGNED_CATALOG 0`, after which a missing signature fails like a
+   wrong one. `tools/test_sign_catalog.py` fails if the flag is still 1 once `STORE_VERSION` moves past 1.1.0,
+   so this can't be forgotten.
+
 ## Layout
 
 ```
@@ -87,8 +154,9 @@ catalog/apps.json       what the store lists: ids, UID3s, workflows, artifact na
 phone/                  the manager: Qt 4.7 + Qt Quick 1.1 + Symbian components (Symstore.pro, src/, qml/)
   src/fetcher.*           network, redirects, pinning, hashing      src/sisregistry.*  installed version by UID
   src/installer.*         hand-off to the installer, free space      src/sha256.*       Qt 4 has no SHA-256
+  src/ed25519.*, sha512.*  catalog signature check (TweetNaCl, public domain), SHA-512 for it
   qml/js/Catalog.js       parsing and "update?" logic (no Qt, unit-tested)
-tools/                  make_meta.py, build_catalog.py, collect.sh, tests
+tools/                  make_meta.py, build_catalog.py, sign_catalog.py, collect.sh, tests
 relay/deploy/           nginx server block + README for a1
 ci/build-qt.cmd         the Windows build (SDK assembled by apps/whatsapp/ci)
 ```
@@ -96,10 +164,11 @@ ci/build-qt.cmd         the Windows build (SDK assembled by apps/whatsapp/ci)
 ## Develop
 
 ```sh
-python3 -m unittest discover -s apps/store/tools          # release tools + repo consistency (UIDs, workflows, file lists)
+python3 -m unittest discover -s apps/store/tools          # release tools, signer + repo consistency (UIDs, workflows, file lists, rollout flag)
 node --test apps/store/phone/tests/*.test.js                    # catalog parsing, version compare, update state
 python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml
 cd apps/store/phone/tests && c++ -std=c++98 -I../src sha256_test.cpp ../src/sha256.cpp && ./a.out
+cd apps/store/phone/tests && c++ -std=c++98 -pedantic -I../src ed25519_test.cpp ../src/ed25519.cpp ../src/sha512.cpp && ./a.out fixtures
 ```
 
 The C++ and QML run only on a Qt 4.7 Symbian build (CI: `store-build-sis.yml`); there is no Qt 4 on a desktop to
@@ -118,7 +187,9 @@ These are the assumptions no desktop test can settle. Settings > Test this phone
 2. A `.sis` downloaded to `E:\Symstore` opens in the installer from `QDesktopServices::openUrl` (the
    `RApaLsSession::StartDocument` fallback is in place but equally untried).
 3. `RSisRegistryEntry` finds an installed app by its UID3 without capabilities (the test looks up Symstore itself).
-4. The relay, on a1 (port open, certificate pinned).
+4. The relay, on a1 (port open, certificate pinned), and the catalog signature through it (the test page says
+   "Signature checked"). The Ed25519 check costs one SHA-512 and two scalar multiplications; expect well under
+   a second on the N8's 680 MHz ARM11, but it is unmeasured.
 5. An update of Symchat/Symspot/Symbiscord installs over the sideloaded copy (needs the same certificate and vendor).
 6. Self-update: Symstore installs over itself while running.
 7. `store-release.yml` on GitHub: first run is `store/build-1`, seeded from the existing releases.

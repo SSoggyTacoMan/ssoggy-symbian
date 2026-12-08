@@ -1,6 +1,7 @@
 #include "fetcher.h"
 #include "config.h"
 #include "device.h"
+#include "ed25519.h"
 #include "version.h"
 
 #include <QtCore/QCryptographicHash>
@@ -17,6 +18,7 @@
 namespace {
 
 const int MaxTextBytes = 256 * 1024;          // catalog.json is a few KB; refuse anything silly
+const int MaxSigBytes = 1024;                  // catalog.json.sig is 129 bytes
 const int MaxDownloadBytes = 16 * 1024 * 1024; // the biggest .sis today is about 400 KB
 const int MaxRedirects = 5;
 const int IdleTimeoutMs = 30 * 1000;
@@ -36,8 +38,12 @@ bool validName(const QString &file, bool isDownload)
     const QString lower = file.toLower();
     if (isDownload)
         return lower.endsWith(QLatin1String(".sis")) || lower.endsWith(QLatin1String(".sisx"));
-    return lower == QLatin1String("catalog.json");
+    return lower == QLatin1String("catalog.json") || lower == QLatin1String("catalog.json.sig");
 }
+
+// Set once a catalog with a good signature has arrived; from then on an unsigned one is refused even
+// during the rollout (STORE_ACCEPT_UNSIGNED_CATALOG), so stripping the signature stops working.
+const char SignatureSeenKey[] = "sig/seen";
 
 }
 
@@ -239,8 +245,9 @@ void Fetcher::onReadyRead()
         }
         emit progress(job->id, job->received, job->expectedSize);
     } else {
-        if (job->received > MaxTextBytes) {
-            fail(job, QString::fromLatin1("The catalog is too big"));
+        if (job->received > (job->sigPhase ? MaxSigBytes : MaxTextBytes)) {
+            fail(job, job->sigPhase ? QString::fromLatin1("The catalog's signature file is too big")
+                                    : QString::fromLatin1("The catalog is too big"));
             return;
         }
         job->text.append(chunk);
@@ -292,6 +299,11 @@ void Fetcher::onFinished()
     }
 
     if (reply->error() != QNetworkReply::NoError || status != 200) {
+        // Only "there is no signature file" may go on to the rollout rule; any other failure fails.
+        if (job->sigPhase && status == 404) {
+            finishCatalog(job, 0);
+            return;
+        }
         fail(job, describe(job, reply));
         return;
     }
@@ -301,6 +313,15 @@ void Fetcher::onFinished()
     if (!m_jobs.contains(job->id))
         return;
 
+    if (!job->isDownload && job->sigPhase) {
+        const QByteArray sigFile = job->text;
+        finishCatalog(job, &sigFile);
+        return;
+    }
+    if (!job->isDownload && job->file == QLatin1String("catalog.json")) {
+        startSignature(job);
+        return;
+    }
     if (!job->isDownload) {
         const int id = job->id;
         const QString text = QString::fromUtf8(job->text.constData(), job->text.size());
@@ -337,6 +358,57 @@ void Fetcher::succeedDownload(Job *job)
     }
     release(job, false);
     emit downloadDone(id, true, target, QString());
+}
+
+// catalog.json is in; fetch catalog.json.sig the same way (same mode, same host rules, same pin).
+void Fetcher::startSignature(Job *job)
+{
+    job->reply->disconnect(this);
+    job->reply->deleteLater();
+    job->reply = 0;
+    job->catalog = job->text;
+    job->text.clear();
+    job->received = 0;
+    job->redirects = 0;
+    job->sigPhase = true;
+    job->file = QLatin1String("catalog.json.sig");
+    begin(job, urlFor(job));
+}
+
+// The catalog's bytes exactly as they arrived are what was signed, so they are checked before any
+// decoding. sigFile is 0 when the server has no catalog.json.sig (404).
+void Fetcher::finishCatalog(Job *job, const QByteArray *sigFile)
+{
+    static const unsigned char publicKey[32] = STORE_CATALOG_PUBLIC_KEY;
+    QString signature;
+    if (sigFile) {
+        if (!verifyCatalogSignature(job->catalog.constData(), size_t(job->catalog.size()),
+                                    sigFile->constData(), size_t(sigFile->size()), publicKey)) {
+            fail(job, QString::fromLatin1("The catalog's signature is wrong, so it may have been changed on the "
+                                          "way. Not using it."));
+            return;
+        }
+        if (m_config->get(QLatin1String(SignatureSeenKey)) != QLatin1String("1"))
+            m_config->set(QLatin1String(SignatureSeenKey), QLatin1String("1"));
+        signature = QLatin1String("signed");
+    } else {
+#if STORE_ACCEPT_UNSIGNED_CATALOG
+        if (m_config->get(QLatin1String(SignatureSeenKey)) == QLatin1String("1")) {
+            fail(job, QString::fromLatin1("The catalog has no signature, but this phone has had signed ones. "
+                                          "Not using it."));
+            return;
+        }
+        signature = QLatin1String("unsigned");
+#else
+        fail(job, QString::fromLatin1("The catalog has no signature (catalog.json.sig is missing). Not using it."));
+        return;
+#endif
+    }
+    const int id = job->id;
+    const QString text = QString::fromUtf8(job->catalog.constData(), job->catalog.size());
+    release(job, false);
+    m_catalogSignature = signature;
+    emit textDone(id, 200, text);
 }
 
 QString Fetcher::describe(Job *job, QNetworkReply *reply) const
