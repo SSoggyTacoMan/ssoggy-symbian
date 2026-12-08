@@ -33,6 +33,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+POP_PAGE = "app.pageStack.pop()"  # QML: back one page
 ROOT = Path(__file__).resolve().parents[2]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
@@ -135,7 +136,7 @@ class Native(QObject):
 
     @Slot()
     def clearSignInCookie(self):
-        pass
+        pass  # no cookie jar in the harness
 
     @Slot(int, result=str)
     def randomHex(self, n):
@@ -355,11 +356,11 @@ class Harness:
             step(100, lambda: self.pjs("menu.close()"))
             step(200, lambda: self.js("app.openThreads()"))
             step(1300, lambda: self.shot("06-threads"))
-            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(100, lambda: self.js(POP_PAGE))
             step(200, lambda: self.js("app.openSearch()"))
             step(500, lambda: self.pjs("field.text = 'nokia'; submit()"))
             step(1300, lambda: self.shot("07-search"))
-            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(100, lambda: self.js(POP_PAGE))
             # Connection states, set by hand: the live long-poll puts them back at once.
             # The pill's mode is pinned (the long-poll would reset connState before the shot).
             step(300, lambda: self.pjs("client.everOnline = true; pill.mode = 'connecting'"))
@@ -468,8 +469,8 @@ class Harness:
             step(100, lambda: self.pjs("act('search')"))
             step(800, lambda: self.check(self.pjs("field.text === 'in:#general '"), "search scoped to the channel"))
             step(0, lambda: self.shot("06j-channel-search"))
-            step(100, lambda: self.js("app.pageStack.pop()"))
-            step(300, lambda: self.js("app.pageStack.pop()"))
+            step(100, lambda: self.js(POP_PAGE))
+            step(300, lambda: self.js(POP_PAGE))
             step(200, lambda: self.pjs("openThreadAt(firstThreadIndex())"))
             step(1500, lambda: self.shot("07-thread"))
             mine = "(function(){for(var i=client.threadModel.count-1;i>0;i--)if(client.threadModel.get(i).mine)return i;return -1})()"
@@ -480,17 +481,17 @@ class Harness:
             step(600, lambda: self.shot("07c-thread-edit"))
             step(100, lambda: self.check(self.pjs("editMid !== '' && composer.text !== ''"), "editing a thread reply"))
             step(100, lambda: self.pjs("endEdit()"))
-            step(100, lambda: self.js("app.pageStack.pop()"))
-            step(300, lambda: self.js("app.pageStack.pop()"))
+            step(100, lambda: self.js(POP_PAGE))
+            step(300, lambda: self.js(POP_PAGE))
             step(300, lambda: self.js("app.openChat('D0AINO', '')"))
             step(1500, lambda: self.shot("08-dm"))
             step(100, lambda: self.js("app.openInfo()"))
             step(1500, lambda: self.shot("08b-dm-info"))
-            step(100, lambda: self.js("app.pageStack.pop()"))
-            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(100, lambda: self.js(POP_PAGE))
+            step(100, lambda: self.js(POP_PAGE))
             step(300, lambda: self.js("app.openChat('C0SYMBDEV', '')"))
             step(1500, lambda: self.shot("09-app-message"))
-            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(100, lambda: self.js(POP_PAGE))
             step(300, lambda: self.js("app.openChat('C0QUIET', '')"))
             step(1200, lambda: self.shot("10-empty"))
             step(100, lambda: self.js("app.openImage('/avatar?s=360&id=U0AINO&name=Aino%20Virtanen', 'Aino Virtanen', 360, 360)"))
@@ -510,7 +511,7 @@ class Harness:
             step(2500, lambda: self.shot("04-sent"))
             step(100, lambda: self.check(self.js("client.messageModel.count >= 5"),
                                          "history loaded and message sent (rows: %s)" % self.js("client.messageModel.count")))
-            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(100, lambda: self.js(POP_PAGE))
             step(300, lambda: self.js("app.openSetup(false)"))
             step(1500, lambda: self.shot("05-setup-direct"))
         end = t[0] + 400
@@ -572,7 +573,7 @@ def main():
         bad = 0
         for s in scenarios:
             bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s,
-                                   "--size", a.size, "--theme", a.theme]).returncode
+                                   "--size", "%dx%d" % size, "--theme", a.theme]).returncode  # NOSONAR: dev tool, args validated above
         sys.exit(bad)
     port = free_port()
     tmp = Path(tempfile.mkdtemp(prefix="symbslack-relay-"))

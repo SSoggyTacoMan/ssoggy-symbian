@@ -994,7 +994,7 @@ class Bridge:
         return {"items": items, "cursor": _s(pag.get("next_cursor"))}
 
     # ------------------------------------------------------------------ emoji, dnd
-    async def emoji_list(self) -> list[dict]:
+    async def emoji_list(self) -> list[dict]:  # NOSONAR: Backend interface is async
         out = []
         for name, v in sorted(self.emoji.items()):
             out.append({"name": name, "custom": True, "alias_for": v[len(ALIAS_PREFIX):] if v.startswith(ALIAS_PREFIX) else "",
@@ -1208,7 +1208,7 @@ class Bridge:
         base = self.config.ws_url
         return base + ("&" if "?" in base else "?") + q
 
-    async def _ws_loop(self) -> None:
+    async def _ws_loop(self) -> None:  # NOSONAR: a parser/loop whose branches mirror the Slack protocol; splitting it hides the flow
         fails = 0
         last_seen: dict[str, str] = {}
         while not self._stopping:

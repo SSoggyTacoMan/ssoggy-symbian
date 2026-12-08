@@ -70,8 +70,8 @@ class LoggedOut:
     def sections(self) -> list[dict]: return []
     def dnd_state(self) -> dict: return {"active": False, "until": "", "snoozed": False}
     def top_emoji(self) -> list[str]: return []
-    def following(self, channel_id: str, thread_ts: str) -> bool: return False
-    def emoji_url(self, name: str): return None
+    def following(self, channel_id: str, thread_ts: str) -> bool: return False  # NOSONAR: interface stub, backends use the parameters
+    def emoji_url(self, name: str): return None  # NOSONAR: interface stub, backends use the parameters
 
     async def _no(self, *a, **k):
         raise BackendError(409, "signed_out", "The relay isn't signed in to Slack")

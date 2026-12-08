@@ -24,7 +24,8 @@
 
 #include "native.h"
 
-static const int MIN_PX = 16, MAX_PX = 360;
+static const int MIN_PX = 16;
+static const int MAX_PX = 360;
 static const qint64 MAX_FETCH = 8 * 1024 * 1024;
 static const qint64 MAX_DECODE_BYTES = 16 * 1024 * 1024;  // combined raster budget
 static const int CACHE_FILES = 600;
@@ -127,7 +128,7 @@ static QByteArray fetch(const QUrl &url)
     if (Native::isSlackHost(url)) {
         // files.slack.com: private files need the session (the relay adds it the same way).
         const QList<QPair<QByteArray, QByteArray> > headers = Native::slackHeaders();
-        for (int i = 0; i < headers.size(); ++i)
+        for (int i = 0; i < headers.size(); ++i)  // NOSONAR: no range-for before C++11
             req.setRawHeader(headers.at(i).first, headers.at(i).second);
     }
     QNetworkReply *reply = t_nam.localData()->get(req);

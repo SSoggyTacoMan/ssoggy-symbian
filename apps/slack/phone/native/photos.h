@@ -17,7 +17,7 @@ class GalleryThread : public QThread
 {
     Q_OBJECT
 public:
-    explicit GalleryThread(int limit, QObject *parent = 0) : QThread(parent), limit(limit) {}
+    explicit GalleryThread(int limit, QObject *parent = 0) : QThread(parent), limit(limit) {}  // NOSONAR: no nullptr before C++11
     int limit;
     QStringList found;
 protected:

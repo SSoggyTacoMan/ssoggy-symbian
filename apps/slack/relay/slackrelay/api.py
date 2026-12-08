@@ -161,7 +161,7 @@ async def health(request: web.Request) -> web.Response:
     return jresp(data)
 
 
-async def bootstrap(request: web.Request) -> web.Response:
+async def bootstrap(request: web.Request) -> web.Response:  # NOSONAR: aiohttp handlers must be coroutines
     return zresp(request.app[RELAY].bootstrap())
 
 
@@ -519,7 +519,7 @@ async def login_handoff(request: web.Request) -> web.Response:
     return jresp(acc.status())
 
 
-async def login_reset(request: web.Request) -> web.Response:
+async def login_reset(request: web.Request) -> web.Response:  # NOSONAR: aiohttp handlers must be coroutines
     acc = _account(request)
     acc.login.reset()
     return jresp(acc.status())

@@ -217,7 +217,7 @@ class Rendered:
     broadcast: bool = False
 
 
-def mrkdwn(source: str, names: Names | None = None) -> Rendered:
+def mrkdwn(source: str, names: Names | None = None) -> Rendered:  # NOSONAR: one pass over Slack mrkdwn, mirrored by js/render.js; parity tests guard it
     """Slack mrkdwn -> (plain text, StyledText html)."""
     names = names or Names()
     source = demojize(source or "")
@@ -263,12 +263,12 @@ def mrkdwn(source: str, names: Names | None = None) -> Rendered:
             out.append(words(s[cursor:m.start()], as_html))
             code, bold, strike, italic = m.group(1), m.group(2), m.group(3), m.group(4)
             if code is not None:
-                out.append('<font color="%s">%s</font>' % (CODE_COLOR, expand(code, True)) if as_html
+                out.append(_font(CODE_COLOR, expand(code, True)) if as_html
                            else expand(code, False))
             elif bold is not None:
                 out.append("<b>" + inline(bold, True) + "</b>" if as_html else inline(bold, False))
             elif strike is not None:
-                out.append('<font color="%s">~%s~</font>' % (DIM_COLOR, inline(strike, True)) if as_html
+                out.append(_font(DIM_COLOR, "~%s~" % inline(strike, True)) if as_html
                            else inline(strike, False))
             else:
                 out.append("<i>" + inline(italic, True) + "</i>" if as_html else inline(italic, False))
@@ -303,7 +303,7 @@ def mrkdwn(source: str, names: Names | None = None) -> Rendered:
             out.append(lines(work[cursor:m.start()], as_html))
             code = m.group(1).strip("\n")
             if as_html:
-                out.append('<font color="%s">%s</font>' % (CODE_COLOR, expand(code, True).replace("\n", "<br>")))
+                out.append(_font(CODE_COLOR, expand(code, True).replace("\n", "<br>")))
             else:
                 out.append(expand(code, False))
             cursor = m.end()

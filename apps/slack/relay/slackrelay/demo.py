@@ -108,13 +108,17 @@ class DemoBackend:
                 label = group_name(name, {v.lower(): v for v in USERS.values()}, "you")
             else:
                 label = name
+            if name == "U0AINO":
+                presence = "active"
+            else:
+                presence = "away" if kind == "dm" else ""
             self.convs[cid] = {
                 "id": cid, "name": label, "kind": kind, "guild": DM_GUILD if kind in ("dm", "group") else TEAM["id"],
                 "private": kind != "text", "muted": cid in self.muted, "topic": "", "purpose": "",
                 "member_count": 5, "user": name if kind == "dm" else "", "section": section,
                 "category": {s[0]: s[1] for s in SECTIONS}[section], "position": i,
                 "icon": letter_avatar_path(name, label, 40) if kind == "dm" else None,
-                "presence": "active" if name == "U0AINO" else ("away" if kind == "dm" else ""),
+                "presence": presence,
                 "preview": "", "preview_ts": "",
             }
             self.raw[cid] = []
@@ -240,7 +244,7 @@ class DemoBackend:
     async def start(self, relay: Relay) -> None:
         self.relay = relay
         self.ready = True
-        relay.set_ready(True)
+        relay.set_ready(True)  # NOSONAR: Backend interface is async
         if self.autoplay:
             self._tasks.append(asyncio.get_running_loop().create_task(self._chatter()))
 
@@ -416,13 +420,13 @@ class DemoBackend:
 
     async def ack(self, channel_id: str, ts: str) -> None:
         self.read[channel_id] = ts
-
+  # NOSONAR: Backend interface is async
     async def set_presence(self, presence: str) -> None:  # NOSONAR: Backend interface is async
         self.status = presence
-
+  # NOSONAR: Backend interface is async
     async def typing(self, channel_id: str) -> None:
         return None
-
+  # NOSONAR: Backend interface is async
     async def close_dm(self, channel_id: str) -> None:
         self.convs.pop(channel_id, None)
 

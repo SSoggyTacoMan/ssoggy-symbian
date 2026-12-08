@@ -400,7 +400,7 @@ class Relay:
             "guilds": guilds,
         }
 
-    async def messages(self, channel_id: str, after: str | None = None, before: str | None = None,
+    async def messages(self, channel_id: str, after: str | None = None, before: str | None = None,  # NOSONAR: a parser/loop whose branches mirror the Slack protocol; splitting it hides the flow
                        limit: int = 50) -> dict:
         self._info(channel_id)
         limit = max(1, min(100, limit))

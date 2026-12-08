@@ -15,7 +15,7 @@ ls -l "$TAR"
 
 echo "==> verifying sha256"
 got="sha256:$(sha256sum "$TAR" | cut -d' ' -f1)"
-[ "$got" = "$SDK_LAYER" ] || { echo "::error::layer digest mismatch: $got"; exit 1; }
+[[ "$got" = "$SDK_LAYER" ]] || { echo "::error::layer digest mismatch: $got"; exit 1; }
 
 # Only C:\QtSDK (it carries its own Perl, Python, sbs, GCCE) and the image's .bat stages.
 # The layer is pinned by the sha256 above; its extracted part was checked once and holds
@@ -26,7 +26,7 @@ mkdir -p /c/img
 tar -xzf "$TAR" -C /c/img --no-same-owner --no-same-permissions \
     --wildcards 'opt/wine/drive_c/QtSDK/*' 'opt/toolchain/*'
 links=$(find /c/img -type l | head -5)
-[ -z "$links" ] || { echo "::error::layer contains links: $links"; exit 1; }
+[[ -z "$links" ]] || { echo "::error::layer contains links: $links"; exit 1; }
 rm -f "$TAR"
 mv /c/img/opt/wine/drive_c/QtSDK /c/QtSDK
 du -sh /c/QtSDK

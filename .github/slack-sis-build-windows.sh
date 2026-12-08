@@ -13,7 +13,7 @@ stage() {  # stage <name> <minutes> <cmd...>
     echo "==> $name (limit ${mins} min)"
     timeout --kill-after=30 "$((mins * 60))" "$@"
     local rc=$?
-    [ $rc -eq 124 ] && echo "!! $name timed out after ${mins} min"
+    [[ $rc -eq 124 ]] && echo "!! $name timed out after ${mins} min"
     echo "==> $name exit $rc"
     return $rc
 }
@@ -30,10 +30,10 @@ echo "------ perl ------"; command -v perl && perl -v | head -2
 
 export PRO_NAME=symbslack.pro
 # Like the image's script: judge each stage by what it produced, except a timeout.
-stage "qmake"   5  cmd /c 'C:\work\regen.bat';    [ $? -eq 124 ] && exit 1
-[ -f "$WORK/Makefile" ] || { echo "FAILED: qmake made no Makefile"; ls -la "$WORK"; exit 1; }
-stage "compile" 12 cmd /c 'C:\work\sbsbuild.bat'; [ $? -eq 124 ] && exit 1
-stage "package" 5  cmd /c 'C:\work\sispack.bat';  [ $? -eq 124 ] && exit 1
+stage "qmake"   5  cmd /c 'C:\work\regen.bat';    [[ $? -eq 124 ]] && exit 1
+[[ -f "$WORK/Makefile" ]] || { echo "FAILED: qmake made no Makefile"; ls -la "$WORK"; exit 1; }
+stage "compile" 12 cmd /c 'C:\work\sbsbuild.bat'; [[ $? -eq 124 ]] && exit 1
+stage "package" 5  cmd /c 'C:\work\sispack.bat';  [[ $? -eq 124 ]] && exit 1
 ls "$WORK"/*.sis >/dev/null 2>&1 || { echo "FAILED: no .sis made"; ls -la "$WORK"; exit 1; }
 
 cp -f "$WORK"/*.sis "$WORK"/*.sisx out/ 2>/dev/null

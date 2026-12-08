@@ -10,13 +10,15 @@ from __future__ import annotations
 import logging
 import re
 
+REDACTED = "[REDACTED]"
+
 _PATTERNS = [
-    (re.compile(r"xox[a-z]-[A-Za-z0-9%\-_.]+"), lambda m: m.group(0)[:5] + "[REDACTED]"),
-    (re.compile(r"(\bd=)([^;\s&\"']+)"), lambda m: m.group(1) + "[REDACTED]"),
-    (re.compile(r"(\"d\"\s*:\s*\")([^\"]+)"), lambda m: m.group(1) + "[REDACTED]"),
-    (re.compile(r"(\btoken=)([^;\s&\"']+)"), lambda m: m.group(1) + "[REDACTED]"),
-    (re.compile(r"(magic_token=|magic-login(?:-sso)?/)([A-Za-z0-9\-_.]+)"), lambda m: m.group(1) + "[REDACTED]"),
-    (re.compile(r"(Bearer\s+)(\S+)"), lambda m: m.group(1) + "[REDACTED]"),
+    (re.compile(r"xox[a-z]-[A-Za-z0-9%\-_.]+"), lambda m: m.group(0)[:5] + REDACTED),
+    (re.compile(r"(\bd=)([^;\s&\"']+)"), lambda m: m.group(1) + REDACTED),
+    (re.compile(r"(\"d\"\s*:\s*\")([^\"]+)"), lambda m: m.group(1) + REDACTED),
+    (re.compile(r"(\btoken=)([^;\s&\"']+)"), lambda m: m.group(1) + REDACTED),
+    (re.compile(r"(magic_token=|magic-login(?:-sso)?/)([A-Za-z0-9\-_.]+)"), lambda m: m.group(1) + REDACTED),
+    (re.compile(r"(Bearer\s+)(\S+)"), lambda m: m.group(1) + REDACTED),
 ]
 
 

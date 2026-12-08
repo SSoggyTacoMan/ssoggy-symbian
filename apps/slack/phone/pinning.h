@@ -62,7 +62,7 @@ protected:
             return QNetworkAccessManager::createRequest(op, original, data);
         QNetworkRequest req(original);
         const QList<QPair<QByteArray, QByteArray> > headers = Native::slackHeaders();
-        for (int i = 0; i < headers.size(); ++i)
+        for (int i = 0; i < headers.size(); ++i)  // NOSONAR: no range-for before C++11
             req.setRawHeader(headers.at(i).first, headers.at(i).second);   // ours win
         QNetworkReply *reply = QNetworkAccessManager::createRequest(op, req, data);
         connect(reply, SIGNAL(metaDataChanged()), this, SLOT(slackMetaData()));

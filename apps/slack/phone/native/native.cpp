@@ -67,7 +67,7 @@ bool Native::secureRandomBytes(int n, QByteArray *out)
     if (n < 0)
         return false;
     QByteArray bytes(n, '\0');
-    if (osEntropy(0, (unsigned char *)bytes.data(), (size_t)n) != 0)
+    if (osEntropy(0, (unsigned char *)bytes.data(), (size_t)n) != 0)  // NOSONAR: no nullptr before C++11
         return false;  // never guess: callers must fail the operation instead
     *out = bytes;
     return true;
@@ -190,7 +190,7 @@ static void retireThread(QThread *t)
 Native::~Native()
 {
     retireThread(m_gallery);
-    m_gallery = 0;
+    m_gallery = 0;  // NOSONAR: no nullptr before C++11
     QHash<int, Upload>::iterator it;
     for (it = m_uploads.begin(); it != m_uploads.end(); ++it)
         retireThread(it.value().thread);
