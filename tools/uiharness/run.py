@@ -352,6 +352,15 @@ class Harness:
             step(100, lambda: self.pjs("st = {step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia',"
                                        " handoff: 'K7Q2XD'}; error = ''"))
             step(400, lambda: self.shot("06-handoff"))
+            # Direct mode signs in on the phone: SSO in the phone's browser, a pasted token.
+            dteam = "{step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true, email: '', direct: true}"
+            step(100, lambda: self.pjs(f"st = {dteam}; method = 'sso'; error = ''"))
+            step(400, lambda: self.shot("07-direct-sso"))
+            step(100, lambda: self.pjs("st = {step: 'sso', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', direct: true,"
+                                       " sso_url: 'https://nokia-nostalgia.slack.com/sso/saml/start'}; error = ''"))
+            step(400, lambda: self.shot("08-direct-sso-paste"))
+            step(100, lambda: self.pjs(f"st = {dteam}; method = 'token'; error = ''"))
+            step(400, lambda: self.shot("09-direct-token"))
         elif s == "chat":
             step(1800, lambda: self.js("app.openChat('C0GENERAL', '')"))
             step(1600, lambda: self.shot("01-general"))
