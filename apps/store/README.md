@@ -70,7 +70,7 @@ certificate, so one installs over the other, and for self-update they are one ap
 
 `store-bundle-sis.yml` runs after each release: it downloads that release's `catalog.json`, `catalog.json.sig` and
 app `.sis` files, checks the signature and every sha256, builds Symstore with `BUNDLE_DIR` (`Symstore.pro` deploys the
-folder to `!:\private\e5707e01\bundle`) and attaches `Symstore-full.sis` to the release. The phone never reads that
+folder to `!:\private\e5707e01\bundle`) and attaches `Symstore-full.sis` to the release. It builds from the commit the release's `catalog.json` names for Symstore (a release from before bundling existed is skipped with a warning); a pull request builds its own checkout as a dry run. A bundled copy that fails its hash check on the phone is remembered as bad (`bundleBad/<sha256>`), and that build is then downloaded from the store instead. The phone never reads that
 asset, so a release is complete without it.
 
 On the phone, `src/bundle.cpp` finds the folder on any drive and verifies `catalog.json.sig` against the same public
