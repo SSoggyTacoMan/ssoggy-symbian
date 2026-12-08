@@ -8,7 +8,7 @@ app uses, declaring every property and signal handler the app's QML assigns on i
 real Qt 4 QML compiler can check the app's own files: syntax, unknown local types, bad
 property assignments to built-in types, ES3-only JavaScript.
 
-usage: gen_stubs.py QML_DIR... --out IMPORT_DIR
+usage: gen_stubs.py APP   (writes dist/qml4check/stubs-APP; APP is one of APPS below)
 """
 import argparse
 import os
@@ -148,24 +148,27 @@ def scan(path, local_types, uses, imports_of, local_uses):
 SAFE_NAME = re.compile(r"^[A-Za-z]\w*$")
 
 
-def within(root, path):
-    """PATH resolved, refused unless it lies inside ROOT (the checkout the tool runs from)."""
-    real = os.path.realpath(path)
-    if os.path.commonpath([root, real]) != root:
-        raise SystemExit("refusing a path outside %s: %s" % (root, path))
-    return real
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+STUB_ROOT = os.path.join(REPO, "dist", "qml4check")
+
+# Per app: its QML folder, where its stubs go, and its C++ module and types. Fixed here, so
+# no path comes from the command line.
+APPS = {
+    "discord": ("apps/discord/phone/qml", "stubs-discord", "Symbiscord", "DirectSocket,PairServer,VoiceRecorder"),
+    "slack": ("apps/slack/phone/qml", "stubs-slack", "", ""),
+    "spotify": ("apps/spotify/phone/qml", "stubs-spotify", "", ""),
+    "whatsapp": ("apps/whatsapp/client/app/qml", "stubs-whatsapp", "", ""),
+    "store": ("apps/store/phone/qml", "stubs-store", "", ""),
+}
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("dirs", nargs="+")
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--app-module", default="", help="module name of the app's C++ types")
-    ap.add_argument("--app-types", default="", help="comma separated C++ type names")
+    ap.add_argument("app", choices=sorted(APPS))
     a = ap.parse_args()
-    root = os.path.realpath(os.getcwd())
-    a.dirs = [within(root, d) for d in a.dirs]
-    a.out = within(root, a.out)
+    qml_dir, stub_dir, a.app_module, a.app_types = APPS[a.app]
+    a.dirs = [os.path.join(REPO, qml_dir)]
+    a.out = os.path.join(STUB_ROOT, stub_dir)
 
     local_types = set()
     files = []
@@ -217,9 +220,9 @@ def main():
         if not all(SAFE_NAME.match(part) for part in parts):
             continue
         d = os.path.join(a.out, *parts)
-        os.makedirs(d, exist_ok=True)  # NOSONAR: a.out is confined to the checkout by within(), parts are plain identifiers
+        os.makedirs(d, exist_ok=True)
         ver = imports_of.get(mod, "1.1")
-        with open(os.path.join(d, "qmldir"), "w") as q:  # NOSONAR: same directory as above
+        with open(os.path.join(d, "qmldir"), "w") as q:
             for t in types:
                 q.write("%s %s %s.qml\n" % (t, ver, t))
         for t in types:
@@ -249,7 +252,7 @@ def main():
                     continue
                 seen.add(key)
                 uniq.append(ln)
-            with open(os.path.join(d, t + ".qml"), "w") as f:  # NOSONAR: t is a plain identifier (SAFE_NAME), d is inside the checkout
+            with open(os.path.join(d, t + ".qml"), "w") as f:
                 f.write("\n".join(uniq) + "\n")
     print("stubs:", {m: len(t) for m, t in modules.items()})
 

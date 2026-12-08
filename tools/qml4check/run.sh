@@ -15,9 +15,8 @@ mkdir -p "$build" dist/qml4check
 apps=${*:-discord slack spotify whatsapp store}
 status=0
 for app in $apps; do
-    module= ; types=
     case $app in
-        discord)  qml=apps/discord/phone/qml; module=Symbiscord; types=DirectSocket,PairServer,VoiceRecorder ;;
+        discord)  qml=apps/discord/phone/qml ;;
         slack)    qml=apps/slack/phone/qml ;;
         spotify)  qml=apps/spotify/phone/qml ;;
         whatsapp) qml=apps/whatsapp/client/app/qml ;;
@@ -26,7 +25,7 @@ for app in $apps; do
     esac
     stubs=dist/qml4check/stubs-$app
     rm -rf "$stubs"
-    python3 tools/qml4check/gen_stubs.py "$qml" --out "$stubs" --app-module "$module" --app-types "$types"
+    python3 tools/qml4check/gen_stubs.py "$app"
     echo "=== $app"
     if xvfb-run -a "$build/qml4check" "$qml" "$stubs" main.qml 4 > "dist/qml4check/$app.txt" 2>&1; then
         echo "ok"
