@@ -1,7 +1,8 @@
 # UI checklist: the plan's section 4 and UI lessons, item by item
 
 What "done" means for the UI. Each row was checked against the code and the desktop harness
-(`tools/uiharness/run.py --scenario all`: 45 screenshots in `dist/ui/`, 0 QML errors). The
+(`tools/uiharness/run.py --scenario all`: 51 screenshots in `dist/ui/`, 0 QML errors; the same
+run with `--size 360x360 --out dist/ui-360` covers square screens). The
 harness is not the phone: fonts, the Belle theme and Qt 4.7 differ, and **nothing here has run
 on an N8**. The hardware lists in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm)
 and [DIRECT-MODE.md](DIRECT-MODE.md#hardware-checklist-reborn-cfw-tls-12-patch) close that gap.
@@ -47,11 +48,14 @@ Status: **Done**, **Differs** (built another way, with the reason), **Not built*
 | Mention band, reaction chips (yours tinted), "N replies" row, quote cards, link and file cards, APP tag, system rows, `(edited)` | Done | `chat-01`, `chat-02`, `chat-09-app-message` |
 | Big emoji for emoji-only messages | Done | `chat-01-general` |
 | Emoji inside message text drawn as pictures | **Differs** | Qt 4.7 StyledText has no inline images; shortcodes are greyed (`dim_shortcodes`). Reactions, the picker and big emoji use pictures |
-| Message long-press: quick reactions, Reply in thread, Quick reply, Copy text, Open link, Mention, Copy link, Mark unread, Edit, Delete, Retry / Discard; author and time on top | Done | `chat-05-message-menu` |
+| Message long-press: quick reactions, Reply in thread, Quick reply, Copy text, Open link, Mention, Copy link, Mark unread, Edit, Delete, Retry / Discard; author and time on top; a glyph on every action | Done | `chat-05-message-menu` |
 | Composer: grows to 4 lines, `@` `#` `:` suggestions, photo, drafts, Send disabled when empty | Done | `chat-06c` to `chat-06f` |
 | Optimistic send: "Sending…", failed "Tap to retry", rate-limit hint, haptic tick | Done | `chat-03-sending`, `MessageDelegate.qml` |
 | "N new" pill, skeleton rows, empty state, instant revisit from cache, keyboard lift, swipe between channels | Done | `chat-10-empty`, `ChatPage.qml` |
 | Thread page: root on a raised card, "Also send to #channel", follow / unfollow | Done | `chat-07-thread` |
+| Thread reply long-press as in the channel: Copy text, Mention, Copy link (opens the thread), Edit in the composer, Delete after a confirm | Done | `chat-07b-thread-menu`, `chat-07c-thread-edit` |
+| Channel / DM details: Mute, Search in the conversation, Copy link as round buttons; topic; pinned messages | Done | `chat-06h-channel-info`, `chat-06i-channel-muted`, `chat-08b-dm-info` |
+| Sheets fit short screens (360x360, keyboard up): they scroll instead of running off the top | Done | `dist/ui-360/chat-05-message-menu` |
 | Reaction picker: frequently used, categories, custom emoji, search | Done | `chat-06-reaction-picker`, `chat-06a`, `chat-06b` |
 | Picker emoji instant and offline (bundled pictures) | Done | `phone/qml/emoji`, `gen_emoji_pics.py` |
 | Full-screen image viewer with pinch zoom | Done | `chat-11`, `chat-12` |
