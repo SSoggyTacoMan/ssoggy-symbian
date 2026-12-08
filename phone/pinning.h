@@ -6,15 +6,11 @@
 //    host:port over HTTPS it remembers that certificate's SHA-1 fingerprint, and from
 //    then on accepts ONLY that certificate there. A different certificate (someone
 //    intercepting) makes every request fail instead of leaking the relay key.
-//    Every other host (discord.com in direct mode) gets normal CA validation and no
-//    exceptions: a certificate error there is a failed request, never a new pin.
-//
-// 2. Direct mode: requests to discord.com get the browser-style headers QML's
-//    XMLHttpRequest isn't allowed to set (User-Agent, Origin, Referer, Sec-*), from
-//    Native::setDiscordHeaders().
+//    Every other host gets normal CA validation and no exceptions: a certificate error
+//    there is a failed request, never a new pin.
 
-#ifndef SYMBISCORD_PINNING_H
-#define SYMBISCORD_PINNING_H
+#ifndef SYMBSLACK_PINNING_H
+#define SYMBSLACK_PINNING_H
 
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QSettings>
@@ -37,20 +33,6 @@ public:
     {
         connect(this, SIGNAL(sslErrors(QNetworkReply*, QList<QSslError>)),
                 this, SLOT(checkPin(QNetworkReply*, QList<QSslError>)));
-    }
-
-protected:
-    QNetworkReply *createRequest(Operation op, const QNetworkRequest &original, QIODevice *data)
-    {
-        if (!Native::isDiscordHost(original.url().host()))
-            return QNetworkAccessManager::createRequest(op, original, data);
-        QNetworkRequest req(original);
-        const QList<QPair<QByteArray, QByteArray> > headers = Native::discordHeaders();
-        for (int i = 0; i < headers.size(); ++i) {
-            if (!req.hasRawHeader(headers.at(i).first))
-                req.setRawHeader(headers.at(i).first, headers.at(i).second);
-        }
-        return QNetworkAccessManager::createRequest(op, req, data);
     }
 
 private slots:

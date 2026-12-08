@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Original app icon: a speech bubble with three dots. SVG-T friendly (no filters, no gradients). -->
+<!-- Original app icon: an aubergine tile with a rounded hash mark (a channel sign), not Slack's
+     logo. SVG-T friendly for the Symbian icon converter: no filters, gradients or masks. -->
 <svg xmlns="http://www.w3.org/2000/svg" version="1.1" baseProfile="tiny" width="88" height="88" viewBox="0 0 88 88">
-  <rect x="4" y="4" width="80" height="80" rx="18" ry="18" fill="#5865f2"/>
-  <path d="M22 26 h44 a8 8 0 0 1 8 8 v20 a8 8 0 0 1 -8 8 h-22 l-12 10 v-10 h-10 a8 8 0 0 1 -8 -8 v-20 a8 8 0 0 1 8 -8 z" fill="#ffffff"/>
-  <circle cx="32" cy="44" r="4.5" fill="#5865f2"/>
-  <circle cx="44" cy="44" r="4.5" fill="#5865f2"/>
-  <circle cx="56" cy="44" r="4.5" fill="#5865f2"/>
+  <rect x="4" y="4" width="80" height="80" rx="18" ry="18" fill="#4A154B"/>
+  <g stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" fill="none">
+    <line x1="37" y1="22" x2="31" y2="66"/>
+    <line x1="57" y1="22" x2="51" y2="66"/>
+    <line x1="23" y1="36" x2="67" y2="36"/>
+  </g>
+  <line x1="21" y1="52" x2="65" y2="52" stroke="#E01E5A" stroke-width="8" stroke-linecap="round"/>
 </svg>
