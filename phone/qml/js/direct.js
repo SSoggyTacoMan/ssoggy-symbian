@@ -851,7 +851,7 @@ function newBridge(creds) {
         creds: creds, ready: false, gen: gen,
         me: { id: creds.user_id || null, name: "", avatar: null, status: "active" },
         team: { id: creds.team_id || "T0", name: creds.domain || "Slack", domain: creds.domain || "", icon: null },
-        convs: {}, unread: {}, users: {}, sections: [], emoji: {}, top: [],
+        convs: {}, unread: {}, users: {}, groupRaw: {}, sections: [], emoji: {}, top: [],
         dnd: { active: false, until: "", snoozed: false },
         subs: {}, presence: {}, muted: {}, nonces: {}, nonceOrder: [], views: null,
         threadBadges: { unread: false, mentions: 0 }, pollTimer: null, tick: 0, polling: false,
@@ -1030,6 +1030,7 @@ function decodeConversation(b, c, isOpen, haveOpen) {
     var latest = c.latest;
     var latestTs = str(c.latest_ts) || (obj(latest) ? str(latest.ts) : str(latest));
     var name = str(c.name) || counterpart;
+    if (kind === "group") b.groupRaw[cid] = name;
     var conv = {
         id: cid,
         name: kind === "group" ? R.mpimName(name) : name,
@@ -1055,6 +1056,18 @@ function decodeConversation(b, c, isOpen, haveOpen) {
 }
 
 function nameDm(b, c) {
+    if (c.kind === "group") {
+        // Slack titles a group DM with the others' display names; the mpdm name only has handles.
+        var raw = b.groupRaw[c.id];
+        if (raw) {
+            var handles = {};
+            for (var uid in b.users) {
+                if (own(b.users, uid) && str(b.users[uid].name)) handles[str(b.users[uid].name)] = R.userName(b.users[uid]);
+            }
+            c.name = R.groupName(raw, handles, str((b.users[b.me.id] || {}).name));
+        }
+        return;
+    }
     if (c.kind !== "dm") return;
     var u = b.users[c.user];
     var name = u ? R.userName(u) : c.user;
@@ -1660,10 +1673,14 @@ function bSearch(query, module, sort, cursor) {
                 if (!cid || !ts) continue;
                 var uid = str(r.user);
                 var name = str(r.username) || (own(b.users, uid) ? R.userName(b.users[uid]) : "") || uid;
+                var aprof = (own(b.users, uid) && obj(b.users[uid].profile)) || {};
                 items.push({ kind: "message", channel: cid, ts: ts,
                              thread_ts: str(r.thread_ts) !== ts ? str(r.thread_ts) : "",
                              where: obj(ch) && ch.name ? "#" + str(ch.name) : "",
-                             author: name, text: R.snippet(R.plain(str(r.text), names(b)), 160) });
+                             author: name, user: uid,
+                             avatar: aprof.image_72 ? R.mediaPath(aprof.image_72, 36, true)
+                                                    : R.letterAvatarPath(uid || name, name, 36),
+                             text: R.snippet(R.plain(str(r.text), names(b)), 160) });
             } else if (kind === "channel") {
                 var id = str(r.id);
                 if (id) items.push({ kind: "channel", channel: id, name: "#" + (str(r.name) || id),

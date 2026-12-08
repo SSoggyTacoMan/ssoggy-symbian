@@ -47,7 +47,12 @@ test("plain without names, editable, snippet match render.py", { skip: !haveVenv
 test("helpers: short links, group DM names, avatar colours, permalinks", { skip: !haveVenv }, () => {
     for (const v of V.shortUrl) assert.equal(R.shortUrl(v.src), v.out, v.src);
     for (const v of V.mpim) assert.equal(R.mpimName(v.src), v.out, v.src);
+    for (const v of V.groupName)
+        assert.equal(R.groupName(v.src, { ann: "Ann", bob: "Bobby B" }, v.me), v.out, v.src);
     for (const v of V.avatarColor) assert.equal(R.avatarColor(v.src), v.out, v.src);
+    // The QML fallback disc (theme.js) must match the relay-drawn avatar's colour.
+    const T = load("theme.js");
+    for (const v of V.avatarColor) assert.equal(T.colorFor(v.src).toLowerCase(), v.out, v.src);
     for (const v of V.permalinks) assert.deepEqual(plainJson(R.findPermalinks(v.src)), v.out, v.src);
 });
 

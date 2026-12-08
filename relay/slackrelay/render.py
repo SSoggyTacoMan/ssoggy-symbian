@@ -359,6 +359,26 @@ def mpim_name(name: str, max_named: int = 3) -> str:
     return ", ".join(members[:max_named]) + " +" + str(len(members) - max_named)
 
 
+def group_name(name: str, names: dict[str, str], me_handle: str = "", max_named: int = 3) -> str:
+    """A group DM's title the way Slack shows it: the other people's display names, without you.
+
+    `names` maps Slack handles (the parts of "mpdm-ann--bob--me-1") to display names; a handle
+    nobody knows yet stays as it is."""
+    if not name.startswith("mpdm-"):
+        return name
+    core = name[len("mpdm-"):]
+    if core.endswith("-1"):
+        core = core[:-2]
+    handles = [p for p in core.split("--") if p]
+    others = [h for h in handles if h != me_handle] or handles
+    if not others:
+        return name
+    shown = [names.get(h) or h for h in others]
+    if len(shown) <= max_named:
+        return ", ".join(shown)
+    return ", ".join(shown[:max_named]) + " +" + str(len(shown) - max_named)
+
+
 def user_name(user: dict | None) -> str:
     """Display name the way Slack shows it: profile display name, else real name, else handle."""
     if not user:

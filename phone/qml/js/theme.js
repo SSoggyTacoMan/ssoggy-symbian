@@ -46,11 +46,13 @@ var avatar     = 36;          // messages
 var avatarList = 40;          // DM rows
 var rowH       = 48;          // sidebar rows
 
-// Slack's avatar palette (slacklet AvatarPalette): workspace tile and letter fallbacks.
-var palette = ["#E8912D", "#2BAC76", "#1D9BD1", "#E01E5A", "#4A154B", "#3AA3E3", "#9F69E7", "#DE4E2B", "#50A0A0", "#ECB22E"];
+// Letter-avatar palette and hash: the same as the relay's render.avatar_color, so a person's
+// fallback disc has the colour of the avatar the relay draws for them (no flash of a new colour).
+var palette = ["#1264a3", "#007a5a", "#e8912d", "#4a154b", "#167d8e",
+               "#c05b8c", "#608813", "#de8969", "#921d21", "#112377"];
 function colorFor(id) {
-    var s = String(id || ""), h = 0;
-    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 1000003;
+    var s = String(id || "") || "?", h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 2147483648;
     return palette[h % palette.length];
 }
 function initials(name) {

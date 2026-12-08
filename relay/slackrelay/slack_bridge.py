@@ -27,8 +27,8 @@ from .core import BackendError, Relay
 from .ids import DM_GUILD, ts_cmp, ts_key, ts_max
 from .ratelimit import backoff
 from .redact import redact
-from .render import (MessageContext, Names, build_message, emoji_img, letter_avatar_path, media_path, mpim_name,
-                     plain, snippet, user_name)
+from .render import (MessageContext, Names, build_message, emoji_img, group_name, letter_avatar_path, media_path,
+                     mpim_name, plain, snippet, user_name)
 from .slack_http import Session, SlackError, SlackHttp
 from .unread import EXACT, UnreadInfo, merge_unread
 
@@ -84,6 +84,7 @@ class Bridge:
         self.on_fatal: Callable[[str], None] | None = None
         self.relay: Relay | None = None
         self._me: dict = {"id": creds.get("user_id"), "name": "", "avatar": None, "status": "active"}
+        self._group_raw: dict[str, str] = {}   # group DM id -> its "mpdm-a--b--me-1" name
         self._team: dict = {"id": creds.get("team_id") or "T0", "name": creds.get("domain") or "Slack",
                             "domain": creds.get("domain") or "", "icon": None}
         self.convs: dict[str, dict] = {}
@@ -278,6 +279,8 @@ class Bridge:
         latest_ts = _s(c.get("latest_ts")) or (_s(latest.get("ts")) if isinstance(latest, dict) else _s(latest))
         unread_display = c.get("unread_count_display")
         name = _s(c.get("name")) or counterpart
+        if kind == "group":
+            self._group_raw[cid] = name
         conv = {
             "id": cid,
             "name": mpim_name(name) if kind == "group" else name,
@@ -305,6 +308,14 @@ class Bridge:
         return conv
 
     def _name_dm(self, c: dict) -> None:
+        if c["kind"] == "group":
+            # Slack titles a group DM with the others' display names; the mpdm name only has handles.
+            raw = self._group_raw.get(c["id"])
+            if raw:
+                handles = {_s(u.get("name")): user_name(u) for u in self.users.values() if _s(u.get("name"))}
+                me = self.users.get(self._me["id"]) or {}
+                c["name"] = group_name(raw, handles, _s(me.get("name")))
+            return
         if c["kind"] != "dm":
             return
         u = self.users.get(c["user"])
@@ -934,10 +945,14 @@ class Bridge:
                     continue
                 uid = _s(r.get("user"))
                 name = _s(r.get("username")) or user_name(self.users.get(uid)) or uid
+                aprof = (self.users.get(uid) or {}).get("profile") or {}
                 items.append({"kind": "message", "channel": cid, "ts": ts,
                               "thread_ts": _s(r.get("thread_ts")) if _s(r.get("thread_ts")) != ts else "",
                               "where": "#" + _s(ch.get("name")) if isinstance(ch, dict) and ch.get("name") else "",
-                              "author": name, "text": snippet(plain(_s(r.get("text")), self.names()), 160)})
+                              "author": name, "user": uid,
+                              "avatar": media_path(aprof["image_72"], 36, circle=True) if aprof.get("image_72")
+                              else letter_avatar_path(uid or name, name, 36),
+                              "text": snippet(plain(_s(r.get("text")), self.names()), 160)})
             elif kind == "channel":
                 cid = _s(r.get("id"))
                 if cid:

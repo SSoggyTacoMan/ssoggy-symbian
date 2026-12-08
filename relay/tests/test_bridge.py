@@ -36,8 +36,9 @@ async def test_conversations_decoded(bridged):
     assert dev["kind"] == "private" and dev["private"] and dev["guild"] == "T0TEAM"
     assert bridge.channel_info("C0MUTED")["muted"]
     dms = bridge.channels(DM_GUILD)
-    # closed DMs are left out; DM names come from users.info; group DMs from the mpdm name
-    assert names(dms) == ["Aino", "aino, ville, me"]
+    # closed DMs are left out; DM names come from users.info; group DMs from the mpdm name,
+    # with known handles shown by display name and yourself left out (ville isn't looked up yet)
+    assert names(dms) == ["Aino", "Aino, ville"]
     aino = dms[0]
     assert aino["kind"] == "dm" and aino["preview"] == "hey you" and aino["latest"] == "110.000000"
     assert {c.params["user"] for c in bridged[0].of("users.info")} >= {"U0AINO"}

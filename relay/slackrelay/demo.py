@@ -18,8 +18,8 @@ import time
 
 from .core import BackendError, Relay
 from .ids import DM_GUILD, ts_cmp, ts_key
-from .render import (MessageContext, Names, apply_reaction, build_message, emoji_img, letter_avatar_path,
-                     mpim_name, plain, snippet)
+from .render import (MessageContext, Names, apply_reaction, build_message, emoji_img, group_name,
+                     letter_avatar_path, plain, snippet)
 
 TEAM = {"id": "T0DEMO", "name": "Nokia Nostalgia", "domain": "nokia-nostalgia", "icon": None}
 ME = "U0DEMOME"
@@ -105,7 +105,7 @@ class DemoBackend:
             if kind == "dm":
                 label = USERS[name]
             elif kind == "group":
-                label = mpim_name(name)
+                label = group_name(name, {v.lower(): v for v in USERS.values()}, "you")
             else:
                 label = name
             self.convs[cid] = {
@@ -523,8 +523,11 @@ class DemoBackend:
             for cid, msgs in self.raw.items():
                 for m in msgs:
                     if q in (m.get("text") or "").lower():
+                        uid = m.get("user") or BOT[0]
+                        author = USERS.get(uid, BOT[1])
                         items.append({"kind": "message", "channel": cid, "ts": m["ts"], "thread_ts": "",
-                                      "where": "", "author": USERS.get(m.get("user") or "", BOT[1]),
+                                      "where": "", "author": author, "user": uid,
+                                      "avatar": letter_avatar_path(uid, author, 36),
                                       "text": snippet(plain(m.get("text") or "", self.names()), 160)})
             items.sort(key=lambda i: -ts_key(i["ts"]))
         elif module == "people":

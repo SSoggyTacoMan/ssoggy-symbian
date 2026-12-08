@@ -97,6 +97,10 @@ def main() -> None:
             "https://nokia-nostalgia.slack.com/archives/C0SYMBDEV/p1796726923396250", "mailto:someone@example.org")],
         "mpim": [{"src": n, "out": render.mpim_name(n)} for n in (
             "mpdm-ann--bob--cy-1", "mpdm-a--b--c--d--e-1", "general", "mpdm--1")],
+        "groupName": [{"src": n, "me": me, "out": render.group_name(n, {"ann": "Ann", "bob": "Bobby B"}, me)}
+                      for n, me in (("mpdm-ann--bob--me-1", "me"), ("mpdm-ann--bob--cy--dd--me-1", "me"),
+                                    ("mpdm-me-1", "me"), ("mpdm-ann--zed-1", ""), ("general", "me"),
+                                    ("mpdm--1", "me"))],
         "avatarColor": [{"src": u, "out": render.avatar_color(u)} for u in ("U0AINO", "", "W0Ä", "U0ME")],
         "permalinks": [{"src": t, "out": render.find_permalinks(t)} for t in (
             "https://x.slack.com/archives/C1/p1700000000000100",

@@ -42,7 +42,7 @@ function bootResponses() {
             { channel_section_id: "S0CH", name: "", type: "channels", channel_ids_page: { channel_ids: [] } },
         ] },
         "client.dms": { ims: [{ id: "D0AINO", message: { ts: "110.000000", text: "hey *you*", user: "U0AINO" } }] },
-        "users.info": (c) => ({ user: { id: c.params.user, name: c.params.user.toLowerCase(),
+        "users.info": (c) => ({ user: { id: c.params.user, name: c.params.user.toLowerCase().replace("u0", ""),
                                         profile: { display_name: { U0AINO: "Aino", U0VILLE: "Ville" }[c.params.user] || "Bob" } } }),
         "client.counts": { channels: [{ id: "C0GENERAL", has_unreads: true, mention_count: 1, last_read: "100.000000", latest: "105.000000" }],
                            ims: [{ id: "D0AINO", has_unreads: true, mention_count: 1, last_read: "100.000000", latest: "110.000000" }],
@@ -179,7 +179,7 @@ test("conversations decoded like the relay", () => {
     assert.equal(dev.guild, "T0TEAM");
     assert.equal(row(b, "C0MUTED").muted, true);
     const dms = guild(b, "0").channels;
-    assert.deepEqual(names(dms), ["Aino", "aino, ville, me"]);
+    assert.deepEqual(names(dms), ["Aino", "Aino, ville"]);
     assert.equal(dms[0].kind, "dm");
     assert.equal(dms[0].preview, "hey you");
     assert.equal(dms[0].latest, "110.000000");

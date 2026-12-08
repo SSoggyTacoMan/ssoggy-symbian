@@ -144,7 +144,7 @@ def boot_responses(me: str = "U0ME", team: str = "T0TEAM") -> dict:
             {"channel_section_id": "S0CH", "name": "", "type": "channels", "channel_ids_page": {"channel_ids": []}},
         ]},
         "client.dms": {"ims": [{"id": "D0AINO", "message": {"ts": "110.000000", "text": "hey *you*", "user": "U0AINO"}}]},
-        "users.info": lambda c: {"user": {"id": c.params["user"], "name": c.params["user"].lower(),
+        "users.info": lambda c: {"user": {"id": c.params["user"], "name": c.params["user"].lower().replace("u0", "", 1),
                                           "profile": {"display_name": {"U0AINO": "Aino", "U0VILLE": "Ville"}.get(c.params["user"], "Bob")}}},
         "client.counts": {"channels": [{"id": "C0GENERAL", "has_unreads": True, "mention_count": 1, "last_read": "100.000000",
                                         "latest": "105.000000"}],

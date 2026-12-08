@@ -395,6 +395,25 @@ function mpimName(name, maxNamed) {
     return members.slice(0, maxNamed).join(", ") + " +" + (members.length - maxNamed);
 }
 
+// render.py group_name: the other people's display names, without you.
+function groupName(name, names, meHandle, maxNamed) {
+    if (maxNamed === undefined) maxNamed = 3;
+    if (name.indexOf("mpdm-") !== 0) return name;
+    var core = name.substring(5);
+    if (core.length >= 2 && core.substring(core.length - 2) === "-1") core = core.substring(0, core.length - 2);
+    var parts = core.split("--"), handles = [], others = [], shown = [], i;
+    for (i = 0; i < parts.length; i++) if (parts[i]) handles.push(parts[i]);
+    for (i = 0; i < handles.length; i++) if (handles[i] !== (meHandle || "")) others.push(handles[i]);
+    if (!others.length) others = handles;
+    if (!others.length) return name;
+    for (i = 0; i < others.length; i++) {
+        var n = names && Object.prototype.hasOwnProperty.call(names, others[i]) ? names[others[i]] : "";
+        shown.push(n || others[i]);
+    }
+    if (shown.length <= maxNamed) return shown.join(", ");
+    return shown.slice(0, maxNamed).join(", ") + " +" + (shown.length - maxNamed);
+}
+
 function userName(user) {
     if (!user) return "";
     var p = user.profile || {};
