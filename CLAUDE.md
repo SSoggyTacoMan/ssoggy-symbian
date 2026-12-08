@@ -1,7 +1,7 @@
 - Never load QML from `E:\\Data` in release builds; only dev builds read that path.
 - Run relay tests with `cd relay && .venv/bin/python -m pytest -q`.
 - Check UI changes with `relay/.venv/bin/python tools/uiharness/run.py --scenario all` (needs `PySide6-Essentials` in `relay/.venv`); it fails on any QML error and writes screenshots to `dist/ui/`. It is not the phone: fonts, the Belle theme and Qt 4.7 quirks differ.
-- Run the phone checks with `node --test phone/tests/` and `sh phone/tools/check_qml.sh`; CI (`.github/workflows/tests.yml`) runs these, the relay tests and the UI harness on every push.
+- Run the phone checks with `node --test 'phone/tests/*.test.mjs'` and `sh phone/tools/check_qml.sh`; CI (`.github/workflows/tests.yml`) runs these, the relay tests and the UI harness on every push.
 - Never tell anyone to forward the relay's port on their router; it stays on the LAN (or behind a VPN).
 - Regenerate the PNG glyphs in `phone/qml/images` with `relay/.venv/bin/python phone/tools/make_icons.py`; never edit them by hand. New QML files and images must also be listed in `phone/symbslack.qrc`.
 - QML is Qt Quick 1.1 for Symbian Belle: ES3 JavaScript only (no `let`, `const`, arrow functions), no Loaders, clip or animations inside list delegates, touch targets of at least 48 px.

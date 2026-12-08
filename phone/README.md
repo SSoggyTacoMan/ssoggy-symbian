@@ -23,14 +23,14 @@ never reaches the phone. Direct mode is not built ([DIRECT-MODE.md](../docs/DIRE
 | `qml/LoginPage.qml`, `SetupPage.qml` | Sign-in (Email code · SSO · Token) and the relay address |
 | `qml/js/util.js` | Pure helpers: Slack `ts` compare, grouping, day labels, model flattening, ranking |
 | `qml/js/emojis.js` | Bundled emoji names and categories for the picker and suggestions |
-| `tests/` | `node --test phone/tests/` (util.js and emojis.js against demo-relay JSON) |
+| `tests/` | `node --test 'phone/tests/*.test.mjs'` (util.js and emojis.js against demo-relay JSON) |
 | `tools/check_qml.sh` | Structural check: Qt Quick 1.1 imports only, ES3 JavaScript only |
 | `tools/make_icons.py` | Generates every glyph in `qml/images`; never edit those PNGs by hand |
 
 ## Check it on a computer
 
 ```bash
-node --test phone/tests/
+node --test 'phone/tests/*.test.mjs'
 sh phone/tools/check_qml.sh
 relay/.venv/bin/python tools/uiharness/run.py --scenario all    # needs PySide6-Essentials in relay/.venv
 ```

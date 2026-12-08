@@ -44,8 +44,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: JS unit tests (util.js, emojis.js)
-        run: node --test phone/tests/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Relay virtualenv (render parity compares js/render.js with render.py)
+        run: |
+          python -m venv relay/.venv
+          relay/.venv/bin/pip install -e relay
+      - name: JS tests (util, emoji, render parity, direct mode)
+        run: node --test 'phone/tests/*.test.mjs'
       - name: QML structure (Qt Quick 1.1 imports, ES3 only)
         run: sh phone/tools/check_qml.sh
 

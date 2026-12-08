@@ -1,4 +1,4 @@
-// node --test phone/tests/   (js/util.js and js/emojis.js, against demo-relay JSON)
+// node --test 'phone/tests/*.test.mjs'   (js/util.js and js/emojis.js, against demo-relay JSON)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
