@@ -90,8 +90,13 @@ jobs:
       # A published bundle is built from the release's Symstore commit (and its tools), not from whatever main
       # is now: the package then holds the code the release's plain Symstore.sis was built from. A pull request
       # keeps its own checkout, so the change under review is what gets built.
-      - uses: actions/checkout@v7
-        if: steps.release.outputs.have != 'true'
+      - name: Check out the pull request (dry run)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+
+      - name: Check out the release's Symstore commit
+        if: github.event_name != 'pull_request' && steps.release.outputs.have != 'true'
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.release.outputs.ref }}
 
