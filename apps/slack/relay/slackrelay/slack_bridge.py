@@ -104,6 +104,7 @@ class Bridge:
         self.emoji: dict[str, str] = {}
         self._top: list[str] = []
         self._dnd: dict = {"active": False, "until": "", "snoozed": False}
+        self._sigs: dict[tuple[str, str], str] = {}   # (channel, ts) -> _raw_sig of what a poll last rendered
         self.subs: set[tuple[str, str]] = set()
         self.presence: dict[str, str] = {}
         self.muted: set[str] = set()
@@ -575,6 +576,12 @@ class Bridge:
         return v if v and v.startswith("https://") else None
 
     # ------------------------------------------------------------------ Backend: reading
+    async def _history_raw(self, params: dict) -> list[dict]:
+        data = await self.call("conversations.history", params, "get")
+        raws = [m for m in (data.get("messages") or []) if isinstance(m, dict)]
+        raws.sort(key=lambda m: ts_key(m.get("ts")))
+        return raws
+
     async def history(self, channel_id: str, limit: int, before: str | None = None,
                       after: str | None = None) -> list[dict]:
         params = {"channel": channel_id, "limit": max(1, min(100, limit))}
@@ -582,9 +589,7 @@ class Bridge:
             params.update(latest=before, inclusive=False)
         if after:
             params.update(oldest=after, inclusive=False)
-        data = await self.call("conversations.history", params, "get")
-        raws = [m for m in (data.get("messages") or []) if isinstance(m, dict)]
-        raws.sort(key=lambda m: ts_key(m.get("ts")))
+        raws = await self._history_raw(params)
         msgs = await self.build_many(channel_id, raws)
         if msgs:
             c = self.convs.get(channel_id)
@@ -592,7 +597,7 @@ class Bridge:
                 c["latest"] = ts_max(c.get("latest"), msgs[-1]["id"])
         return msgs
 
-    async def replies(self, channel_id: str, thread_ts: str, cursor: str | None) -> dict:
+    async def _replies_raw(self, channel_id: str, thread_ts: str, cursor: str | None) -> tuple[list[dict], str]:
         data = await self.call("conversations.replies",
                                {"channel": channel_id, "ts": thread_ts, "limit": 50, "cursor": cursor or None}, "get")
         raws = [m for m in (data.get("messages") or []) if isinstance(m, dict)]
@@ -600,9 +605,12 @@ class Bridge:
         for r in raws:
             if r.get("ts") == thread_ts and r.get("subscribed"):
                 self.subs.add((channel_id, thread_ts))
-        msgs = await self.build_many(channel_id, raws)
         nxt = ((data.get("response_metadata") or {}).get("next_cursor")) or ""
-        return {"messages": msgs, "cursor": nxt if data.get("has_more") or nxt else ""}
+        return raws, nxt if data.get("has_more") or nxt else ""
+
+    async def replies(self, channel_id: str, thread_ts: str, cursor: str | None) -> dict:
+        raws, nxt = await self._replies_raw(channel_id, thread_ts, cursor)
+        return {"messages": await self.build_many(channel_id, raws), "cursor": nxt}
 
     async def lookup(self, channel_id: str, ts: str, thread_ts: str | None) -> dict | None:
         """One message by permalink (slacklet QuotedMessageResolver -> lookupMessage):
@@ -1277,16 +1285,63 @@ class Bridge:
         for cid in changed:
             self.relay.counts_changed(cid)
 
+    def _raw_sig(self, r: dict) -> str:
+        """What changes when a poll would see a different message: the fields `_changed` compares
+        (text, edited, reactions, files, thread counts) as Slack sends them. Same signature, same
+        rendered message, so it is not rendered again. The same idea as rawSig in phone/qml/js/direct.js."""
+        edited = r.get("edited")
+        parts = [str(r.get("text") or ""), str((edited or {}).get("ts") or "1") if edited else "",
+                 str(r.get("reply_count") or 0), str(r.get("latest_reply") or "")]
+        for x in r.get("reactions") or []:
+            if isinstance(x, dict):
+                us = x.get("users") or []
+                parts.append(f"{x.get('name') or ''}:{x.get('count') or 0}:{','.join(us[:3])}"
+                             + ("!" if self._me.get("id") in us else ""))
+        for f in r.get("files") or []:
+            if isinstance(f, dict):
+                parts.append("|".join(str(f.get(k) or "") for k in (
+                    "id", "name", "size", "mode", "mimetype", "thumb_360", "thumb_720", "url_private",
+                    "thumb_360_w", "thumb_360_h")) + "|" + str(f.get("thumb_480") or f.get("thumb_1024")
+                                                               or f.get("original_w") or f.get("original_h") or ""))
+        return "\x01".join(parts)
+
+    def _fresh(self, cid: str, raws: list[dict], skip_ts: str | None = None) -> tuple[list[dict], dict[str, str]]:
+        """The polled messages that need rendering (new, or with a new signature) and every
+        signature seen, to be remembered once they are rendered."""
+        store = self.relay.store
+        fresh, sigs = [], {}
+        for r in raws:
+            ts = r.get("ts")
+            if not ts or ts == skip_ts:
+                continue
+            sig = sigs[ts] = self._raw_sig(r)
+            if store.get(cid, ts) is None or self._sigs.get((cid, ts)) != sig:
+                fresh.append(r)
+        return fresh, sigs
+
+    def _remember(self, cid: str, msgs: list[dict], sigs: dict[str, str]) -> None:
+        if len(self._sigs) > 4000:       # a bound, not a cache policy: a miss only costs one render
+            self._sigs.clear()
+        for m in msgs:
+            if m["id"] in sigs:
+                self._sigs[(cid, m["id"])] = sigs[m["id"]]
+
     async def poll_channel(self, cid: str) -> None:
         """Tier B for one open conversation: new messages, and edits/deletes/reactions/reply
-        counts inside the newest page (polling's only way to see them)."""
+        counts inside the newest page (polling's only way to see them). Only messages that are new
+        or changed are rendered; the rest of the page is just compared."""
         store = self.relay.store
-        recent = await self.history(cid, 30)
+        raws = [r for r in await self._history_raw({"channel": cid, "limit": 30}) if r.get("ts")]
         newest_cached = store.newest_ts(cid)
-        window = recent[0]["id"] if recent else None
-        seen = set()
+        window = raws[0]["ts"] if raws else None
+        c = self.convs.get(cid)
+        if raws and c is not None:
+            c["latest"] = ts_max(c.get("latest"), raws[-1]["ts"])
+        seen = {r["ts"] for r in raws}
+        fresh, sigs = self._fresh(cid, raws)
+        recent = await self.build_many(cid, fresh) if fresh else []
+        self._remember(cid, recent, sigs)
         for m in recent:
-            seen.add(m["id"])
             old = store.get(cid, m["id"])
             if old is None:
                 if newest_cached is None or ts_cmp(m["id"], newest_cached) > 0:
@@ -1294,7 +1349,7 @@ class Bridge:
                     self.relay.ingest(m)
             elif _changed(old, m):
                 self.relay.ingest_edit(m)
-        if window and len(recent) >= 30:
+        if window and len(raws) >= 30:
             for old in store.after(cid, window, 100):
                 if old["id"] not in seen:
                     self.relay.ingest_delete(cid, old["id"])
@@ -1305,10 +1360,13 @@ class Bridge:
 
     async def poll_thread(self, cid: str, tts: str) -> None:
         store = self.relay.store
-        page = await self.replies(cid, tts, None)
-        for m in page["messages"]:
-            if m["id"] == tts:
-                continue
+        raws, _ = await self._replies_raw(cid, tts, None)
+        fresh, sigs = self._fresh(cid, raws, skip_ts=tts)
+        if not fresh:
+            return
+        msgs = await self.build_many(cid, fresh)
+        self._remember(cid, msgs, sigs)
+        for m in msgs:
             old = store.get(cid, m["id"])
             if old is None:
                 self.relay.ingest(m)
