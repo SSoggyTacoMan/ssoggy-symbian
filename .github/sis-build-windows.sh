@@ -28,7 +28,7 @@ echo "------ devices.xml ------"; cat "$TOOL/devices.xml"
 echo "------ env.bat ------"; cat "$SDK/env.bat" 2>/dev/null || echo "(no env.bat)"
 echo "------ perl ------"; command -v perl && perl -v | head -2
 
-export PRO_NAME=symbiscord.pro
+export PRO_NAME=symbslack.pro
 # Like the image's script: judge each stage by what it produced, except a timeout.
 stage "qmake"   5  cmd /c 'C:\work\regen.bat';    [ $? -eq 124 ] && exit 1
 [ -f "$WORK/Makefile" ] || { echo "FAILED: qmake made no Makefile"; ls -la "$WORK"; exit 1; }

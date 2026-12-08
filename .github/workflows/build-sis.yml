@@ -1,4 +1,4 @@
-# Builds phone/ into a self-signed Symbiscord .sis for Symbian Belle (Nokia N8/E7).
+# Builds phone/ into a self-signed Symbslack .sis for Symbian Belle (Nokia N8/E7).
 #
 # Manual only: Actions tab -> "Build .sis" -> Run workflow. It never runs on push.
 #
@@ -50,7 +50,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Symbiscord-sis
+          name: Symbslack-sis
           path: |
             out/*.sis
             out/*.sisx

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-# Symbiscord pipe test for PyS60 2.0 (Python 2.5). Milestone M0/M1-lite:
-# proves phone -> WLAN -> relay -> Discord works before you touch the Qt SDK.
+# Symbslack pipe test for PyS60 2.0 (Python 2.5). Milestone M0/M1-lite:
+# proves phone -> WLAN -> relay -> Slack works before you touch the Qt SDK.
 #
 # Copy to E:\Python\ (or E:\data\python\) and run it from the Python script shell.
-# Flow: pick access point -> enter relay + key -> /health -> pick server ->
+# Flow: pick access point -> enter relay + key -> /health -> pick workspace ->
 #       pick channel -> read the last messages, send, refresh.
 
 import appuifw
@@ -11,7 +11,7 @@ import e32
 import httplib
 import btsocket
 
-SETTINGS = u"E:\\Data\\symbiscord_pipe.txt"
+SETTINGS = u"E:\\Data\\symbslack_pipe.txt"
 
 
 # --- tiny JSON decoder (Python 2.5 has no json module) -------------------------
@@ -177,7 +177,7 @@ class App(object):
         self.last_id = None
 
     def run(self):
-        appuifw.app.title = u"Symbiscord pipe"
+        appuifw.app.title = u"Symbslack pipe"
         appuifw.app.exit_key_handler = self.lock.signal
         if not choose_access_point():
             return
@@ -199,7 +199,7 @@ class App(object):
         if not health.get("authed"):
             appuifw.note(u"Relay says: wrong key", "error")
             return
-        appuifw.note(u"Pipe OK! Bot: %s" % health["me"]["name"], "conf")
+        appuifw.note(u"Pipe OK! Signed in as: %s" % health["me"]["name"], "conf")
 
         status, boot = self.relay.call("GET", "/bootstrap")
         guilds = boot["guilds"]
