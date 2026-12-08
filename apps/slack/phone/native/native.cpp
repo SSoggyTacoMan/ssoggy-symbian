@@ -133,7 +133,7 @@ void Native::noteSlackCookies(QNetworkReply *reply)
 static QByteArray headerSafe(const QString &s)
 {
     const QByteArray b = s.trimmed().toLatin1();
-    for (int i = 0; i < b.size(); ++i)
+    for (int i = 0; i < b.size(); ++i)  // NOSONAR: no range-for before C++11
         if ((unsigned char)b.at(i) < 0x21 || (unsigned char)b.at(i) > 0x7e || b.at(i) == ';')
             return QByteArray();
     return b;
@@ -345,7 +345,7 @@ void Native::photoPrepared()
     if (jpeg.isEmpty()) {
         QString detail = error;
         detail.replace(QLatin1Char('"'), QLatin1Char('\''));
-        emit httpDone(id, 0, QLatin1String("{\"error\":\"bad_photo\",\"detail\":\"") + detail + QLatin1String("\"}"),
+        emit httpDone(id, 0, QLatin1String("{\"error\":\"bad_photo\",\"detail\":\"") + detail + QLatin1String("\"}"),  // NOSONAR: no raw string literals before C++11
                       QString());
         return;
     }
@@ -398,7 +398,7 @@ void Native::notify(const QString &title, const QString &text)
         symbianText(t), symbianText(b), KAknsIIDNone, KNullDesC, 0, 0,
         KAknDiscreetPopupDurationLong | KAknDiscreetPopupLightsOn, 0, NULL, KAppUid));
 #else
-    Q_UNUSED(title);
+    Q_UNUSED(title);  // NOSONAR: Qt's Q_UNUSED, used as Qt documents it
     Q_UNUSED(text);
 #endif
 }

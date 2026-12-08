@@ -165,7 +165,7 @@ async def bootstrap(request: web.Request) -> web.Response:
     return zresp(request.app[RELAY].bootstrap())
 
 
-async def guilds(request: web.Request) -> web.Response:
+async def guilds(request: web.Request) -> web.Response:  # NOSONAR: aiohttp handlers must be coroutines
     return jresp({"guilds": request.app[RELAY].guild_list()})
 
 
@@ -174,7 +174,7 @@ async def channels(request: web.Request) -> web.Response:
     return zresp({"guild": gid, "channels": request.app[RELAY].channel_list(gid)})
 
 
-async def sections(request: web.Request) -> web.Response:
+async def sections(request: web.Request) -> web.Response:  # NOSONAR: aiohttp handlers must be coroutines
     return jresp({"sections": request.app[RELAY].backend.sections()})
 
 

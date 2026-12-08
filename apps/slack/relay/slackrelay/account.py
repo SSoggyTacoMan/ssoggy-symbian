@@ -66,7 +66,7 @@ class LoggedOut:
     def team(self) -> dict: return {"id": "", "name": "", "domain": "", "icon": None}
     def guilds(self) -> list[dict]: return []
     def channels(self, guild_id: str) -> list[dict]: return []
-    def channel_info(self, channel_id: str): return None
+    def channel_info(self, channel_id: str): return None  # NOSONAR: interface stub, backends use the parameter
     def sections(self) -> list[dict]: return []
     def dnd_state(self) -> dict: return {"active": False, "until": "", "snoozed": False}
     def top_emoji(self) -> list[str]: return []

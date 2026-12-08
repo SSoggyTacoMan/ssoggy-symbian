@@ -32,7 +32,7 @@ static QUrl pickSource()
         "F:/Data/Symbslack/qml/main.qml",   // microSD on N8
         "C:/Data/Symbslack/qml/main.qml",
     };
-    for (unsigned i = 0; i < sizeof(overrides) / sizeof(overrides[0]); ++i) {
+    for (unsigned i = 0; i < sizeof(overrides) / sizeof(overrides[0]); ++i) {  // NOSONAR: C-array loop, GCCE 4.4 / Qt 4.7 has no range-for
         if (QFile::exists(QString::fromLatin1(overrides[i])))
             return QUrl::fromLocalFile(QString::fromLatin1(overrides[i]));
     }

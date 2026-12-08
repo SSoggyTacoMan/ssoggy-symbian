@@ -36,7 +36,7 @@ public:
     QByteArray jpeg;
     QString error;
 protected:
-    void run();
+    void run();  // NOSONAR: no 'override' before C++11
 };
 
 enum { PHOTO_MAX_SIDE = 1280, PHOTO_MAX_BYTES = 900 * 1024 };

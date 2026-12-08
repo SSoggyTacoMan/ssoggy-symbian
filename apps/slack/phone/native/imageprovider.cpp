@@ -38,7 +38,7 @@ class FetchLoop : public QEventLoop
 {
     Q_OBJECT
 public:
-    FetchLoop() : exceeded(false) {}
+    FetchLoop() : exceeded(false) {}  // NOSONAR: no in-class initialisers before C++11
     bool exceeded;
 public slots:
     void onProgress(qint64 received, qint64 total)
@@ -218,7 +218,7 @@ static QImage decode(const QByteArray &data, int px, bool cover)
     }
     const qint64 side = qMin(decoded.width(), decoded.height());
     const qint64 after = out + (cover ? 2 * side * side : out);
-    if (qMax(decoding, after) * 4 > MAX_DECODE_BYTES)
+    if (qMax(decoding, after) * 4 > MAX_DECODE_BYTES)  // NOSONAR: no if-init statements before C++17
         return QImage();
     if (!scaled.isEmpty())
         reader.setScaledSize(scaled);

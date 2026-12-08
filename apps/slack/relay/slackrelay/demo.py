@@ -329,7 +329,7 @@ class DemoBackend:
             return None
         return self.build(channel_id, raw)
 
-    async def pins(self, channel_id: str) -> list[dict]:
+    async def pins(self, channel_id: str) -> list[dict]:  # NOSONAR: Backend interface is async
         msgs = self.raw.get(channel_id, [])
         return [self.build(channel_id, m) for m in msgs[:2]] if channel_id == "C0GENERAL" else []
 
@@ -417,7 +417,7 @@ class DemoBackend:
     async def ack(self, channel_id: str, ts: str) -> None:
         self.read[channel_id] = ts
 
-    async def set_presence(self, presence: str) -> None:
+    async def set_presence(self, presence: str) -> None:  # NOSONAR: Backend interface is async
         self.status = presence
 
     async def typing(self, channel_id: str) -> None:
@@ -431,7 +431,7 @@ class DemoBackend:
         self.convs[channel_id]["muted"] = muted
 
     # ---------------------------------------------------------------- threads inbox
-    async def threads(self, cursor: str | None) -> dict:
+    async def threads(self, cursor: str | None) -> dict:  # NOSONAR: Backend interface is async
         items = []
         for cid, tts in sorted(self.subs, key=lambda k: -ts_key(k[1])):
             try:

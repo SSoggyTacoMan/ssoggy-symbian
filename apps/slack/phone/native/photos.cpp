@@ -111,7 +111,7 @@ QByteArray preparePhoto(const QString &path, QString *error)
         p.end();
         img = flat;
     }
-    static const int qualities[] = { 82, 70, 55 };
+    static const int qualities[] = { 82, 70, 55 };  // NOSONAR: no std::array before C++11
     for (int round = 0; round < 4; ++round) {
         for (int q = 0; q < 3; ++q) {
             const QByteArray jpeg = encodeJpeg(img, qualities[q]);

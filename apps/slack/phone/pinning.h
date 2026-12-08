@@ -70,7 +70,7 @@ protected:
     }
 
 private slots:
-    void slackMetaData()
+    void slackMetaData()  // NOSONAR: Qt slot, kept non-const like the class's other slots
     {
         Native::noteSlackCookies(qobject_cast<QNetworkReply *>(sender()));
     }
