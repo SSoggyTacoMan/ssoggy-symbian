@@ -215,3 +215,7 @@ password.
 
 **Not verified on a real N8 yet:** everything under `phone/`. See the hardware checklist in
 [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm).
+
+## License
+
+MIT. See [LICENSE](LICENSE). Vendored third-party code in `phone/3rdparty` keeps its own license.

@@ -3,7 +3,7 @@
 # ~/symbiscord/deploy.sh and run ONLY through the deploy key's forced command
 # (see apps/discord/relay/deploy/README.md): GitHub Actions can ask for "deploy <sha>", nothing else.
 #
-# What it does: fetch the public repo, check the commit is on main, copy apps/discord/relay/ over the
+# What it does: fetch the repo, check the commit is on main, copy apps/discord/relay/ over the
 # running copy (keeping .env, the database, the token, the venv and the media cache),
 # reinstall dependencies if pyproject.toml changed, restart `symbiscord`, and check
 # /health. If the relay doesn't come back, the previous code is put back and restarted.
@@ -11,9 +11,10 @@ set -euo pipefail
 
 BASE="$HOME/symbiscord"
 LIVE="$BASE/relay"
-SRC="$BASE/src"                      # a plain clone of the public repo, used only here
+SRC="$BASE/src"                      # a plain clone of the repo, used only here
 PREV="$BASE/relay-prev"              # the code before this deploy, for the rollback
-REPO="https://github.com/SSoggyTacoMan/symbian-apps.git"
+# Private repo: read through a read-only deploy key, via the "github-symbian-apps" alias in the server's ~/.ssh/config.
+REPO="${SYMBIAN_APPS_REPO:-git@github-symbian-apps:SSoggyTacoMan/symbian-apps.git}"
 UNIT="symbiscord"
 # Runtime files that live next to the code and must survive a deploy.
 KEEP=(--exclude .venv --exclude .env --exclude 'relay.db*' --exclude '*.token'

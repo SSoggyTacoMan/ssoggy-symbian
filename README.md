@@ -18,7 +18,7 @@ Each app is licensed on its own, and they share no code:
 |---|---|
 | `apps/whatsapp` | MIT |
 | `apps/spotify` | GPL-3.0-only (parts ported from BitChord, see its `NOTICE.md`) |
-| `apps/discord` | no license file yet |
+| `apps/discord` | MIT |
 
 Vendored third-party code, such as mbedtls in `apps/discord/phone/3rdparty`, keeps its own license.
 
