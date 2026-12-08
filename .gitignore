@@ -12,3 +12,4 @@
 *.key
 __pycache__/
 *.pyc
+dist/qml4check/

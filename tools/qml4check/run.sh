@@ -24,7 +24,7 @@ for app in $apps; do
         store)    qml=apps/store/phone/qml ;;
         *) echo "unknown app $app"; exit 2 ;;
     esac
-    stubs=/tmp/qml4check-stubs-$app
+    stubs=dist/qml4check/stubs-$app
     rm -rf "$stubs"
     python3 tools/qml4check/gen_stubs.py "$qml" --out "$stubs" --app-module "$module" --app-types "$types"
     echo "=== $app"

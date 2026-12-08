@@ -95,7 +95,6 @@ def scan(path, local_types, uses, imports_of, local_uses):
     # Walk the object tree: a stack of (type, depth_of_brace).
     stack = []
     depth = 0
-    i = 0
     tokens = re.finditer(r"([A-Z]\w*)\s*\{|(?<![\w.])([a-z]\w*(?:\.\w+)*)\s*\{|\{|\}|(?:(?<=[{;])|(?m:^))\s*(?:property\s+\S+\s+)?([a-z]\w*)((?:\.\w+)*)\s*:(?!:)\s*(\[\s*)?([A-Z]\w*\s*\{)?", text)
     for m in tokens:
         tok = m.group(0)
@@ -146,6 +145,17 @@ def scan(path, local_types, uses, imports_of, local_uses):
                     uses[t]
 
 
+SAFE_NAME = re.compile(r"^[A-Za-z]\w*$")
+
+
+def within(root, path):
+    """PATH resolved, refused unless it lies inside ROOT (the checkout the tool runs from)."""
+    real = os.path.realpath(path)
+    if os.path.commonpath([root, real]) != root:
+        raise SystemExit("refusing a path outside %s: %s" % (root, path))
+    return real
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dirs", nargs="+")
@@ -153,6 +163,9 @@ def main():
     ap.add_argument("--app-module", default="", help="module name of the app's C++ types")
     ap.add_argument("--app-types", default="", help="comma separated C++ type names")
     a = ap.parse_args()
+    root = os.path.realpath(os.getcwd())
+    a.dirs = [within(root, d) for d in a.dirs]
+    a.out = within(root, a.out)
 
     local_types = set()
     files = []
@@ -198,7 +211,12 @@ def main():
             modules.setdefault(mod, [])
 
     for mod, types in modules.items():
-        d = os.path.join(a.out, *mod.split("."))
+        # Module and type names come from the app's QML: only plain identifiers become paths.
+        parts = mod.split(".")
+        types[:] = [t for t in types if SAFE_NAME.match(t)]
+        if not all(SAFE_NAME.match(part) for part in parts):
+            continue
+        d = os.path.join(a.out, *parts)
         os.makedirs(d, exist_ok=True)
         ver = imports_of.get(mod, "1.1")
         with open(os.path.join(d, "qmldir"), "w") as q:
@@ -231,7 +249,8 @@ def main():
                     continue
                 seen.add(key)
                 uniq.append(ln)
-            open(os.path.join(d, t + ".qml"), "w").write("\n".join(uniq) + "\n")
+            with open(os.path.join(d, t + ".qml"), "w") as f:
+                f.write("\n".join(uniq) + "\n")
     print("stubs:", {m: len(t) for m, t in modules.items()})
 
 
