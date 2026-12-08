@@ -657,6 +657,7 @@ Page {
     EmptyState {
         visible: page.failed
         anchors.centerIn: parent
+        icon: page.client && page.client.connState === "auth" ? "" : "images/offline.png"
         title: page.client && page.client.connState === "auth" ? "The relay rejected the key"
              : page.client && page.client.direct ? "Can't reach Slack" : "Can't reach the relay"
         text: page.client ? (page.client.connState === "auth" ? "Check RELAY_KEY in the relay's .env."

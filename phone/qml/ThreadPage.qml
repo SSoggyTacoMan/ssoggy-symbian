@@ -313,6 +313,7 @@ Page {
         visible: page.client && page.client.threadFailed && list.count === 0
         anchors.centerIn: list
         title: "Couldn't load this thread"
+        icon: "images/offline.png"
         text: "Check the connection and try again."
         action: "Try again"
         onActionClicked: page.client.openThread(page.client.threadChannel, page.client.threadTs)

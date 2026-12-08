@@ -1,7 +1,6 @@
 // A calm centred message for empty or failed views: optional glyph, a title, one line of
 // help, and up to two actions. Never a dialog.
 import QtQuick 1.1
-import com.nokia.symbian 1.1
 import "js/theme.js" as T
 
 Column {
@@ -45,17 +44,21 @@ Column {
         font.pixelSize: T.fontSmall
     }
     Item { width: 1; height: es.action !== "" ? 6 : 0 }
-    Button {
+    // The app's own buttons (green, then outlined), as on Sign-in and Setup.
+    PrimaryButton {
         visible: es.action !== ""
         anchors.horizontalCenter: parent.horizontalCenter
-        width: 220
+        width: 240
+        height: visible ? 48 : 0
         text: es.action
         onClicked: es.actionClicked()
     }
-    Button {
+    PrimaryButton {
         visible: es.secondary !== ""
         anchors.horizontalCenter: parent.horizontalCenter
-        width: 220
+        width: 240
+        height: visible ? 48 : 0
+        subtle: true
         text: es.secondary
         onClicked: es.secondaryClicked()
     }

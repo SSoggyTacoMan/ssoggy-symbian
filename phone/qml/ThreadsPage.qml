@@ -142,7 +142,7 @@ Page {
     EmptyState {
         anchors.centerIn: list
         visible: page.client && !page.client.threadsLoading && list.count === 0
-        icon: page.client && page.client.threadsFailed ? "" : "images/thread.png"
+        icon: page.client && page.client.threadsFailed ? "images/offline.png" : "images/thread.png"
         title: page.client && page.client.threadsFailed ? "Couldn't load threads" : "No threads yet"
         text: page.client && page.client.threadsFailed ? "Check the connection and try again."
               : "Threads you start, reply to or follow show up here."

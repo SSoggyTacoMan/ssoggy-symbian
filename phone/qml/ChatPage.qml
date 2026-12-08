@@ -727,6 +727,7 @@ Page {
         visible: page.client && !page.client.bootstrapped
                  && (page.client.connState === "offline" || page.client.connState === "auth")
         anchors.centerIn: swiper
+        icon: page.client && page.client.connState === "auth" ? "" : "images/offline.png"
         title: page.client && page.client.connState === "auth" ? "The relay rejected the key"
              : page.client && page.client.direct ? "Can't reach Slack" : "Can't reach the relay"
         text: page.client && page.client.connState === "auth" ? "Check RELAY_KEY in the relay's .env." : "Retrying automatically."
@@ -740,6 +741,7 @@ Page {
                  && page.client.messageModel.count === 0
         anchors.centerIn: swiper
         title: "Couldn't load this conversation"
+        icon: "images/offline.png"
         text: "Check the connection and try again."
         action: "Try again"
         onActionClicked: page.client.openChannel(page.client.currentChannel, true)

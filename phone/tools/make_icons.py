@@ -360,6 +360,20 @@ def search_glyph(c, n=22):
     return im
 
 
+
+def offline_glyph(c, n=64):
+    """No connection: three Wi-Fi arcs and a dot, struck through (failure screens)."""
+    im, d = canvas(n)
+    k = n / 64
+    cx, cy = 32 * k, 46 * k
+    for r in (10, 19, 28):
+        d.arc([(cx - r * k) * S, (cy - r * k) * S, (cx + r * k) * S, (cy + r * k) * S], 225, 315, fill=c, width=int(4.2 * k * S))
+    d.ellipse([(cx - 3.6 * k) * S, (cy - 3.6 * k) * S, (cx + 3.6 * k) * S, (cy + 3.6 * k) * S], fill=c)
+    line(d, p(12 * k, 12 * k, 52 * k, 52 * k), (0, 0, 0, 0), 11 * k)   # a gap either side
+    line(d, p(12 * k, 12 * k, 52 * k, 52 * k), c, 4.2 * k)
+    return im
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, fn in (("home", tab_home), ("dms", tab_dms), ("activity", tab_activity), ("you", tab_you),
@@ -408,6 +422,7 @@ def main():
     save(bell_glyph(WHITE, slash=True), "bell-off.png", 22)
     save(link_glyph(WHITE), "link-on.png", 22)
     save(search_glyph(WHITE), "search-on.png", 22)
+    save(offline_glyph(DIM), "offline.png", 64)
 
 
 if __name__ == "__main__":
