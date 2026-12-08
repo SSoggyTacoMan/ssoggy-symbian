@@ -14,7 +14,8 @@ Item {
     property string error: ""
     property bool loadedOnce: false
     // Shortcuts at the top: Liked Songs and the first few recent items.
-    property variant quick: {
+    property variant quick
+    quick: {
         if (!loadedOnce || sections.length === 0)
             return [];
         var list = [{kind: "liked", name: "Liked Songs", uri: "", img: ""}];

@@ -8,7 +8,8 @@ Rectangle {
     property variant setup: store ? store.setup : ({})
     property string phoneStatus: store ? store.phone.status : ""
     property string link: setup && setup.link ? setup.link : ""
-    property string step: {
+    property string step
+    step: {
         if (!store || !store.connected) return "";
         if (!setup.client_id) return "Add your Spotify app’s Client ID.";
         if (!setup.signed_in) return "Sign in with Spotify.";

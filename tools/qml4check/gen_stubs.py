@@ -42,8 +42,13 @@ abstract boolean byte char double final float goto implements int interface long
 protected public short static synchronized throws transient volatile on
 """.split())
 
+TEXT_PROPS = set("""
+text font color style styleColor horizontalAlignment verticalAlignment wrapMode elide textFormat maximumLineCount
+lineCount truncated lineHeight lineHeightMode paintedWidth paintedHeight smooth
+""".split())
+
 MODULE_OF = {}
-for t in "InfoBanner RatingIndicator Tumbler TumblerColumn DatePickerDialog TimePickerDialog CountBubble PageIndicator ProgressBar".split():
+for t in "InfoBanner RatingIndicator Tumbler TumblerColumn DatePickerDialog TimePickerDialog CountBubble PageIndicator".split():
     MODULE_OF[t] = "com.nokia.extras"
 for t in "ThemeEffect HapticsEffect FileEffect".split():
     MODULE_OF[t] = "QtMobility.feedback"
@@ -68,7 +73,7 @@ def strip_comments_and_strings(text):
             i = n if j < 0 else j + 2
         elif c in "\"'":
             j = i + 1
-            while j < n and text[j] != c:
+            while j < n and text[j] != c and text[j] != "\n":  # a quote in a regex literal ends at the line
                 j += 2 if text[j] == "\\" else 1
             out.append('""')
             i = j + 1
@@ -78,7 +83,11 @@ def strip_comments_and_strings(text):
     return "".join(out)
 
 
-def scan(path, local_types, uses, imports_of):
+text_based = set()   # stub types the app sets font.* on: they stand in on Text
+rect_based = set()   # ...border.*: Rectangle
+
+
+def scan(path, local_types, uses, imports_of, local_uses):
     raw = open(path, encoding="utf-8").read()
     for m in IMPORT.finditer(raw):
         imports_of[m.group(1)] = m.group(2)
@@ -87,7 +96,7 @@ def scan(path, local_types, uses, imports_of):
     stack = []
     depth = 0
     i = 0
-    tokens = re.finditer(r"([A-Z]\w*)\s*\{|(?<![\w.])([a-z]\w*(?:\.\w+)*)\s*\{|\{|\}|(?:(?<=[{;])|(?m:^))\s*(?:property\s+\S+\s+)?([a-z]\w*)(?:\.\w+)*\s*:(?!:)\s*(\[\s*)?([A-Z]\w*\s*\{)?", text)
+    tokens = re.finditer(r"([A-Z]\w*)\s*\{|(?<![\w.])([a-z]\w*(?:\.\w+)*)\s*\{|\{|\}|(?:(?<=[{;])|(?m:^))\s*(?:property\s+\S+\s+)?([a-z]\w*)((?:\.\w+)*)\s*:(?!:)\s*(\[\s*)?([A-Z]\w*\s*\{)?", text)
     for m in tokens:
         tok = m.group(0)
         if m.group(1):
@@ -108,20 +117,29 @@ def scan(path, local_types, uses, imports_of):
             stack.append(("#group", depth))
         elif m.group(3):
             name = m.group(3)
+            dotted = m.group(4) or None
             if name in JS_RESERVED:
                 continue
             if tok.lstrip().startswith("property"):
                 continue
             # the innermost real QML object
             owner = next((t for t, d in reversed(stack) if t), None)
+            if owner in local_types and dotted is None:
+                local_uses[owner].setdefault(name, "value")
             if owner and owner != "#group" and owner not in BUILTIN and owner not in local_types:
-                kind = "list" if m.group(4) else ("object" if m.group(5) else "value")
+                if dotted and name == "font":
+                    text_based.add(owner)
+                    continue
+                if dotted and name == "border":
+                    rect_based.add(owner)
+                    continue
+                kind = "list" if m.group(5) else ("object" if m.group(6) else "value")
                 prev = uses[owner].get(name)
                 if prev and prev != kind:
                     kind = "value" if "value" in (prev, kind) else kind
                 uses[owner][name] = kind
-            if m.group(5):
-                t = m.group(5).split("{")[0].strip()
+            if m.group(6):
+                t = m.group(6).split("{")[0].strip()
                 depth += 1
                 stack.append((t, depth))
                 if t not in BUILTIN and t not in local_types:
@@ -146,8 +164,24 @@ def main():
                     files.append(os.path.join(root, f))
     uses = defaultdict(dict)
     imports_of = {}
+    root_of = {}
     for f in files:
-        scan(f, local_types, uses, imports_of)
+        m = TYPE_OPEN.search(strip_comments_and_strings(open(f, encoding="utf-8").read()))
+        if m:
+            root_of[os.path.basename(f)[:-4]] = m.group(1)
+    local_uses = defaultdict(dict)
+    for f in files:
+        scan(f, local_types, uses, imports_of, local_uses)
+    # Properties set on an instance of a local type (ChatDelegate { onPressAndHold: ... }) land on
+    # the stub its file's root comes from (ListItem), unless the file declares them itself.
+    for t, props in local_uses.items():
+        base, seen = root_of.get(t), set()
+        while base in local_types and base not in seen:
+            seen.add(base)
+            base = root_of.get(base)
+        if base and base not in BUILTIN:
+            for name, kind in props.items():
+                uses[base].setdefault(name, kind)
     app_types = [t for t in a.app_types.split(",") if t]
     for t in app_types:
         MODULE_OF[t] = a.app_module
@@ -171,9 +205,10 @@ def main():
             for t in types:
                 q.write("%s %s %s.qml\n" % (t, ver, t))
         for t in types:
-            lines = ["import QtQuick 1.1", "", "Item {"]
+            base = "Text" if t in text_based else "Rectangle" if t in rect_based else "Item"
+            lines = ["import QtQuick 1.1", "", base + " {"]
             for name, kind in sorted(uses[t].items()):
-                if name in ITEM_PROPS:
+                if name in ITEM_PROPS or (t in text_based and name in TEXT_PROPS) or (t in rect_based and name in ("color", "radius", "gradient", "border")):
                     continue
                 if name.startswith("on") and len(name) > 2 and name[2].isupper():
                     sig = name[2].lower() + name[3:]

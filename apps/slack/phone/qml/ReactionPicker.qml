@@ -22,7 +22,8 @@ Sheet {
     property variant names: filter !== ""
         ? E.match(filter.replace(/[: ]/g, "").toLowerCase(), client ? client.topEmoji : [], 70, custom)
         : namesFor(tab)
-    property string heading: {
+    property string heading
+    heading: {
         if (filter !== "") return names.length > 0 ? "Search results" : "";
         for (var i = 0; i < tabs.length; i++) if (tabs[i].key === tab) return tabs[i].label;
         return "";

@@ -115,11 +115,13 @@ PageStackWindow {
     // binding source itself, so each binding reads what moves those edges
     // first: the stack's own geometry, and the window turning (Now Playing
     // may rotate; the status bar and toolbar change height in landscape).
-    property real pagesTop: {
+    property real pagesTop
+    pagesTop: {
         var moves = [pageStack.y, pageStack.height, window.width, window.height];
         return miniPlayer.parent.mapFromItem(pageStack, 0, 0).y;
     }
-    property real pagesBottom: {
+    property real pagesBottom
+    pagesBottom: {
         var moves = [pageStack.y, pageStack.height, window.width, window.height];
         return miniPlayer.parent.mapFromItem(pageStack, 0, pageStack.height).y;
     }
