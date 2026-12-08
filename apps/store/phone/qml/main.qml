@@ -66,6 +66,8 @@ PageStackWindow {
         fresh = true;
         checkedAt = new Date().getTime();
         // Kept for the next start, so the list shows at once and offline. It is checked again when read.
+        // "catalog/signature" says the copy passed Fetcher's signature check (a 1.0.0 cache did not).
+        config.set("catalog/signature", fetcher.catalogSignature());
         config.set("catalog/text", text);
         config.set("catalog/checkedAt", "" + checkedAt);
         catalogLoaded(true);
@@ -89,6 +91,9 @@ PageStackWindow {
     // The list from the last good fetch, before (or instead of, when offline) a new one.
     function loadCached() {
         var text = config.get("catalog/text", "");
+        // A copy saved before signatures were checked is not shown: the next fetch replaces it.
+        if (config.get("catalog/signature", "") === "")
+            text = "";
         if (text === "" || !applyCatalog(text)) {
             catalogError = "";
             return;

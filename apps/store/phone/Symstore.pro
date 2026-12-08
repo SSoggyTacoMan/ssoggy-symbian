@@ -3,11 +3,11 @@
 # hands it to the system installer.
 TEMPLATE = app
 TARGET = Symstore
-VERSION = 1.0.0
+VERSION = 1.1.0
 QT += declarative network
 
-HEADERS += src/version.h src/sha256.h src/config.h src/device.h src/fetcher.h src/installer.h src/sisregistry.h
-SOURCES += src/main.cpp src/sha256.cpp src/config.cpp src/device.cpp src/fetcher.cpp src/installer.cpp src/sisregistry.cpp
+HEADERS += src/version.h src/sha256.h src/sha512.h src/ed25519.h src/config.h src/device.h src/fetcher.h src/installer.h src/sisregistry.h
+SOURCES += src/main.cpp src/sha256.cpp src/sha512.cpp src/ed25519.cpp src/config.cpp src/device.cpp src/fetcher.cpp src/installer.cpp src/sisregistry.cpp
 RESOURCES += app.qrc
 OTHER_FILES += $$files(qml/*.qml) $$files(qml/js/*.js)
 

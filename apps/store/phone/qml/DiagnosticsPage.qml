@@ -4,7 +4,7 @@ import "js/Catalog.js" as Catalog
 
 // The first thing to run on a new phone, and the answer to "why doesn't it download?".
 // It exercises every step a real install needs, one at a time, and says which one fails:
-//   1 fetch catalog.json          TLS + (direct) GitHub's redirect to its asset host
+//   1 fetch catalog.json          TLS + (direct) GitHub's redirect to its asset host, and its signature
 //   2 read the catalog
 //   3 download the smallest .sis  a binary download, size and SHA-256 checked
 //   4 ask the SIS registry        for Symstore itself, which is installed
@@ -62,6 +62,8 @@ Page {
             return;
         }
         add(true, "catalog.json arrived in " + elapsed());
+        add(true, fetcher.catalogSignature() === "signed" ? "Signature checked (catalog.json.sig)"
+                                                          : "No signature yet: accepted only while signing rolls out");
         var parsed = Catalog.parseCatalog(text, config.selfId);
         if (!parsed.ok) {
             add(false, "Catalog unusable: " + parsed.error);
