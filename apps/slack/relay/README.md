@@ -1,0 +1,112 @@
+# slackrelay: the Slack relay
+
+Runs on any always-on machine on your home network (a Raspberry Pi, a NAS, a spare laptop). It
+holds the Slack connection (modern TLS and a WebSocket, which Symbian Belle can't do) **signed in
+as your own account** through Slack's web-client API, caches messages in SQLite, shrinks images
+and emoji to the size the phone shows them, and serves plain HTTP + JSON to the N8.
+
+Read the Terms of Service section in the [top-level README](../README.md#terms-of-service-and-risk-read-this)
+first. Protocol: [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).
+
+## 1. Try it without Slack (demo mode)
+
+```bash
+cd relay
+uv venv && uv pip install -e '.[test]'     # or: python3 -m venv .venv && .venv/bin/pip install -e '.[test]'
+.venv/bin/python -m slackrelay --demo
+```
+
+A fake workspace ("Nokia Nostalgia") with channels, sections, DMs, threads, custom emoji and
+users who type, @mention you and react to what you send. The log prints the address and key to
+enter on the phone. `DEMO_SEED=7 DEMO_AUTOPLAY=0` makes it repeatable and quiet (the UI harness
+uses that).
+
+## 2. Configure and run
+
+```bash
+cp .env.example .env
+# set RELAY_KEY: python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+.venv/bin/python -m slackrelay
+```
+
+| Variable | Default | What |
+|---|---|---|
+| `RELAY_KEY` | (required) | Shared secret the phone sends as `X-Relay-Key`. Guards your whole account. |
+| `RELAY_HOST` / `RELAY_PORT` | `0.0.0.0` / `8080` | Where to listen (your LAN only) |
+| `RELAY_TOKEN_FILE` | `session.json` | The Slack session, owner-only (`0600`) |
+| `RELAY_DB` | `relay.db` | Message cache and read markers |
+| `RELAY_MEDIA_CACHE` | `media-cache` | Shrunk images, avatars, emoji |
+| `RELAY_EMOJI_DIR` | `emoji-png` | Optional standard emoji PNGs named by code point (Twemoji works) |
+| `RELAY_EMOJI_FONT` | | Optional colour emoji font to draw standard emoji (Noto Color Emoji; Apple Color Emoji on a Mac) |
+| `HIGHLIGHT_WORDS` | | Extra words that highlight a message, comma-separated |
+| `SLACK_LIVE` | `auto` | `auto` (WebSocket, polling after 3 failures), `ws` or `poll` |
+| `SEND_BURST` / `SEND_INTERVAL` | `4` / `1.5` | Send limiter: burst, then one per interval (s) |
+
+Without an emoji folder or font, standard emoji show as small lettered tiles.
+
+## 3. Sign in (one time)
+
+Start the relay, open Symbslack on the N8 and enter the relay address and key. The sign-in page
+offers three ways; the session (`xoxc-` token and `d` cookie) only ever lands in
+`RELAY_TOKEN_FILE`, never on the phone:
+
+1. **Email code** (default): enter the workspace (`name` or `name.slack.com`), then your email.
+   Slack emails you a code or link; type the code (or paste the link) on the phone. Two-factor
+   PIN if your account has it.
+2. **SSO**: for workspaces that require it. The phone shows a short address
+   (`http://<relay>/auth/<code>`) to open in a computer's browser; you sign in with your company
+   there and paste the final `ul-slack://magic-login-sso/…` address into that page.
+3. **Token** (fallback): on the relay machine, paste a web-client session at hidden prompts
+   (nothing lands in your shell history), then restart the relay:
+
+   ```bash
+   .venv/bin/python -m slackrelay --set-token
+   sudo systemctl restart symbslack
+   ```
+
+   Get the values from a browser signed in to Slack: the `xoxc-…` token from the web client's
+   local storage and the `d` cookie for `slack.com`. Treat both like your password.
+
+Sign out from the app (You → Sign out) or with `--sign-out`; both delete the session file.
+
+## 4. Keep it running (Linux, systemd)
+
+[`symbslack.service`](symbslack.service) is a ready unit: copy it to `/etc/systemd/system/`,
+fix the paths and `User`, then `sudo systemctl enable --now symbslack`. Give the machine a fixed
+LAN address (a DHCP reservation in your router) so the phone's saved address keeps working.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest -q           # unit, API, fake-Slack integration (relay/tests/fake_slack.py)
+.venv/bin/ruff check slackrelay tests
+```
+
+## Security notes
+
+- **The relay can act as you.** `session.json` is your whole Slack account: keep the machine's
+  login locked down and keep the file out of backups and git.
+- **Keep the relay on your home network.** It speaks plain HTTP; don't make it reachable from
+  the internet.
+- Use a long `RELAY_KEY`: anyone who has it can read and send as you.
+- Logs redact `xoxc-`, `xoxd-`, `d=` and magic-link tokens (`slackrelay/redact.py`, tested).
+- `/media` only proxies Slack file and avatar hosts, so it can't be used as a proxy into your
+  network.
+- Messages from the phone can't ping `@here`, `@channel` or `@everyone`.
+
+## Files
+
+| File | Role |
+|---|---|
+| `slackrelay/core.py` | The brain: cache, unread markers, send limiter, nonce de-dup, mention expansion |
+| `slackrelay/hub.py` | Numbered event log the phone long-polls |
+| `slackrelay/api.py` | HTTP routes, auth, error mapping |
+| `slackrelay/slack_bridge.py` | Slack web-client API and WebSocket (or polling) → relay |
+| `slackrelay/slack_http.py` | Requests with token + `d` cookie, Slack `429` handling |
+| `slackrelay/slack_auth.py` | Sign-in: email code, two-factor, SSO hand-off page |
+| `slackrelay/account.py` | Session file, sign-out |
+| `slackrelay/render.py` | Slack mrkdwn → Qt StyledText subset, mentions, emoji → shortcodes |
+| `slackrelay/media.py` | Image fetch → small JPEG, letter avatars, emoji PNGs |
+| `slackrelay/unread.py` | Unread and mention counts |
+| `slackrelay/demo.py` | Fake Slack for UI work |
+| `slackrelay/redact.py` | Token redaction for every log handler |

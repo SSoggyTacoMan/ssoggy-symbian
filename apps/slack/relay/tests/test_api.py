@@ -1,0 +1,319 @@
+"""The phone-facing HTTP API over the demo backend (and a signed-out account)."""
+
+import asyncio
+import io
+
+import pytest
+from PIL import Image
+
+from slackrelay.account import Account, LoggedOut
+from slackrelay.api import make_app
+from slackrelay.config import Config
+from slackrelay.core import Relay
+from slackrelay.demo import ME, DemoBackend
+from slackrelay.media import MediaCache, allowed_url
+from slackrelay.store import Store
+
+from .fake_slack import FAKE_D, FAKE_TOKEN
+
+KEY = "sekrit-sekrit-sekrit"
+H = {"X-Relay-Key": KEY}
+GEN = "C0GENERAL"
+
+
+@pytest.fixture
+async def env(aiohttp_client, tmp_path):
+    cfg = Config(relay_key=KEY, send_burst=50, send_interval=60, media_cache=tmp_path / "m",
+                 emoji_dir=tmp_path / "noemoji", demo=True)
+    backend = DemoBackend(autoplay=False, seed=1)
+    relay = Relay(cfg, Store(":memory:"), backend)
+    client = await aiohttp_client(make_app(relay, MediaCache(cfg.media_cache, cfg.emoji_dir)))
+    await backend.start(relay)
+    return client, relay, backend
+
+
+async def get(client, path):
+    r = await client.get(path, headers=H)
+    assert r.status == 200, await r.text()
+    return await r.json()
+
+
+async def post(client, path, body, status=200):
+    r = await client.post(path, json=body, headers=H)
+    assert r.status == status, await r.text()
+    return await r.json()
+
+
+async def test_health_open_but_details_need_key(env):
+    client, *_ = env
+    body = await (await client.get("/health")).json()
+    assert body["ok"] and body["proto"] == 2 and body["auth_required"] and not body["authed"] and "me" not in body
+    body = await get(client, "/health")
+    assert body["authed"] and body["ready"] and body["me"]["id"] == ME
+
+
+async def test_key_header_or_query_for_gets_only(env):
+    client, *_ = env
+    assert (await client.get("/guilds")).status == 401
+    assert (await client.get("/guilds", headers={"X-Relay-Key": "nope"})).status == 401
+    assert (await client.get("/guilds?key=" + KEY)).status == 200
+    r = await client.post("/messages?key=" + KEY, json={"channel": GEN, "content": "x"})
+    assert r.status == 401          # POSTs need the header
+
+
+async def test_bootstrap(env):
+    client, *_ = env
+    body = await get(client, "/bootstrap")
+    assert body["proto"] == 2 and body["team"]["id"] == "T0DEMO" and body["dm_guild"] == "0"
+    assert [s["title"] for s in body["sections"]] == ["Starred", "Nokia things", "Channels", "Direct messages"]
+    team = next(g for g in body["guilds"] if g["id"] == "T0DEMO")
+    gen = next(c for c in team["channels"] if c["id"] == GEN)
+    assert gen["has_unread"] and gen["unread"] > 0 and isinstance(gen["last_read"], str)
+    assert body["dnd"] == {"active": False, "until": "", "snoozed": False} and body["top_emoji"]
+
+
+async def test_messages_paging_and_strings(env):
+    client, *_ = env
+    body = await get(client, "/messages?channel=" + GEN + "&limit=10")
+    msgs = body["messages"]
+    assert len(msgs) == 10 and body["more_before"] and all(isinstance(m["id"], str) for m in msgs)
+    older = await get(client, "/messages?channel=%s&before=%s&limit=10" % (GEN, msgs[0]["id"]))
+    assert older["messages"][-1]["id"] < msgs[0]["id"]
+    newer = await get(client, "/messages?channel=%s&after=%s" % (GEN, msgs[-3]["id"]))
+    assert [m["id"] for m in newer["messages"]] == [m["id"] for m in msgs[-2:]]
+    assert (await client.get("/messages?channel=nope", headers=H)).status == 400
+    assert (await client.get("/messages?channel=C0NOPE", headers=H)).status == 404
+    assert (await client.get("/messages?channel=" + GEN + "&before=1e9", headers=H)).status == 400
+
+
+async def test_send_echo_nonce_and_dedup(env):
+    client, relay, backend = env
+    a = await post(client, "/messages", {"channel": GEN, "content": "hello *there*", "nonce": "n-1"})
+    b = await post(client, "/messages", {"channel": GEN, "content": "hello *there*", "nonce": "n-1"})
+    assert a["message"]["id"] == b["message"]["id"] and a["message"]["nonce"] == "n-1"
+    assert a["message"]["html"] == "hello <b>there</b>" and a["message"]["mine"]
+    body = await post(client, "/messages", {"channel": GEN, "content": "/fail"}, 403)
+    assert body["error"] == "slack_error"
+    body = await post(client, "/messages", {"channel": GEN, "content": "   "}, 400)
+    assert body["error"] == "empty_message"
+
+
+async def test_send_rate_limit(env):
+    from slackrelay.ratelimit import TokenBucket
+
+    client, relay, _ = env
+    relay.bucket = TokenBucket(2, 60)
+    await post(client, "/messages", {"channel": GEN, "content": "a"})
+    await post(client, "/messages", {"channel": GEN, "content": "b"})
+    r = await client.post("/messages", json={"channel": GEN, "content": "c"}, headers=H)
+    assert r.status == 429 and int(r.headers["Retry-After"]) >= 1 and (await r.json())["retry_after"] > 0
+
+
+async def test_long_poll_wakes_on_send(env):
+    client, relay, _ = env
+    boot = await get(client, "/bootstrap")
+
+    async def poll():
+        return await get(client, "/events?since=%d&epoch=%s&channel=%s&timeout=10" % (boot["seq"], boot["epoch"], GEN))
+
+    task = asyncio.create_task(poll())
+    await asyncio.sleep(0.1)
+    sent = await post(client, "/messages", {"channel": GEN, "content": "ping"})
+    res = await asyncio.wait_for(task, 5)
+    assert any(e["type"] == "msg" and e["message"]["id"] == sent["message"]["id"] for e in res["events"])
+    stale = await get(client, "/events?since=0&epoch=old&timeout=0")
+    assert stale["reset"]
+
+
+async def test_thread_and_reply(env):
+    client, relay, backend = env
+    msgs = (await get(client, "/messages?channel=" + GEN))["messages"]
+    root = next(m for m in msgs if m["thread"] and m["thread"]["following"])
+    t = await get(client, "/thread?channel=%s&ts=%s" % (GEN, root["id"]))
+    assert t["root"]["id"] == root["id"] and len(t["messages"]) == 3 and t["following"] and t["where"] == "#general"
+    r = await post(client, "/messages", {"channel": GEN, "content": "me too", "thread_ts": root["id"], "broadcast": True})
+    assert r["message"]["thread_ts"] == root["id"] and r["message"]["broadcast"]
+    await post(client, "/threads/unfollow", {"channel": GEN, "thread_ts": root["id"]})
+    assert not backend.following(GEN, root["id"])
+    await post(client, "/threads/follow", {"channel": GEN, "thread_ts": root["id"]})
+    inbox = await get(client, "/threads")
+    assert inbox["items"] and inbox["items"][0]["root"]["id"] == root["id"]
+    await post(client, "/threads/read", {"channel": GEN, "thread_ts": root["id"]})
+
+
+async def test_edit_delete_react_read(env):
+    client, relay, backend = env
+    sent = (await post(client, "/messages", {"channel": GEN, "content": "typo"}))["message"]
+    e = await post(client, "/edit", {"channel": GEN, "message": sent["id"], "content": "fixed"})
+    assert e["message"]["text"] == "fixed" and e["message"]["edited"]
+    other = next(m for m in (await get(client, "/messages?channel=" + GEN))["messages"] if not m["mine"])
+    assert (await post(client, "/edit", {"channel": GEN, "message": other["id"], "content": "x"}, 403))["error"]
+    await post(client, "/react", {"channel": GEN, "message": sent["id"], "emoji": ":joy:"})
+    assert (await post(client, "/react", {"channel": GEN, "message": sent["id"], "emoji": "bad name"}, 400))
+    await post(client, "/delete", {"channel": GEN, "message": sent["id"]})
+    st = await post(client, "/read", {"channel": GEN})
+    assert st["unread"] == 0 and not st["has_unread"]
+    st = await post(client, "/unread-from", {"channel": GEN, "ts": other["id"]})
+    assert st["has_unread"]
+
+
+async def test_activity_search_dnd_status(env):
+    client, *_ = env
+    act = await get(client, "/activity")
+    assert act["items"] and {"key", "type", "feed_ts", "title", "where", "kind"} <= act["items"][0].keys()
+    views = await get(client, "/activity/views")
+    assert [v["id"] for v in views["views"]][:2] == ["all", "mentions"]
+    ment = await get(client, "/mentions")
+    assert all(i["kind"] == "mention" for i in ment["items"])
+    it = act["items"][0]
+    await post(client, "/activity/read", {"entries": [{"key": it["key"], "type": it["type"], "feed_ts": it["feed_ts"]}]})
+    assert (await post(client, "/activity/read", {"entries": [{"key": "x"}]}, 400))["error"] == "bad_param"
+    s = await get(client, "/search?q=n8")
+    assert s["module"] == "messages" and s["items"] and all(i["where"] for i in s["items"])
+    s = await get(client, "/search?q=ai&module=people")
+    assert s["items"][0]["name"] == "Aino" and s["items"][0]["dm"] == "D0AINO"
+    assert (await client.get("/search?q=x&module=bogus", headers=H)).status == 400
+    d = await post(client, "/dnd", {"minutes": 30})
+    assert d["active"] and int(d["until"]) > 0
+    assert not (await post(client, "/dnd", {"minutes": "off"}))["active"]
+    assert (await post(client, "/status", {"status": "away"}))["status"] == "away"
+    assert (await post(client, "/status", {"status": "invisible"}, 400))
+
+
+async def test_mute_close_pins_permalink(env):
+    client, relay, backend = env
+    await post(client, "/mute", {"channel": GEN, "on": True})
+    assert backend.channel_info(GEN)["muted"]
+    assert (await post(client, "/close", {"channel": GEN}, 400))["error"] == "not_a_dm"
+    await post(client, "/close", {"channel": "D0VILLE"})
+    assert backend.channel_info("D0VILLE") is None
+    assert len((await get(client, "/pins?channel=" + GEN))["messages"]) == 2
+    msgs = (await get(client, "/messages?channel=" + GEN + "&limit=100"))["messages"]
+    with_link = next(m for m in msgs if m["permalinks"])
+    assert with_link["quote"]["where"] == "#symbian-dev"
+    q = await get(client, "/permalink?url=" + with_link["permalinks"][0])
+    assert q["quote"]["channel"] == "C0SYMBDEV"
+
+
+async def test_upload_photo(env):
+    client, relay, backend = env
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(buf, "JPEG")
+    from aiohttp import FormData
+
+    form = FormData()
+    form.add_field("channel", GEN)
+    form.add_field("content", "look")
+    form.add_field("nonce", "up-1")
+    form.add_field("file", buf.getvalue(), filename="p.jpg", content_type="image/jpeg")
+    r = await client.post("/upload", data=form, headers=H)
+    assert r.status == 200, await r.text()
+    msg = (await r.json())["message"]
+    assert msg["nonce"] == "up-1" and msg["attachments"] and backend.last_photo
+
+
+async def test_emoji_and_avatars_are_images(env):
+    client, *_ = env
+    for path in ("/emoji?name=smile&s=20", "/emoji?name=partyparrot&s=20", "/avatar?name=Aino&id=U0AINO&s=40"):
+        r = await client.get(path + "&key=" + KEY)
+        assert r.status == 200 and r.content_type.startswith("image/")
+        Image.open(io.BytesIO(await r.read())).verify()
+    assert (await client.get("/emoji?name=../etc&key=" + KEY)).status == 400
+    assert (await get(client, "/emoji/top"))["emoji"][0] == "+1"
+    assert [e["name"] for e in (await get(client, "/emoji/list"))["emoji"]] == ["nokia", "partyparrot", "shipit"]
+
+
+async def test_media_proxy_allows_slack_hosts_only(env):
+    client, *_ = env
+    assert allowed_url("https://files.slack.com/files-tmb/T/a.jpg")
+    assert allowed_url("https://avatars.slack-edge.com/x.png")
+    assert not allowed_url("http://files.slack.com/a.jpg") and not allowed_url("https://evil.example/a.png")
+    assert not allowed_url("https://files.slack.com.evil.example/a.png")
+    r = await client.get("/media?u=https://evil.example/a.png&key=" + KEY)
+    assert r.status == 400
+
+
+# ---------------------------------------------------------------------- sign-in over HTTP
+@pytest.fixture
+async def signed_out(aiohttp_client, fake, tmp_path):
+    cfg = Config(relay_key=KEY, token_file=tmp_path / "session.json", api_base=fake.base, media_cache=tmp_path / "m")
+    relay = Relay(cfg, Store(":memory:"), LoggedOut())
+    started = []
+
+    def make(creds):
+        started.append(creds)
+        return DemoBackend(autoplay=False, seed=2)
+
+    relay.account = Account(relay, cfg.token_file, make, fake.base)
+    client = await aiohttp_client(make_app(relay, MediaCache(cfg.media_cache)))
+    return client, relay, fake, started
+
+
+async def test_signed_out_relay(signed_out):
+    client, relay, fake, started = signed_out
+    boot = await get(client, "/bootstrap")
+    assert not boot["signed_in"] and boot["guilds"] == []
+    r = await client.get("/messages?channel=" + GEN, headers=H)
+    assert r.status == 404
+    st = await get(client, "/login")
+    assert st["signed_in"] is False and st["login"]["step"] == "idle"
+
+
+async def test_email_sign_in_over_http(signed_out):
+    client, relay, fake, started = signed_out
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme"}
+    st = await post(client, "/login/team", {"domain": "acme"})
+    assert st["login"]["step"] == "team"
+    st = await post(client, "/login/email", {"email": "me@acme.org"})
+    assert st["login"]["step"] == "email_sent"
+    fake.responses["auth.loginMagic"] = {"token": FAKE_TOKEN, "user": "U0ME", "team": "T0TEAM"}
+    fake.cookies["auth.loginMagic"] = "d=" + FAKE_D
+    r = await client.post("/login/code", json={"link": "https://acme.slack.com/x?magic_token=tok-1"}, headers=H)
+    text = await r.text()
+    assert r.status == 200 and FAKE_TOKEN not in text and FAKE_D not in text
+    assert started[0]["token"] == FAKE_TOKEN and relay.account.signed_in
+    assert (await post(client, "/login/team", {"domain": "acme"}, 409))["error"] == "already_signed_in"
+    assert (await post(client, "/logout", {}, 400))["error"] == "confirm_required"
+    st = await post(client, "/logout", {"confirm": "yes"})
+    assert not st["signed_in"]
+
+
+async def test_bad_team_is_a_400_with_message(signed_out):
+    client, relay, fake, _ = signed_out
+    fake.responses["auth.findTeam"] = {"ok": False, "error": "team_not_found"}
+    body = await post(client, "/login/team", {"domain": "nope"}, 400)
+    assert body["error"] == "team_not_found" and "detail" in body
+
+
+async def test_handoff_page_token_paste(signed_out):
+    client, relay, fake, started = signed_out
+    st = await post(client, "/login/handoff", {})
+    code = st["login"]["handoff"]
+    assert len(code) == 6
+    assert (await client.get("/auth/WRONG1")).status == 404
+    page = await client.get("/auth/" + code)               # no relay key: the code is the key
+    html = await page.text()
+    assert page.status == 200 and "xoxc-" in html and "Content-Security-Policy" in page.headers
+    fake.responses["auth.test"] = {"user_id": "U0ME", "team_id": "T0TEAM", "url": "https://acme.slack.com/"}
+    r = await client.post("/auth/" + code, data={"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D})
+    assert r.status == 200 and "Signed in" in await r.text()
+    assert started and relay.account.signed_in
+    assert (await client.get("/auth/" + code)).status == 404   # one use only
+
+
+async def test_handoff_page_bad_paste_stays(signed_out):
+    client, relay, fake, started = signed_out
+    code = (await post(client, "/login/handoff", {}))["login"]["handoff"]
+    r = await client.post("/auth/" + code, data={"kind": "token", "token": "nope", "d": "nope"})
+    assert r.status == 400 and "xoxc-" in await r.text() and not started
+
+
+async def test_mentions_typed_on_the_phone(env):
+    client, relay, backend = env
+    relay.store.put({"channel": GEN, "id": "1700000000.000100", "author": {"id": "U0LONG", "name": "Aino Virtanen"},
+                     "text": "hi"})
+    relay.store.put({"channel": GEN, "id": "1700000000.000200", "author": {"id": "U0AINO", "name": "Aino"},
+                     "text": "hi"})
+    out = relay._expand_mentions(GEN, "@aino virtanen and @Aino: see #general, not #42 or #nope")
+    assert out == "<@U0LONG> and <@U0AINO>: see <#C0GENERAL>, not #42 or #nope"
+    assert relay._expand_mentions(GEN, "@here") != "@here"
