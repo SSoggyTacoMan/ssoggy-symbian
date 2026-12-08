@@ -5,6 +5,8 @@ on:
     paths:
       - "apps/whatsapp/client/**"
       - "apps/whatsapp/ci/**"
+      - "apps/store/tools/make_meta.py"
+      - "apps/store/tools/sis_version.py"
       - ".github/workflows/whatsapp-build-sis.yml"
   workflow_dispatch:
 
@@ -34,12 +36,23 @@ jobs:
         shell: pwsh
         run: ./apps/whatsapp/ci/assemble-sdk.ps1
 
+      # The package version is the project's major.minor with the build counter (see below) as its third field,
+      # so the phone's SIS registry reports which build is installed. make_meta.py picks it; the build uses it.
+      - name: Pick the package version
+        shell: pwsh
+        run: |
+          python apps/store/tools/make_meta.py --app symchat --version-from apps/whatsapp/client/app/Symchat.pro `
+            --version-code ([int]$env:GITHUB_RUN_NUMBER + 31) --commit $env:GITHUB_SHA --out "$env:RUNNER_TEMP\version.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content $env:GITHUB_ENV ("SIS_VERSION=" + (Get-Content "$env:RUNNER_TEMP\version.json" | ConvertFrom-Json).version)
+
       - name: Build Symchat .sis
         shell: cmd
-        run: call apps\whatsapp\ci\build-qt.cmd app Symchat
+        run: call apps\whatsapp\ci\build-qt.cmd app Symchat %SIS_VERSION%
 
       # The build counter (the store compares it) continues the numbering of the old belle-chat repo (last build there: 31).
-      - name: Write build info for the store release
+      # The check fails the build if the .sis doesn't carry the version meta.json gives the store.
+      - name: Write build info for the store release, check the package version
         shell: pwsh
         run: |
           python apps/store/tools/make_meta.py --app symchat `
@@ -47,6 +60,11 @@ jobs:
             --version-code ([int]$env:GITHUB_RUN_NUMBER + 31) --commit $env:GITHUB_SHA `
             --out C:\build\app\meta.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $v = (Get-Content "C:\build\app\meta.json" | ConvertFrom-Json).version
+          foreach ($sis in Get-ChildItem C:\build\app\*.sis) {
+            python apps/store/tools/sis_version.py $sis.FullName --expect $v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Build device probe .sis
         shell: cmd

@@ -89,6 +89,28 @@ test("appState: same version, nothing remembered = installed by hand, build unkn
     assert.match(s.detail, /build unknown/);
 });
 
+test("appState: a build with its counter in the version is compared exactly, memory ignored", () => {
+    const e = entry({ version: "1.1.45", versionCode: 45 });
+    assert.equal(C.appState(e, "1.1.45", 0).state, "current");     // installed by hand: still known
+    assert.equal(C.appState(e, "1.1.45", 44).state, "current");    // stale memory doesn't make an update
+    assert.equal(C.appState(e, "1.1.44", 0).state, "update");
+    assert.equal(C.appState(e, "1.1.46", 45).state, "newer");
+});
+
+test("appState: a cancelled install still shows the update", () => {
+    // The manager remembers build 45 as handed over, but the user cancelled the installer.
+    const e = entry({ version: "1.1.45", versionCode: 45 });
+    assert.equal(C.appState(e, "1.1.44", 45).state, "update");
+    assert.equal(C.appState(e, "1.1.0", 45).state, "update");      // an old-style build is still there
+});
+
+test("appState: old-style builds (third field 0) still go by the remembered build", () => {
+    const e = entry({ version: "1.1.0", versionCode: 34 });
+    assert.equal(C.appState(e, "1.1.0", 33).state, "update");
+    assert.equal(C.appState(e, "1.1.0", 34).state, "current");
+    assert.equal(C.appState(e, "1.1.0", 0).state, "unknown");
+});
+
 test("appState: a newer install than the store has is left alone", () => {
     assert.equal(C.appState(entry(), "1.2.0", 0).state, "newer");
 });

@@ -10,6 +10,7 @@ on:
       - "apps/store/phone/**"
       - "apps/store/ci/**"
       - "apps/store/tools/make_meta.py"
+      - "apps/store/tools/sis_version.py"
       - ".github/workflows/store-build-sis.yml"
   workflow_dispatch:
 
@@ -37,9 +38,19 @@ jobs:
         shell: pwsh
         run: ./apps/whatsapp/ci/assemble-sdk.ps1
 
+      # The package version is the project's major.minor with the build counter (see below) as its third field,
+      # so the phone's SIS registry reports which build is installed. make_meta.py picks it; the build uses it.
+      - name: Pick the package version
+        shell: pwsh
+        run: |
+          python apps/store/tools/make_meta.py --app symstore --version-from apps/store/phone/Symstore.pro `
+            --version-code ([int]$env:GITHUB_RUN_NUMBER) --commit $env:GITHUB_SHA --out "$env:RUNNER_TEMP\version.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content $env:GITHUB_ENV ("SIS_VERSION=" + (Get-Content "$env:RUNNER_TEMP\version.json" | ConvertFrom-Json).version)
+
       - name: Build Symstore .sis
         shell: cmd
-        run: call apps\store\ci\build-qt.cmd
+        run: call apps\store\ci\build-qt.cmd %SIS_VERSION%
 
       # When the link fails, say which SIS registry import libraries this SDK actually has.
       - name: List registry libraries (on failure)
@@ -48,7 +59,8 @@ jobs:
         run: dir /b C:\QtSDK\Symbian\SDKs\SymbianSR1Qt474\epoc32\release\armv5\lib\*sis*
 
       # The build counter is the key the manager compares: it starts at 1 and counts runs of this workflow.
-      - name: Write build info for the store release
+      # The check fails the build if the .sis doesn't carry the version meta.json gives the store.
+      - name: Write build info for the store release, check the package version
         shell: pwsh
         run: |
           python apps/store/tools/make_meta.py --app symstore `
@@ -56,6 +68,11 @@ jobs:
             --version-code ([int]$env:GITHUB_RUN_NUMBER) --commit $env:GITHUB_SHA `
             --out C:\build\store\meta.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $v = (Get-Content "C:\build\store\meta.json" | ConvertFrom-Json).version
+          foreach ($sis in Get-ChildItem C:\build\store\Symstore.sis) {
+            python apps/store/tools/sis_version.py $sis.FullName --expect $v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Upload Symstore .sis
         uses: actions/upload-artifact@v7

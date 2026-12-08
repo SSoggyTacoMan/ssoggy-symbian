@@ -349,6 +349,17 @@ class Build:
         return sis
 
 
+def parse_version(text: str) -> list[int]:
+    """"0.3.61" -> [0, 3, 61], for --version. The SIS build field is 16-bit (TVersion.iBuild)."""
+    parts = text.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        raise ValueError(f"version {text!r} is not like 0.3.61")
+    major, minor, build = (int(p) for p in parts)
+    if major > 127 or minor > 99 or build > 32767:
+        raise ValueError(f"version {text!r} is out of range for a .sis (127.99.32767)")
+    return [major, minor, build]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sdk", type=Path, required=True, help="SymbianSR1Qt474 directory")
@@ -358,7 +369,14 @@ def main() -> None:
     ap.add_argument("--debug", action="store_true", help="udeb build")
     ap.add_argument("--cert", type=Path, help="signing certificate (PEM); needs --key")
     ap.add_argument("--key", type=Path, help="unencrypted PEM private key for --cert")
+    ap.add_argument("--version", help="package version instead of project.json's, e.g. 0.3.61 (CI puts its build counter last)")
     args = ap.parse_args()
+    version = None
+    if args.version:
+        try:
+            version = parse_version(args.version)
+        except ValueError as e:
+            ap.error(str(e))
     if (args.cert is None) != (args.key is None):
         ap.error("--cert and --key go together")
     signer = None
@@ -367,7 +385,10 @@ def main() -> None:
             if not path.is_file() or path.stat().st_size == 0:
                 ap.error(f"missing or empty: {path}")
         signer = (args.cert, args.key)
-    Build(args.sdk, args.gcce, args.project, args.out, args.debug, signer).all()
+    build = Build(args.sdk, args.gcce, args.project, args.out, args.debug, signer)
+    if version:
+        build.cfg["version"] = version
+    build.all()
 
 
 if __name__ == "__main__":

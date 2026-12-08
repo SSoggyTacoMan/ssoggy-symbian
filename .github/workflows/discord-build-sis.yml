@@ -30,6 +30,8 @@ on:
       - ".github/workflows/discord-build-sis.yml"
       - ".github/discord-sdk-fetch.sh"
       - ".github/discord-sis-build-windows.sh"
+      - "apps/store/tools/make_meta.py"
+      - "apps/store/tools/sis_version.py"
 
 permissions:
   contents: read
@@ -60,17 +62,33 @@ jobs:
         timeout-minutes: 15
         run: bash .github/discord-sdk-fetch.sh
 
+      # The package version is the project's major.minor with the build counter (see below) as its third field,
+      # so the phone's SIS registry reports which build is installed. make_meta.py picks it; the build uses it.
+      - name: Pick the package version
+        run: |
+          python apps/store/tools/make_meta.py --app symbiscord \
+            --version-from apps/discord/phone/symbiscord.pro \
+            --version-code $((GITHUB_RUN_NUMBER + 28)) --commit "$GITHUB_SHA" \
+            --out "$RUNNER_TEMP/version.json"
+          echo "SIS_VERSION=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$RUNNER_TEMP/version.json")" >> "$GITHUB_ENV"
+
       - name: Build
         timeout-minutes: 20
         run: bash .github/discord-sis-build-windows.sh 2>&1 | tee build.log
 
       # The build counter (the store compares it) continues the numbering of the old symbiscord repo (last build there: 28).
-      - name: Write build info for the store release
+      # The check fails the build if the .sis doesn't carry the version meta.json gives the store.
+      - name: Write build info for the store release, check the package version
         run: |
           python apps/store/tools/make_meta.py --app symbiscord \
             --version-from apps/discord/phone/symbiscord.pro \
             --version-code $((GITHUB_RUN_NUMBER + 28)) --commit "$GITHUB_SHA" \
             --out out/meta.json
+          v=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' out/meta.json)
+          for sis in out/*.sis out/*.sisx; do
+            [ -e "$sis" ] || continue
+            python apps/store/tools/sis_version.py "$sis" --expect "$v"
+          done
 
       - name: Upload .sis
         if: always()

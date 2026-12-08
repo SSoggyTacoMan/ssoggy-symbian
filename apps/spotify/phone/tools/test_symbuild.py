@@ -45,3 +45,18 @@ def test_missing_package_file_stops_the_build(build, monkeypatch):
     monkeypatch.setattr(symbuild, "run", unexpected_tool)
     with pytest.raises(SystemExit, match=missing):
         build.package(build.out / f"{build.target}.exe", [])
+
+
+def test_package_header_carries_the_version(build, monkeypatch):
+    monkeypatch.setattr(symbuild, "run", lambda *args, **kwargs: None)
+    build.cfg["version"] = symbuild.parse_version("0.3.61")
+    build.package(build.out / f"{build.target}.exe", [])
+
+    header = (build.out / f"{build.target}.pkg").read_text().splitlines()[2]
+    assert header == f'#{{"Symspot"}},({build.uid3}),0,3,61'
+
+
+@pytest.mark.parametrize("bad", ["0.3", "0.3.x", "1.2.3.4", "0.3.32768", "0.100.1"])
+def test_parse_version_refuses_what_a_sis_cannot_hold(bad):
+    with pytest.raises(ValueError):
+        symbuild.parse_version(bad)
