@@ -7,6 +7,7 @@ import QtQuick 1.1
 import "js/util.js" as U
 import "js/state.js" as S
 import "js/pending.js" as Pending
+import "js/emojipics.js" as EmojiPics
 
 Item {
     id: client
@@ -350,8 +351,20 @@ Item {
         if (!path) return "";
         path = String(path);
         if (path.indexOf("file:") === 0 || path.indexOf("images/") === 0) return path;
+        var local = bundledEmoji(path);
+        if (local) return local;
         if (direct && backend) return backend.imageUrl(path);
         return relayUrl + path + (path.indexOf("?") >= 0 ? "&" : "?") + "key=" + encodeURIComponent(relayKey);
+    }
+    // Common emoji ship inside the app (qml/emoji, made by phone/tools/gen_emoji_pics.py):
+    // instant, offline and the same in both modes. Big emoji and the rest still load remotely.
+    function bundledEmoji(path) {
+        if (path.indexOf("/emoji?") !== 0) return "";
+        var n = /[?&]name=([^&]*)/.exec(path), s = /[?&]s=([0-9]+)/.exec(path);
+        if (!n || (s && parseInt(s[1], 10) > EmojiPics.SIZE)) return "";
+        var name = decodeURIComponent(n[1]).replace(/^:+|:+$/g, "").split("::")[0];
+        var code = EmojiPics.code(name);
+        return code ? Qt.resolvedUrl("emoji/" + code + ".png") : "";
     }
     function avatarUrl(path, size) { return mediaUrl(U.sized(path, size)); }
     function userAvatar(uid, size) {

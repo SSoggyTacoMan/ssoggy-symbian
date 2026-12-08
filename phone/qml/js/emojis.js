@@ -1,6 +1,7 @@
 .pragma library
-// Common Slack emoji shortcodes, for the reaction picker grid and ":" autocomplete. The
-// relay draws each one (GET /emoji); Symbian fonts have no emoji.
+// Common Slack emoji shortcodes, for the reaction picker grid and ":" autocomplete.
+// Symbian fonts have no emoji: every name here ships as a picture inside the app
+// (phone/tools/gen_emoji_pics.py; rerun it after changing these lists).
 var COMMON = [
     "+1", "-1", "joy", "heart", "eyes", "fire", "pray", "raised_hands",
     "white_check_mark", "tada", "clap", "100", "thinking_face", "smile", "sweat_smile", "rofl",
