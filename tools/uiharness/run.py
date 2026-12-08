@@ -383,7 +383,7 @@ class Harness:
             step(100, lambda: self.pjs("composer.text = composer.text + 'and #ge'; composer.cursorPosition = composer.text.length"))
             step(400, lambda: self.shot("06d-channel-suggest"))
             step(100, lambda: self.pjs("composer.text = 'ship it :ro'; composer.cursorPosition = composer.text.length"))
-            step(500, lambda: self.shot("06e-emoji-suggest"))
+            step(1500, lambda: self.shot("06e-emoji-suggest"))
             step(100, lambda: self.pjs("composer.text = 'line one\\nline two\\nline three\\nline four\\nline five'"))
             step(400, lambda: self.check(self.pjs("composerBar.height < 260"), "composer stops growing at four lines"))
             step(100, lambda: self.shot("06f-multiline"))
