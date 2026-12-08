@@ -43,7 +43,12 @@ Page {
         probe = null;
         running = true;
         add(true, "Fetch path: " + fetcher.mode() + (fetcher.mode() === "relay" ? " (" + config.get("relayHost", "belle.ssoggy.com") + ":" + config.get("relayPort", "9447") + ")" : " (github.com)"));
-        add(true, bundle.available() ? "Bundled copy: yes, in " + bundle.dir() : "Bundled copy: none (this is the plain Symstore.sis)");
+        if (bundle.available())
+            add(true, "Bundled copy: yes, in " + bundle.dir());
+        else if (bundle.problem() !== "")
+            add(false, "Bundled copy: found but not used: " + bundle.problem());
+        else
+            add(true, "Bundled copy: none found");
         step = 1;
         startedAt = "" + ms();
         job = fetcher.fetchText("catalog.json");

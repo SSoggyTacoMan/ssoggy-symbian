@@ -258,6 +258,11 @@ class RepoConsistencyTests(unittest.TestCase):
         for needed in ("sign_catalog.py verify", "Get-FileHash", "sis_version.py", "Symstore-full.sis"):
             self.assertIn(needed, wf)
 
+    def test_bundle_dir_reaches_qmake_before_the_after_assignments(self):
+        cmd = (self.REPO / "apps/store/ci/build-qt.cmd").read_text()
+        line = next(l for l in cmd.splitlines() if l.startswith("qmake "))
+        self.assertLess(line.index("%BUNDLE%"), line.index("%AFTER%"))
+
     def test_pro_file_lists_every_source(self):
         pro = (self.REPO / "apps/store/phone/Symstore.pro").read_text()
         for f in (self.REPO / "apps/store/phone/src").iterdir():

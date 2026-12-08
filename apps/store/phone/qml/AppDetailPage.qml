@@ -72,6 +72,14 @@ Page {
         phase = "installing";
         var path = bundle.stage(row.sisFile, row.size, row.sha256);
         if (path === "") {
+            if (bundle.lastWasMismatch()) {
+                // The bundled file is damaged. Remember that, and take this build from the store instead
+                // (the hash is checked on that copy too, before anything is installed).
+                config.set("bundleBad/" + row.sha256, "1");
+                phase = "idle";
+                start();
+                return;
+            }
             phase = "failed";
             message = bundle.lastError();
             return;

@@ -10,7 +10,8 @@ name: store / bundle-sis
 # reads this file (catalog.json does not list it), so a release is complete without it, and a failure here
 # can't hold a release back. It carries the manager's version from the release's catalog.json, so a full and
 # a plain Symstore of one release are the same version to the phone's SIS registry and to self-update.
-# The code is the checked-out commit's (normally the one the release's Symstore.sis was built from).
+# A published bundle is built from the commit the release's catalog.json names for Symstore (so the package
+# holds the code of the release's plain Symstore.sis); a release whose source predates bundling is skipped.
 
 on:
   workflow_run:
@@ -34,8 +35,10 @@ on:
 permissions:
   contents: write   # attach the file to the release
 
+# Publishing runs share one group (a newer release replaces an older one still building); every pull request
+# has its own, so a dry run and a publishing run never cancel each other.
 concurrency:
-  group: store-bundle
+  group: store-bundle-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'publish' }}
   cancel-in-progress: true
 
 jobs:
@@ -45,10 +48,10 @@ jobs:
     timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
-
-      # Which release, and does it already have its full package?
+      # Which release, and does it already have its full package? No checkout yet: a published bundle is built
+      # from the commit the release's own Symstore was built from, which the release's catalog.json names.
       - name: Pick the release
         id: release
         shell: pwsh
@@ -67,31 +70,67 @@ jobs:
           $assets = (gh release view $tag --json assets | ConvertFrom-Json).assets | ForEach-Object { $_.name }
           $have = ($assets -contains "Symstore-full.sis").ToString().ToLower()
           if ($env:EVENT -eq "pull_request") { $have = "false" }     # a pull request always builds
+          # The commit is only used as a checkout ref after this check; the catalog's signature is verified
+          # (below, with the repo's own tool) before anything is built from the release's files.
+          $ref = ""
+          if ($have -ne "true" -and $env:EVENT -ne "pull_request") {
+            $dl = Join-Path $env:RUNNER_TEMP "pick"
+            New-Item -ItemType Directory $dl -Force | Out-Null
+            gh release download $tag --dir $dl --pattern catalog.json --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $self = (Get-Content (Join-Path $dl "catalog.json") -Raw | ConvertFrom-Json).apps | Where-Object { $_.id -eq "symstore" }
+            if (-not $self -or "$($self.commit)" -notmatch '^[0-9a-f]{40}$') { Write-Error "$tag names no commit for Symstore"; exit 1 }
+            $ref = $self.commit
+          }
           Add-Content $env:GITHUB_OUTPUT "tag=$tag"
           Add-Content $env:GITHUB_OUTPUT "have=$have"
-          Write-Host "release $tag, already has Symstore-full.sis: $have"
+          Add-Content $env:GITHUB_OUTPUT "ref=$ref"
+          Write-Host "release $tag (Symstore commit: $ref), already has Symstore-full.sis: $have"
+
+      # A published bundle is built from the release's Symstore commit (and its tools), not from whatever main
+      # is now: the package then holds the code the release's plain Symstore.sis was built from. A pull request
+      # keeps its own checkout, so the change under review is what gets built.
+      - uses: actions/checkout@v7
+        if: steps.release.outputs.have != 'true'
+        with:
+          ref: ${{ steps.release.outputs.ref }}
+
+      # A release made before bundling existed has no BUNDLE_DIR in its Symstore.pro: it is skipped, not patched.
+      - name: Check this source can build a bundle
+        id: todo
+        if: steps.release.outputs.have != 'true'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          if (-not (Select-String -Path apps/store/phone/Symstore.pro -Pattern 'BUNDLE_DIR' -Quiet)) {
+            Write-Host "::warning title=No bundle::The Symstore source of release $env:TAG cannot build a bundle (no BUNDLE_DIR in Symstore.pro). Nothing is attached; the next release will have one."
+            Add-Content $env:GITHUB_OUTPUT "run=false"
+          } else {
+            Add-Content $env:GITHUB_OUTPUT "run=true"
+          }
 
       - name: Cache SDK downloads
-        if: steps.release.outputs.have != 'true'
+        if: steps.todo.outputs.run == 'true'
         uses: actions/cache@v6
         with:
           path: D:\dl
           key: qtsdk121-ef3c33cb-da6e98f3
 
       - name: Download toolchain (pinned, MD5-checked)
-        if: steps.release.outputs.have != 'true'
+        if: steps.todo.outputs.run == 'true'
         shell: pwsh
         run: ./apps/whatsapp/ci/fetch.ps1
 
       - name: Assemble Symbian Belle toolchain in C:\QtSDK
-        if: steps.release.outputs.have != 'true'
+        if: steps.todo.outputs.run == 'true'
         shell: pwsh
         run: ./apps/whatsapp/ci/assemble-sdk.ps1
 
       # The bundle folder is the release's own files, checked here before they are packed: the catalog's
       # signature against the key the phone has compiled in, and every .sis against the catalog's sha256.
       - name: Fetch the release's catalog and apps, check them
-        if: steps.release.outputs.have != 'true'
+        if: steps.todo.outputs.run == 'true'
         id: files
         shell: pwsh
         env:
@@ -118,7 +157,7 @@ jobs:
           Add-Content $env:GITHUB_OUTPUT "version=$($self.version)"
 
       - name: Build Symstore-full .sis
-        if: steps.release.outputs.have != 'true'
+        if: steps.todo.outputs.run == 'true'
         shell: cmd
         env:
           SIS_VERSION: ${{ steps.files.outputs.version }}
@@ -126,7 +165,7 @@ jobs:
 
       # Same check as the plain build: the package must carry exactly the release's manager version.
       - name: Check the package version and name it
-        if: steps.release.outputs.have != 'true'
+        if: steps.todo.outputs.run == 'true'
         shell: pwsh
         env:
           SIS_VERSION: ${{ steps.files.outputs.version }}
@@ -140,7 +179,7 @@ jobs:
           if ($size -lt $min) { Write-Error "Symstore-full.sis is smaller than $min bytes, so the apps are not in it"; exit 1 }
 
       - name: Attach it to the release
-        if: steps.release.outputs.have != 'true' && github.event_name != 'pull_request'
+        if: steps.todo.outputs.run == 'true' && github.event_name != 'pull_request'
         shell: pwsh
         env:
           TAG: ${{ steps.release.outputs.tag }}
@@ -149,7 +188,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Keep a copy as a workflow artifact
-        if: steps.release.outputs.have != 'true'
+        if: steps.todo.outputs.run == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: Symstore-full-sis

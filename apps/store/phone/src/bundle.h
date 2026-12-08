@@ -26,6 +26,11 @@ public:
     Q_INVOKABLE QString catalog() const { return m_catalog; }
     // Where the bundle was found, "" if nowhere (for the diagnostics page).
     Q_INVOKABLE QString dir() const { return m_dir; }
+    // Why a bundle folder that exists is not used ("" when there is none, or it is fine).
+    Q_INVOKABLE QString problem() const { return m_problem; }
+    // True when the last stage() failed because the copy is not the file the catalog lists (damaged or
+    // swapped), as opposed to a full disk or a read error: the QML side then stops using that copy.
+    Q_INVOKABLE bool lastWasMismatch() const { return m_mismatch; }
     // Whether the bundle holds `file` with exactly this size. (stage() also checks the SHA-256.)
     Q_INVOKABLE bool has(const QString &file, int size) const;
     // Copies the bundled `file` into the download folder if its size and sha256 match, and returns
@@ -38,6 +43,8 @@ private:
     QString m_dir;
     QString m_catalog;
     QString m_error;
+    QString m_problem;
+    bool m_mismatch;
 };
 
 #endif

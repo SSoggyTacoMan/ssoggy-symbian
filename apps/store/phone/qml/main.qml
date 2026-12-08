@@ -135,7 +135,10 @@ PageStackWindow {
     // The bundled .sis for this row, when it is exactly the build the list names (same size and
     // sha256 checked on copy). Then an install needs no network at all.
     function bundledFor(row) {
-        return bundledShas[row.sisFile] === row.sha256 && bundle.has(row.sisFile, row.size);
+        // A copy that failed its hash check is not used again (its sha256 is remembered): the network's
+        // copy of the same build is installed instead, until a different build is the bundled one.
+        return bundledShas[row.sisFile] === row.sha256 && bundle.has(row.sisFile, row.size)
+            && config.get("bundleBad/" + row.sha256, "") !== "1";
     }
 
     // The registry and this manager's own memory decide each row's state.

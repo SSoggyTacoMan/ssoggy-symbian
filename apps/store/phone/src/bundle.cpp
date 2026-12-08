@@ -45,20 +45,24 @@ bool readSmall(const QString &path, QByteArray *out)
 }
 
 Bundle::Bundle(QObject *parent)
-    : QObject(parent)
+    : QObject(parent), m_mismatch(false)
 {
     const QString dir = findBundleDir();
     if (dir.isEmpty())
         return;
     QByteArray catalog, sig;
     if (!readSmall(dir + QLatin1String("/catalog.json"), &catalog)
-        || !readSmall(dir + QLatin1String("/catalog.json.sig"), &sig))
+        || !readSmall(dir + QLatin1String("/catalog.json.sig"), &sig)) {
+        m_problem = QString::fromLatin1("catalog.json or catalog.json.sig cannot be read");
         return;
+    }
     static const unsigned char publicKey[32] = STORE_CATALOG_PUBLIC_KEY;
     // Always signed: unlike a fetched catalog, a bundle is never taken without its signature.
     if (!verifyCatalogSignature(catalog.constData(), size_t(catalog.size()),
-                                sig.constData(), size_t(sig.size()), publicKey))
+                                sig.constData(), size_t(sig.size()), publicKey)) {
+        m_problem = QString::fromLatin1("the bundled catalog's signature is wrong");
         return;
+    }
     m_dir = dir;
     m_catalog = QString::fromUtf8(catalog.constData(), catalog.size());
 }
@@ -81,6 +85,7 @@ bool Bundle::has(const QString &file, int size) const
 QString Bundle::stage(const QString &file, int size, const QString &sha256)
 {
     m_error.clear();
+    m_mismatch = false;
     if (!has(file, size)) {
         m_error = QString::fromLatin1("This build is not in the copy bundled with Symstore.");
         return QString();
@@ -120,8 +125,10 @@ QString Bundle::stage(const QString &file, int size, const QString &sha256)
     if (m_error.isEmpty()) {
         char hex[65];
         hash.finalHex(hex);
-        if (total != size || QString::fromLatin1(hex) != sha256.toLower())
+        if (total != size || QString::fromLatin1(hex) != sha256.toLower()) {
             m_error = QString::fromLatin1("The bundled file is not the one the catalog lists. Not installing it.");
+            m_mismatch = true;
+        }
     }
     if (!m_error.isEmpty()) {
         QFile::remove(part);
