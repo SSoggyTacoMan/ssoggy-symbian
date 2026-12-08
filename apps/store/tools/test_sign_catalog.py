@@ -90,6 +90,28 @@ class SignatureFileTests(unittest.TestCase):
             sc.seed_from_env({sc.KEY_ENV: "abc"})
         self.assertEqual(sc.seed_from_env({sc.KEY_ENV: TEST_SEED + "\n"}), bytes.fromhex(TEST_SEED))
 
+    def test_key_may_be_an_ed25519_pem(self):
+        """What `openssl genpkey -algorithm ed25519` and 1Password write (RFC 8410 PKCS#8)."""
+        der = sc.PKCS8_ED25519_PREFIX + bytes.fromhex(TEST_SEED)
+        b64 = __import__("base64").b64encode(der).decode()
+        pem = f"-----BEGIN PRIVATE KEY-----\n{b64}\n-----END PRIVATE KEY-----\n"
+        self.assertEqual(sc.seed_from_env({sc.KEY_ENV: pem}), bytes.fromhex(TEST_SEED))
+        # Pasted with literal \n, as some secret stores keep one-line values.
+        self.assertEqual(sc.seed_from_env({sc.KEY_ENV: pem.replace("\n", "\\n")}), bytes.fromhex(TEST_SEED))
+        other = sc.PKCS8_ED25519_PREFIX[:-1] + b"\x21" + bytes.fromhex(TEST_SEED)[:-1]   # not 48 bytes of Ed25519
+        bad = "-----BEGIN PRIVATE KEY-----\n" + __import__("base64").b64encode(other).decode() + "\n-----END PRIVATE KEY-----"
+        with self.assertRaisesRegex(sc.SignError, "not an Ed25519"):
+            sc.seed_from_env({sc.KEY_ENV: bad})
+        with self.assertRaisesRegex(sc.SignError, "not an Ed25519"):
+            sc.seed_from_env({sc.KEY_ENV: "-----BEGIN PRIVATE KEY-----\n!!!\n-----END PRIVATE KEY-----"})
+
+    def test_public_key_command(self):
+        code, out, _ = run_cli("public-key", env={sc.KEY_ENV: TEST_SEED})
+        self.assertEqual(code, 0)
+        self.assertIn(RFC8032[0][1], out)
+        self.assertNotIn(TEST_SEED, out)
+        self.assertEqual(sc.public_key_from_version_h(out).hex(), RFC8032[0][1])
+
 
 class CliTests(unittest.TestCase):
     def setUp(self):

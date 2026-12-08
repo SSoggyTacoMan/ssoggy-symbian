@@ -101,30 +101,38 @@ signature before the catalog reaches QML:
   rollout) missing signature fails the fetch: "The catalog's signature is wrong...". The saved copy of the last
   catalog is kept only if it passed this check. Settings > Test this phone says whether the signature was checked.
 
-### Making the key and setting the secret (once)
+### The key and the secret
+
+The key lives in 1Password, in the Environment **ssoggy-symbian store signing**: `STORE_SIGNING_KEY` (an Ed25519
+private key, PEM `-----BEGIN PRIVATE KEY-----`) and `STORE_SIGNING_PUBLIC_KEY_HEX`. Its public key is
+`18e031512c222a421af09ab099413632c95e5336a2f9c19b9d8fd8477a76f0a7`, which is what `phone/src/version.h` holds.
+The GitHub repository secret `STORE_SIGNING_KEY` is a copy of the 1Password value. `sign_catalog.py` takes either
+that PEM or 64 hex digits.
+
+To set (or reset) the GitHub secret from 1Password without the key passing through the clipboard or chat: mount
+the Environment as a local `.env` file (1Password > Developer > Environments > Destinations > Local .env file),
+then
 
 ```sh
-python3 apps/store/tools/sign_catalog.py keygen --out ~/.config/symstore/catalog-signing-key
+sed -n '/BEGIN PRIVATE KEY/,/END PRIVATE KEY/p' path/to/mounted.env \
+  | sed 's/^STORE_SIGNING_KEY="\{0,1\}//; s/"$//' \
+  | gh secret set STORE_SIGNING_KEY --repo SSoggyTacoMan/ssoggy-symbian
 ```
 
-It writes the private key (64 hex digits) to that file, readable only by you, and prints the public key as the
-`#define STORE_CATALOG_PUBLIC_KEY {...}` line for `phone/src/version.h`. Then store the private key as the
-repository secret, straight from the file so it never passes through the clipboard or chat:
+(or GitHub > Settings > Secrets and variables > Actions > New repository secret, name `STORE_SIGNING_KEY`,
+pasting the PEM). To check a key against `version.h` without publishing anything:
 
 ```sh
-gh secret set STORE_SIGNING_KEY --repo SSoggyTacoMan/ssoggy-symbian < ~/.config/symstore/catalog-signing-key
-```
-
-(or GitHub > Settings > Secrets and variables > Actions > New repository secret, name `STORE_SIGNING_KEY`).
-Keep a copy of the file somewhere safe, such as a password manager: losing it means a new key, and a new key
-means a new Symstore build that every phone has to install before it accepts catalogs signed with that key.
-To check that a key file matches `version.h` without publishing anything:
-
-```sh
+export STORE_SIGNING_KEY="$(sed -n '/BEGIN PRIVATE KEY/,/END PRIVATE KEY/p' path/to/mounted.env)"
+python3 apps/store/tools/sign_catalog.py public-key        # must print the key in version.h
 cp apps/store/phone/tests/fixtures/catalog.json /tmp/c.json
-STORE_SIGNING_KEY="$(cat ~/.config/symstore/catalog-signing-key)" python3 apps/store/tools/sign_catalog.py sign /tmp/c.json
-python3 apps/store/tools/sign_catalog.py verify /tmp/c.json /tmp/c.json.sig
+python3 apps/store/tools/sign_catalog.py sign /tmp/c.json && python3 apps/store/tools/sign_catalog.py verify /tmp/c.json /tmp/c.json.sig
 ```
+
+A brand-new key: `openssl genpkey -algorithm ed25519` (PEM) or `sign_catalog.py keygen --out FILE` (hex, written
+readable only by you); `sign_catalog.py public-key` prints the `#define STORE_CATALOG_PUBLIC_KEY {...}` line for
+`version.h`. Keep the private key in 1Password: losing it means a new key, and a new key means a new Symstore
+build that every phone has to install before it accepts catalogs signed with it.
 
 **Changing the key** (lost or leaked): make a new pair, put the new public key in `version.h`, bump the version,
 and set the secret to the new private key in the same change. Phones on the old build then refuse the new

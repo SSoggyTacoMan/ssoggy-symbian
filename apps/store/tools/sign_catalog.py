@@ -10,6 +10,7 @@ else between GitHub and the phone can hand out a catalog of its own.
                                     readable only by you; the public key is printed for version.h
   sign CATALOG [--out SIG]          sign with the private key in $STORE_SIGNING_KEY (never an
                                     argument, so it stays out of process lists and shell history)
+  public-key                        print the public key of $STORE_SIGNING_KEY, as the version.h line
   verify CATALOG SIG [--public-key HEX | --version-h FILE]
                                     check a signature, by default against the key in
                                     phone/src/version.h (what phones will use)
@@ -25,6 +26,8 @@ holds the key for a few seconds; don't reuse it for anything that signs on deman
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import hashlib
 import os
 import re
@@ -35,6 +38,10 @@ KEY_ENV = "STORE_SIGNING_KEY"
 VERSION_H = Path(__file__).resolve().parent.parent / "phone" / "src" / "version.h"
 SIG_RE = re.compile(r"^[0-9a-f]{128}\n$")
 HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+PEM_RE = re.compile(r"-----BEGIN PRIVATE KEY-----(.*?)-----END PRIVATE KEY-----", re.S)
+# DER of an Ed25519 PKCS#8 private key (RFC 8410) up to the 32-byte seed, as `openssl genpkey -algorithm
+# ed25519` and most key managers write it.
+PKCS8_ED25519_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
 
 # ---------------------------------------------------------------- Ed25519 (RFC 8032 section 5.1)
 
@@ -164,9 +171,19 @@ def seed_from_env(env: dict | None = None) -> bytes:
     if not raw:
         raise SignError(f"{KEY_ENV} is not set. Add the repository secret {KEY_ENV} (apps/store/README.md, "
                         f"'Signing the catalog'); without it the release would ship a catalog phones refuse.")
-    if not HEX64_RE.match(raw):
-        raise SignError(f"{KEY_ENV} must be 64 hex digits (the file `sign_catalog.py keygen` wrote).")
-    return bytes.fromhex(raw)
+    if HEX64_RE.match(raw):
+        return bytes.fromhex(raw)
+    pem = PEM_RE.search(raw.replace("\\n", "\n"))
+    if pem:
+        try:
+            der = base64.b64decode(re.sub(r"\s+", "", pem.group(1)), validate=True)
+        except (binascii.Error, ValueError):
+            der = b""
+        if len(der) == 48 and der.startswith(PKCS8_ED25519_PREFIX):
+            return der[16:]
+        raise SignError(f"{KEY_ENV} holds a PEM key that is not an Ed25519 PKCS#8 private key.")
+    raise SignError(f"{KEY_ENV} must be 64 hex digits (`sign_catalog.py keygen`) or an Ed25519 PEM private key "
+                    f"(-----BEGIN PRIVATE KEY-----).")
 
 
 def signature_file(seed: bytes, catalog: bytes) -> str:
@@ -211,6 +228,13 @@ def _cmd_keygen(args) -> int:
     return 0
 
 
+def _cmd_public_key(args) -> int:
+    pub = public_key(seed_from_env())
+    print(f"public key: {pub.hex()}")
+    print(f"#define STORE_CATALOG_PUBLIC_KEY {c_array(pub)}")
+    return 0
+
+
 def _cmd_sign(args) -> int:
     seed = seed_from_env()
     catalog = Path(args.catalog).read_bytes()
@@ -244,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("sign", help=f"sign with ${KEY_ENV}")
     s.add_argument("catalog")
     s.add_argument("--out", help="default: CATALOG.sig")
+    sub.add_parser("public-key", help=f"print the public key of ${KEY_ENV}")
     v = sub.add_parser("verify", help="check a signature")
     v.add_argument("catalog")
     v.add_argument("sig")
@@ -251,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--version-h", default=str(VERSION_H))
     args = ap.parse_args(argv)
     try:
-        return {"keygen": _cmd_keygen, "sign": _cmd_sign, "verify": _cmd_verify}[args.cmd](args)
+        return {"keygen": _cmd_keygen, "public-key": _cmd_public_key, "sign": _cmd_sign, "verify": _cmd_verify}[args.cmd](args)
     except SignError as e:
         prefix = "::error::" if os.environ.get("GITHUB_ACTIONS") == "true" else "error: "
         print(prefix + str(e), file=sys.stderr)
