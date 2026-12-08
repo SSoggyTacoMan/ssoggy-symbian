@@ -1,91 +1,38 @@
 # Moving from the three old repos
 
-The history, tags and CI are already here. What GitHub and your servers still hold from the old repos
-(`belle-chat`, `symspot`, `symbiscord`) has to be moved by hand. Do it in this order, **then** enable Actions.
+This records how `belle-chat`, `symspot` and `symbiscord` became this repo, and what is left.
+Everything on server `a1` was switched on 2026-12-08.
 
-GitHub Actions is **disabled** on this repo on purpose: the first push would otherwise have run every
-workflow (including the three relay deploys and two release builds) against nothing configured.
+## What was done
 
-## 1. Secrets (values cannot be copied; GitHub never shows them)
+- **History, tags, CI paths:** all in this repo (see the README). Release builds continue the old
+  counters (whatsapp from 32, spotify from b61, discord from 29) and never claim GitHub's single "Latest" badge.
+- **Server `a1`:**
+  - `~/belle-chat` and `~/symspot` are checkouts of this repo now (`origin` = `git@github-symbian-apps:...`).
+    The gitignored `gateway/.env` moved to `apps/whatsapp/gateway/.env`.
+  - `symspot-relay.service` runs from `apps/spotify/relay`; the relay is healthy.
+  - `~/symbiscord/deploy.sh` is the new script; its source clone repoints itself.
+  - The forced-command paths in `~/.ssh/authorized_keys` point at the new script locations.
+  - The three deploy scripts were each run once by hand from the new layout: all succeeded.
+  - Backup of the old state: `~/migration-backup-2026-12-08` on `a1`.
+- **Private repo access:** `a1` reads this repo with a read-only deploy key (`~/.ssh/symbian_apps_deploy`,
+  alias `github-symbian-apps` in `~/.ssh/config`, GitHub host keys pinned in `known_hosts`).
+- **CI secrets:** new SSH keypairs, one per app, each pinned to its deploy script with `command=...,restrict`
+  in `authorized_keys`. The private halves went straight into GitHub secrets and were deleted locally.
 
-Re-create from your password manager / the original key files:
+  | App | Where | Secrets |
+  |---|---|---|
+  | whatsapp | environment `a1` (main only) | `A1_SSH_KEY`, `A1_KNOWN_HOSTS`, `A1_HOST` |
+  | spotify | repository | `RELAY_SSH_KEY`, `RELAY_KNOWN_HOSTS`, `RELAY_HOST` |
+  | discord | environment `relay` | `RELAY_DEPLOY_KEY`, `RELAY_HOST_KEY`, `RELAY_DEPLOY_HOST` |
 
-| App | Where | Names |
-|---|---|---|
-| whatsapp | environment `a1` | `A1_SSH_KEY`, `A1_KNOWN_HOSTS`, `A1_HOST` |
-| spotify | repository | `SYMSPOT_SIGN_KEY`, `RELAY_SSH_KEY`, `RELAY_KNOWN_HOSTS`, `RELAY_HOST` |
-| discord | environment `relay` | `RELAY_DEPLOY_KEY`, `RELAY_HOST_KEY`, `RELAY_DEPLOY_HOST` |
+## Still open
 
-```bash
-gh secret set A1_SSH_KEY -R SSoggyTacoMan/symbian-apps --env a1 < path/to/key
-gh secret set SYMSPOT_SIGN_KEY -R SSoggyTacoMan/symbian-apps < path/to/symspot.key
-```
-
-The environments `a1` (branch policy: `main` only) and `relay` already exist in this repo.
-
-## 2. Servers
-
-The old checkouts on the servers have unrelated history (every commit has a new SHA), so each needs a
-one-time switch. Do this per server **before** enabling Actions. Take the server's secrets/state files with you:
-gitignored files stay on disk when the branch switches, but they sit at the **old** path.
-
-Private repo: the servers must be able to read it. Either give each server a read-only deploy key
-(Settings > Deploy keys) and use the `git@github.com:` URL, or make this repo public (the three old ones were).
-
-### whatsapp (`~/belle-chat`)
-
-```bash
-cd ~/belle-chat
-git remote set-url origin git@github.com:SSoggyTacoMan/symbian-apps.git
-git fetch origin main && git checkout -B main origin/main
-mv gateway/.env apps/whatsapp/gateway/.env        # untracked secrets file, if you have one
-cd apps/whatsapp/gateway && docker compose up -d --build --wait
-```
-
-Containers and volumes keep their names (the compose project is still called `gateway`). Then change the
-forced command in `~/.ssh/authorized_keys` to
-`command="$HOME/belle-chat/apps/whatsapp/gateway/deploy.sh",restrict ...`.
-
-### spotify (`~/symspot`)
-
-```bash
-cd ~/symspot
-git status --ignored --short relay                 # lists untracked runtime files (token, .env, librespot-cache, ...)
-git remote set-url origin git@github.com:SSoggyTacoMan/symbian-apps.git
-git fetch origin main && git checkout -B main origin/main
-mkdir -p apps/spotify/relay && mv relay/<each ignored file or dir from above> apps/spotify/relay/
-.venv/bin/pip install -e ./apps/spotify/relay
-sudo cp apps/spotify/relay/deploy/symspot-relay.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl restart symspot-relay
-```
-
-(If you added your own `Environment=` lines with `systemctl edit`, they live in an override and survive the `cp`.)
-Then change the forced command in `~/.ssh/authorized_keys` to
-`command="/home/ubuntu/symspot/apps/spotify/relay/deploy/update.sh",restrict ...`.
-
-### discord (`~/symbiscord`)
-
-`deploy.sh` is a copy, not a checkout: install the new one once, and it repoints its own source clone.
-
-```bash
-scp apps/discord/relay/deploy/deploy.sh <server>:symbiscord/deploy.sh
-```
-
-## 3. Switch Actions on
-
-```bash
-gh api -X PUT repos/SSoggyTacoMan/symbian-apps/actions/permissions -F enabled=true
-```
-
-Then run each deploy once by hand (Actions > the workflow > Run workflow) and watch it go green.
-
-## 4. Release numbering and "latest"
-
-Builds continue the old counters (whatsapp from 32, spotify from b61, discord from 29), so new tags
-don't collide with imported ones. Releases never claim GitHub's "Latest" badge, because three apps share
-one repo and GitHub allows only one.
-
-## 5. After everything works
-
-Archive `belle-chat`, `symspot` and `symbiscord` with a pointer to this repo (Settings > Archive), and
-update any links to them. Not before: the old servers' deploy keys and your forks may still point there.
+- **`SYMSPOT_SIGN_KEY`** (repository secret): the private key behind `apps/spotify/phone/signing/symspot.cer`.
+  It can't be regenerated, only copied from wherever you keep it. Without it, spotify builds sign with
+  Qt's test certificate and the release job refuses to publish.
+  `gh secret set SYMSPOT_SIGN_KEY -R SSoggyTacoMan/symbian-apps < path/to/symspot.key`
+- **Old CI keys on `a1`:** the three original `command=` lines in `~/.ssh/authorized_keys` still work
+  for the old repos. Remove them once those repos are archived (the `.pre-monorepo` backup next to the file
+  shows which they were).
+- **Archive** `belle-chat`, `symspot` and `symbiscord` with a pointer to this repo (Settings > Archive).
