@@ -1,14 +1,27 @@
 # Every push and pull request: relay tests, phone JS tests and QML checks, and the desktop UI
 # harness (the phone's real QML on Qt 6 with Symbian stand-ins; screenshots as an artifact).
-# The .sis build is separate and manual (build-sis.yml).
-name: tests
+# The .sis build is separate and manual (slack-build-sis.yml).
+name: slack / tests
 
 on:
   push:
+    paths:
+      - "apps/slack/**"
+      - ".github/workflows/slack-tests.yml"
   pull_request:
+    paths:
+      - "apps/slack/**"
+      - ".github/workflows/slack-tests.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# Every command below runs from the app's folder, so the app's own docs and CLAUDE.md
+# (`relay/.venv/bin/python ...`, `node --test 'phone/tests/*.test.mjs'`) read the same here.
+defaults:
+  run:
+    working-directory: apps/slack
 
 jobs:
   relay:
@@ -79,5 +92,5 @@ jobs:
         with:
           name: ui-screenshots
           path: |
-            dist/ui/
-            dist/ui-light/
+            apps/slack/dist/ui/
+            apps/slack/dist/ui-light/

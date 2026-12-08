@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Windows runner (Git Bash), after sdk-fetch.sh. The image's three .bat stages
+# Windows runner (Git Bash), after slack-sdk-fetch.sh. The image's three .bat stages
 # (qmake -> sbs -> make sis), run natively with full output and a time limit each.
 set -uo pipefail
 export MSYS2_ARG_CONV_EXCL='*'   # pass C:\ paths and /c to cmd.exe untouched
@@ -19,7 +19,7 @@ stage() {  # stage <name> <minutes> <cmd...>
 }
 
 rm -rf "$WORK"; mkdir -p "$WORK" out
-cp -r phone/. "$WORK/"
+cp -r apps/slack/phone/. "$WORK/"
 rm -rf "$WORK/build"
 cp -f "$TOOL"/regen.bat "$TOOL"/sbsbuild.bat "$TOOL"/sispack.bat "$WORK/"
 sed -i 's/\r*$/\r/' "$WORK"/*.bat
