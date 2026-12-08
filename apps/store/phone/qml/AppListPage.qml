@@ -120,10 +120,10 @@ Page {
             left: parent.left; right: parent.right; top: selfBanner.bottom
             leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingLarge
         }
-        visible: app.checkedAt > 0
+        visible: app.checkedAt > 0 || app.fromBundle
         height: visible ? paintedHeight + platformStyle.paddingSmall * 2 : 0
         verticalAlignment: Text.AlignVCenter
-        text: (app.loading ? "Checking… · " : "Checked " + Catalog.ago(app.checkedAt, page.now) + " · ")
+        text: (app.loading ? "Checking… · " : (app.fromBundle ? "Came with Symstore · " : "Checked " + Catalog.ago(app.checkedAt, page.now) + " · "))
               + (app.release !== "" ? app.release : "")
         color: platformStyle.colorDisabledLight
         font.family: platformStyle.fontFamilyRegular

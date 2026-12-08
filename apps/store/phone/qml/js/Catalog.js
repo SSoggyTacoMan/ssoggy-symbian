@@ -90,6 +90,22 @@ function parseCatalog(text, selfId) {
 }
 
 // "just now", "5 min ago", "3 h ago", "2 days ago" for a time in ms since the epoch; "" when unknown.
+// "store/build-12" -> 12; 0 for anything else (no release name, or not one of ours).
+function releaseNumber(release) {
+    var m = /^store\/build-(\d{1,9})$/.exec("" + release);
+    return m ? parseInt(m[1], 10) : 0;
+}
+
+// Which catalog the list starts from: the copy bundled in Symstore-full.sis or the last one fetched.
+// The newer release wins; on a tie (or when neither names one) the fetched copy, which this phone has seen more recently.
+function startFrom(cachedRelease, bundledRelease, hasCache, hasBundle) {
+    if (!hasBundle)
+        return hasCache ? "cache" : "none";
+    if (!hasCache)
+        return "bundle";
+    return releaseNumber(bundledRelease) > releaseNumber(cachedRelease) ? "bundle" : "cache";
+}
+
 function ago(thenMs, nowMs) {
     if (!(thenMs > 0))
         return "";

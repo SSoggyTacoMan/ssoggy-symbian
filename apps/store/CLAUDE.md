@@ -13,3 +13,4 @@
 - Run the catalog-signature test with `c++ -std=c++98 -pedantic -I../src ed25519_test.cpp ../src/ed25519.cpp ../src/sha512.cpp && ./a.out fixtures` from `phone/tests`.
 - Never put the private signing key (`STORE_SIGNING_KEY`, kept in the 1Password Environment "ssoggy-symbian store signing") in chat, logs, tests or git; the tests sign with the RFC 8032 test key only.
 - `Fetcher` must check `catalog.json.sig` on the raw bytes before QML sees a catalog; set `STORE_ACCEPT_UNSIGNED_CATALOG` to 0 in any version after 1.1.0 (tested).
+- `store-bundle-sis.yml` only attaches `Symstore-full.sis` to a release `store-release.yml` already published; it never makes a release or edits `catalog.json`. The bundle folder name in `Symstore.pro` and `bundle.cpp` must stay equal (tested), and a bundled catalog is always taken signed.

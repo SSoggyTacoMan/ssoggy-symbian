@@ -36,6 +36,11 @@ Page {
     function start() {
         if (!row)
             return;
+        // The build the list names is the one inside Symstore-full.sis: nothing to download.
+        if (app.bundledFor(row)) {
+            installBundled();
+            return;
+        }
         // A list from the cache (offline start, or no check on open) may name a build the release no
         // longer has: its checksum would fail. Fetch the catalog first, then go on (onCatalogLoaded).
         if (!app.fresh) {
@@ -54,6 +59,32 @@ Page {
         received = 0;
         phase = "downloading";
         jobId = fetcher.download(row.sisFile, row.size, row.sha256);
+    }
+
+    function installBundled() {
+        var free = installer.freeBytes();
+        if (free >= 0 && free < row.size * 3) {
+            phase = "failed";
+            message = "Not enough free space on the phone (" + Catalog.formatSize(free) + " free).";
+            return;
+        }
+        message = "";
+        phase = "installing";
+        var path = bundle.stage(row.sisFile, row.size, row.sha256);
+        if (path === "") {
+            if (bundle.lastWasMismatch()) {
+                // The bundled file is damaged. Remember that, and take this build from the store instead
+                // (the hash is checked on that copy too, before anything is installed).
+                config.set("bundleBad/" + row.sha256, "1");
+                phase = "idle";
+                start();
+                return;
+            }
+            phase = "failed";
+            message = bundle.lastError();
+            return;
+        }
+        handOff(path);
     }
 
     function cancelDownload() {
@@ -76,6 +107,8 @@ Page {
         message = isSelf
             ? "The installer is open. Symstore closes while it updates itself; open it again afterwards."
             : "The installer is open. Accept it, then come back here.";
+        if (app.bundledFor(row) && !isSelf)
+            message = "Installing the copy that came with Symstore. " + message;
     }
 
     Connections {

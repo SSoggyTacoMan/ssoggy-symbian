@@ -17,6 +17,8 @@ PageStackWindow {
     property string skippedNote: ""     // entries the catalog listed but the phone refused
     property bool loadedOnce: false
     property bool fresh: false          // fetched in this session (not only the cached copy)
+    property variant bundledShas: ({})  // sisFile -> sha256 of each app in the bundled catalog
+    property bool fromBundle: false     // the list is the copy inside Symstore-full.sis (not fetched, not cached)
     property bool selfOnly: false       // the catalog is newer than this manager: only its own update is shown
     property bool selfUpdate: false     // the store has a newer Symstore
     property string release: ""         // "store/build-N" of the catalog shown
@@ -64,6 +66,7 @@ PageStackWindow {
             return;
         }
         fresh = true;
+        fromBundle = false;
         checkedAt = new Date().getTime();
         // Kept for the next start, so the list shows at once and offline. It is checked again when read.
         // "catalog/signature" says the copy passed Fetcher's signature check (a 1.0.0 cache did not).
@@ -88,17 +91,54 @@ PageStackWindow {
         return true;
     }
 
-    // The list from the last good fetch, before (or instead of, when offline) a new one.
+    // The list to show before (or instead of, when offline) a fetch: the last good one, or the copy
+    // bundled in Symstore-full.sis, whichever is from the newer release.
     function loadCached() {
         var text = config.get("catalog/text", "");
         // A copy saved before signatures were checked is not shown: the next fetch replaces it.
         if (config.get("catalog/signature", "") === "")
             text = "";
-        if (text === "" || !applyCatalog(text)) {
-            catalogError = "";
+        var cachedRelease = "";
+        if (text !== "") {
+            var c = Catalog.parseCatalog(text, config.selfId);
+            if (c.ok)
+                cachedRelease = c.release;
+            else
+                text = "";
+        }
+        var bundled = bundle.available() ? bundle.catalog() : "";
+        var bundledRelease = "";
+        if (bundled !== "") {
+            var b = Catalog.parseCatalog(bundled, config.selfId);
+            if (b.ok) {
+                bundledRelease = b.release;
+                var shas = {};
+                for (var k = 0; k < b.apps.length; k++)
+                    shas[b.apps[k].sisFile] = b.apps[k].sha256;
+                bundledShas = shas;
+            } else {
+                bundled = "";
+            }
+        }
+        var from = Catalog.startFrom(cachedRelease, bundledRelease, text !== "", bundled !== "");
+        if (from === "bundle") {
+            if (applyCatalog(bundled))
+                fromBundle = true;
             return;
         }
-        checkedAt = parseFloat(config.get("catalog/checkedAt", "0")) || 0;
+        if (from === "cache" && applyCatalog(text))
+            checkedAt = parseFloat(config.get("catalog/checkedAt", "0")) || 0;
+        else
+            catalogError = "";
+    }
+
+    // The bundled .sis for this row, when it is exactly the build the list names (same size and
+    // sha256 checked on copy). Then an install needs no network at all.
+    function bundledFor(row) {
+        // A copy that failed its hash check is not used again (its sha256 is remembered): the network's
+        // copy of the same build is installed instead, until a different build is the bundled one.
+        return bundledShas[row.sisFile] === row.sha256 && bundle.has(row.sisFile, row.size)
+            && config.get("bundleBad/" + row.sha256, "") !== "1";
     }
 
     // The registry and this manager's own memory decide each row's state.

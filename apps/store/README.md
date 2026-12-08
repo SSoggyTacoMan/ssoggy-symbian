@@ -16,6 +16,7 @@ Symstore > Settings > **Test this phone**, which runs every step of a real insta
 | Asset | What |
 |---|---|
 | `Symstore.sis` | the manager (sideload this once, everything else installs from inside it) |
+| `Symstore-full.sis` | the manager with a signed copy of the apps below inside it, for a phone with no network (added a few minutes after the release, see "Bundled copy") |
 | `Symchat.sis`, `symspot.sis`, `Symbiscord.sis` | the apps, byte-for-byte what their build workflows produced |
 | `catalog.json` | what the manager reads: id, name, UID3, version, build counter, size, sha256, changelog |
 | `catalog.json.sig` | Ed25519 signature of `catalog.json` (see "Signing the catalog") |
@@ -60,6 +61,24 @@ as an update over them.
 Upgrades over an installed copy only work if the signing certificate and vendor stay the same, so the store never
 re-signs or repackages: it ships exactly what each workflow built. Symspot builds signed with Qt's expired test
 certificate (no `SYMSPOT_SIGN_KEY` secret) are refused by the release.
+
+### Bundled copy (Symstore-full.sis)
+
+Two ways to first-install: `Symstore.sis` (43 KB; the apps then come over the network) or `Symstore-full.sis`
+(about 1 MB; the same manager and the current apps in one file). Both are the same package name, UID, version and
+certificate, so one installs over the other, and for self-update they are one app.
+
+`store-bundle-sis.yml` runs after each release: it downloads that release's `catalog.json`, `catalog.json.sig` and
+app `.sis` files, checks the signature and every sha256, builds Symstore with `BUNDLE_DIR` (`Symstore.pro` deploys the
+folder to `!:\private\e5707e01\bundle`) and attaches `Symstore-full.sis` to the release. It builds from the commit the release's `catalog.json` names for Symstore (a release from before bundling existed is skipped with a warning); a pull request builds its own checkout as a dry run. A bundled copy that fails its hash check on the phone is remembered as bad (`bundleBad/<sha256>`), and that build is then downloaded from the store instead. The phone never reads that
+asset, so a release is complete without it.
+
+On the phone, `src/bundle.cpp` finds the folder on any drive and verifies `catalog.json.sig` against the same public
+key a fetched catalog is checked with (an unsigned bundle counts as absent). The list starts from the newer of the
+bundled and the cached catalog (`Catalog.startFrom`, "Came with Symstore · store/build-N" in the list). When the
+build a row names is exactly the bundled one (same sha256), Install copies it out of the private folder (the
+installer cannot read it there) into `E:\Symstore`, checks size and sha256 again and opens it, with no network. A
+newer build in the store is downloaded as usual. Symstore itself is not in the bundle: the package is it.
 
 ### What the manager keeps
 
@@ -170,6 +189,7 @@ catalog/apps.json       what the store lists: ids, UID3s, workflows, artifact na
 phone/                  the manager: Qt 4.7 + Qt Quick 1.1 + Symbian components (Symstore.pro, src/, qml/)
   src/fetcher.*           network, redirects, pinning, hashing      src/sisregistry.*  installed version by UID
   src/installer.*         hand-off to the installer, free space      src/sha256.*       Qt 4 has no SHA-256
+  src/bundle.*            the copy inside Symstore-full.sis: signed catalog, copy-out with hash check
   src/ed25519.*, sha512.*  catalog signature check (TweetNaCl, public domain), SHA-512 for it
   qml/js/Catalog.js       parsing and "update?" logic (no Qt, unit-tested)
 tools/                  make_meta.py, build_catalog.py, sign_catalog.py, collect.sh, tests
@@ -209,3 +229,6 @@ These are the assumptions no desktop test can settle. Settings > Test this phone
 5. An update of Symchat/Symspot/Symbiscord installs over the sideloaded copy (needs the same certificate and vendor).
 6. Self-update: Symstore installs over itself while running.
 7. `store-release.yml` on GitHub: first run is `store/build-1`, seeded from the existing releases.
+8. `Symstore-full.sis`: `store-bundle-sis.yml` builds it (the `BUNDLE_DIR` deployment is untried on the Symbian SDK), the
+   installer accepts it, and the installed copy finds `private/e5707e01/bundle` and installs an app with the network off.
+   Settings > Test this phone prints "Bundled copy: yes, in ..." when it is there.

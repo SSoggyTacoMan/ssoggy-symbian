@@ -1,0 +1,201 @@
+name: store / bundle-sis
+
+# Symstore-full.sis: the manager plus a signed copy of the store's current apps inside it (catalog.json,
+# catalog.json.sig and the three app .sis files, in the manager's private folder; phone/src/bundle.cpp).
+# One file for a phone with no network, or with no working TLS to GitHub yet: Symstore lists the apps and
+# installs them from its own package, and goes online only to look for something newer.
+#
+# It runs after store-release.yml published a release (or by hand) and attaches Symstore-full.sis to the
+# newest published store/build-N release. That is after the release is Latest on purpose: the phone never
+# reads this file (catalog.json does not list it), so a release is complete without it, and a failure here
+# can't hold a release back. It carries the manager's version from the release's catalog.json, so a full and
+# a plain Symstore of one release are the same version to the phone's SIS registry and to self-update.
+# A published bundle is built from the commit the release's catalog.json names for Symstore (so the package
+# holds the code of the release's plain Symstore.sis); a release whose source predates bundling is skipped.
+
+on:
+  workflow_run:
+    workflows: ["store / release"]
+    types: [completed]
+    branches: [main]
+  # A pull request builds the package against the newest release and keeps it as an artifact, but attaches
+  # nothing: that is how a change to the bundle code is tried before it is merged.
+  pull_request:
+    paths:
+      - "apps/store/phone/**"
+      - "apps/store/ci/**"
+      - ".github/workflows/store-bundle-sis.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "store/build-N to bundle (default: the newest published one)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write   # attach the file to the release
+
+# Publishing runs share one group (a newer release replaces an older one still building); every pull request
+# has its own, so a dry run and a publishing run never cancel each other.
+concurrency:
+  group: store-bundle-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'publish' }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Which release, and does it already have its full package? No checkout yet: a published bundle is built
+      # from the commit the release's own Symstore was built from, which the release's catalog.json names.
+      - name: Pick the release
+        id: release
+        shell: pwsh
+        env:
+          WANTED_TAG: ${{ github.event.inputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          $tag = $env:WANTED_TAG
+          if (-not $tag) {
+            $all = gh release list --limit 50 --json tagName,isDraft | ConvertFrom-Json
+            $tags = @($all | Where-Object { -not $_.isDraft -and $_.tagName -match '^store/build-(\d+)$' } |
+                      Sort-Object { [int]($_.tagName -replace '^store/build-', '') } | ForEach-Object { $_.tagName })
+            if ($tags.Count -gt 0) { $tag = $tags[-1] }
+          }
+          if (-not $tag -or $tag -notmatch '^store/build-\d+$') { Write-Error "No store release to bundle"; exit 1 }
+          $assets = (gh release view $tag --json assets | ConvertFrom-Json).assets | ForEach-Object { $_.name }
+          $have = ($assets -contains "Symstore-full.sis").ToString().ToLower()
+          if ($env:EVENT -eq "pull_request") { $have = "false" }     # a pull request always builds
+          # The commit is only used as a checkout ref after this check; the catalog's signature is verified
+          # (below, with the repo's own tool) before anything is built from the release's files.
+          $ref = ""
+          if ($have -ne "true" -and $env:EVENT -ne "pull_request") {
+            $dl = Join-Path $env:RUNNER_TEMP "pick"
+            New-Item -ItemType Directory $dl -Force | Out-Null
+            gh release download $tag --dir $dl --pattern catalog.json --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $self = (Get-Content (Join-Path $dl "catalog.json") -Raw | ConvertFrom-Json).apps | Where-Object { $_.id -eq "symstore" }
+            if (-not $self -or "$($self.commit)" -notmatch '^[0-9a-f]{40}$') { Write-Error "$tag names no commit for Symstore"; exit 1 }
+            $ref = $self.commit
+          }
+          Add-Content $env:GITHUB_OUTPUT "tag=$tag"
+          Add-Content $env:GITHUB_OUTPUT "have=$have"
+          Add-Content $env:GITHUB_OUTPUT "ref=$ref"
+          Write-Host "release $tag (Symstore commit: $ref), already has Symstore-full.sis: $have"
+
+      # A published bundle is built from the release's Symstore commit (and its tools), not from whatever main
+      # is now: the package then holds the code the release's plain Symstore.sis was built from. A pull request
+      # keeps its own checkout, so the change under review is what gets built.
+      - name: Check out the pull request (dry run)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+
+      - name: Check out the release's Symstore commit
+        if: github.event_name != 'pull_request' && steps.release.outputs.have != 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.release.outputs.ref }}
+
+      # A release made before bundling existed has no BUNDLE_DIR in its Symstore.pro: it is skipped, not patched.
+      - name: Check this source can build a bundle
+        id: todo
+        if: steps.release.outputs.have != 'true'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          if (-not (Select-String -Path apps/store/phone/Symstore.pro -Pattern 'BUNDLE_DIR' -Quiet)) {
+            Write-Host "::warning title=No bundle::The Symstore source of release $env:TAG cannot build a bundle (no BUNDLE_DIR in Symstore.pro). Nothing is attached; the next release will have one."
+            Add-Content $env:GITHUB_OUTPUT "run=false"
+          } else {
+            Add-Content $env:GITHUB_OUTPUT "run=true"
+          }
+
+      - name: Cache SDK downloads
+        if: steps.todo.outputs.run == 'true'
+        uses: actions/cache@v6
+        with:
+          path: D:\dl
+          key: qtsdk121-ef3c33cb-da6e98f3
+
+      - name: Download toolchain (pinned, MD5-checked)
+        if: steps.todo.outputs.run == 'true'
+        shell: pwsh
+        run: ./apps/whatsapp/ci/fetch.ps1
+
+      - name: Assemble Symbian Belle toolchain in C:\QtSDK
+        if: steps.todo.outputs.run == 'true'
+        shell: pwsh
+        run: ./apps/whatsapp/ci/assemble-sdk.ps1
+
+      # The bundle folder is the release's own files, checked here before they are packed: the catalog's
+      # signature against the key the phone has compiled in, and every .sis against the catalog's sha256.
+      - name: Fetch the release's catalog and apps, check them
+        if: steps.todo.outputs.run == 'true'
+        id: files
+        shell: pwsh
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          $dir = "C:\build\bundle"
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $dir | Out-Null
+          gh release download $env:TAG --dir $dir --pattern catalog.json --pattern catalog.json.sig
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python apps/store/tools/sign_catalog.py verify "$dir\catalog.json" "$dir\catalog.json.sig"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $catalog = Get-Content "$dir\catalog.json" -Raw | ConvertFrom-Json
+          foreach ($app in $catalog.apps) {
+            if ($app.id -eq "symstore") { continue }     # the manager is the package itself
+            gh release download $env:TAG --dir $dir --pattern $app.sisFile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $got = (Get-FileHash "$dir\$($app.sisFile)" -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $app.sha256) { Write-Error "$($app.sisFile) does not match catalog.json"; exit 1 }
+            Write-Host "ok $($app.sisFile)"
+          }
+          $self = $catalog.apps | Where-Object { $_.id -eq "symstore" }
+          if (-not $self) { Write-Error "catalog.json has no symstore entry"; exit 1 }
+          Add-Content $env:GITHUB_OUTPUT "version=$($self.version)"
+
+      - name: Build Symstore-full .sis
+        if: steps.todo.outputs.run == 'true'
+        shell: cmd
+        env:
+          SIS_VERSION: ${{ steps.files.outputs.version }}
+        run: call apps\store\ci\build-qt.cmd %SIS_VERSION% C:/build/bundle
+
+      # Same check as the plain build: the package must carry exactly the release's manager version.
+      - name: Check the package version and name it
+        if: steps.todo.outputs.run == 'true'
+        shell: pwsh
+        env:
+          SIS_VERSION: ${{ steps.files.outputs.version }}
+        run: |
+          python apps/store/tools/sis_version.py Symstore.sis --root C:\build\store --expect $env:SIS_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item C:\build\store\Symstore.sis C:\build\store\Symstore-full.sis
+          $min = 600000
+          $size = (Get-Item C:\build\store\Symstore-full.sis).Length
+          Write-Host "Symstore-full.sis is $size bytes"
+          if ($size -lt $min) { Write-Error "Symstore-full.sis is smaller than $min bytes, so the apps are not in it"; exit 1 }
+
+      - name: Attach it to the release
+        if: steps.todo.outputs.run == 'true' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh release upload $env:TAG C:\build\store\Symstore-full.sis --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Keep a copy as a workflow artifact
+        if: steps.todo.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Symstore-full-sis
+          path: C:\build\store\Symstore-full.sis
+          if-no-files-found: error
