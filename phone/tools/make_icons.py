@@ -245,6 +245,94 @@ def corner_mask(rgb, n=64):
     return im
 
 
+# ------------------------------------------------------------------ sheet actions (22 px)
+# The message long-press sheet gives every action a glyph, as Slack's own does.
+
+def copy_glyph(c, n=22):
+    """Copy: two overlapping pages."""
+    im, d = canvas(n)
+    k = n / 22
+    d.rounded_rectangle([7.5 * k * S, 7.5 * k * S, 18.5 * k * S, 19.5 * k * S], radius=2.2 * k * S, outline=c, width=int(1.9 * k * S))
+    line(d, p(4 * k, 14 * k, 4 * k, 5.5 * k, 5.5 * k, 3.5 * k, 13 * k, 3.5 * k), c, 1.9 * k)
+    return im
+
+
+def link_glyph(c, n=22):
+    """Link: two chain links on a diagonal."""
+    im, d = canvas(n)
+    k = n / 22
+    w = int(2 * k * S)
+
+    def link_at(cx, cy):
+        # a rounded slot along the 45 degree diagonal: two arcs joined by straight sides
+        r = 3.6 * k
+        dx = 2.5 * k
+        a = (cx - dx, cy + dx)
+        b = (cx + dx, cy - dx)
+        d.arc([(a[0] - r) * S, (a[1] - r) * S, (a[0] + r) * S, (a[1] + r) * S], 45, 225, fill=c, width=w)
+        d.arc([(b[0] - r) * S, (b[1] - r) * S, (b[0] + r) * S, (b[1] + r) * S], 225, 405, fill=c, width=w)
+        o = r * 0.7071
+        line(d, p(a[0] + o, a[1] + o, b[0] + o, b[1] + o), c, 2 * k)
+        line(d, p(a[0] - o, a[1] - o, b[0] - o, b[1] - o), c, 2 * k)
+
+    link_at(8.2 * k, 13.8 * k)
+    link_at(13.8 * k, 8.2 * k)
+    # clear the middle where the links cross, then redraw a short bar so they read as joined
+    return im
+
+
+def pencil_glyph(c, n=22):
+    """Edit: a pencil on a diagonal."""
+    im, d = canvas(n)
+    k = n / 22
+    d.polygon(p(14.5 * k, 3.5 * k, 18.5 * k, 7.5 * k, 8 * k, 18 * k, 4 * k, 14 * k), outline=c, width=int(1.9 * k * S))
+    d.polygon(p(4 * k, 14 * k, 8 * k, 18 * k, 3 * k, 19 * k), fill=c)
+    line(d, p(12.3 * k, 5.7 * k, 16.3 * k, 9.7 * k), c, 1.6 * k)
+    return im
+
+
+def trash_glyph(c, n=22):
+    """Delete: a bin with a lid."""
+    im, d = canvas(n)
+    k = n / 22
+    line(d, p(3.5 * k, 6 * k, 18.5 * k, 6 * k), c, 2 * k)
+    line(d, p(8.5 * k, 5.5 * k, 8.5 * k, 3.2 * k, 13.5 * k, 3.2 * k, 13.5 * k, 5.5 * k), c, 1.8 * k)
+    line(d, p(5.5 * k, 7 * k, 6.5 * k, 18.5 * k, 15.5 * k, 18.5 * k, 16.5 * k, 7 * k), c, 2 * k)
+    line(d, p(9.3 * k, 10 * k, 9.5 * k, 15.5 * k), c, 1.5 * k)
+    line(d, p(12.7 * k, 10 * k, 12.5 * k, 15.5 * k), c, 1.5 * k)
+    return im
+
+
+def unread_glyph(c, n=22):
+    """Mark unread: a speech bubble with a filled dot at its corner."""
+    im, d = canvas(n)
+    k = n / 22
+    d.rounded_rectangle([3 * k * S, 5 * k * S, 17 * k * S, 16 * k * S], radius=4 * k * S, outline=c, width=int(1.9 * k * S))
+    d.polygon(p(6 * k, 15 * k, 5 * k, 20 * k, 10.5 * k, 15 * k), fill=c)
+    d.ellipse([13.5 * k * S, 1.5 * k * S, 20.5 * k * S, 8.5 * k * S], fill=(0, 0, 0, 0))
+    d.ellipse([14.5 * k * S, 2.5 * k * S, 19.5 * k * S, 7.5 * k * S], fill=(224, 30, 90, 255))
+    return im
+
+
+def retry_glyph(c, n=22):
+    """Retry: a circular arrow."""
+    im, d = canvas(n)
+    k = n / 22
+    d.arc([3.5 * k * S, 3.5 * k * S, 18.5 * k * S, 18.5 * k * S], 300, 210 + 360 - 360, fill=c, width=int(2 * k * S))
+    d.polygon(p(15.5 * k, 2 * k, 19.5 * k, 7.5 * k, 13 * k, 8.5 * k), fill=c)
+    return im
+
+
+def link_open_glyph(c, n=22):
+    """Open link: a box with an arrow leaving its corner."""
+    im, d = canvas(n)
+    k = n / 22
+    line(d, p(10 * k, 4 * k, 5 * k, 4 * k, 4 * k, 5 * k, 4 * k, 17 * k, 5 * k, 18 * k, 17 * k, 18 * k, 18 * k, 17 * k, 18 * k, 12 * k), c, 1.9 * k)
+    line(d, p(10 * k, 12 * k, 18 * k, 4 * k), c, 1.9 * k)
+    line(d, p(13 * k, 4 * k, 18 * k, 4 * k, 18 * k, 9 * k), c, 1.9 * k)
+    return im
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, fn in (("home", tab_home), ("dms", tab_dms), ("activity", tab_activity), ("you", tab_you),
@@ -280,6 +368,15 @@ def main():
     save(ring(GREEN), "presence-active.png", 18)
     save(ring(GREY, inner=False), "presence-away.png", 18)
     save(tab_search(DIM), "search-dim.png", 40)
+    save(copy_glyph(DIM), "copy.png", 22)
+    save(link_glyph(DIM), "link.png", 22)
+    save(link_open_glyph(DIM), "link-open.png", 22)
+    save(pencil_glyph(DIM), "edit.png", 22)
+    save(trash_glyph((224, 30, 90, 255)), "trash.png", 22)
+    save(unread_glyph(DIM), "mark-unread.png", 22)
+    save(retry_glyph(DIM), "retry.png", 22)
+    save(close((224, 30, 90, 255)), "discard.png", 20)
+    save(at_glyph(DIM), "at-dim.png", 22)
 
 
 if __name__ == "__main__":

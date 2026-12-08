@@ -532,6 +532,15 @@
         <file>qml/images/tab-you.png</file>
         <file>qml/images/thread-on.png</file>
         <file>qml/images/thread.png</file>
+        <file>qml/images/at-dim.png</file>
+        <file>qml/images/copy.png</file>
+        <file>qml/images/discard.png</file>
+        <file>qml/images/edit.png</file>
+        <file>qml/images/link-open.png</file>
+        <file>qml/images/link.png</file>
+        <file>qml/images/mark-unread.png</file>
+        <file>qml/images/retry.png</file>
+        <file>qml/images/trash.png</file>
         <file>qml/sounds/ping.wav</file>
     </qresource>
 </RCC>

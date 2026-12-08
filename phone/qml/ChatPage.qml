@@ -207,12 +207,12 @@ Page {
             onClicked: { msgMenu.close(); page.openQuickReply(); }
         }
         SheetItem {
-            text: "Copy text"
+            text: "Copy text"; icon: "images/copy.png"
             visible: msgMenu.body !== ""
             onClicked: { msgMenu.close(); page.app.copy(msgMenu.body); }
         }
         SheetItem {
-            text: "Open link"
+            text: "Open link"; icon: "images/link-open.png"
             visible: msgMenu.link !== ""
             onClicked: {
                 msgMenu.close();
@@ -220,27 +220,27 @@ Page {
             }
         }
         SheetItem {
-            text: "Mention " + msgMenu.author
+            text: "Mention " + msgMenu.author; icon: "images/at-dim.png"
             visible: !msgMenu.mine && !msgMenu.systemMsg && msgMenu.author !== ""
             onClicked: { msgMenu.close(); page.mention(msgMenu.author); }
         }
         SheetItem {
-            text: "Copy link"
+            text: "Copy link"; icon: "images/link.png"
             visible: msgMenu.sendState === "" && page.client.teamDomain !== ""
             onClicked: { msgMenu.close(); page.app.copy(page.client.permalink(page.client.currentChannel, msgMenu.ts)); }
         }
         SheetItem {
-            text: "Mark unread"
+            text: "Mark unread"; icon: "images/mark-unread.png"
             visible: msgMenu.sendState === "" && !msgMenu.mine
             onClicked: { msgMenu.close(); page.client.markUnreadFrom(msgMenu.mid); page.app.toast("Marked unread from here."); }
         }
         SheetItem {
-            text: "Edit message"
+            text: "Edit message"; icon: "images/edit.png"
             visible: msgMenu.mine && msgMenu.sendState === "" && !msgMenu.systemMsg && msgMenu.raw !== ""
             onClicked: { msgMenu.close(); page.startEdit(msgMenu.mid, msgMenu.raw); }
         }
         SheetItem {
-            text: "Delete message"; danger: true
+            text: "Delete message"; icon: "images/trash.png"; danger: true
             visible: msgMenu.mine && msgMenu.sendState === "" && !msgMenu.systemMsg
             onClicked: {
                 msgMenu.close();
@@ -250,12 +250,12 @@ Page {
             }
         }
         SheetItem {
-            text: "Retry sending"
+            text: "Retry sending"; icon: "images/retry.png"
             visible: msgMenu.sendState === "failed" || msgMenu.sendState === "queued"
             onClicked: { msgMenu.close(); page.client.retry(msgMenu.nonce); }
         }
         SheetItem {
-            text: "Discard"; danger: true
+            text: "Discard"; icon: "images/discard.png"; danger: true
             visible: msgMenu.sendState === "failed" || msgMenu.sendState === "queued"
             onClicked: { msgMenu.close(); page.client.discard(msgMenu.nonce); }
         }
