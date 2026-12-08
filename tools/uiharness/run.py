@@ -412,6 +412,14 @@ class Harness:
             step(300, lambda: self.pjs("composer.text = 'shipping the Slack port tonight :rocket:'; sendNow()"))
             step(250, lambda: self.shot("03-sending"))
             step(4500, lambda: self.shot("04-sent-and-reply"))
+            # You > Emoji in messages: bundled emoji become pictures in the text (RichText rows).
+            step(100, lambda: self.js("client.emojiInText = true"))
+            step(600, lambda: self.shot("04b-emoji-in-text"))
+            step(0, lambda: self.check(
+                "<img" in str(self.js("client.inlineEmoji('hi <font color=\\\"#9a9c9e\\\">:rocket:</font>', 20)"))
+                and self.js("client.inlineEmoji('<font color=\\\"#9a9c9e\\\">:partyparrot:</font>', 20)") == "",
+                "bundled emoji become pictures; others stay text"))
+            step(100, lambda: self.js("client.emojiInText = false"))
             step(100, lambda: self.pjs("openMenu(client.messageModel.count - 3)"))
             step(1200, lambda: self.shot("05-message-menu"))  # the first open builds the emoji pictures
             step(100, lambda: self.pjs("msgMenu.close(); openReactionsFor(client.messageModel.count - 3)"))

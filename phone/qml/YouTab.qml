@@ -139,6 +139,11 @@ Item {
                 toggle: true; checked: you.client && you.client.unreadsSection
                 onToggled: you.client.setFlag("unreadsSection", on)
             }
+            SettingRow {
+                title: "Emoji in messages"; detail: "Show emoji as pictures, not :names: (may scroll slower)"
+                toggle: true; checked: you.client && you.client.emojiInText
+                onToggled: you.client.setFlag("emojiInText", on)
+            }
             Item {
                 width: parent.width
                 height: T.touch + 8

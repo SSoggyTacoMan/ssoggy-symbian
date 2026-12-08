@@ -83,6 +83,9 @@ phone:
 - **`Text.StyledText`** rendering of the relay's markup, and the 40 px "big emoji" images.
 - **Fonts**: Belle's Nokia Sans has no colour emoji, which is why emoji stay `:shortcodes:` (in
   grey) in message text and are images only in reactions, the picker and emoji-only messages.
+- **Emoji in messages** (You > Appearance, off by default): rows with a bundled emoji use
+  `Text.RichText` with `<img src="qrc:...">`. Check that the pictures show and line up with the
+  text, and that a long channel still scrolls smoothly; if it does, it can become the default.
 - **Light theme** (You > Theme): "Phone" guesses Belle's light themes from
   `platformStyle.colorNormalLight` being dark text, and `platformInverted` turns on the light
   style of Belle's own toolbars, menus and dialogs. Both are drawn by stand-ins in the harness.

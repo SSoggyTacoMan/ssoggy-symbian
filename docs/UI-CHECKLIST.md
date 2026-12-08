@@ -1,7 +1,7 @@
 # UI checklist: the plan's section 4 and UI lessons, item by item
 
 What "done" means for the UI. Each row was checked against the code and the desktop harness
-(`tools/uiharness/run.py --scenario all`: 54 screenshots in `dist/ui/`, 0 QML errors; the same
+(`tools/uiharness/run.py --scenario all`: 55 screenshots in `dist/ui/`, 0 QML errors; the same
 run with `--size 360x360 --out dist/ui-360` covers square screens, and `--theme light --out
 dist/ui-light` the light theme). The
 harness is not the phone: fonts, the Belle theme and Qt 4.7 differ, and **nothing here has run
@@ -48,7 +48,7 @@ Status: **Done**, **Differs** (built another way, with the reason), **Not built*
 | Grouped messages, 32 px avatars, day dividers, "New" line | Done | `chat-08-dm` |
 | Mention band, reaction chips (yours tinted), "N replies" row, quote cards, link and file cards, APP tag, system rows, `(edited)` | Done | `chat-01`, `chat-02`, `chat-09-app-message` |
 | Big emoji for emoji-only messages | Done | `chat-01-general` |
-| Emoji inside message text drawn as pictures | **Differs** | Qt 4.7 StyledText has no inline images; shortcodes are greyed (`dim_shortcodes`). Reactions, the picker and big emoji use pictures |
+| Emoji inside message text drawn as pictures | **Differs** | Off by default: Qt 4.7 StyledText has no inline images, so shortcodes are greyed (`dim_shortcodes`). You > Emoji in messages turns the bundled ones into pictures: only rows holding one switch to RichText (`Client.inlineEmoji`), and emoji not in the app stay grey text. Reactions, the picker and big emoji always use pictures. Harness `chat-04b`; scrolling cost unmeasured on an N8 |
 | Message long-press: quick reactions, Reply in thread, Quick reply, Copy text, Open link, Mention, Copy link, Mark unread, Edit, Delete, Retry / Discard; author and time on top; a glyph on every action | Done | `chat-05-message-menu` |
 | Composer: grows to 4 lines, `@` `#` `:` suggestions, photo, drafts, Send disabled when empty | Done | `chat-06c` to `chat-06f` |
 | Optimistic send: "Sending…", failed "Tap to retry", rate-limit hint, haptic tick | Done | `chat-03-sending`, `MessageDelegate.qml` |

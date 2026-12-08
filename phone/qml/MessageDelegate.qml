@@ -176,10 +176,12 @@ Item {
         }
 
         Text {
+            // With You > Emoji in messages on, rows holding a bundled emoji use RichText for <img>.
+            property string richBody: row.client && row.client.emojiInText && bodyHtml !== "" ? row.client.inlineEmoji(bodyHtml, font.pixelSize + 3) : ""
             visible: text !== "" && !jumboRow.visible
             width: parent.width
-            textFormat: Text.StyledText
-            text: (bodyHtml !== "" ? bodyHtml : U.escapeHtml(body))
+            textFormat: richBody !== "" ? Text.RichText : Text.StyledText
+            text: (richBody !== "" ? richBody : bodyHtml !== "" ? bodyHtml : U.escapeHtml(body))
                   + (edited ? " <font color=\"" + T.text3 + "\">(edited)</font>" : "")
             wrapMode: Text.Wrap
             color: isSystem ? T.text2 : (sendState === "" || sendState === "failed" ? T.text : T.text2)

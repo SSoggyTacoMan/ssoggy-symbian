@@ -27,8 +27,9 @@
 - Default look [Phone: follows Belle's light or dark theme; Dark and Light are on You > Theme].
 
 - Home tab order, and the Unreads section on by default [on].
-- Emoji in message text as images instead of grey `:shortcodes:` [text; images only in
-  reactions, the picker and emoji-only messages, because Qt Quick 1.1 StyledText has no inline images].
+- Emoji in message text as images instead of grey `:shortcodes:` [text; You > Emoji in messages
+  turns the bundled ones into pictures through RichText. Turn it on by default once an N8 scrolls
+  a long channel smoothly with it].
 - Several workspaces on one relay [one workspace].
 - Photo upload on by default, given the account-flag risk [on, documented].
 - Alert kinds by default [mentions, DMs and thread replies on; all activity off].

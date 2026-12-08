@@ -190,6 +190,7 @@ Item {
     property bool alertTone: true
     property bool alertVibrate: true
     property bool unreadsSection: true
+    property bool emojiInText: false       // bundled emoji as pictures in message text (RichText)
     property int fontStep: 0                // -1 small, 0 normal, +1 large
 
     function loadSettings() {
@@ -208,6 +209,7 @@ Item {
         alertTone = setting("alertTone", "1") === "1";
         alertVibrate = setting("alertVibrate", "1") === "1";
         unreadsSection = setting("unreadsSection", "1") === "1";
+        emojiInText = setting("emojiInText", "0") === "1";
         fontStep = parseInt(setting("fontStep", "0"), 10) || 0;
         if (direct) startBackend();
     }
@@ -366,6 +368,22 @@ Item {
         var name = decodeURIComponent(n[1]).replace(/^:+|:+$/g, "").split("::")[0];
         var code = EmojiPics.code(name);
         return code ? Qt.resolvedUrl("emoji/" + code + ".png") : "";
+    }
+    // Message html with each greyed :shortcode: that ships in the app swapped for its picture,
+    // or "" when there is none (the row then stays StyledText, which is lighter than RichText).
+    // Only bundled pictures: RichText would fetch the rest one by one while the list scrolls.
+    function inlineEmoji(html, px) {
+        if (!emojiInText || !html || html.indexOf("</font>") < 0) return "";
+        var n = 0;
+        var out = html.replace(/<font color="#[0-9a-fA-F]{6}">:([a-z0-9_+'\-]{1,64})(?:::skin-tone-[2-6])?:<\/font>/g,
+                               function (m, name) {
+            var code = EmojiPics.code(name);
+            if (!code) return m;
+            n++;
+            return '<img src="' + Qt.resolvedUrl("emoji/" + code + ".png") + '" width="' + px +
+                   '" height="' + px + '" align="middle">';
+        });
+        return n > 0 ? out : "";
     }
     function avatarUrl(path, size) { return mediaUrl(U.sized(path, size)); }
     function userAvatar(uid, size) {
