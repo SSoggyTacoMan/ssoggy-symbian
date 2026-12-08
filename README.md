@@ -1,12 +1,14 @@
 # Symbian apps
 
-Three hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay. One repo, one folder per app, full git history of each kept.
+Three hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay, and **Symstore**, an on-phone store that installs and updates them. One repo, one folder per app, full git history of each kept.
 
 | App | Folder | What it is | Phone app | Relay | Original repo (archived) |
 |---|---|---|---|---|---|
 | **Symchat** | [`apps/whatsapp`](apps/whatsapp) | Unofficial WhatsApp client | `client/` | `relay/`, `gateway/` | [belle-chat](https://github.com/SSoggyTacoMan/belle-chat) |
 | **Symspot** | [`apps/spotify`](apps/spotify) | Spotify client and Connect player | `phone/` | `relay/` | [symspot](https://github.com/SSoggyTacoMan/symspot) |
 | **Symbiscord** | [`apps/discord`](apps/discord) | Discord client | `phone/` | `relay/` | [symbiscord](https://github.com/SSoggyTacoMan/symbiscord) |
+
+| **Symstore** | [`apps/store`](apps/store) | On-phone app store for the three above | `phone/` | `relay/deploy` (an nginx block, no code) | new here |
 
 Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the three relays are separate Python packages.
 
@@ -19,16 +21,19 @@ Each app is licensed on its own, and they share no code:
 | `apps/whatsapp` | MIT |
 | `apps/spotify` | GPL-3.0-only (parts ported from BitChord, see its `NOTICE.md`) |
 | `apps/discord` | MIT |
+| `apps/store` | MIT |
 
 Vendored third-party code, such as mbedtls in `apps/discord/phone/3rdparty`, keeps its own license.
 
 ## CI
 
-Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`). Each one only runs when files under its own `apps/<name>/` change.
+Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `store-*`). Each one only runs when files under its own `apps/<name>/` change. The three apps' build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release.
 
-## Tags and releases
+## Releases
 
-Tags are prefixed by app so they don't collide: `whatsapp/v1.1.0-build31`, `spotify/v0.3.0-b60`, `discord/build-28`.
+There is one release stream, **`store/build-N`**, always marked *Latest*. It holds `Symstore.sis` (the on-phone manager), `Symchat.sis`, `symspot.sis`, `Symbiscord.sis` and `catalog.json`. Sideload `Symstore.sis` once; every app installs and updates from inside it. [How it works](apps/store/README.md).
+
+The 18 per-app releases imported with the history (`whatsapp/v1.1.0-build31`, `spotify/v0.3.0-b60`, `discord/build-28`, …) stay as history. Nothing makes new ones: the build workflows leave a workflow artifact, and `store-release.yml` publishes.
 
 ## History
 

@@ -1,0 +1,159 @@
+// Everything the manager decides about the catalog, with no Qt in it, so node can test it
+// (tests/catalog.test.js). QML pages pass in what only the phone knows: what the SIS registry
+// says is installed, and which build this manager last handed to the installer.
+.pragma library
+
+var ID_RE = /^[a-z0-9]{1,24}$/;
+var UID_RE = /^0x[0-9A-Fa-f]{8}$/;
+var VERSION_RE = /^\d+(\.\d+){1,2}$/;
+var FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(sis|sisx)$/i;
+var SHA_RE = /^[0-9a-f]{64}$/;
+var MAX_SIZE = 16 * 1024 * 1024;
+
+function clean(s, limit) {
+    var out = "";
+    s = "" + (s === undefined || s === null ? "" : s);
+    for (var i = 0; i < s.length && out.length < limit; i++) {
+        var c = s.charCodeAt(i);
+        if (c === 10 || c >= 32)        // no control characters from remote text
+            out += s.charAt(i);
+    }
+    return out;
+}
+
+// One catalog entry, or null (with a reason in `why`) when it can't be trusted.
+function validateEntry(e, why) {
+    function bad(msg) { why.push((e && e.id ? e.id : "?") + ": " + msg); return null; }
+    if (!e || typeof e !== "object")
+        return bad("not an object");
+    if (typeof e.id !== "string" || !ID_RE.test(e.id))
+        return bad("bad id");
+    if (typeof e.name !== "string" || e.name.length === 0 || e.name.length > 40)
+        return bad("bad name");
+    if (typeof e.uid3 !== "string" || !UID_RE.test(e.uid3))
+        return bad("bad uid3");
+    if (typeof e.version !== "string" || !VERSION_RE.test(e.version))
+        return bad("bad version");
+    if (typeof e.versionCode !== "number" || e.versionCode < 1 || e.versionCode % 1 !== 0)
+        return bad("bad versionCode");
+    if (typeof e.sisFile !== "string" || !FILE_RE.test(e.sisFile))
+        return bad("bad sisFile");
+    if (typeof e.size !== "number" || e.size < 1 || e.size > MAX_SIZE || e.size % 1 !== 0)
+        return bad("bad size");
+    if (typeof e.sha256 !== "string" || !SHA_RE.test(e.sha256))
+        return bad("bad sha256");
+    return {
+        id: e.id, name: e.name, uid3: e.uid3, version: e.version, versionCode: e.versionCode,
+        sisFile: e.sisFile, size: e.size, sha256: e.sha256,
+        changelog: clean(e.changelog, 1000), minFirmware: clean(e.minFirmware, 120)
+    };
+}
+
+// text -> { ok, apps, skipped, error }. Unusable entries are skipped, not fatal; an unusable
+// catalog (not JSON, wrong schema, nothing valid in it) is an error.
+function parseCatalog(text) {
+    var data;
+    try {
+        data = JSON.parse(text);
+    } catch (e) {
+        return { ok: false, apps: [], skipped: [], error: "The catalog is not valid JSON" };
+    }
+    if (!data || data.schema !== 1 || !(data.apps instanceof Array))
+        return { ok: false, apps: [], skipped: [], error: "The catalog is from a newer store; update Symstore" };
+    var apps = [], skipped = [], seen = {};
+    for (var i = 0; i < data.apps.length; i++) {
+        var entry = validateEntry(data.apps[i], skipped);
+        if (!entry)
+            continue;
+        if (seen[entry.id]) {
+            skipped.push(entry.id + ": listed twice");
+            continue;
+        }
+        seen[entry.id] = true;
+        apps.push(entry);
+    }
+    if (apps.length === 0)
+        return { ok: false, apps: [], skipped: skipped, error: "The catalog lists no usable apps" };
+    return { ok: true, apps: apps, skipped: skipped, error: "" };
+}
+
+function versionParts(v) {
+    var p = ("" + v).split(".");
+    var out = [];
+    for (var i = 0; i < 3; i++)
+        out.push(i < p.length ? parseInt(p[i], 10) || 0 : 0);
+    return out;
+}
+
+// -1, 0 or 1, comparing major.minor.build numerically (1.10.0 > 1.9.0).
+function compareVersions(a, b) {
+    var x = versionParts(a), y = versionParts(b);
+    for (var i = 0; i < 3; i++) {
+        if (x[i] < y[i]) return -1;
+        if (x[i] > y[i]) return 1;
+    }
+    return 0;
+}
+
+// What the list shows for one app.
+//   installed:    registry.installedVersion(uid3): "" none, "1.1.0", or "error:..."
+//   rememberedCode: the versionCode this manager last handed to the installer for the app (0 = never)
+//
+// The SIS registry only knows major.minor.build of the package, and our apps keep the same
+// version across many builds, so for equal versions the manager's own memory decides.
+// Installed by hand: the build is unknown, which shows as "installed" and can be reinstalled.
+//
+// state: available | update | current | unknown | newer | error
+function appState(app, installed, rememberedCode) {
+    if (installed.indexOf("error:") === 0)
+        return { state: "error", label: "Unknown", detail: "Could not read what is installed" };
+    if (installed === "")
+        return { state: "available", label: "Get", detail: "Not installed · " + app.version };
+    var cmp = compareVersions(installed, app.version);
+    if (cmp < 0)
+        return { state: "update", label: "Update", detail: "Installed " + installed + " → " + app.version };
+    if (cmp > 0)
+        return { state: "newer", label: "Newer", detail: "Installed " + installed + " (store has " + app.version + ")" };
+    if (rememberedCode > 0 && rememberedCode < app.versionCode)
+        return { state: "update", label: "Update", detail: "Build " + rememberedCode + " → " + app.versionCode + " · " + app.version };
+    if (rememberedCode >= app.versionCode)
+        return { state: "current", label: "Installed", detail: "Up to date · " + app.version };
+    return { state: "unknown", label: "Installed", detail: "Installed " + installed + " · build unknown" };
+}
+
+// The button on the detail page.
+function actionText(state) {
+    switch (state) {
+    case "available": return "Install";
+    case "update": return "Update";
+    case "current": return "Reinstall";
+    case "unknown": return "Install this build";
+    case "newer": return "Install older version";
+    default: return "Install";
+    }
+}
+
+function updateCount(rows) {
+    var n = 0;
+    for (var i = 0; i < rows.length; i++)
+        if (rows[i].state === "update")
+            n++;
+    return n;
+}
+
+function formatSize(bytes) {
+    if (bytes < 1024)
+        return bytes + " B";
+    if (bytes < 1024 * 1024)
+        return Math.round(bytes / 1024) + " KB";
+    return (Math.round(bytes / 104857.6) / 10).toFixed(1) + " MB";
+}
+
+// The smallest download, for the diagnostics probe.
+function smallest(apps) {
+    var best = null;
+    for (var i = 0; i < apps.length; i++)
+        if (!best || apps[i].size < best.size)
+            best = apps[i];
+    return best;
+}

@@ -3,12 +3,13 @@ name: spotify / build-sis
 on:
   push:
     branches: [main]
-    tags: ["spotify/v*"]
     paths: ["apps/spotify/phone/**", ".github/workflows/spotify-build-sis.yml"]
   pull_request:
     paths: ["apps/spotify/phone/**", ".github/workflows/spotify-build-sis.yml"]
   workflow_dispatch:
 
+# No release of its own any more: store-release.yml publishes the newest symspot-sis artifact of main
+# (if signed with Symspot's own certificate) in the "store/build-N" release (the on-phone store, apps/store).
 permissions:
   contents: read
 
@@ -85,59 +86,24 @@ jobs:
           if ($key) { Remove-Item $key -Force }
           exit $rc
 
+      # The build counter (the store compares it) continues the numbering of the old symspot repo (last build there: 60).
+      # `signer` lets the store release refuse a build signed with Qt's expired test certificate.
+      - name: Write build info for the store release
+        run: |
+          python apps/store/tools/make_meta.py --app symspot `
+            --version-from apps/spotify/phone/shell/project.json `
+            --version-code ([int]$env:GITHUB_RUN_NUMBER + 60) --commit $env:GITHUB_SHA `
+            --signer "${{ steps.build.outputs.signer }}" --out build/meta.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - uses: actions/upload-artifact@v7
         with:
           name: symspot-sis
           path: |
+            build/meta.json
             build/symspot.sis
             build/symspot.pkg
             build/symspot.exe.map
             build/LICENSE.txt
             build/NOTICE.txt
           if-no-files-found: error
-
-  # Releases on a v* tag push (that tag's name) and on every push to main
-  # that builds (spotify/v<project.json version>-b<run number + 60>).
-  release:
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/spotify/v') || github.ref == 'refs/heads/main')
-    needs: sis
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: release
-      cancel-in-progress: false
-    steps:
-      - name: Require Symspot's own signature
-        if: needs.sis.outputs.signer != 'symspot'
-        run: |
-          echo "::error::This build was signed with Qt's test certificate. Set the SYMSPOT_SIGN_KEY secret and re-run."
-          exit 1
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: apps/spotify/phone/shell/project.json
-          sparse-checkout-cone-mode: false
-      - name: Pick release tag
-        id: tag
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-          else
-            ver=$(jq -r '.version | map(tostring) | join(".")' apps/spotify/phone/shell/project.json)
-            # Continues the numbering of the old symspot repo (last build there: 60).
-            echo "tag=spotify/v$ver-b$((GITHUB_RUN_NUMBER + 60))" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/download-artifact@v8
-        with:
-          name: symspot-sis
-          path: dist
-      # First-party gh CLI instead of a third-party release action.
-      # Tags made with the workflow token don't trigger workflows, so no loop.
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.tag.outputs.tag }}
-        run: |
-          gh release create "$TAG" dist/symspot.sis dist/LICENSE.txt dist/NOTICE.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Symspot $TAG" --generate-notes --latest=false

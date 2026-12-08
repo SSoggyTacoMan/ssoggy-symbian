@@ -1,0 +1,280 @@
+"""Tests for make_meta.py and build_catalog.py.   python3 -m unittest discover -s apps/store/tools"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import build_catalog as bc
+import make_meta as mm
+
+CONFIG = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "apps.json").read_text())
+NOW = "2026-12-08T12:00:00Z"
+
+
+def sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+class Env:
+    """A scratch tree with artifacts/, previous/, legacy/ and out/."""
+
+    def __init__(self, tmp: Path):
+        self.root = tmp
+        self.artifacts, self.previous, self.legacy, self.out = (tmp / n for n in ("artifacts", "previous", "legacy", "out"))
+        self.changelogs = tmp / "changelogs"
+        self.changelogs.mkdir()
+
+    def app(self, app_id: str) -> dict:
+        return next(a for a in CONFIG["apps"] if a["id"] == app_id)
+
+    def put_build(self, root: Path, app_id: str, code: int, payload: bytes, version="1.0.0", signer=None, nest=""):
+        app = self.app(app_id)
+        d = root / app_id / nest
+        d.mkdir(parents=True, exist_ok=True)
+        meta = {"schema": 1, "id": app_id, "version": version, "versionCode": code, "commit": "abc1234"}
+        if signer:
+            meta["signer"] = signer
+        (d / "meta.json").write_text(json.dumps(meta))
+        (d / app["sisFile"]).write_bytes(payload)
+        for extra in app["extras"]:
+            (d / extra["src"]).write_text("licence " + extra["src"])
+
+    def put_previous(self, builds: dict[str, tuple[int, bytes]]):
+        self.previous.mkdir(parents=True, exist_ok=True)
+        entries = []
+        for app_id, (code, payload) in builds.items():
+            app = self.app(app_id)
+            (self.previous / app["sisFile"]).write_bytes(payload)
+            for extra in app["extras"]:
+                (self.previous / extra["as"]).write_text("licence")
+            entries.append({"id": app_id, "name": app["name"], "uid3": app["uid3"], "version": "1.0.0",
+                            "versionCode": code, "sisFile": app["sisFile"], "size": len(payload),
+                            "sha256": sha(payload), "changelog": "old notes", "minFirmware": "", "commit": "old"})
+        (self.previous / "catalog.json").write_text(json.dumps({"schema": 1, "release": "store/build-1", "apps": entries}))
+
+    def run(self, **kw):
+        return bc.build(CONFIG, self.artifacts, self.previous, self.legacy, self.out, "store/build-2",
+                        self.changelogs, NOW)
+
+    def catalog(self) -> dict:
+        return json.loads((self.out / "catalog.json").read_text())
+
+    def entry(self, app_id: str) -> dict:
+        return next(e for e in self.catalog()["apps"] if e["id"] == app_id)
+
+
+class BuildCatalogTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.env = Env(Path(self._tmp.name))
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_new_artifact_beats_previous_and_is_listed_as_changed(self):
+        e = self.env
+        e.put_previous({"symchat": (33, b"old")})
+        e.put_build(e.artifacts, "symchat", 34, b"new", version="1.1.0")
+        (e.changelogs / "symchat.txt").write_text("Fix chat list\n")
+        summary = e.run()
+        self.assertEqual(summary["changedApps"], ["symchat"])
+        self.assertTrue(summary["changed"])
+        entry = e.entry("symchat")
+        self.assertEqual((entry["versionCode"], entry["sha256"], entry["size"]), (34, sha(b"new"), 3))
+        self.assertEqual(entry["changelog"], "Fix chat list")
+        self.assertEqual((e.out / "Symchat.sis").read_bytes(), b"new")
+
+    def test_same_build_keeps_previous_bytes_and_reports_no_change(self):
+        e = self.env
+        e.put_previous({"symchat": (33, b"old")})
+        e.put_build(e.artifacts, "symchat", 33, b"rebuilt-with-other-timestamp")
+        summary = e.run()
+        self.assertFalse(summary["changed"])
+        self.assertEqual(e.entry("symchat")["sha256"], sha(b"old"))
+        self.assertEqual(e.entry("symchat")["changelog"], "old notes")
+
+    def test_older_artifact_never_downgrades(self):
+        e = self.env
+        e.put_previous({"symchat": (40, b"newer")})
+        e.put_build(e.artifacts, "symchat", 39, b"older")
+        e.run()
+        self.assertEqual(e.entry("symchat")["versionCode"], 40)
+
+    def test_artifact_in_nested_folder_is_found(self):
+        e = self.env
+        e.put_build(e.artifacts, "symbiscord", 29, b"x", nest="out")
+        e.run()
+        self.assertEqual(e.entry("symbiscord")["versionCode"], 29)
+
+    def test_artifact_without_meta_is_skipped_for_legacy(self):
+        e = self.env
+        d = e.artifacts / "symchat"
+        d.mkdir(parents=True)
+        (d / "Symchat.sis").write_bytes(b"from an old run")      # old artifact, no meta.json
+        e.put_build(e.legacy, "symchat", 33, b"legacy", version="1.1.0")
+        e.run()
+        self.assertEqual(e.entry("symchat")["sha256"], sha(b"legacy"))
+        self.assertIn("own releases", e.entry("symchat")["changelog"])
+
+    def test_spotify_build_signed_with_qt_cert_is_refused(self):
+        e = self.env
+        e.put_build(e.artifacts, "symspot", 61, b"qt-signed", signer="qt")
+        e.put_build(e.legacy, "symspot", 60, b"good", signer="symspot")
+        e.run()
+        self.assertEqual(e.entry("symspot")["versionCode"], 60)
+
+    def test_spotify_ships_licence_files_and_refuses_builds_without_them(self):
+        e = self.env
+        e.put_build(e.artifacts, "symspot", 61, b"good", signer="symspot")
+        e.run()
+        self.assertEqual((e.out / "symspot-LICENSE.txt").read_text(), "licence LICENSE.txt")
+        self.assertTrue((e.out / "symspot-NOTICE.txt").exists())
+        # a build missing them is skipped
+        (e.artifacts / "symspot" / "NOTICE.txt").unlink()
+        e2 = Env(Path(tempfile.mkdtemp()))
+        e2.put_build(e2.artifacts, "symchat", 1, b"c")
+        e2.put_build(e2.artifacts, "symspot", 2, b"s", signer="symspot")
+        (e2.artifacts / "symspot" / "NOTICE.txt").unlink()
+        e2.run()
+        self.assertNotIn("symspot", [a["id"] for a in e2.catalog()["apps"]])
+
+    def test_previous_with_wrong_sha_is_ignored(self):
+        e = self.env
+        e.put_previous({"symchat": (33, b"old")})
+        (e.previous / "Symchat.sis").write_bytes(b"corrupted on the way")
+        e.put_build(e.legacy, "symchat", 31, b"legacy")
+        e.run()
+        self.assertEqual(e.entry("symchat")["versionCode"], 31)
+
+    def test_lone_sisx_is_renamed_to_the_catalog_name(self):
+        e = self.env
+        d = e.artifacts / "symbiscord"
+        d.mkdir(parents=True)
+        (d / "meta.json").write_text(json.dumps({"id": "symbiscord", "version": "1.0.0", "versionCode": 30}))
+        (d / "Whatever_signed.sisx").write_bytes(b"signed")
+        e.run()
+        self.assertEqual((e.out / "Symbiscord.sis").read_bytes(), b"signed")
+
+    def test_app_with_no_build_is_left_out_and_nothing_at_all_aborts(self):
+        e = self.env
+        e.put_build(e.artifacts, "symchat", 5, b"c")
+        e.run()
+        self.assertEqual([a["id"] for a in e.catalog()["apps"]], ["symchat"])
+        e2 = Env(Path(tempfile.mkdtemp()))
+        with self.assertRaises(SystemExit):
+            e2.run()
+
+    def test_catalog_order_follows_config_and_has_schema(self):
+        e = self.env
+        for app_id, code in (("symbiscord", 28), ("symstore", 1), ("symchat", 33)):
+            e.put_build(e.legacy, app_id, code, app_id.encode())
+        e.run()
+        cat = e.catalog()
+        self.assertEqual(cat["schema"], 1)
+        self.assertEqual(cat["release"], "store/build-2")
+        self.assertEqual([a["id"] for a in cat["apps"]], ["symstore", "symchat", "symbiscord"])
+        self.assertTrue(all(bc.HEX64.match(a["sha256"]) for a in cat["apps"]))
+
+    def test_changelog_is_sanitised_and_bounded(self):
+        self.assertEqual(bc.clean_text("a\x00b\x1b[31mc"), "ab[31mc")
+        self.assertLessEqual(len(bc.clean_text("x" * 5000)), bc.CHANGELOG_MAX)
+
+    def test_first_release_counts_as_changed(self):
+        e = self.env
+        e.put_build(e.legacy, "symchat", 33, b"c")
+        self.assertTrue(e.run()["changed"])
+
+
+class RepoConsistencyTests(unittest.TestCase):
+    """The catalog's identity of each app must match what the app itself says, or installed apps are never found."""
+
+    REPO = Path(__file__).resolve().parents[3]
+
+    def uid_in(self, rel: str) -> str:
+        text = (self.REPO / rel).read_text()
+        if rel.endswith(".json"):
+            return json.loads(text)["uid3"]
+        import re
+        return re.search(r"TARGET\.UID3\s*=\s*(0x[0-9A-Fa-f]{8})", text).group(1)
+
+    def test_catalog_uid3_matches_each_apps_own_uid3(self):
+        for app in CONFIG["apps"]:
+            self.assertEqual(self.uid_in(app["versionFrom"]).lower(), app["uid3"].lower(), app["id"])
+
+    def test_uid3s_are_unique_and_in_the_test_range(self):
+        uids = [a["uid3"].lower() for a in CONFIG["apps"]]
+        self.assertEqual(len(uids), len(set(uids)))
+        self.assertTrue(all(u.startswith("0xe") for u in uids))
+
+    def test_manager_version_h_matches_its_pro_file(self):
+        import re
+        h = (self.REPO / "apps/store/phone/src/version.h").read_text()
+        self.assertEqual(re.search(r'#define STORE_VERSION "([^"]+)"', h).group(1),
+                         mm.version_from_pro((self.REPO / "apps/store/phone/Symstore.pro").read_text()))
+
+    def test_manager_default_relay_port_matches_the_nginx_config(self):
+        import re
+        h = (self.REPO / "apps/store/phone/src/version.h").read_text()
+        port = re.search(r"STORE_DEFAULT_RELAY_PORT (\d+)", h).group(1)
+        conf = (self.REPO / "apps/store/relay/deploy/nginx-store.conf").read_text()
+        self.assertIn(f"listen {port} ssl;", conf)
+
+    def test_every_workflow_named_in_the_catalog_exists_and_uploads_that_artifact(self):
+        for app in CONFIG["apps"]:
+            wf = (self.REPO / ".github/workflows" / app["workflow"]).read_text()
+            self.assertIn(f"name: {app['artifact']}", wf, app["id"])
+            self.assertIn("make_meta.py", wf, app["id"])
+
+    def test_collect_only_trusts_pushes_to_main_of_this_repo(self):
+        sh = (self.REPO / "apps/store/tools/collect.sh").read_text()
+        self.assertIn("--event push", sh)
+        self.assertIn("head_repository.full_name", sh)
+        self.assertIn("merge-base --is-ancestor", sh)
+
+    def test_qrc_lists_every_qml_file(self):
+        qrc = (self.REPO / "apps/store/phone/app.qrc").read_text()
+        for f in (self.REPO / "apps/store/phone/qml").rglob("*"):
+            if f.suffix in (".qml", ".js"):
+                self.assertIn(f.relative_to(self.REPO / "apps/store/phone").as_posix(), qrc)
+
+    def test_pro_file_lists_every_source(self):
+        pro = (self.REPO / "apps/store/phone/Symstore.pro").read_text()
+        for f in (self.REPO / "apps/store/phone/src").iterdir():
+            self.assertIn(f"src/{f.name}", pro, f.name)
+
+
+class MakeMetaTests(unittest.TestCase):
+    def test_version_from_pro(self):
+        self.assertEqual(mm.version_from_pro("TARGET = X\nVERSION = 1.1.0\n"), "1.1.0")
+        self.assertEqual(mm.version_from_pro("symbian {\n    VERSION = 1.0.0\n}\n"), "1.0.0")
+        with self.assertRaises(ValueError):
+            mm.version_from_pro("TARGET = X\n")
+
+    def test_version_from_project_json(self):
+        self.assertEqual(mm.version_from_project_json('{"version": [0, 3, 0]}'), "0.3.0")
+
+    def test_real_project_files_have_readable_versions(self):
+        repo = Path(__file__).resolve().parents[3]
+        for rel in ("apps/whatsapp/client/app/Symchat.pro", "apps/discord/phone/symbiscord.pro",
+                    "apps/spotify/phone/shell/project.json", "apps/store/phone/Symstore.pro"):
+            self.assertRegex(mm.read_version(repo / rel), r"^\d+\.\d+\.\d+$", rel)
+
+    def test_make_meta_validates(self):
+        self.assertEqual(mm.make_meta("symchat", "1.1.0", 64, "a" * 50, None)["commit"], "a" * 40)
+        for bad in (("x", "v1", 1), ("x", "1.0.0", 0)):
+            with self.assertRaises(ValueError):
+                mm.make_meta(bad[0], bad[1], bad[2], "c", None)
+
+    def test_cli_writes_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t) / "nested" / "meta.json"
+            rc = mm.main(["--app", "symspot", "--version", "0.3.0", "--version-code", "61", "--commit", "abc",
+                          "--signer", "symspot", "--out", str(out)])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.read_text())["signer"], "symspot")
+
+
+if __name__ == "__main__":
+    unittest.main()

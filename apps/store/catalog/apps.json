@@ -1,0 +1,80 @@
+{
+  "_comment": "Single source of truth for what the store lists. Read by tools/build_catalog.py and .github/workflows/store-release.yml. Order = order in the manager's list (the manager itself first).",
+  "apps": [
+    {
+      "id": "symstore",
+      "name": "Symstore",
+      "uid3": "0xE5707E01",
+      "workflow": "store-build-sis.yml",
+      "artifact": "Symstore-sis",
+      "sisFile": "Symstore.sis",
+      "extras": [],
+      "minFirmware": "Symbian Belle; Reborn CFW for direct downloads",
+      "paths": [
+        "apps/store/phone",
+        "apps/store/ci"
+      ],
+      "legacyTagPrefix": null,
+      "versionFrom": "apps/store/phone/Symstore.pro"
+    },
+    {
+      "id": "symchat",
+      "name": "Symchat",
+      "uid3": "0xE1B3C4A2",
+      "workflow": "whatsapp-build-sis.yml",
+      "artifact": "Symchat-sis",
+      "sisFile": "Symchat.sis",
+      "extras": [],
+      "minFirmware": "Symbian Belle (Nokia N8, E7, ...)",
+      "paths": [
+        "apps/whatsapp/client",
+        "apps/whatsapp/ci"
+      ],
+      "legacyTagPrefix": "whatsapp/v",
+      "legacyCodeRegex": "-build([0-9]+)$",
+      "versionFrom": "apps/whatsapp/client/app/Symchat.pro"
+    },
+    {
+      "id": "symspot",
+      "name": "Symspot",
+      "uid3": "0xE5F07A01",
+      "workflow": "spotify-build-sis.yml",
+      "artifact": "symspot-sis",
+      "sisFile": "symspot.sis",
+      "extras": [
+        {
+          "src": "LICENSE.txt",
+          "as": "symspot-LICENSE.txt"
+        },
+        {
+          "src": "NOTICE.txt",
+          "as": "symspot-NOTICE.txt"
+        }
+      ],
+      "requireSigner": "symspot",
+      "minFirmware": "Symbian Belle (Nokia N8, E7, ...)",
+      "paths": [
+        "apps/spotify/phone"
+      ],
+      "legacyTagPrefix": "spotify/v",
+      "legacyCodeRegex": "-b([0-9]+)$",
+      "versionFrom": "apps/spotify/phone/shell/project.json"
+    },
+    {
+      "id": "symbiscord",
+      "name": "Symbiscord",
+      "uid3": "0xE0D15C0D",
+      "workflow": "discord-build-sis.yml",
+      "artifact": "Symbiscord-sis",
+      "sisFile": "Symbiscord.sis",
+      "extras": [],
+      "minFirmware": "Symbian Belle with an InstallServer patch (Reborn CFW)",
+      "paths": [
+        "apps/discord/phone"
+      ],
+      "legacyTagPrefix": "discord/build-",
+      "legacyCodeRegex": "build-([0-9]+)$",
+      "versionFrom": "apps/discord/phone/symbiscord.pro"
+    }
+  ]
+}

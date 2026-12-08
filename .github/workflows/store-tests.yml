@@ -1,0 +1,41 @@
+name: store / tests
+
+on:
+  push:
+    paths:
+      - "apps/store/**"
+      - "apps/whatsapp/client/app/Symchat.pro"
+      - "apps/discord/phone/symbiscord.pro"
+      - "apps/spotify/phone/shell/project.json"
+      - ".github/workflows/store-*.yml"
+  pull_request:
+    paths:
+      - "apps/store/**"
+      - ".github/workflows/store-*.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release tools (catalog builder, build info)
+        run: python3 -m unittest discover -s apps/store/tools -v
+
+      - name: Phone logic (catalog parsing, version compare, update state)
+        run: node --test apps/store/phone/tests/
+
+      - name: SHA-256 against the standard vectors
+        run: |
+          c++ -Wall -Wextra -Werror -std=c++98 -pedantic -Iapps/store/phone/src \
+            apps/store/phone/tests/sha256_test.cpp apps/store/phone/src/sha256.cpp -o "$RUNNER_TEMP/sha256_test"
+          "$RUNNER_TEMP/sha256_test"
+
+      - name: QML syntax
+        run: python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml
+
+      - name: Shell lint
+        run: shellcheck apps/store/tools/collect.sh
