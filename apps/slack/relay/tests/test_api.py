@@ -2,16 +2,21 @@
 
 import asyncio
 import io
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from aiohttp import web
 from PIL import Image
 
 from slackrelay.account import Account, LoggedOut
-from slackrelay.api import make_app
+from slackrelay.api import RELAY, auth_page, make_app
 from slackrelay.config import Config
-from slackrelay.core import Relay
+from slackrelay.core import BackendError, Relay
 from slackrelay.demo import ME, DemoBackend
 from slackrelay.media import MediaCache, allowed_url
+from slackrelay.slack_auth import SignIn
+from slackrelay.slack_http import SlackHttp
 from slackrelay.store import Store
 
 from .fake_slack import FAKE_D, FAKE_TOKEN
@@ -306,6 +311,94 @@ async def test_handoff_page_bad_paste_stays(signed_out):
     code = (await post(client, "/login/handoff", {}))["login"]["handoff"]
     r = await client.post("/auth/" + code, data={"kind": "token", "token": "nope", "d": "nope"})
     assert r.status == 400 and "xoxc-" in await r.text() and not started
+
+
+async def test_handoff_code_takes_one_sign_in_at_a_time(signed_out, monkeypatch):
+    client, _, fake, started = signed_out
+    code = (await post(client, "/login/handoff", {}))["login"]["handoff"]
+    path = "/auth/" + code
+    fake.responses["auth.test"] = {"user_id": "U0ME", "team_id": "T0TEAM", "url": "https://acme.slack.com/"}
+    form = {"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D}
+    probe_complete, allow_sign_in = asyncio.Event(), asyncio.Event()
+    call = SlackHttp.call
+
+    async def pause_after_probe(http, method, *args, **kwargs):
+        result = await call(http, method, *args, **kwargs)
+        if method == "auth.test" and not probe_complete.is_set():
+            probe_complete.set()
+            await allow_sign_in.wait()
+        return result
+
+    monkeypatch.setattr(SlackHttp, "call", pause_after_probe)
+    first = asyncio.ensure_future(client.post(path, data=form))
+    try:
+        await asyncio.wait_for(probe_complete.wait(), 5)
+        page = await asyncio.wait_for(client.get(path), 5)
+        assert page.status == 200   # viewing the page is still allowed during a POST
+        duplicate = await asyncio.wait_for(client.post(path, data=form), 5)
+        assert duplicate.status == 409 and "already running" in await duplicate.text()
+        assert len(fake.of("auth.test")) == 1 and not started
+    finally:
+        allow_sign_in.set()
+        result = await asyncio.wait_for(first, 5)
+    assert result.status == 200 and "Signed in" in await result.text()
+    replay = await client.post(path, data=form)
+    assert replay.status == 404
+    assert len(fake.of("auth.test")) == 1 and len(started) == 1
+
+
+@pytest.mark.parametrize(("form", "probes"), [
+    pytest.param({}, 0, id="missing-kind"),
+    pytest.param({"kind": "token", "token": "nope", "d": "nope"}, 0, id="bad-paste"),
+    pytest.param({"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D}, 1, id="slack-refusal"),
+])
+async def test_handoff_code_can_be_retried_after_a_rejected_submission(signed_out, form, probes):
+    client, relay, fake, started = signed_out
+    code = (await post(client, "/login/handoff", {}))["login"]["handoff"]
+    fake.responses["auth.test"] = {"ok": False, "error": "invalid_auth"}
+    r = await client.post("/auth/" + code, data=form)
+    assert r.status == 400 and not relay.account.signed_in and not started
+    assert len(fake.of("auth.test")) == probes
+    fake.responses["auth.test"] = {"user_id": "U0ME", "team_id": "T0TEAM", "url": "https://acme.slack.com/"}
+    r = await client.post("/auth/" + code, data={"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D})
+    assert r.status == 200 and relay.account.signed_in and len(started) == 1
+
+
+@pytest.fixture
+def handoff_request():
+    login = SignIn("https://slack.example/api/", AsyncMock())
+    code = login.new_handoff()
+    account = SimpleNamespace(login=login, signed_in=False)
+    request = SimpleNamespace(method="POST", match_info={"code": code},
+                              app={RELAY: SimpleNamespace(account=account)}, post=AsyncMock())
+    return login, code, request
+
+
+@pytest.mark.parametrize("error", [web.HTTPBadRequest, asyncio.CancelledError])
+async def test_handoff_claim_is_not_held_while_reading_form(handoff_request, error):
+    login, code, request = handoff_request
+
+    async def fail_during_read():
+        assert login.claim_handoff(code)   # the body is read before the claim, so a slow upload holds nothing
+        login.release_handoff()
+        raise error()
+
+    request.post.side_effect = fail_during_read
+    with pytest.raises(error):
+        await auth_page(request)
+    assert login.claim_handoff(code)       # and a failed read leaves the code usable
+
+
+async def test_handoff_claim_is_released_when_sso_backend_fails(handoff_request, monkeypatch):
+    login, code, request = handoff_request
+    redirect = "ul-slack://magic-login-sso/example"
+    request.post.return_value = {"kind": "sso", "redirect": redirect}
+    finish = AsyncMock(side_effect=BackendError(503, "unavailable", "Try again later."))
+    monkeypatch.setattr(login, "sso_finish", finish)
+    result = await auth_page(request)
+    finish.assert_awaited_once_with(redirect)
+    assert result.status == 400 and "Try again later." in result.text
+    assert login.claim_handoff(code)
 
 
 async def test_mentions_typed_on_the_phone(env):
