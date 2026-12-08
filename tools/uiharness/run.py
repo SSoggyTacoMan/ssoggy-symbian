@@ -9,7 +9,11 @@ It is not the phone: fonts, the Belle theme and Qt 4.7 quirks differ. It catches
 JS errors and layout mistakes early, and shows what every screen looks like.
 
   uv pip install --python relay/.venv/bin/python -e 'relay[test]' PySide6-Essentials
-  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|main|chat|login|all] [--out DIR]
+  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|main|chat|login|direct|all] [--out DIR]
+
+The `direct` scenario runs the app in direct mode (js/direct.js in the app, no relay) against a
+fake slack.com (fake_slack_server.py, the relay tests' fake). Every scenario's slack.com URLs
+point at that local fake, so the harness never talks to Slack.
 """
 
 from __future__ import annotations
@@ -32,9 +36,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
 from PySide6.QtCore import Property, QObject, QPointF, QEvent, QTimer, Qt, QUrl, Signal, Slot  # noqa: E402
-from PySide6.QtGui import QGuiApplication, QMouseEvent, QFontDatabase  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QFontDatabase, QPainter  # noqa: E402
 from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression  # noqa: E402
-from PySide6.QtQuick import QQuickView  # noqa: E402
+from PySide6.QtQuick import QQuickImageProvider, QQuickView  # noqa: E402
 
 KEY = "harness-key-0123456789abcdef"
 
@@ -54,7 +58,7 @@ ENUMS = {
 }
 
 
-def prepare_qml(dst: Path) -> Path:
+def prepare_qml(dst: Path, slack: str) -> Path:
     shutil.copytree(ROOT / "phone" / "qml", dst / "qml")
     for f in (dst / "qml").rglob("*"):
         if f.suffix not in (".qml", ".js"):
@@ -68,6 +72,10 @@ def prepare_qml(dst: Path) -> Path:
         # Qt 6 dropped TextInput's open/closeSoftwareInputPanel(); Qt.inputMethod does the same.
         t = re.sub(r"[\w.]+\.openSoftwareInputPanel\(\)", "Qt.inputMethod.show()", t)
         t = re.sub(r"[\w.]+\.closeSoftwareInputPanel\(\)", "Qt.inputMethod.hide()", t)
+        # slack.com is the local fake (direct mode's API base and the Setup page's probe).
+        t = t.replace('"https://slack.com/api/api.test"', json.dumps(slack + "/api/api.test"))
+        if f.name == "DirectBackend.qml":
+            t = t.replace("highlightWords: []", "highlightWords: [], apiBase: " + json.dumps(slack + "/api/"))
         if "openDatabaseSync(" in t and f.suffix == ".qml":
             t = t.replace("import QtQuick 2.15", "import QtQuick 2.15\nimport QtQuick.LocalStorage 2.15 as Sql", 1)
             t = t.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
@@ -112,6 +120,25 @@ class Native(QObject):
     def minimize(self):
         self.log.append("MINIMIZE")
 
+    # ---- direct mode: the session the network manager would add to slack.com requests
+    @Slot(str, str)
+    def setSlackSession(self, token, d):
+        self.log.append(f"SLACK-SESSION {'set' if token else 'cleared'}")
+        if "xoxc-" in token and "xoxc-FAKE" not in token:
+            self.log.append("HARNESS-ERROR a real-looking token reached the harness")
+
+    @Slot(result=str)
+    def signInCookie(self):
+        return ""
+
+    @Slot()
+    def clearSignInCookie(self):
+        pass
+
+    @Slot(int, result=str)
+    def randomHex(self, n):
+        return os.urandom(max(0, min(64, n))).hex()
+
     @Slot(str, result=bool)
     def openUrl(self, url):
         """Same allowlist as Native::openUrl; never actually opens anything here."""
@@ -120,11 +147,38 @@ class Native(QObject):
         return ok
 
 
+class SlackImages(QQuickImageProvider):
+    """image://symbslack/... (native/imageprovider.cpp) drawn as plain tiles: no fetching."""
+
+    def __init__(self):
+        super().__init__(QQuickImageProvider.ImageType.Image)
+
+    def requestImage(self, ident, size, requested):
+        parts = ident.split("/")
+        px = max(16, min(360, int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 32))
+        img = QImage(px, px, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(QColor(0, 0, 0, 0) if parts[0] == "e" else QColor("#000000"))
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QColor(0, 0, 0, 0))
+        if parts[0] == "l" and len(parts) > 2:
+            p.setBrush(QColor("#" + parts[2]))
+            p.drawEllipse(0, 0, px, px)
+        elif parts[0] == "e":
+            p.setBrush(QColor("#232529"))
+            p.drawRoundedRect(0, 0, px, px, px / 4, px / 4)
+        else:
+            p.setBrush(QColor("#1264a3"))
+            p.drawEllipse(0, 0, px, px)
+        p.end()
+        return img
+
+
 # ----------------------------------------------------------------------------- scenarios
 
 class Harness:
-    def __init__(self, out: Path, scenario: str, port: int):
-        self.out, self.scenario, self.port = out, scenario, port
+    def __init__(self, out: Path, scenario: str, port: int, slack: str):
+        self.out, self.scenario, self.port, self.slack = out, scenario, port, slack
         self.base = f"http://127.0.0.1:{port}"
         self.log: list[str] = []
         self.shots: list[str] = []
@@ -137,12 +191,20 @@ class Harness:
         self._saved_err = os.dup(2)
         if not os.environ.get("HARNESS_LIVE"):
             os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
-        main = prepare_qml(self.tmp / "app")
+        main = prepare_qml(self.tmp / "app", slack)
         self.view = QQuickView()
         eng = self.view.engine()
         eng.addImportPath(str(Path(__file__).parent / "mock"))
         eng.setOfflineStoragePath(str(self.tmp / "storage"))
-        if scenario != "setup":
+        eng.addImageProvider("symbslack", SlackImages())
+        if scenario == "direct":
+            sys.path.insert(0, str(ROOT / "relay" / "tests"))
+            from fake_slack import FAKE_D, FAKE_TOKEN
+            self.seed_settings(eng, {"mode": "direct"})
+            self.seed_settings(eng, {"session": json.dumps({"token": FAKE_TOKEN, "d": FAKE_D, "team_id": "T0TEAM",
+                                                            "user_id": "U0ME", "domain": "acme"})},
+                               table="direct_kv", slot="_seed2")
+        elif scenario != "setup":
             self.seed_settings(eng, {"relayUrl": self.base, "relayKey": KEY, "mode": "relay"})
         self.native = Native(self.log, self.base)
         ctx = eng.rootContext()
@@ -158,20 +220,21 @@ class Harness:
         self.view.setSource(QUrl.fromLocalFile(str(main)))
         self.view.show()
 
-    def seed_settings(self, eng, kv):
-        """Write the app's settings table the way Client.qml does, so it starts configured."""
-        rows = ";".join(f"tx.executeSql('INSERT OR REPLACE INTO kv VALUES(?, ?)', [{json.dumps(k)}, {json.dumps(v)}])"
+    def seed_settings(self, eng, kv, table="kv", slot="_seed"):
+        """Write the app's settings table the way Client.qml (or DirectBackend.qml, table
+        direct_kv) does, so it starts configured."""
+        rows = ";".join(f"tx.executeSql('INSERT OR REPLACE INTO {table} VALUES(?, ?)', [{json.dumps(k)}, {json.dumps(v)}])"
                         for k, v in kv.items())
         src = ("import QtQuick 2.15\nimport QtQuick.LocalStorage 2.15\nQtObject { Component.onCompleted: {"
                " var db = LocalStorage.openDatabaseSync('symbslack', '1.0', 'Symbslack settings', 100000);"
-               " db.transaction(function (tx) { tx.executeSql('CREATE TABLE IF NOT EXISTS kv(k TEXT UNIQUE, v TEXT)');"
+               f" db.transaction(function (tx) {{ tx.executeSql('CREATE TABLE IF NOT EXISTS {table}(k TEXT UNIQUE, v TEXT)');"
                f" {rows}; }}); }} }}")
         c = QQmlComponent(eng)
         c.setData(src.encode(), QUrl("seed.qml"))
         obj = c.create()
         if obj is None:
             self.log.append("HARNESS-ERROR seed: " + c.errorString())
-        self._seed = obj
+        setattr(self, slot, obj)
 
     # helpers: everything is driven through JS evaluated in the app's own QML scopes
     def root(self):
@@ -347,6 +410,21 @@ class Harness:
             step(1200, lambda: self.shot("11-image-viewer"))
             step(100, lambda: self.pjs("zoomTo(2, 180, 300)"))
             step(400, lambda: self.shot("12-image-zoomed"))
+        elif s == "direct":
+            # The app in direct mode: js/direct.js boots against the fake slack.com.
+            step(3000, lambda: self.check(self.js("client.direct && client.backend !== null"), "direct backend running"))
+            step(100, lambda: self.shot("01-home"))
+            step(100, lambda: self.pjs("openTab('dms')"))
+            step(700, lambda: self.shot("02-dms"))
+            step(100, lambda: self.pjs("openTab('home')"))
+            step(200, lambda: self.js("app.openChat('C0GENERAL', '')"))
+            step(2000, lambda: self.shot("03-chat"))
+            step(100, lambda: self.pjs("composer.text = 'sent without a relay'; sendNow()"))
+            step(2500, lambda: self.shot("04-sent"))
+            step(100, lambda: self.check(self.js("client.messageModel.count >= 5"), "history loaded and message sent"))
+            step(100, lambda: self.js("app.pageStack.pop()"))
+            step(300, lambda: self.js("app.openSetup(false)"))
+            step(1500, lambda: self.shot("05-setup-direct"))
         end = t[0] + 400
         for ms, fn in self.steps:
             QTimer.singleShot(ms, self._safe(fn))
@@ -396,7 +474,7 @@ def main():
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    scenarios = ["setup", "main", "chat", "login"] if a.scenario == "all" else [a.scenario]
+    scenarios = ["setup", "main", "chat", "login", "direct"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:
@@ -405,10 +483,20 @@ def main():
     port = free_port()
     tmp = Path(tempfile.mkdtemp(prefix="symbslack-relay-"))
     relay = start_relay(port, tmp)
+    slack_port = free_port()
+    slack = subprocess.Popen([sys.executable, str(Path(__file__).parent / "fake_slack_server.py"), str(slack_port)],
+                             stdout=open(tmp / "fake_slack.log", "w"), stderr=subprocess.STDOUT)
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{slack_port}/api/api.test", timeout=1)
+            break
+        except OSError:
+            time.sleep(0.1)
     try:
-        log, shots = Harness(out, scenarios[0], port).run()
+        log, shots = Harness(out, scenarios[0], port, f"http://127.0.0.1:{slack_port}").run()
     finally:
         relay.terminate()
+        slack.terminate()
     # Phone-only modules (QtMultimediaKit sound, QtMobility haptics) load through Loaders
     # that tolerate their absence; Qt 6 has neither.
     phone_only = ("SoundEffect is not a type", "QtMobility.feedback")
