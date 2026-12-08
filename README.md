@@ -2,11 +2,11 @@
 
 Three hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay. One repo, one folder per app, full git history of each kept.
 
-| App | Folder | What it is | Phone app | Relay |
-|---|---|---|---|---|
-| **Symchat** | [`apps/whatsapp`](apps/whatsapp) | Unofficial WhatsApp client | `client/` | `relay/`, `gateway/` |
-| **Symspot** | [`apps/spotify`](apps/spotify) | Spotify client and Connect player | `phone/` | `relay/` |
-| **Symbiscord** | [`apps/discord`](apps/discord) | Discord client | `phone/` | `relay/` |
+| App | Folder | What it is | Phone app | Relay | Original repo (archived) |
+|---|---|---|---|---|---|
+| **Symchat** | [`apps/whatsapp`](apps/whatsapp) | Unofficial WhatsApp client | `client/` | `relay/`, `gateway/` | [belle-chat](https://github.com/SSoggyTacoMan/belle-chat) |
+| **Symspot** | [`apps/spotify`](apps/spotify) | Spotify client and Connect player | `phone/` | `relay/` | [symspot](https://github.com/SSoggyTacoMan/symspot) |
+| **Symbiscord** | [`apps/discord`](apps/discord) | Discord client | `phone/` | `relay/` | [symbiscord](https://github.com/SSoggyTacoMan/symbiscord) |
 
 Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the three relays are separate Python packages.
 
@@ -34,4 +34,4 @@ Tags are prefixed by app so they don't collide: `whatsapp/v1.1.0-build31`, `spot
 
 Moving from the three old repos, including server deploys and secrets: [docs/MIGRATION.md](docs/MIGRATION.md).
 
-Imported with `git filter-repo` from the original `belle-chat`, `symspot` and `symbiscord` repos, so `git log` and `git blame` work on the new paths.
+Imported with `git filter-repo` from the original [`belle-chat`](https://github.com/SSoggyTacoMan/belle-chat), [`symspot`](https://github.com/SSoggyTacoMan/symspot) and [`symbiscord`](https://github.com/SSoggyTacoMan/symbiscord) repos (now archived), so `git log` and `git blame` work on the new paths. Every commit on their `main` branches is here, and so are all 18 releases with their `.sis` files (under the prefixed tags). Old issues, pull requests and unmerged branches stay in the archived repos.
