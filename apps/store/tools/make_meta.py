@@ -2,9 +2,13 @@
 """Write the meta.json that rides along with an app's .sis build artifact.
 
 The store release job (.github/workflows/store-release.yml) reads it to learn which
-build an artifact is: the integer build counter (versionCode, the key the manager
-compares), the human version and the commit. Stdlib only; runs on the Windows build
-runners too.
+build an artifact is: the integer build counter (versionCode), the version and the commit.
+Stdlib only; runs on the Windows build runners too.
+
+The version is major.minor from the project file with the build counter as its third
+field (VERSION = 1.1.0 and build 64 make 1.1.64). The build workflows run this first and
+build the package with that version, so the phone's SIS registry reports the build that
+is installed (TVersion.iBuild, hence the 32767 limit) and catalog.json says the same.
 
     make_meta.py --app symchat --version-from apps/whatsapp/client/app/Symchat.pro \\
                  --version-code 64 --commit "$GITHUB_SHA" --out C:/build/app/meta.json
@@ -20,6 +24,8 @@ from pathlib import Path
 
 VERSION_RE = re.compile(r"^\d+(\.\d+){1,2}$")
 PRO_VERSION_RE = re.compile(r"^\s*VERSION\s*=\s*(\S+)\s*$", re.MULTILINE)
+# A SIS package's build field is a TInt16 (TVersion.iBuild); makesis refuses more.
+MAX_BUILD = 32767
 
 
 def version_from_pro(text: str) -> str:
@@ -43,11 +49,20 @@ def read_version(path: Path) -> str:
     return version_from_project_json(text) if path.suffix == ".json" else version_from_pro(text)
 
 
-def make_meta(app: str, version: str, version_code: int, commit: str, signer: str | None) -> dict:
+def with_build(version: str, build: int) -> str:
+    """major.minor of version with build as the third field: ("1.1.0", 64) -> "1.1.64"."""
     if not VERSION_RE.match(version):
         raise ValueError(f"version {version!r} is not like 1.2 or 1.2.3")
+    major, minor = version.split(".")[:2]
+    return f"{int(major)}.{int(minor)}.{build}"
+
+
+def make_meta(app: str, version: str, version_code: int, commit: str, signer: str | None) -> dict:
     if version_code < 1:
         raise ValueError("versionCode must be a positive integer")
+    if version_code > MAX_BUILD:
+        raise ValueError(f"versionCode {version_code} does not fit a SIS build field (max {MAX_BUILD})")
+    version = with_build(version, version_code)
     meta = {
         "schema": 1,
         "id": app,
@@ -64,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--app", required=True, help="app id from catalog/apps.json")
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--version", help="version string, e.g. 1.1.0")
+    src.add_argument("--version", help="version string, e.g. 1.1.0 (only major.minor is kept)")
     src.add_argument("--version-from", type=Path, help=".pro file or symbuild project.json to read it from")
     ap.add_argument("--version-code", type=int, required=True)
     ap.add_argument("--commit", required=True)

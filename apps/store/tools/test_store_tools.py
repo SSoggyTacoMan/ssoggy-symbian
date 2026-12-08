@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 import build_catalog as bc
 import make_meta as mm
+import sis_version as sv
 
 CONFIG = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "apps.json").read_text())
 NOW = "2026-12-08T12:00:00Z"
@@ -263,9 +267,15 @@ class MakeMetaTests(unittest.TestCase):
 
     def test_make_meta_validates(self):
         self.assertEqual(mm.make_meta("symchat", "1.1.0", 64, "a" * 50, None)["commit"], "a" * 40)
-        for bad in (("x", "v1", 1), ("x", "1.0.0", 0)):
+        for bad in (("x", "v1", 1), ("x", "1.0.0", 0), ("x", "1.0.0", 32768)):
             with self.assertRaises(ValueError):
                 mm.make_meta(bad[0], bad[1], bad[2], "c", None)
+
+    def test_build_counter_is_the_third_version_field(self):
+        # What the SIS registry will report for the package, so the store can tell builds apart.
+        self.assertEqual(mm.make_meta("symchat", "1.1.0", 64, "c", None)["version"], "1.1.64")
+        self.assertEqual(mm.make_meta("symspot", "0.3.7", 61, "c", None)["version"], "0.3.61")
+        self.assertEqual(mm.make_meta("x", "2.1", 32767, "c", None)["version"], "2.1.32767")
 
     def test_cli_writes_file(self):
         with tempfile.TemporaryDirectory() as t:
@@ -273,7 +283,53 @@ class MakeMetaTests(unittest.TestCase):
             rc = mm.main(["--app", "symspot", "--version", "0.3.0", "--version-code", "61", "--commit", "abc",
                           "--signer", "symspot", "--out", str(out)])
             self.assertEqual(rc, 0)
-            self.assertEqual(json.loads(out.read_text())["signer"], "symspot")
+            meta = json.loads(out.read_text())
+            self.assertEqual((meta["signer"], meta["version"], meta["versionCode"]), ("symspot", "0.3.61", 61))
+
+
+def field(ftype: int, data: bytes) -> bytes:
+    return struct.pack("<II", ftype, len(data)) + data + b"\0" * (-len(data) % 4)
+
+
+def fake_sis(uid: int, version: tuple[int, int, int], compress=True, pad_vendor=b"Ven") -> bytes:
+    """A .sis laid out like makesis writes one, with only the fields the reader walks through."""
+    info = (field(sv.T_UID, struct.pack("<I", uid))
+            + field(1, pad_vendor.decode().encode("utf-16-le"))        # unique vendor name (SISString)
+            + field(2, struct.pack("<I", 1))                           # names (empty SISArray of strings)
+            + field(2, struct.pack("<I", 1))                           # vendor names
+            + field(sv.T_VERSION, struct.pack("<iii", *version))
+            + field(8, b"\0" * 12)                                    # creation time
+            + b"\0\0")                                                 # install type and flags: not fields
+    controller = field(sv.T_CONTROLLER, field(sv.T_INFO, info) + field(15, b"\0" * 4))
+    body = zlib.compress(controller) if compress else controller
+    compressed = struct.pack("<IQ", 1 if compress else 0, len(controller)) + body
+    contents = field(34, b"\0" * 4) + field(35, b"\0" * 4) + field(sv.T_COMPRESSED, compressed) + field(30, b"")
+    return struct.pack("<IIII", sv.SIS_UID1, 0, uid, 0) + field(sv.T_CONTENTS, contents)
+
+
+class SisVersionTests(unittest.TestCase):
+    def test_reads_uid_and_version(self):
+        self.assertEqual(sv.read_sis(fake_sis(0xE5F07A01, (0, 3, 61))), (0xE5F07A01, "0.3.61"))
+        # Odd-length strings get padding; an uncompressed controller is allowed too.
+        self.assertEqual(sv.read_sis(fake_sis(0x2006E2D2, (1, 1, 32767), compress=False, pad_vendor=b"Abcde")),
+                         (0x2006E2D2, "1.1.32767"))
+
+    def test_refuses_what_is_not_a_sis(self):
+        for data in (b"", b"PK\3\4" + b"\0" * 40, fake_sis(1, (1, 0, 0))[:30]):
+            with self.assertRaises((ValueError, struct.error)):
+                sv.read_sis(data)
+
+    def test_cli_compares_with_the_expected_version(self):
+        with tempfile.TemporaryDirectory() as t:
+            sis = Path(t) / "Symchat.sis"
+            sis.write_bytes(fake_sis(0xE1B3C4A0, (1, 1, 64)))
+            self.assertEqual(sv.main([str(sis), "--root", t, "--expect", "1.1.64"]), 0)
+            self.assertEqual(sv.main([str(sis), "--root", t, "--expect", "1.1.0"]), 1)
+            self.assertEqual(sv.main([str(Path(t) / "missing.sis"), "--root", t]), 1)
+            outside = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, outside, True)
+            self.assertEqual(sv.main([str(sis), "--root", outside]), 1)  # not under the build dir
+            self.assertEqual(sv.main([str(Path(t) / "sub" / ".." / sis.name), "--root", t]), 0)  # only the file name counts
 
 
 if __name__ == "__main__":

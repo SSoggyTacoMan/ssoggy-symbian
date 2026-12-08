@@ -1,12 +1,15 @@
 @echo off
 rem Build Symstore (apps\store\phone) into a .sis with the Belle (Qt 4.7.4) target.
-rem   usage: build-qt.cmd            (the SDK is assembled first by apps\whatsapp\ci\assemble-sdk.ps1)
+rem   usage: build-qt.cmd [package version]   (the SDK is assembled first by apps\whatsapp\ci\assemble-sdk.ps1)
+rem The package version (e.g. 1.0.12, CI's build counter last) replaces the .pro's VERSION through qmake's -after.
 rem Same recipe as apps\whatsapp\ci\build-qt.cmd: Qt for Symbian builds in-source only, and the
 rem project must be on the same drive as the SDK (C:).
 setlocal
 set SRC=%~dp0..\phone
 set NAME=Symstore
 set DST=C:\build\store
+set AFTER=
+if not "%1"=="" set AFTER=-after VERSION=%1
 call C:\QtSDK\Symbian\SDKs\SymbianSR1Qt474\env.bat
 if errorlevel 1 exit /b 1
 
@@ -15,7 +18,7 @@ xcopy /E /I /Q /Y "%SRC%" %DST% >nul
 cd /d %DST%
 
 echo === qmake %NAME%
-qmake %NAME%.pro -spec symbian-sbsv2 CONFIG+=release
+qmake %NAME%.pro -spec symbian-sbsv2 CONFIG+=release %AFTER%
 if errorlevel 1 exit /b 1
 
 echo === sbs

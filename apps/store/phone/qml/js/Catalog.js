@@ -126,9 +126,12 @@ function compareVersions(a, b) {
 //   installed:    registry.installedVersion(uid3): "" none, "1.1.0", or "error:..."
 //   rememberedCode: the versionCode this manager last handed to the installer for the app (0 = never)
 //
-// The SIS registry only knows major.minor.build of the package, and our apps keep the same
-// version across many builds, so for equal versions the manager's own memory decides.
-// Installed by hand: the build is unknown, which shows as "installed" and can be reinstalled.
+// The SIS registry only knows major.minor.build of the package. CI builds put their build counter
+// (versionCode) in that third field, so for those the registry says exactly which build is installed
+// and the versions alone decide: a cancelled install leaves the old build, which still shows as an update.
+// Older builds have 0 there and kept one version across many builds; for those, at an equal version,
+// the build this manager last handed to the installer decides. Installed by hand: the build is
+// unknown, which shows as "installed" and can be reinstalled.
 //
 // state: available | update | current | unknown | newer | error
 function appState(app, installed, rememberedCode) {
@@ -141,6 +144,8 @@ function appState(app, installed, rememberedCode) {
         return { state: "update", label: "Update", detail: "Installed " + installed + " → " + app.version };
     if (cmp > 0)
         return { state: "newer", label: "Newer", detail: "Installed " + installed + " (store has " + app.version + ")" };
+    if (versionParts(installed)[2] > 0)
+        return { state: "current", label: "Installed", detail: "Up to date · " + app.version };
     if (rememberedCode > 0 && rememberedCode < app.versionCode)
         return { state: "update", label: "Update", detail: "Build " + rememberedCode + " → " + app.versionCode + " · " + app.version };
     if (rememberedCode >= app.versionCode)

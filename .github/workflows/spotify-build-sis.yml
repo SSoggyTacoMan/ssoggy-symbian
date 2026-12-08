@@ -3,9 +3,9 @@ name: spotify / build-sis
 on:
   push:
     branches: [main]
-    paths: ["apps/spotify/phone/**", ".github/workflows/spotify-build-sis.yml"]
+    paths: ["apps/spotify/phone/**", "apps/store/tools/make_meta.py", "apps/store/tools/sis_version.py", ".github/workflows/spotify-build-sis.yml"]
   pull_request:
-    paths: ["apps/spotify/phone/**", ".github/workflows/spotify-build-sis.yml"]
+    paths: ["apps/spotify/phone/**", "apps/store/tools/make_meta.py", "apps/store/tools/sis_version.py", ".github/workflows/spotify-build-sis.yml"]
   workflow_dispatch:
 
 # No release of its own any more: store-release.yml publishes the newest symspot-sis artifact of main
@@ -57,6 +57,18 @@ jobs:
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: python apps/spotify/phone/toolchain/install.py --dest "$env:SYMBIAN_ROOT"
 
+      # The package version is the project's major.minor with the build counter (see below) as its third field,
+      # so the phone's SIS registry reports which build is installed. make_meta.py picks it; the build uses it.
+      # It goes to the build as a step output, not through GITHUB_ENV: the value comes from repository files.
+      - name: Pick the package version
+        id: version
+        shell: pwsh
+        run: |
+          python apps/store/tools/make_meta.py --app symspot --version-from apps/spotify/phone/shell/project.json `
+            --version-code ([int]$env:GITHUB_RUN_NUMBER + 60) --commit $env:GITHUB_SHA --out "$env:RUNNER_TEMP\version.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content $env:GITHUB_OUTPUT ("version=" + (Get-Content "$env:RUNNER_TEMP\version.json" | ConvertFrom-Json).version)
+
       # Symspot's own self-signed cert (apps/spotify/phone/signing/symspot.cer, valid to 2049).
       # Its private key lives only in the SYMSPOT_SIGN_KEY secret. Without it
       # (pull requests from forks, or before the secret is set) the build signs
@@ -65,6 +77,7 @@ jobs:
         id: build
         env:
           SIGN_KEY: ${{ secrets.SYMSPOT_SIGN_KEY }}
+          SIS_VERSION: ${{ steps.version.outputs.version }}
         run: |
           $sign = @()
           $key = $null
@@ -81,14 +94,15 @@ jobs:
             --sdk "$env:SYMBIAN_ROOT\SymbianSR1Qt474" `
             --gcce "$env:SYMBIAN_ROOT\arm-2012.03" `
             --project apps/spotify/phone/shell `
-            --out build @sign
+            --version "$env:SIS_VERSION" --out build @sign
           $rc = $LASTEXITCODE
           if ($key) { Remove-Item $key -Force }
           exit $rc
 
       # The build counter (the store compares it) continues the numbering of the old symspot repo (last build there: 60).
       # `signer` lets the store release refuse a build signed with Qt's expired test certificate.
-      - name: Write build info for the store release
+      # The check fails the build if the .sis doesn't carry the version meta.json gives the store.
+      - name: Write build info for the store release, check the package version
         env:
           SIGNER: ${{ steps.build.outputs.signer }}
         run: |
@@ -97,6 +111,11 @@ jobs:
             --version-code ([int]$env:GITHUB_RUN_NUMBER + 60) --commit $env:GITHUB_SHA `
             --signer "$env:SIGNER" --out build/meta.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $v = (Get-Content "build/meta.json" | ConvertFrom-Json).version
+          foreach ($sis in Get-ChildItem build/symspot.sis) {
+            python apps/store/tools/sis_version.py $sis.FullName --root build --expect $v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - uses: actions/upload-artifact@v7
         with:

@@ -42,12 +42,20 @@ Stable URLs, so no GitHub Pages: `https://github.com/SSoggyTacoMan/ssoggy-symbia
 
 ### Versions
 
-The manager compares two things. The **version** (`1.1.0`) is what the phone's SIS registry reports for the
-app's UID3. The **build counter** (`versionCode`, an integer from CI) tells builds apart when the version doesn't
-change, which it often doesn't. The registry can't report the counter, so for an equal version the manager uses
-the build it last handed to the installer. An app installed by hand shows "Installed, build unknown" and can be
-installed over. Counters continue each old repo's numbering (Symchat +31, Symspot +60, Symbiscord +28), so they
-only go up.
+The manager compares two things. The **version** is what the phone's SIS registry reports for the app's UID3
+(`major.minor.build`). The **build counter** (`versionCode`, an integer from CI) tells builds apart. Each build
+workflow puts the counter in the package's third version field (`make_meta.py` picks `1.1.64` from
+`VERSION = 1.1.0` and build 64, the build takes it, and `sis_version.py` fails the job if the `.sis` says
+otherwise), so `catalog.json` and the registry agree and the registry says exactly which build is installed.
+The counter must stay under 32768, the limit of that field. Counters continue each old repo's numbering
+(Symchat +31, Symspot +60, Symbiscord +28), so they only go up.
+
+When the installed version has a build field above 0, the manager compares versions exactly: an equal version
+is up to date and an older one is an update, also when the user cancelled the installer. Builds from before
+the counter went into the version report 0 there and keep one version across many builds; for those, at an
+equal version, the manager uses the build it last handed to the installer. Such an app installed by hand
+shows "Installed, build unknown" and can be installed over. Any newer build has a higher version, so it shows
+as an update over them.
 
 Upgrades over an installed copy only work if the signing certificate and vendor stay the same, so the store never
 re-signs or repackages: it ships exactly what each workflow built. Symspot builds signed with Qt's expired test
