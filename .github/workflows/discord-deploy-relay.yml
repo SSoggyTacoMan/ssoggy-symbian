@@ -1,14 +1,14 @@
-name: Deploy relay
+name: discord / Deploy relay
 
 # Pushes to main that touch the relay: run its tests, then ask the server to deploy that
 # commit. The deploy key can only run ~/symbiscord/deploy.sh on the server (a forced
-# command), so this workflow can't do anything else there. Setup: relay/deploy/README.md.
+# command), so this workflow can't do anything else there. Setup: apps/discord/relay/deploy/README.md.
 on:
   push:
     branches: [main]
     paths:
-      - "relay/**"
-      - ".github/workflows/deploy-relay.yml"
+      - "apps/discord/relay/**"
+      - ".github/workflows/discord-deploy-relay.yml"
   workflow_dispatch:
 
 permissions:
@@ -28,8 +28,8 @@ jobs:
         with:
           python-version: "3.12"     # the server's Python
       - run: sudo apt-get install -y -qq ffmpeg
-      - run: pip install -q -e 'relay[test]'
-      - run: python -m pytest -q relay
+      - run: pip install -q -e 'apps/discord/relay[test]'
+      - run: python -m pytest -q apps/discord/relay
 
   deploy:
     needs: test
@@ -45,7 +45,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.RELAY_DEPLOY_HOST }}
         run: |
           if [ -z "$DEPLOY_KEY" ] || [ -z "$HOST_KEY" ] || [ -z "$DEPLOY_HOST" ]; then
-            echo "::error::Deploy secrets missing: see relay/deploy/README.md"
+            echo "::error::Deploy secrets missing: see apps/discord/relay/deploy/README.md"
             exit 1
           fi
           install -m 700 -d ~/.ssh

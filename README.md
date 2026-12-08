@@ -1,0 +1,23 @@
+# Symbian apps
+
+Three hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay. One repo, one folder per app, full git history of each kept.
+
+| App | Folder | What it is | Phone app | Relay |
+|---|---|---|---|---|
+| **Symchat** | [`apps/whatsapp`](apps/whatsapp) | Unofficial WhatsApp client | `client/` | `relay/`, `gateway/` |
+| **Symspot** | [`apps/spotify`](apps/spotify) | Spotify client and Connect player | `phone/` | `relay/` |
+| **Symbiscord** | [`apps/discord`](apps/discord) | Discord client | `phone/` | `relay/` |
+
+Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the three relays are separate Python packages.
+
+## CI
+
+Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`). Each one only runs when files under its own `apps/<name>/` change.
+
+## Tags and releases
+
+Tags are prefixed by app so they don't collide: `whatsapp/v1.1.0-build31`, `spotify/v0.3.0-b60`, `discord/build-28`.
+
+## History
+
+Imported with `git filter-repo` from the original `belle-chat`, `symspot` and `symbiscord` repos, so `git log` and `git blame` work on the new paths.

@@ -1,12 +1,12 @@
-name: build-sis
+name: spotify / build-sis
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
-    paths: ["phone/**", ".github/workflows/build-sis.yml"]
+    tags: ["spotify/v*"]
+    paths: ["apps/spotify/phone/**", ".github/workflows/spotify-build-sis.yml"]
   pull_request:
-    paths: ["phone/**", ".github/workflows/build-sis.yml"]
+    paths: ["apps/spotify/phone/**", ".github/workflows/spotify-build-sis.yml"]
   workflow_dispatch:
 
 permissions:
@@ -31,32 +31,32 @@ jobs:
 
       # Fail fast on QML/JS syntax errors (they'd only show on the phone).
       - name: Check QML syntax
-        run: python phone/tools/qmlcheck.py phone/qml
+        run: python apps/spotify/phone/tools/qmlcheck.py apps/spotify/phone/qml
 
       - name: Test the lyric clock
-        run: node phone/tools/test_lyricclock.js
+        run: node apps/spotify/phone/tools/test_lyricclock.js
 
       - name: Test the phone's text helpers
-        run: node phone/tools/test_util.js
+        run: node apps/spotify/phone/tools/test_util.js
 
       - name: Test Back and Exit on the root page
-        run: node phone/tools/test_root_back.js
+        run: node apps/spotify/phone/tools/test_root_back.js
 
       - name: Test the Now Playing layout
-        run: node phone/tools/test_nowplayinglayout.js
+        run: node apps/spotify/phone/tools/test_nowplayinglayout.js
 
       - name: Restore Symbian toolchain
         id: toolchain
         uses: actions/cache@v6
         with:
           path: ${{ runner.workspace }}\symbian
-          key: symbian-${{ runner.os }}-${{ hashFiles('phone/toolchain/manifest.json', 'phone/toolchain/install.py') }}
+          key: symbian-${{ runner.os }}-${{ hashFiles('apps/spotify/phone/toolchain/manifest.json', 'apps/spotify/phone/toolchain/install.py') }}
 
       - name: Install Symbian toolchain (archive.org, checksum-verified)
         if: steps.toolchain.outputs.cache-hit != 'true'
-        run: python phone/toolchain/install.py --dest "$env:SYMBIAN_ROOT"
+        run: python apps/spotify/phone/toolchain/install.py --dest "$env:SYMBIAN_ROOT"
 
-      # Symspot's own self-signed cert (phone/signing/symspot.cer, valid to 2049).
+      # Symspot's own self-signed cert (apps/spotify/phone/signing/symspot.cer, valid to 2049).
       # Its private key lives only in the SYMSPOT_SIGN_KEY secret. Without it
       # (pull requests from forks, or before the secret is set) the build signs
       # with Qt's expired test cert and says so; the release job refuses those.
@@ -70,16 +70,16 @@ jobs:
           if ($env:SIGN_KEY) {
             $key = Join-Path $env:RUNNER_TEMP "symspot.key"
             [IO.File]::WriteAllText($key, $env:SIGN_KEY)
-            $sign = @("--cert", "phone/signing/symspot.cer", "--key", $key)
+            $sign = @("--cert", "apps/spotify/phone/signing/symspot.cer", "--key", $key)
             Add-Content $env:GITHUB_OUTPUT "signer=symspot"
           } else {
             Write-Output "::warning::SYMSPOT_SIGN_KEY is not set: signing with Qt's expired test certificate."
             Add-Content $env:GITHUB_OUTPUT "signer=qt"
           }
-          python phone/tools/symbuild.py `
+          python apps/spotify/phone/tools/symbuild.py `
             --sdk "$env:SYMBIAN_ROOT\SymbianSR1Qt474" `
             --gcce "$env:SYMBIAN_ROOT\arm-2012.03" `
-            --project phone/shell `
+            --project apps/spotify/phone/shell `
             --out build @sign
           $rc = $LASTEXITCODE
           if ($key) { Remove-Item $key -Force }
@@ -99,7 +99,7 @@ jobs:
   # Releases on a v* tag push (that tag's name) and on every push to main
   # that builds (v<project.json version>-b<run number>, marked latest).
   release:
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/spotify/v') || github.ref == 'refs/heads/main')
     needs: sis
     runs-on: ubuntu-latest
     permissions:
@@ -115,7 +115,7 @@ jobs:
           exit 1
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: phone/shell/project.json
+          sparse-checkout: apps/spotify/phone/shell/project.json
           sparse-checkout-cone-mode: false
       - name: Pick release tag
         id: tag
@@ -123,8 +123,8 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
-            ver=$(jq -r '.version | map(tostring) | join(".")' phone/shell/project.json)
-            echo "tag=v$ver-b$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+            ver=$(jq -r '.version | map(tostring) | join(".")' apps/spotify/phone/shell/project.json)
+            echo "tag=spotify/v$ver-b$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/download-artifact@v8
         with:

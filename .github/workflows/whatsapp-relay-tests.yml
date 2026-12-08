@@ -1,10 +1,10 @@
-name: relay-tests
+name: whatsapp / relay-tests
 
 on:
   push:
-    paths: ["relay/**", ".github/workflows/relay-tests.yml"]
+    paths: ["apps/whatsapp/relay/**", ".github/workflows/whatsapp-relay-tests.yml"]
   pull_request:
-    paths: ["relay/**"]
+    paths: ["apps/whatsapp/relay/**"]
   workflow_dispatch:
   workflow_call: # deploy-relay.yml runs this first and deploys only if it passes
 
@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: relay
+        working-directory: apps/whatsapp/relay
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -1,16 +1,16 @@
-name: deploy-relay
+name: whatsapp / deploy-relay
 
 # Ships the relay + gateway to the a1 server whenever main changes them.
-# Setup (deploy key, secrets, forced command): gateway/README.md, "Auto-deploy from GitHub".
+# Setup (deploy key, secrets, forced command): apps/whatsapp/gateway/README.md, "Auto-deploy from GitHub".
 on:
   push:
     branches: [main]
     paths:
-      - "relay/**"
-      - "gateway/docker-compose.yml"
-      - "gateway/deploy.sh"
-      - ".github/workflows/deploy-relay.yml"
-      - ".github/workflows/relay-tests.yml"
+      - "apps/whatsapp/relay/**"
+      - "apps/whatsapp/gateway/docker-compose.yml"
+      - "apps/whatsapp/gateway/deploy.sh"
+      - ".github/workflows/whatsapp-deploy-relay.yml"
+      - ".github/workflows/whatsapp-relay-tests.yml"
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   test:
-    uses: ./.github/workflows/relay-tests.yml
+    uses: ./.github/workflows/whatsapp-relay-tests.yml
 
   deploy:
     needs: test
@@ -44,7 +44,7 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      # The key is pinned server-side to gateway/deploy.sh, so the only "command" we can send is the
+      # The key is pinned server-side to apps/whatsapp/gateway/deploy.sh, so the only "command" we can send is the
       # commit to deploy. The script fast-forwards to it, rebuilds, waits for health, rolls back on failure.
       - name: Deploy ${{ github.sha }}
         env:

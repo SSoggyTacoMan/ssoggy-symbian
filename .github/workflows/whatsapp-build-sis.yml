@@ -1,11 +1,11 @@
-name: build-sis
+name: whatsapp / build-sis
 
 on:
   push:
     paths:
-      - "client/**"
-      - "ci/**"
-      - ".github/workflows/build-sis.yml"
+      - "apps/whatsapp/client/**"
+      - "apps/whatsapp/ci/**"
+      - ".github/workflows/whatsapp-build-sis.yml"
   workflow_dispatch:
 
 permissions:
@@ -26,11 +26,11 @@ jobs:
 
       - name: Download toolchain (pinned, MD5-checked)
         shell: pwsh
-        run: ./ci/fetch.ps1
+        run: ./apps/whatsapp/ci/fetch.ps1
 
       - name: Assemble Symbian Belle toolchain in C:\QtSDK
         shell: pwsh
-        run: ./ci/assemble-sdk.ps1
+        run: ./apps/whatsapp/ci/assemble-sdk.ps1
 
       - name: Build Symchat .sis
         shell: cmd
@@ -79,9 +79,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^VERSION *= *//p' client/app/Symchat.pro | tr -d '[:space:]')
-          [ -n "$version" ] || { echo "no VERSION in client/app/Symchat.pro"; exit 1; }
-          tag="v${version}-build${GITHUB_RUN_NUMBER}"
+          version=$(sed -n 's/^VERSION *= *//p' apps/whatsapp/client/app/Symchat.pro | tr -d '[:space:]')
+          [ -n "$version" ] || { echo "no VERSION in apps/whatsapp/client/app/Symchat.pro"; exit 1; }
+          tag="whatsapp/v${version}-build${GITHUB_RUN_NUMBER}"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "$tag already released (re-run): nothing to do"
             exit 0

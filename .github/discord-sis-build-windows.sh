@@ -19,7 +19,7 @@ stage() {  # stage <name> <minutes> <cmd...>
 }
 
 rm -rf "$WORK"; mkdir -p "$WORK" out
-cp -r phone/. "$WORK/"
+cp -r apps/discord/phone/. "$WORK/"
 rm -rf "$WORK/build"
 cp -f "$TOOL"/regen.bat "$TOOL"/sbsbuild.bat "$TOOL"/sispack.bat "$WORK/"
 sed -i 's/\r*$/\r/' "$WORK"/*.bat

@@ -1,0 +1,14 @@
+# Per-app ignore rules live in apps/<name>/.gitignore (git reads nested ones).
+# Repo-wide only:
+.DS_Store
+.remember/
+.claude/worktrees/
+.claude/settings.local.json
+.env
+.env.*
+*.sis
+*.sisx
+*.pem
+*.key
+__pycache__/
+*.pyc

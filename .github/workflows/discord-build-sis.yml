@@ -1,4 +1,4 @@
-# Builds phone/ into a self-signed Symbiscord .sis for Symbian Belle (Nokia N8/E7).
+# Builds apps/discord/phone/ into a self-signed Symbiscord .sis for Symbian Belle (Nokia N8/E7).
 #
 # Runs on its own for every push to main that changes the phone app, and then publishes
 # the .sis as a GitHub release (tag build-<run number>). Any branch can still be built by
@@ -19,7 +19,7 @@
 #
 # The release is a separate job on Linux: only it gets write access, and it runs no
 # toolchain code, just uploads the files the build job left.
-name: Build .sis
+name: discord / Build .sis
 
 on:
   workflow_dispatch:
@@ -27,10 +27,10 @@ on:
     branches: [main]
     # A Windows runner costs minutes: docs-only or relay-only pushes don't rebuild.
     paths:
-      - "phone/**"
-      - ".github/workflows/build-sis.yml"
-      - ".github/sdk-fetch.sh"
-      - ".github/sis-build-windows.sh"
+      - "apps/discord/phone/**"
+      - ".github/workflows/discord-build-sis.yml"
+      - ".github/discord-sdk-fetch.sh"
+      - ".github/discord-sis-build-windows.sh"
 
 permissions:
   contents: read
@@ -59,11 +59,11 @@ jobs:
 
       - name: Fetch SDK
         timeout-minutes: 15
-        run: bash .github/sdk-fetch.sh
+        run: bash .github/discord-sdk-fetch.sh
 
       - name: Build
         timeout-minutes: 20
-        run: bash .github/sis-build-windows.sh 2>&1 | tee build.log
+        run: bash .github/discord-sis-build-windows.sh 2>&1 | tee build.log
 
       - name: Upload .sis
         if: always()
@@ -93,7 +93,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: build-${{ github.run_number }}
+          TAG: discord/build-${{ github.run_number }}
           SHA: ${{ github.sha }}
         run: |
           shopt -s nullglob
@@ -103,7 +103,7 @@ jobs:
           {
             echo "Symbiscord for Nokia N8 / Symbian Belle, built from \`$short\` on main."
             echo
-            echo "Self-signed: install it on a phone with an InstallServer patch (Delight, Reborn CFW). If Qt Quick Components or Qt Mobility are missing, see phone/README.md."
+            echo "Self-signed: install it on a phone with an InstallServer patch (Delight, Reborn CFW). If Qt Quick Components or Qt Mobility are missing, see apps/discord/phone/README.md."
             echo "Not every build has been tried on a real N8: see the status table in the README."
             echo
             echo "## Changes"
