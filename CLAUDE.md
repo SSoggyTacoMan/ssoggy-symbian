@@ -1,5 +1,7 @@
 - Never load QML from `E:\\Data` in release builds; only dev builds read that path.
-- Run `node --test phone/tests/` for the phone tests; render parity also needs `relay/.venv`.
-- Regenerate `phone/qml/js/emoji.js` with `relay/.venv/bin/python phone/tools/gen_emoji.py` after upgrading `emoji`.
+- Run relay tests with `cd relay && .venv/bin/python -m pytest -q`.
+- Check UI changes with `relay/.venv/bin/python tools/uiharness/run.py --scenario all` (needs `PySide6-Essentials` in `relay/.venv`); it fails on any QML error and writes screenshots to `dist/ui/`. It is not the phone: fonts, the Belle theme and Qt 4.7 quirks differ.
+- Regenerate the PNG glyphs in `phone/qml/images` with `relay/.venv/bin/python phone/tools/make_icons.py`; never edit them by hand. New QML files and images must also be listed in `phone/symbslack.qrc`.
+- QML is Qt Quick 1.1 for Symbian Belle: ES3 JavaScript only (no `let`, `const`, arrow functions), no Loaders, clip or animations inside list delegates, touch targets of at least 48 px.
 - Keep bundled `phone/3rdparty` code unmodified, except the mbedTLS config include.
-- Keep the Discord token out of git and off the phone; it lives only in the relay token file.
+- Keep the Slack token and `d` cookie (`xoxc-`, `xoxd-`) out of git, logs and the phone; they live only on the relay.
