@@ -128,19 +128,19 @@ jobs:
           url="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
           want=$(sha256sum "$out/catalog.json" | cut -d' ' -f1)
           for attempt in 1 2 3 4 5 6; do
-            got=$(curl -fsSL "$url/catalog.json" | sha256sum | cut -d' ' -f1 || true)
+            got=$(curl --proto '=https' --tlsv1.2 -fsSL "$url/catalog.json" | sha256sum | cut -d' ' -f1 || true)
             [ "$got" = "$want" ] && break
             echo "catalog.json not live yet (attempt $attempt)"; sleep 10
           done
           [ "$got" = "$want" ] || { echo "::error::The Latest release's catalog.json is not the one just published"; exit 1; }
           live="$RUNNER_TEMP/store/live"
           mkdir -p "$live"
-          curl -fsSL -o "$live/catalog.json" "$url/catalog.json"
-          curl -fsSL -o "$live/catalog.json.sig" "$url/catalog.json.sig"
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$live/catalog.json" "$url/catalog.json"
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$live/catalog.json.sig" "$url/catalog.json.sig"
           python3 apps/store/tools/sign_catalog.py verify "$live/catalog.json" "$live/catalog.json.sig"
           for file in $(jq -r '.apps[].sisFile' "$out/catalog.json"); do
             sha=$(jq -r --arg f "$file" '.apps[] | select(.sisFile == $f) | .sha256' "$out/catalog.json")
-            got=$(curl -fsSL "$url/$file" | sha256sum | cut -d' ' -f1)
+            got=$(curl --proto '=https' --tlsv1.2 -fsSL "$url/$file" | sha256sum | cut -d' ' -f1)
             [ "$got" = "$sha" ] || { echo "::error::$file from the Latest release does not match catalog.json"; exit 1; }
             echo "ok $file"
           done
