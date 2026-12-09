@@ -1,0 +1,707 @@
+{
+ "chats": {
+  "body": {
+   "chats": [
+    {
+     "group": false,
+     "id": "31600000001@c.us",
+     "initials": "AO",
+     "muted": false,
+     "name": "Alice of ann",
+     "snippet": "Photo",
+     "snippet_me": false,
+     "snippet_type": "image",
+     "ts": "<now>",
+     "unread": 2
+    },
+    {
+     "group": true,
+     "id": "1203630@g.us",
+     "initials": "GO",
+     "muted": true,
+     "name": "Group of ann",
+     "snippet": "Jonas: group hi",
+     "snippet_me": false,
+     "snippet_type": "text",
+     "ts": "<now>",
+     "unread": 0
+    }
+   ]
+  },
+  "status": 200
+ },
+ "delete-local": {
+  "body": {
+   "ok": true
+  },
+  "status": 200
+ },
+ "dl": {
+  "body": {
+   "type": "text/html"
+  },
+  "status": 200
+ },
+ "dl-sis": {
+  "body": {
+   "error": "not found"
+  },
+  "status": 404
+ },
+ "edit": {
+  "body": {
+   "ack": "read",
+   "body": "hi back!",
+   "chat": "31600000001@c.us",
+   "client_id": "c1",
+   "edited": true,
+   "id": "true_31600000001@c.us_OUT#",
+   "me": true,
+   "quoted": "hello ann",
+   "ts": "<now>",
+   "type": "text"
+  },
+  "status": 200
+ },
+ "emoji": {
+  "body": {
+   "error": "no picture for that emoji"
+  },
+  "status": 404
+ },
+ "emoji-bad": {
+  "body": {
+   "error": "not found"
+  },
+  "status": 404
+ },
+ "events": {
+  "body": {
+   "events": [
+    {
+     "data": {
+      "state": "connecting"
+     },
+     "kind": "session",
+     "seq": 1
+    },
+    {
+     "data": {
+      "state": "ready"
+     },
+     "kind": "session",
+     "seq": 2
+    },
+    {
+     "data": {
+      "author": "",
+      "body": "hello ann",
+      "chat": "31600000001@c.us",
+      "id": "IN1",
+      "me": false,
+      "new": true,
+      "ts": "<now>",
+      "type": "text"
+     },
+     "kind": "msg",
+     "seq": 3
+    },
+    {
+     "data": {
+      "group": false,
+      "id": "31600000001@c.us",
+      "initials": "AO",
+      "muted": false,
+      "name": "Alice of ann",
+      "snippet": "hello ann",
+      "snippet_me": false,
+      "snippet_type": "text",
+      "ts": "<now>",
+      "unread": 3
+     },
+     "kind": "chat",
+     "seq": 4
+    },
+    {
+     "data": {
+      "author": "",
+      "body": "see https://example.com/x",
+      "chat": "31600000001@c.us",
+      "id": "IN2",
+      "me": false,
+      "new": true,
+      "ts": "<now>",
+      "type": "text"
+     },
+     "kind": "msg",
+     "seq": 5
+    },
+    {
+     "data": {
+      "group": false,
+      "id": "31600000001@c.us",
+      "initials": "AO",
+      "muted": false,
+      "name": "Alice of ann",
+      "snippet": "see https://example.com/x",
+      "snippet_me": false,
+      "snippet_type": "text",
+      "ts": "<now>",
+      "unread": 4
+     },
+     "kind": "chat",
+     "seq": 6
+    },
+    {
+     "data": {
+      "author": "Jonas",
+      "body": "group hi",
+      "chat": "1203630@g.us",
+      "id": "G1",
+      "me": false,
+      "new": true,
+      "ts": "<now>",
+      "type": "text"
+     },
+     "kind": "msg",
+     "seq": 7
+    },
+    {
+     "data": {
+      "group": true,
+      "id": "1203630@g.us",
+      "initials": "GO",
+      "muted": true,
+      "name": "Group of ann",
+      "snippet": "Jonas: group hi",
+      "snippet_me": false,
+      "snippet_type": "text",
+      "ts": "<now>",
+      "unread": 1
+     },
+     "kind": "chat",
+     "seq": 8
+    },
+    {
+     "data": {
+      "author": "",
+      "body": "",
+      "chat": "31600000001@c.us",
+      "id": "IMG1",
+      "me": false,
+      "new": true,
+      "ts": "<now>",
+      "type": "image"
+     },
+     "kind": "msg",
+     "seq": 9
+    },
+    {
+     "data": {
+      "group": false,
+      "id": "31600000001@c.us",
+      "initials": "AO",
+      "muted": false,
+      "name": "Alice of ann",
+      "snippet": "Photo",
+      "snippet_me": false,
+      "snippet_type": "image",
+      "ts": "<now>",
+      "unread": 5
+     },
+     "kind": "chat",
+     "seq": 10
+    },
+    {
+     "data": {
+      "ack": "pending",
+      "body": "hi back",
+      "chat": "31600000001@c.us",
+      "client_id": "c1",
+      "id": "true_31600000001@c.us_OUT#",
+      "me": true,
+      "quoted": "hello ann",
+      "ts": "<now>",
+      "type": "text"
+     },
+     "kind": "msg",
+     "seq": 11
+    },
+    {
+     "data": {
+      "group": false,
+      "id": "31600000001@c.us",
+      "initials": "AO",
+      "muted": false,
+      "name": "Alice of ann",
+      "snippet": "hi back",
+      "snippet_me": true,
+      "snippet_type": "text",
+      "ts": "<now>",
+      "unread": 2
+     },
+     "kind": "chat",
+     "seq": 12
+    },
+    {
+     "data": {
+      "ack": "pending",
+      "body": "pic",
+      "chat": "31600000001@c.us",
+      "client_id": "p1",
+      "id": "true_31600000001@c.us_OUT#",
+      "me": true,
+      "ts": "<now>",
+      "type": "image"
+     },
+     "kind": "msg",
+     "seq": 13
+    },
+    {
+     "data": {
+      "group": false,
+      "id": "31600000001@c.us",
+      "initials": "AO",
+      "muted": false,
+      "name": "Alice of ann",
+      "snippet": "pic",
+      "snippet_me": true,
+      "snippet_type": "image",
+      "ts": "<now>",
+      "unread": 2
+     },
+     "kind": "chat",
+     "seq": 14
+    },
+    {
+     "data": {
+      "ack": "read",
+      "chat": "31600000001@c.us",
+      "id": "true_31600000001@c.us_OUT#"
+     },
+     "kind": "ack",
+     "seq": 15
+    },
+    {
+     "data": {
+      "author": "",
+      "body": "hello ann",
+      "chat": "31600000001@c.us",
+      "id": "IN1",
+      "me": false,
+      "reactions": [
+       {
+        "e": "👍",
+        "me": false,
+        "n": 1
+       }
+      ],
+      "ts": "<now>",
+      "type": "text"
+     },
+     "kind": "msg",
+     "seq": 16
+    },
+    {
+     "data": {
+      "author": "",
+      "body": "see this instead",
+      "chat": "31600000001@c.us",
+      "edited": true,
+      "id": "IN2",
+      "me": false,
+      "ts": "<now>",
+      "type": "text"
+     },
+     "kind": "msg",
+     "seq": 17
+    },
+    {
+     "data": {
+      "author": "",
+      "body": "hello ann",
+      "chat": "31600000001@c.us",
+      "id": "IN1",
+      "me": false,
+      "reactions": [
+       {
+        "e": "👍",
+        "me": false,
+        "n": 1
+       },
+       {
+        "e": "❤",
+        "me": true,
+        "n": 1
+       }
+      ],
+      "ts": "<now>",
+      "type": "text"
+     },
+     "kind": "msg",
+     "seq": 18
+    },
+    {
+     "data": {
+      "group": false,
+      "id": "31600000001@c.us",
+      "initials": "AO",
+      "muted": false,
+      "name": "Alice of ann",
+      "snippet": "pic",
+      "snippet_me": true,
+      "snippet_type": "image",
+      "ts": "<now>",
+      "unread": 0
+     },
+     "kind": "chat",
+     "seq": 19
+    },
+    {
+     "data": {
+      "group": false,
+      "id": "31600000001@c.us",
+      "initials": "AO",
+      "muted": false,
+      "name": "Alice of ann",
+      "snippet": "pic",
+      "snippet_me": true,
+      "snippet_type": "image",
+      "ts": "<now>",
+      "unread": 1
+     },
+     "kind": "chat",
+     "seq": 20
+    },
+    {
+     "data": {
+      "group": true,
+      "id": "1203630@g.us",
+      "initials": "GO",
+      "muted": false,
+      "name": "Group of ann",
+      "snippet": "Jonas: group hi",
+      "snippet_me": false,
+      "snippet_type": "text",
+      "ts": "<now>",
+      "unread": 0
+     },
+     "kind": "chat",
+     "seq": 21
+    }
+   ],
+   "seq": 21
+  },
+  "status": 200
+ },
+ "forward": {
+  "body": {
+   "ack": "pending",
+   "body": "hello ann",
+   "chat": "1203630@g.us",
+   "client_id": "f1",
+   "id": "true_1203630@g.us_OUT#",
+   "me": true,
+   "ts": "<now>",
+   "type": "text"
+  },
+  "status": 202
+ },
+ "health": {
+  "body": {
+   "ok": true,
+   "proto": 2,
+   "signup": "invite",
+   "time": "<now>",
+   "tls": false,
+   "version": "<version>"
+  },
+  "status": 200
+ },
+ "invite-wrong": {
+  "body": {
+   "error": "That code is wrong, used or expired. Ask for a new one."
+  },
+  "status": 403
+ },
+ "me": {
+  "body": {
+   "ffmpeg": true,
+   "gateway": "up",
+   "last_seq": 10,
+   "name": "ann",
+   "number": "",
+   "state": "ready"
+  },
+  "status": 200
+ },
+ "media": {
+  "body": {
+   "type": "image/jpeg"
+  },
+  "status": 200
+ },
+ "media-missing": {
+  "body": {
+   "error": "not found"
+  },
+  "status": 404
+ },
+ "messages": {
+  "body": {
+   "messages": [
+    {
+     "author": "",
+     "body": "hello ann",
+     "chat": "31600000001@c.us",
+     "id": "IN1",
+     "me": false,
+     "reactions": [
+      {
+       "e": "👍",
+       "me": false,
+       "n": 1
+      },
+      {
+       "e": "❤",
+       "me": true,
+       "n": 1
+      }
+     ],
+     "ts": "<now>",
+     "type": "text"
+    },
+    {
+     "author": "",
+     "body": "see this instead",
+     "chat": "31600000001@c.us",
+     "edited": true,
+     "id": "IN2",
+     "me": false,
+     "ts": "<now>",
+     "type": "text"
+    },
+    {
+     "author": "",
+     "body": "",
+     "chat": "31600000001@c.us",
+     "id": "IMG1",
+     "me": false,
+     "ts": "<now>",
+     "type": "image"
+    },
+    {
+     "ack": "read",
+     "body": "hi back",
+     "chat": "31600000001@c.us",
+     "client_id": "c1",
+     "id": "true_31600000001@c.us_OUT#",
+     "me": true,
+     "quoted": "hello ann",
+     "ts": "<now>",
+     "type": "text"
+    },
+    {
+     "ack": "pending",
+     "body": "pic",
+     "chat": "31600000001@c.us",
+     "client_id": "p1",
+     "id": "true_31600000001@c.us_OUT#",
+     "me": true,
+     "ts": "<now>",
+     "type": "image"
+    }
+   ],
+   "more": false
+  },
+  "status": 200
+ },
+ "messages-group": {
+  "body": {
+   "messages": [
+    {
+     "author": "Jonas",
+     "body": "group hi",
+     "chat": "1203630@g.us",
+     "id": "G1",
+     "me": false,
+     "ts": "<now>",
+     "type": "text"
+    }
+   ],
+   "more": false
+  },
+  "status": 200
+ },
+ "mute": {
+  "body": {
+   "muted": false,
+   "ok": true
+  },
+  "status": 200
+ },
+ "no-key": {
+  "body": {
+   "error": "invalid key"
+  },
+  "status": 401
+ },
+ "not-mine": {
+  "body": {
+   "error": "not found"
+  },
+  "status": 404
+ },
+ "pair": {
+  "body": {
+   "code": "<code>",
+   "expires_in": 900,
+   "poll": 5,
+   "token": "<token>"
+  },
+  "status": 200
+ },
+ "pair-poll-bad": {
+  "body": {
+   "error": "expired"
+  },
+  "status": 404
+ },
+ "photo": {
+  "body": {
+   "ack": "pending",
+   "body": "pic",
+   "chat": "31600000001@c.us",
+   "client_id": "p1",
+   "id": "true_31600000001@c.us_OUT#",
+   "me": true,
+   "ts": "<now>",
+   "type": "image"
+  },
+  "status": 202
+ },
+ "qr-none": {
+  "body": {
+   "error": "no QR yet"
+  },
+  "status": 404
+ },
+ "react": {
+  "body": {
+   "author": "",
+   "body": "hello ann",
+   "chat": "31600000001@c.us",
+   "id": "IN1",
+   "me": false,
+   "reactions": [
+    {
+     "e": "👍",
+     "me": false,
+     "n": 1
+    },
+    {
+     "e": "❤",
+     "me": true,
+     "n": 1
+    }
+   ],
+   "ts": "<now>",
+   "type": "text"
+  },
+  "status": 200
+ },
+ "read": {
+  "body": {
+   "ok": true
+  },
+  "status": 200
+ },
+ "search": {
+  "body": {
+   "chats": [],
+   "messages": [
+    {
+     "author": "",
+     "body": "hello ann",
+     "chat": "31600000001@c.us",
+     "chat_initials": "AO",
+     "chat_name": "Alice of ann",
+     "group": false,
+     "id": "IN1",
+     "me": false,
+     "reactions": [
+      {
+       "e": "👍",
+       "me": false,
+       "n": 1
+      },
+      {
+       "e": "❤",
+       "me": true,
+       "n": 1
+      }
+     ],
+     "ts": "<now>",
+     "type": "text",
+     "unread": 2
+    }
+   ]
+  },
+  "status": 200
+ },
+ "send": {
+  "body": {
+   "ack": "pending",
+   "body": "hi back",
+   "chat": "31600000001@c.us",
+   "client_id": "c1",
+   "id": "true_31600000001@c.us_OUT#",
+   "me": true,
+   "quoted": "hello ann",
+   "ts": "<now>",
+   "type": "text"
+  },
+  "status": 202
+ },
+ "signup-closed": {
+  "body": {
+   "error": "This server is invite-only. Ask for an invite code.",
+   "signup": "invite"
+  },
+  "status": 403
+ },
+ "unread": {
+  "body": {
+   "ok": true
+  },
+  "status": 200
+ },
+ "unsend": {
+  "body": {
+   "ack": "read",
+   "body": "You deleted this message",
+   "chat": "31600000001@c.us",
+   "client_id": "c1",
+   "edited": true,
+   "id": "true_31600000001@c.us_OUT#",
+   "me": true,
+   "quoted": "hello ann",
+   "ts": "<now>",
+   "type": "other"
+  },
+  "status": 200
+ },
+ "voice": {
+  "body": {
+   "ack": "pending",
+   "body": "",
+   "chat": "31600000001@c.us",
+   "client_id": "v1",
+   "id": "true_31600000001@c.us_OUT#",
+   "me": true,
+   "ts": "<now>",
+   "type": "audio"
+  },
+  "status": 202
+ }
+}

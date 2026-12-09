@@ -69,9 +69,9 @@ class Refused(Exception):
     """Why a signed request was refused; the message goes to the log, the phone only sees 401."""
 
 
-def check(headers, method: str, target: bytes, body: bytes, lookup, nonces: Nonces, now: float | None = None):
-    """Returns the user row for a correctly signed request, or raises Refused.
-    lookup(sign_id) -> row with "id" and "sign_key" (hex), or None."""
+def precheck(headers, lookup, now: float | None = None):
+    """Everything that needs no body: header format, time window, known id. Returns (user, ts, nonce, sig)
+    or raises Refused, so a request that cannot be valid is refused before its body is read."""
     now = time.time() if now is None else now
     sid, ts, nonce, sig = (headers.get(h, "") for h in ("x-belle-id", "x-belle-time", "x-belle-nonce", "x-belle-sig"))
     if not (sid and ts and nonce and sig):
@@ -83,11 +83,32 @@ def check(headers, method: str, target: bytes, body: bytes, lookup, nonces: Nonc
     u = lookup(sid)
     if u is None or not u["sign_key"]:
         # Same work as a real check, so a wrong id and a wrong signature take the same time.
-        hmac.compare_digest(sign(b"\0" * 32, method, target, ts, nonce, body), sig)
+        hmac.compare_digest(sign(b"\0" * 32, "GET", b"/", ts, nonce, b""), sig)
         raise Refused("unknown id")
+    return u, ts, nonce, sig
+
+
+def verify(u, ts: str, nonce: str, sig: str, method: str, target: bytes, body: bytes, nonces: Nonces,
+           now: float | None = None):
+    """The signature over method, target and body; then the nonce is spent. Returns the user row."""
+    now = time.time() if now is None else now
     want = sign(bytes.fromhex(u["sign_key"]), method, target, ts, nonce, body)
     if not hmac.compare_digest(want, sig):
         raise Refused("bad signature")
     if not nonces.use(u["id"], nonce, now):
         raise Refused("nonce reused")
     return u
+
+
+def check(headers, method: str, target: bytes, body: bytes, lookup, nonces: Nonces, now: float | None = None):
+    """Returns the user row for a correctly signed request, or raises Refused.
+    lookup(sign_id) -> row with "id" and "sign_key" (hex), or None."""
+    u, ts, nonce, sig = precheck(headers, lookup, now)
+    return verify(u, ts, nonce, sig, method, target, body, nonces, now)
+
+
+def time_proof(sign_key_hex: str, t: int, nonce: str) -> str:
+    """/health's answer to a phone that sent its id and a fresh nonce: proves the time came from this relay,
+    so a man in the middle cannot move the phone's clock (and get requests signed for later)."""
+    msg = b"symchat-time\n%d\n%s" % (t, nonce.encode())
+    return hmac.new(bytes.fromhex(sign_key_hex), msg, hashlib.sha256).hexdigest()

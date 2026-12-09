@@ -92,3 +92,4 @@ Result values: `pass`, `fail (note)`, `untested`. Every row starts as `untested`
 | H43 | Device check | Settings → Device check → Copy report, paste into Notes | Every row filled; TLS "available"; free space matches File manager; no key or number in the text | untested | | |
 | H44 | Device check tests | Tap Test vibration, Test notification | Phone vibrates; a discreet popup shows | untested | | |
 | H45 | SNI | Put the relay behind an nginx with two `server_name`s on 9445, each with its own certificate; connect | Note which certificate the phone gets (the trust dialog shows its fingerprint): the right one means Qt 4.7 on Belle sends SNI | untested | | |
+| H46 | Long chat | Open the busiest chat, scroll up through 5 pages of older messages | No stutter worse than the chat list; app memory (Application manager) noted before/after in JOURNAL | untested | | |

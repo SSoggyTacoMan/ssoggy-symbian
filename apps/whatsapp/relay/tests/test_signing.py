@@ -1,6 +1,8 @@
 """Signed requests (plain-HTTP relays): the key never travels, replays and tampering are refused."""
 
 import dataclasses
+import hashlib
+import hmac
 import secrets
 import time
 
@@ -207,3 +209,64 @@ def test_time_must_be_ascii_digits():
         h = {"x-belle-id": signing.sign_id(key), "x-belle-time": ts, "x-belle-nonce": nonce, "x-belle-sig": sig}
         with pytest.raises(signing.Refused, match="time"):
             signing.check(h, "GET", b"/me", b"", lambda sid: row, signing.Nonces(), now=now)
+
+
+async def test_chunked_body_over_the_cap_is_refused(env, monkeypatch):
+    """No Content-Length (chunked): the cap still holds on the bytes that actually arrive."""
+    from belle_relay import app as app_module
+    monkeypatch.setattr(app_module, "MAX_SIGNED_BODY", 1000)
+    a = env.user("ann")
+    await a.link()
+
+    async def chunks():
+        for _ in range(5):
+            yield b"x" * 400
+
+    from belle_relay import signing
+    ts, nonce = str(int(time.time())), "c" * 16
+    req = env.http.build_request("POST", "/messages/photo", params={"chat": ALICE, "client_id": "p9"}, content=chunks())
+    target = req.url.raw_path
+    h = {"X-Belle-Id": signing.sign_id(a.key), "X-Belle-Time": ts, "X-Belle-Nonce": nonce,
+         "X-Belle-Sig": signing.sign(signing.sign_secret(a.key), "POST", target, ts, nonce, b"x" * 2000)}
+    req.headers.update(h)
+    assert "content-length" not in req.headers
+    r = await env.http.send(req)
+    assert r.status_code == 413
+    assert not env.fake.sent
+
+
+@pytest.mark.parametrize("length", ["abc", "-1", "99999999999"])
+async def test_bad_content_length_is_413_not_500(env, length):
+    from belle_relay import signing
+    a = env.user("ann")
+    ts, nonce = str(int(time.time())), "d" * 16
+    h = {"X-Belle-Id": signing.sign_id(a.key), "X-Belle-Time": ts, "X-Belle-Nonce": nonce,
+         "X-Belle-Sig": "0" * 64, "Content-Length": length}
+    req = env.http.build_request("POST", "/messages", content=b"{}")
+    req.headers.update(h)
+    r = await env.http.send(req)
+    assert r.status_code in (400, 413), r.text
+
+
+async def test_unknown_id_is_refused_before_the_body_is_read(env, monkeypatch):
+    from belle_relay import app as app_module
+    read = []
+    real = app_module.signing.verify
+    monkeypatch.setattr(app_module.signing, "verify", lambda *a, **k: read.append(1) or real(*a, **k))
+    h = {"X-Belle-Id": "f" * 32, "X-Belle-Time": str(int(time.time())), "X-Belle-Nonce": "e" * 16, "X-Belle-Sig": "0" * 64}
+    r = await env.http.post("/messages", content=b"x" * 5000, headers=h)
+    assert r.status_code == 401 and not read
+
+
+async def test_health_time_is_signed_for_a_known_phone(env):
+    from belle_relay import signing
+    a = env.user("ann")
+    nonce = "f" * 20
+    r = (await env.http.get("/health", params={"n": nonce}, headers={"X-Belle-Id": signing.sign_id(a.key)})).json()
+    want = hmac.new(signing.sign_secret(a.key), b"symchat-time\n%d\n%s" % (r["time"], nonce.encode()), hashlib.sha256)
+    assert r["time_sig"] == want.hexdigest()
+    # no id, an unknown id or a bad nonce: no proof (the phone then keeps its old offset)
+    assert "time_sig" not in (await env.http.get("/health")).json()
+    assert "time_sig" not in (await env.http.get("/health", params={"n": nonce}, headers={"X-Belle-Id": "0" * 32})).json()
+    assert "time_sig" not in (await env.http.get("/health", params={"n": "short"},
+                                                 headers={"X-Belle-Id": signing.sign_id(a.key)})).json()
