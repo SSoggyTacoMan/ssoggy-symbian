@@ -374,3 +374,182 @@ test("Connect names a changed relay certificate instead of 'can't reach', and re
     assert.match(results[1][1], /^Can't reach https:\/\/relay\.example:8443/);
     assert.equal(results[1][2], false);
 });
+
+test("Connect keeps HTTP responses distinct from certificate errors and restores the relay before notifying setup", () => {
+    const saved = "https://saved.example";
+    const candidate = "https://candidate.example:8443";
+    let activeRelay = saved;
+    let complete;
+    const ctx = methods("Client.qml", "testRelay", {
+        U: { trim: (s) => s.trim() },
+        relayUrl: saved,
+        nativeApi: {
+            setRelayUrl: (url) => { activeRelay = url; },
+            relayCertChanged: () => true, // A stale mismatch must not override an HTTP response.
+        },
+        request: (method, route, body, cb, timeout, url, key) => {
+            assert.deepEqual([method, route, body, url, key], ["GET", "/health", null, candidate, "key"]);
+            assert.equal(activeRelay, candidate);
+            complete = cb;
+        },
+    });
+
+    for (const [status, response, expectedOk, expectedMessage] of [
+        [401, { app: "symrelay", authed: false }, false, /wrong relay key/i],
+        [200, { app: "symrelay", authed: true, ready: true, me: { id: "1", name: "Kai" } }, true, /connected as Kai/i],
+    ]) {
+        const results = [];
+        ctx.testRelay(candidate, "key", (...args) => {
+            assert.equal(activeRelay, saved);
+            results.push(args);
+        });
+        assert.deepEqual(results, []);
+        complete(status, response);
+        assert.equal(results.length, 1);
+        const [[ok, message, certChanged]] = results;
+        assert.equal(ok, expectedOk);
+        assert.match(message, expectedMessage);
+        assert.equal(certChanged, false);
+    }
+});
+
+test("Reconnect distinguishes a changed certificate, an unreachable relay, and HTTP errors", () => {
+    let mismatched = true;
+    let retries = 0;
+    const ctx = methods("Client.qml", "failConnection", {
+        directBroken: false,
+        everOnline: false,
+        connState: "",
+        connDetail: "",
+        backoffStep: 0,
+        nativeApi: { relayCertChanged: () => mismatched },
+        reconnectTimer: { restart: () => { retries++; } },
+    });
+
+    ctx.failConnection(0);
+    assert.equal(ctx.connState, "offline");
+    assert.match(ctx.connDetail, /certificate changed.*Connection settings/i);
+    assert.equal(retries, 1);
+
+    ctx.everOnline = true;
+    ctx.failConnection(503);
+    assert.equal(ctx.connState, "connecting");
+    assert.equal(ctx.connDetail, "Relay error 503");
+    assert.equal(retries, 2);
+
+    ctx.failConnection(401);
+    assert.equal(ctx.connState, "auth");
+    assert.match(ctx.connDetail, /rejected the key/i);
+    assert.equal(retries, 2);
+
+    mismatched = false;
+    ctx.failConnection(0);
+    assert.equal(ctx.connDetail, "Relay unreachable");
+    assert.equal(retries, 3);
+});
+
+// Like methods(), extract only the JavaScript under test. Setup controls follow
+// the twelve-space indentation of the form, with bindings one level deeper.
+function setupControl(type, label, globals) {
+    const blocks = read("SetupPage.qml").match(new RegExp(
+        "^ {12}" + type + " \\{\\n[\\s\\S]*?^ {12}\\}", "gm")) || [];
+    const block = blocks.find((source) => source.includes(label));
+    assert.ok(block, "SetupPage.qml: missing control " + label);
+    const ctx = vm.createContext(globals);
+    return {
+        binding(name) {
+            const match = block.match(new RegExp("^ {16}" + name + ": (.+)$", "m"));
+            assert.ok(match, label + ": missing " + name + " binding");
+            return vm.runInContext(match[1], ctx);
+        },
+        click() {
+            const handler = block.match(/^ {16}onClicked: \{\n([\s\S]*?)^ {16}\}/m);
+            assert.ok(handler, label + ": missing click handler");
+            vm.runInContext(handler[1], ctx);
+        },
+    };
+}
+
+test("Setup offers to forget the pin after Connect reports a mismatch and requires a fresh Connect", () => {
+    const address = "relay.example:8443";
+    const forgotten = [];
+    const attempts = [];
+    const page = {
+        busy: false, gone: false, status: 1, choice: "relay", certChanged: true,
+        client: { testRelay: (...args) => attempts.push(args) },
+    };
+    const globals = {
+        page, PageStatus: { Active: 1 },
+        urlField: { text: address }, keyField: { text: "key" },
+        nativeApi: { forgetRelayCert: (url) => forgotten.push(url) },
+    };
+    const connect = setupControl("Button", '"Connect"', globals);
+    const forget = setupControl("Button", '"Forget relay certificate"', globals);
+
+    connect.click();
+    assert.equal(page.busy, true);
+    assert.equal(forget.binding("visible"), false);
+    assert.equal(forget.binding("enabled"), false);
+    const [[url, key, complete]] = attempts;
+    assert.deepEqual([url, key], [address, "key"]);
+
+    complete(false, "Certificate changed", true);
+    assert.equal(page.okResult, false);
+    assert.equal(forget.binding("visible"), true);
+    assert.equal(forget.binding("enabled"), true);
+    assert.deepEqual(forgotten, []);
+
+    page.choice = "direct";
+    assert.equal(forget.binding("visible"), false);
+    page.choice = "relay";
+    forget.click();
+    assert.deepEqual(forgotten, [address]);
+    assert.equal(forget.binding("visible"), false);
+    assert.equal(page.okResult, true);
+    assert.match(page.result, /tap Connect/i);
+    assert.equal(attempts.length, 1);
+});
+
+test("Setup does not show Forget for a generic failure or a late reply after leaving", () => {
+    let complete;
+    const page = {
+        busy: false, gone: false, status: 1, certChanged: false,
+        client: { testRelay: (url, key, cb) => { complete = cb; } },
+    };
+    const connect = setupControl("Button", '"Connect"', {
+        page, PageStatus: { Active: 1 },
+        urlField: { text: "relay.example" }, keyField: { text: "key" },
+    });
+
+    connect.click();
+    complete(false, "Can't reach the relay");
+    assert.equal(page.busy, false);
+    assert.equal(page.certChanged, false);
+
+    connect.click();
+    page.gone = true;
+    complete(false, "Certificate changed", true);
+    assert.equal(page.certChanged, false);
+    assert.equal(page.result, "");
+});
+
+test("Setup warns about missing TLS only in direct mode", () => {
+    const page = { choice: "direct" };
+    let supportsTls = false;
+    const warning = setupControl("Text", "Qt has no TLS support", {
+        page, nativeApi: { sslSupported: () => supportsTls },
+    });
+
+    assert.equal(warning.binding("visible"), true);
+    supportsTls = true;
+    assert.equal(warning.binding("visible"), false);
+    supportsTls = false;
+    page.choice = "relay";
+    assert.equal(warning.binding("visible"), false);
+});
+
+test("The startup error screen is bundled and imports only stock Qt Quick 1.0", () => {
+    const manifest = read("../symbiscord.qrc");
+    assert.match(manifest, /<file>\s*qml\/LoadError\.qml\s*<\/file>/);
+    assert.deepEqual(read("LoadError.qml").match(/^import .+$/gm), ["import QtQuick 1.0"]);
+});
