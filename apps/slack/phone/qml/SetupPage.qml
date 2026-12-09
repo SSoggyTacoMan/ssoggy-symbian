@@ -6,6 +6,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/theme.js" as T
+import "js/config.js" as C
 
 Page {
     id: page
@@ -199,9 +200,13 @@ Page {
                 visible: page.choice === "relay"
                 label: "Relay address"
                 placeholder: "192.168.1.20:8080"
-                text: page.client ? page.client.relayUrl.replace(/^https?:\/\//, "") : ""
+                // https:// is assumed, so only that is hidden: an http:// address keeps its prefix
+                text: (page.client && page.client.relayUrl !== "" ? page.client.relayUrl : C.DEFAULT_RELAY)
+                      .replace(/^https:\/\//, "")
                 hints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-                hint: "The computer running slackrelay. On the same Wi-Fi, its local address."
+                hint: (C.DEFAULT_RELAY !== "" ? "Filled in with the default relay. " : "")
+                      + "You can use your own if you want: replace the address "
+                      + "(start with http:// for a plain relay on your Wi-Fi)."
                 onAccepted: keyField.focusNow()
             }
             Field {
