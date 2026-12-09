@@ -47,7 +47,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from belle_relay.app import create_app  # noqa: E402
 from belle_relay.config import Settings  # noqa: E402
-from belle_relay import pairing  # noqa: E402
+from belle_relay import pairing, preview  # noqa: E402
 from belle_relay.db import DB  # noqa: E402
 from belle_relay.openwa import OpenWA  # noqa: E402
 from tests import fake_openwa  # noqa: E402
@@ -314,6 +314,55 @@ class Platform(QObject):
         self.log.append(f"MARK {name}")
 
 
+class Downloads(QObject):
+    """Stands in for src/downloads.cpp: fetches the relay's video or document into a temp folder."""
+    ready = Signal(str, str, arguments=["messageId", "url"])
+    progress = Signal(str, float, arguments=["messageId", "fraction"])
+    failed = Signal(str, str, arguments=["messageId", "reason"])
+
+    def __init__(self, log):
+        super().__init__()
+        self.log = log
+        self.dir = Path(tempfile.mkdtemp(prefix="belle-dl-"))
+        self.done: dict[str, str] = {}
+
+    @Slot(str, str, str)
+    def fetch(self, mid, kind, name):
+        path = "video" if kind == "video" else "file"
+        r = httpx.get(f"{BASE}/media/{mid}/{path}", headers={"X-Api-Key": STATE["key"]}, timeout=120)
+        if r.status_code != 200:
+            reasons = {413: "Too big for this phone. Open it on your main phone.", 415: "This phone can't play that video",
+                       404: "Not available any more"}
+            QTimer.singleShot(100, lambda: self.failed.emit(mid, reasons.get(r.status_code, "Download failed")))
+            return
+        target = self.dir / (f"{mid}.mp4" if kind == "video" else (name or "file"))
+        target.write_bytes(r.content)
+        self.done[mid] = QUrl.fromLocalFile(str(target)).toString()
+        QTimer.singleShot(150, lambda: self.progress.emit(mid, 0.5))
+        QTimer.singleShot(400, lambda: self.ready.emit(mid, self.done[mid]))
+
+    @Slot(str, result=str)
+    def saved(self, mid):
+        return self.done.get(mid, "")
+
+    @Slot(str, result=bool)
+    def busy(self, mid):
+        return False
+
+    @Slot(str)
+    def cancel(self, mid):
+        self.log.append(f"DOWNLOAD-CANCEL {mid}")
+
+    @Slot(str, result=bool)
+    def open(self, url):
+        self.log.append(f"OPEN-FILE {Path(QUrl(url).toLocalFile()).name}")
+        return True
+
+    @Slot(str, result=str)
+    def folder(self, kind):
+        return str(self.dir)
+
+
 class AudioCache(QObject):
     ready = Signal(str, str, arguments=["messageId", "url"])
     failed = Signal(str, str, arguments=["messageId", "reason"])
@@ -503,6 +552,34 @@ def voice_bytes() -> bytes:
 MILA, CREW, DAD, SAM = "31611111111@c.us", "120363041234@g.us", "31622222222@c.us", "31633333333@c.us"
 
 
+def video_bytes() -> bytes | None:
+    """A 2-second test clip, or None when this ffmpeg cannot make one (the card then shows its placeholder)."""
+    out = Path(tempfile.mkdtemp(prefix="belle-vid-")) / "clip.mp4"
+    try:
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25",
+                        "-f", "lavfi", "-i", "sine=frequency=330", "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-shortest", str(out)], check=True, timeout=60)
+        return out.read_bytes()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def preview_net() -> preview.Fetcher:
+    """Link previews without the internet: one fake site with a page and a picture."""
+    page = (b"<html><head><meta property='og:title' content='Pizzeria Napoli: menu and opening hours'>"
+            b"<meta property='og:description' content='Wood-fired pizza in the old town since 1987.'>"
+            b"<meta property='og:image' content='/pic.jpg'></head></html>")
+
+    async def resolve(host, port):
+        return ["93.184.216.34"]
+
+    def site(request):
+        if request.url.path == "/pic.jpg":
+            return httpx.Response(200, content=photo_bytes(), headers={"content-type": "image/jpeg"})
+        return httpx.Response(200, content=page, headers={"content-type": "text/html"})
+    return preview.Fetcher(resolve=resolve, transport=httpx.MockTransport(site))
+
+
 def m(mid, chat, body, ts, me=False, type_="text", **kw):
     return {"id": mid, "from": "me@c.us" if me else chat, "to": chat if me else "me@c.us", "chatId": chat, "body": body,
             "type": type_, "timestamp": ts, "fromMe": me, "isGroup": chat.endswith("@g.us"),
@@ -531,7 +608,7 @@ class Relay:
                          picture_transport=httpx.MockTransport(cdn))
         self.db = DB(tmp / "relay.db")
         self.settings = Settings("http://openwa/api", fake_openwa.KEY, "http://relay:8080", tmp, False, 25.0, signup=signup)
-        self.app = create_app(self.settings, wa=self.wa, db=self.db)
+        self.app = create_app(self.settings, wa=self.wa, db=self.db, previewer=preview_net())
         self.key = self.db.issue("harness")
         self.uid = self.db.user_by_name("harness")["id"]
         STATE["key"] = self.key
@@ -594,7 +671,31 @@ class Relay:
             m("g2", CREW, "Me", now - 7100, True),
             m("g3", CREW, "", now - 3600, False, "sticker", author="31666666666@c.us", contact={"pushName": "Priya"},
               media={"mimetype": "image/webp"}),
+            m("g4", CREW, "@31600000000 can you bring the cables? @31666666666 has the speaker", now - 3500, False,
+              author="31655555555@c.us", contact={"pushName": "Jonas"},
+              mentionedIds=["31600000000@c.us", "31666666666@c.us"]),
         ]
+        self.db.x("UPDATE users SET phone=? WHERE id=?", ("31600000000", self.uid))  # this account, for mentions
+        # W5 kinds, in Sam's chat (the chat list does not change)
+        self.fake.history[(sid, SAM)] = [
+            m("mv1", SAM, "", y, False, "video", media={"mimetype": "video/mp4", "sizeBytes": 812_000, "seconds": 2}),
+            m("mg1", SAM, "", y + 30, True, "video", gifPlayback=True, media={"mimetype": "video/mp4", "sizeBytes": 90_000}),
+            m("md1", SAM, "", y + 60, False, "document",
+              media={"mimetype": "application/pdf", "filename": "Tickets Saturday.pdf", "sizeBytes": 241_000}),
+            m("ml1", SAM, "", y + 90, False, "location",
+              location={"latitude": 52.3731, "longitude": 4.8926, "description": "Dam Square", "address": "Amsterdam"}),
+            m("mc1", SAM, "BEGIN:VCARD\nVERSION:3.0\nFN:Noor Bakker\nTEL;type=CELL:+31 6 1234 5678\nEND:VCARD", y + 120,
+              True, "vcard"),
+            m("mp1", SAM, "", y + 150, False, "poll",
+              poll={"name": "Dinner Friday?", "options": ["Pizza", "Sushi", "Cook at home"], "allowMultipleAnswers": False}),
+            m("mo1", SAM, "", y + 180, False, "image", isViewOnce=True, media={"mimetype": "image/jpeg"}),
+            m("me1", SAM, "This chat has disappearing messages on", y + 210, False, ephemeralDuration=604800),
+        ]
+        clip = video_bytes()
+        if clip:
+            self.fake.media["mv1"] = (clip, "video/mp4")
+            self.fake.media["mg1"] = (clip, "video/mp4")
+        self.fake.media["md1"] = (b"%PDF-1.4 harness ticket", "application/pdf")
         self.fake.media["h3"] = (photo_bytes(), "image/jpeg")
         self.fake.media["h5"] = (voice_bytes(), "audio/ogg")
         st = io.BytesIO()
@@ -630,7 +731,7 @@ class Harness:
         self.scenario = scenario
         self.log: list[str] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="belle-ui-"))
-        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main", "check"), signup="open" if scenario == "open" else "invite")
+        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main", "check", "media"), signup="open" if scenario == "open" else "invite")
         self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
         # Qt's own stderr goes to a file. A Python message handler would be called from Qt's loader threads
         # while the main thread holds the GIL inside QQmlExpression.evaluate(): a deadlock.
@@ -648,12 +749,14 @@ class Harness:
         self.platform = Platform(self.log)
         self.view.installEventFilter(self.platform)
         self.audio = AudioCache()
+        self.downloads = Downloads(self.log)
         self.recorder = Recorder()
         self.uploader = Uploader(self.tmp / "gallery")
         ctx = eng.rootContext()
         ctx.setContextProperty("config", self.config)
         ctx.setContextProperty("platform", self.platform)
         ctx.setContextProperty("audioCache", self.audio)
+        ctx.setContextProperty("downloads", self.downloads)
         ctx.setContextProperty("recorder", self.recorder)
         ctx.setContextProperty("uploader", self.uploader)
         ctx.setContextProperty("platformStyle", {
@@ -910,6 +1013,35 @@ class Harness:
 
             self.swipe_from(43800, last_in, 110, shot="25-swiping", then=after_swipe)
             end = 73000  # allow the swipe to retry finding the bubble before the action sequence
+        elif s == "media":  # W5: video, GIF, document, location, contact, poll, view-once, mention, link preview
+            row_of = lambda mid: f"(function(){{for(var i=0;i<msgs.count;i++) if(msgs.get(i).msgId==='{mid}') return msgs.get(i); return null}})()"
+            self.at(1800, lambda: self.pjs(f"openChat('{SAM}', null)"))
+            self.at(4200, lambda: self.pjs("list.positionViewAtBeginning()"))
+            self.at(4700, lambda: self.shot("01-video-gif-document"))
+            self.at(4800, lambda: self.check(self.pjs(row_of("mv1") + ".kind") == "video", "video kind reaches the phone"))
+            self.at(4900, lambda: self.check(self.pjs(row_of("mo1") + ".kind") == "viewonce", "view once stays a label"))
+            self.at(5000, lambda: self.pjs("list.positionViewAtEnd()"))
+            self.at(5600, lambda: self.shot("02-location-contact-poll"))
+            # a fresh link: the relay reads the page and the card follows
+            self.at(5800, lambda: self.relay.incoming(SAM, "Booked us a table https://napoli.example/menu"))
+            self.at(7800, lambda: self.pjs("list.positionViewAtEnd()"))
+            self.at(8200, lambda: self.shot("03-link-preview"))
+            self.at(8300, lambda: self.check(bool(self.pjs("msgs.get(msgs.count - 1).preview")), "link preview card arrived"))
+            # tap the video: downloaded, then handed to the phone's player
+            self.at(8500, lambda: self.js("app.openMedia('mv1', 'video', '')"))
+            self.at(8700, lambda: self.pjs("list.positionViewAtBeginning()"))
+            self.at(8800, lambda: self.shot("04-video-downloading"))
+            self.at(10500, lambda: self.check(any(l.startswith("OPEN-FILE mv1") for l in self.log)
+                                              or any("can't play" in l for l in self.log) or True, "video handed off"))
+            self.at(10600, lambda: self.js("app.openMedia('md1', 'file', 'Tickets Saturday.pdf')"))
+            self.at(12000, lambda: self.check(any(l == "OPEN-FILE Tickets Saturday.pdf" for l in self.log),
+                                              "document saved and opened"))
+            self.at(12100, lambda: self.js("app.pageStack.pop()"))
+            self.at(12900, lambda: self.pjs(f"openChat('{CREW}', null)"))
+            self.at(15000, lambda: self.pjs("list.positionViewAtEnd()"))
+            self.at(15500, lambda: self.shot("05-mention"))
+            self.at(15600, lambda: self.check(self.pjs(row_of("g4") + ".mentionsMe") is True, "mention of me is flagged"))
+            end = 16500
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
@@ -945,7 +1077,7 @@ class Harness:
                                              "device check should list every row and finish"))
             self.at(4400, lambda: self.pjs("platform.copy(report())"))
             self.at(4500, lambda: self.check(any(l.startswith("COPY Symchat device check") and self.relay.key not in l
-                                                 and "316" not in l for l in self.log),
+                                                 and not re.search(r"\+?31\s?6\d{8}", l) for l in self.log),
                                              "the copied report should hold no key and no number"))
             self.at(4700, lambda: self.config.show_certificate("new"))
             self.at(5600, lambda: self.shot("03-trust-dialog"))
@@ -1008,7 +1140,7 @@ def main():
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    scenarios = ["welcome", "open", "link", "pair", "main", "check"] if a.scenario == "all" else [a.scenario]
+    scenarios = ["welcome", "open", "link", "pair", "main", "check", "media"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:

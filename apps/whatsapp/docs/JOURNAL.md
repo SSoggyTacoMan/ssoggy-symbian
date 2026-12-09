@@ -158,3 +158,34 @@ Decision points: D-W4a characterization by golden JSON, not per-route asserts (o
 `UPDATE_GOLDEN=1`); D-W4b `property Item composer` alias keeps every caller of `composer.*` working; D-W4c the 100-message
 memory cap from PLAN.md is not enforced (trimming while the user scrolls up through history breaks the scroll position;
 revisit with an N8 memory reading, H46).
+
+## 2026-12-09 — W5 media types
+
+- Relay: messages carry an optional `kind` (`video`, `gif`, `file`, `location`, `contact`, `poll`, `viewonce`) with
+  structured fields in a new `messages.extra` JSON column; `type` stays `other`, so older phone builds keep their text
+  label. Field names come from OpenWA's SDK types (MIT, read only); `isViewOnce`/`gifPlayback` are guesses (VERIFY-LIVE L28-L29).
+- `/media/{id}/video` (360p H.264 Baseline 3.0, AAC, faststart), `/thumb`, `/file` (sanitised name, `nosniff`),
+  `/preview`. Size caps checked before the download (WhatsApp's size) and during it (streamed, abandoned past the cap).
+- View once: neither media nor caption is kept; every media route 404s.
+- Mentions: `@number` becomes `@Name` for people the chat has seen, `@you` for this account, plus `mentions_me`.
+- Link previews (`preview.py`, D2 on): SSRF guards (public addresses only, connection pinned to the checked address,
+  NAT64/Teredo/6to4/mapped forms unwrapped or refused, 3 checked redirects, size and time caps), 30 per account per hour,
+  never for history, never logged. `RELAY_PREVIEWS=off`, `RELAY_PREVIEW_HOSTS`.
+- The automated security review flagged five things across three commits; all fixed with tests: revoked/deleted messages
+  now lose extra, preview and every cached file; oversized downloads never reach disk; ffmpeg `-max_pixels` 4096² and
+  a 1.5 GB address-space limit on Linux; NAT64 and Teredo; a preview finishing after its message was deleted keeps nothing.
+- Phone: `KindCard.qml` (video/GIF still with play and length, document row, location, contact, poll read-only, view-once
+  label) and `LinkCard.qml`; green edge for mentions; timer mark for disappearing chats. `src/downloads.cpp` saves videos
+  to `E:\Videos\Symchat` and documents to `E:\Downloads\Symchat` (C:\Data\… without a card), streamed to disk, then
+  `QDesktopServices::openUrl` (only for files it saved). Compile-checked against Qt 4.8 headers; not verified on N8 (H17, H18, H47).
+- Glyphs from `make_icons.py`: doc, pin, contact, poll, timer, viewonce, download. Regenerating rewrote the old PNGs with
+  identical pixels (newer Pillow encoder); those were left as they were.
+- Harness: new `media` scenario (5 screenshots, checks for kinds, preview arrival, video and document hand-off, mention).
+  The `check` scenario's "no number in the report" test matched the bare text `316` and failed once on an unrelated figure;
+  it now looks for a phone number pattern.
+- Totals: relay 287 passed, 4 skipped; Util.js 108; harness behaviour 10; harness 59 screenshots across 7 scenarios;
+  qml4check 0 compile errors (11 run-time messages, all stand-in stubs).
+
+Decision points: D-W5a `type` stays `other` for new kinds (old phones safe) rather than new `type` values; D-W5b previews
+on by default (plan D2) with an allow-list switch; D-W5c the phone opens saved files only through `Downloads.open`, which
+refuses anything it did not save; D-W5d no "Save to gallery" for photos yet (W7 save media).

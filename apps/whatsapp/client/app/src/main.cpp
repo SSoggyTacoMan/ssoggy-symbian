@@ -5,6 +5,7 @@
 #include <QUrl>
 
 #include "audiocache.h"
+#include "downloads.h"
 #include "platform.h"
 #include "recorder.h"
 #include "relay.h"
@@ -24,6 +25,7 @@ int main(int argc, char *argv[])
     Config config;
     Platform platform;
     AudioCache audio(&config);
+    Downloads downloads(&config);
     Recorder recorder;
     Uploader uploader(&config);
 
@@ -41,6 +43,7 @@ int main(int argc, char *argv[])
     ctx->setContextProperty(QLatin1String("config"), &config);
     ctx->setContextProperty(QLatin1String("platform"), &platform);
     ctx->setContextProperty(QLatin1String("audioCache"), &audio);
+    ctx->setContextProperty(QLatin1String("downloads"), &downloads);
     ctx->setContextProperty(QLatin1String("recorder"), &recorder);
     ctx->setContextProperty(QLatin1String("uploader"), &uploader);
     view.setSource(QUrl(QLatin1String("qrc:/qml/main.qml")));

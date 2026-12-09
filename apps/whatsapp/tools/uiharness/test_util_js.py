@@ -257,3 +257,16 @@ def test_ticks_only_move_forward(util, current, nxt, ok):
                                           (60, "1 min"), (61, "2 min"), (299, "5 min"), (300, "5 min")])
 def test_wait_text(util, seconds, text):
     assert util("waitText", seconds) == text
+
+
+@pytest.mark.parametrize("n,text", [(0, ""), (None, ""), (820, "820 B"), (14_200, "14 kB"), (3_240_000, "3.2 MB"),
+                                    (25_000_000, "25 MB")])
+def test_size_label(util, n, text):
+    assert util("sizeLabel", n) == text
+
+
+def test_video_and_file_labels(util):
+    assert util("videoLabel", 65, 3_240_000) == "1:05 · 3.2 MB"
+    assert util("videoLabel", 0, 0) == ""
+    assert util("fileLabel", 240_000, "menu.final.pdf") == "PDF · 240 kB"
+    assert util("fileLabel", 0, "noext") == "Document"

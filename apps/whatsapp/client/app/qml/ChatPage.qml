@@ -91,7 +91,20 @@ Page {
                  ts: m.ts, ack: m.ack || "", author: m.author || "", quoted: m.quoted || "",
                  day: Util.dayKey(m.ts), localPath: m.localPath || "", progress: 0, fresh: false,
                  actionOwner: 0, edited: !!m.edited, reactions: reactions.length > 0 ? JSON.stringify(reactions) : "",
-                 myReaction: mine, replyTo: m.replyTo || "" };
+                 myReaction: mine, replyTo: m.replyTo || "", kind: m.kind || "", extra: extraOf(m),
+                 mentionsMe: !!m.mentions_me, preview: m.preview && m.preview.title ? JSON.stringify(m.preview) : "" };
+    }
+
+    // The structured fields of a W5 message, as one string role (ListModel roles stay plain strings).
+    function extraOf(m) {
+        var keys = ["video", "file", "location", "contact", "poll", "ephemeral"], out = {}, any = false;
+        for (var i = 0; i < keys.length; i++) {
+            if (m[keys[i]] !== undefined) {
+                out[keys[i]] = m[keys[i]];
+                any = true;
+            }
+        }
+        return any ? JSON.stringify(out) : "";
     }
 
     function indexOf(msgId, clientId) {
@@ -657,6 +670,14 @@ Page {
             onOpenImage: pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), { msgId: msgId, localPath: model.localPath })
             onRetry: page.retry(index)
             onLinksTapped: page.openLinks(links)
+            onKindTapped: {
+                if (kind === "video" || kind === "gif")
+                    app.openMedia(model.msgId, "video", "");
+                else if (kind === "file")
+                    app.openMedia(model.msgId, "file", name);
+                else if (kind === "location" || kind === "contact")
+                    page.openLinks(Util.findLinks(model.body));  // the body carries the map link / numbers
+            }
         }
         onContentYChanged: if (page.loaded && atYBeginning && moving) page.loadOlder()
         onMovementEnded: if (atYBeginning) page.loadOlder()

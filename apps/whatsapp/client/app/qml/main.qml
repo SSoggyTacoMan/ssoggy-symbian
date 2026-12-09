@@ -73,6 +73,8 @@ PageStackWindow {
     // voice note playback (one at a time)
     property string voiceId: ""
     property string voiceLoadingId: ""
+    property string downloadId: ""        // the video or document coming down now (W5)
+    property real downloadFraction: 0
     property bool voicePlaying: false
     property int voicePosition: 0
     property int voiceDuration: 0
@@ -717,6 +719,45 @@ PageStackWindow {
                 app.voicePlaying = false;
                 stop();
             }
+        }
+    }
+
+    // Videos and documents: saved to the memory card by `downloads`, then opened in the phone's own player
+    // or viewer. One at a time; tapping the same card again while it loads cancels it.
+    function openMedia(id, kind, name) {
+        var have = downloads.saved(id);
+        if (have !== "") {
+            if (!downloads.open(have))
+                statusMessage("No app on this phone opens that file");
+            return;
+        }
+        if (downloadId === id) {
+            downloads.cancel(id);
+            return;
+        }
+        if (downloadId !== "")
+            downloads.cancel(downloadId);
+        downloadId = id;
+        downloadFraction = 0;
+        downloads.fetch(id, kind, name);
+    }
+
+    Connections {
+        target: downloads
+        onProgress: if (messageId === app.downloadId) app.downloadFraction = fraction
+        onReady: {
+            if (messageId !== app.downloadId)
+                return;
+            app.downloadId = "";
+            if (!downloads.open(url))
+                app.statusMessage("Saved. No app on this phone opens that file.");
+        }
+        onFailed: {
+            if (messageId !== app.downloadId)
+                return;
+            app.downloadId = "";
+            if (reason !== "")
+                app.statusMessage(reason);
         }
     }
 

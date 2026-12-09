@@ -138,6 +138,13 @@
     <file>images/pause.png</file>
     <file>images/photo.png</file>
     <file>images/play.png</file>
+    <file>images/contact.png</file>
+    <file>images/doc.png</file>
+    <file>images/download.png</file>
+    <file>images/pin.png</file>
+    <file>images/poll.png</file>
+    <file>images/timer.png</file>
+    <file>images/viewonce.png</file>
     <file>images/send.png</file>
     <file>images/reply.png</file>
     <file>images/tick_delivered.png</file>
@@ -152,7 +159,9 @@
     <file>qml/ChatListPage.qml</file>
     <file>qml/ChatPage.qml</file>
     <file>qml/ChatHeader.qml</file>
-        <file>qml/Composer.qml</file>
+    <file>qml/Composer.qml</file>
+    <file>qml/KindCard.qml</file>
+    <file>qml/LinkCard.qml</file>
     <file>qml/JumpButton.qml</file>
     <file>qml/ReplyBar.qml</file>
     <file>qml/MessageMenu.qml</file>

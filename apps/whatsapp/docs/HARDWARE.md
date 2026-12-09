@@ -43,8 +43,8 @@ Result values: `pass`, `fail (note)`, `untested`. Every row starts as `untested`
 | H14 | Send and ticks | Send text, watch the ticks | Clock → ✓ → ✓✓ → blue | untested | | |
 | H15 | Image viewer | Tap a photo, pinch | Full screen, zoom works | untested | | |
 | H16 | New media rows | Receive a video, a PDF, a location, a contact, a link | Each shows its own row; links open in the browser | untested | | |
-| H17 | Video hand-off | Tap a received video | Opens in the system player (black-screen risk on N8/E7/X7/C7) | untested | | |
-| H18 | File download | Tap Download on a document | Saved to `E:\Downloads`, size matches | untested | | |
+| H17 | Video hand-off | Tap a received video | Percentage on the play button, then saved to `E:\Videos\Symchat` and opens in the system player with sound (360p H.264 Baseline; black-screen risk on N8/E7/X7/C7) | untested | | |
+| H18 | File download | Tap a received PDF | Saved to `E:\Downloads\Symchat`, size matches, opens in the PDF reader; tap again opens it without downloading | untested | | |
 | H19 | Save photo | Long-press a photo → Save | Appears in `E:\Images` / Gallery | untested | | |
 | H20 | Group info | Open a group → Options → Group info | Name, description, members; no Add/Remove | untested | | |
 | H21 | Starred | Star a message, Options → Starred | It is listed and opens at the message | untested | | |
@@ -93,3 +93,7 @@ Result values: `pass`, `fail (note)`, `untested`. Every row starts as `untested`
 | H44 | Device check tests | Tap Test vibration, Test notification | Phone vibrates; a discreet popup shows | untested | | |
 | H45 | SNI | Put the relay behind an nginx with two `server_name`s on 9445, each with its own certificate; connect | Note which certificate the phone gets (the trust dialog shows its fingerprint): the right one means Qt 4.7 on Belle sends SNI | untested | | |
 | H46 | Long chat | Open the busiest chat, scroll up through 5 pages of older messages | No stutter worse than the chat list; app memory (Application manager) noted before/after in JOURNAL | untested | | |
+| H47 | No memory card | Remove the card, tap a document | Saved to `C:\Data\Downloads\Symchat` instead; a full drive says "Phone storage full?" | untested | | |
+| H48 | Link preview | Receive a message with a news link | Card with picture and title appears within a few seconds; scrolling stays smooth with 10 cards on screen | untested | | |
+| H49 | Mention | Someone @-mentions you in a group | Green edge on their bubble, "@you" in the text | untested | | |
+| H50 | Poll and view once | Receive a poll and a view-once photo | Poll shows its options and "Vote on your main phone"; view once shows the label, no picture | untested | | |

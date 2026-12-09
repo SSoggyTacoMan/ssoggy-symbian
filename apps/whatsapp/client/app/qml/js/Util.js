@@ -135,6 +135,41 @@ function withMyReaction(list, from, to) {
     return out;
 }
 
+// Bytes as the phone's File manager says them: "820 B", "14 kB", "3.2 MB". 0 or unknown: "".
+function sizeLabel(bytes) {
+    if (!bytes || bytes <= 0)
+        return "";
+    if (bytes < 1000)
+        return bytes + " B";
+    if (bytes < 1000 * 1000)
+        return Math.round(bytes / 1000) + " kB";
+    var mb = bytes / (1000 * 1000);
+    return (mb < 10 ? Math.round(mb * 10) / 10 : Math.round(mb)) + " MB";
+}
+
+// Under a video still: "1:05 · 3.2 MB", either part when only one is known.
+function videoLabel(secs, bytes) {
+    var parts = [];
+    if (secs > 0)
+        parts.push(duration(secs * 1000));
+    var size = sizeLabel(bytes);
+    if (size !== "")
+        parts.push(size);
+    return parts.join(" \u00b7 ");
+}
+
+// Under a document's name: "PDF · 240 kB", from the name's extension.
+function fileLabel(bytes, name) {
+    var m = /\.([A-Za-z0-9]{1,8})$/.exec(name || "");
+    var parts = [];
+    if (m)
+        parts.push(m[1].toUpperCase());
+    var size = sizeLabel(bytes);
+    if (size !== "")
+        parts.push(size);
+    return parts.length ? parts.join(" \u00b7 ") : "Document";
+}
+
 // One line for a message in the reply bar: "Photo", "Voice message", or the text.
 function messagePreview(type, body) {
     if (type === "image")

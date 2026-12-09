@@ -67,3 +67,8 @@ Delete `./record` once the fixtures are written. Fields still marked `# VERIFY-L
 
 - Note anything that behaved differently from the expected column in `docs/JOURNAL.md`, with the OpenWA version.
 - If OpenWA was updated for this session, follow the pin procedure in `gateway/README.md` ("Updating OpenWA").
+| L28 | Send a video, a GIF (from the GIF picker), a PDF, a location, a contact and a poll from the main phone to the linked account; `RELAY_RECORD_DIR` on | Each arrives with its `kind` on the phone; the recording settles the field names (`media.sizeBytes`, `media.filename`, `location.*`, `poll.*`, `isGif`/`gifPlayback`) | untested | |
+| L29 | Send a view-once photo | Shows "View once message: open it on your phone"; nothing in the media folder (`find /data/media -newer …`). If OpenWA unwraps it into a plain image, note that here: then it shows as a photo | untested | |
+| L30 | In a group, @-mention the linked account | `mentionedIds` arrives; the phone shows the green edge and "@you" | untested | |
+| L31 | Turn on disappearing messages in a chat, send a text | `ephemeralDuration` arrives; the timer mark shows | untested | |
+| L32 | Revoke ("delete for everyone") a received PDF after opening it on the phone | Relay removes its cached files; the card turns into "This message was deleted" | untested | |

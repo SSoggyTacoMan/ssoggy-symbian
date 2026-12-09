@@ -17,17 +17,23 @@ Item {
     signal reply            // swiped far enough to the right
     signal reactionsTapped
     signal linksTapped(variant links)   // the bubble's web addresses, e-mail addresses and phone numbers (Util.findLinks)
+    signal kindTapped(string kind, string name)   // a video, document, location or contact card (W5)
 
     property real swipe: 0  // how far the bubble is pulled right
     property real swipeAt: 60
-    property bool canReply: !local && type !== "other"
+    property string kind: model.kind
+    property variant ex: model.extra !== "" ? JSON.parse(model.extra) : ({})
+    property bool hasCard: kind !== "" && type === "other"    // W5 card replaces the text label
+    property variant linkInfo: model.preview !== "" ? JSON.parse(model.preview) : ({})
+    property bool hasPreview: type === "text" && model.preview !== ""
+    property bool canReply: !local && (type !== "other" || (hasCard && kind !== "viewonce"))
     property variant reactionList: model.reactions ? JSON.parse(model.reactions) : []
 
     property bool mine: model.me
     property bool local: (model.msgId.indexOf("local-") === 0 || model.msgId.indexOf("fwd-") === 0)  // ours, still uploading or failed
     property string type: model.type
     property bool sticker: type === "sticker"
-    property bool hasText: (type === "text" || type === "other" || type === "image") && model.body !== ""
+    property bool hasText: (type === "text" || type === "other" || type === "image") && model.body !== "" && !hasCard
     // Rich text only when the body has links to colour; "" keeps the cheap plain-text path.
     // The links aren't anchors: a tap anywhere on the bubble opens them, so hold and swipe still work.
     property string richBody: hasText && type !== "other"
@@ -35,8 +41,9 @@ Item {
     property real maxW: width * 0.8
     property real pad: 9
     property real textW: Math.min(maxW - 2 * pad, measure.paintedWidth + 2)
-    property real mediaW: type === "image" ? 220 : (sticker ? 140 : (type === "audio" ? 230 : 0))
-    property bool inlineMeta: type === "text" && measure.paintedWidth + meta.width + 12 <= maxW - 2 * pad
+    property real cardW: Math.min(230, maxW - 2 * pad)
+    property real mediaW: type === "image" ? 220 : (sticker ? 140 : (type === "audio" || hasCard || hasPreview ? cardW : 0))
+    property bool inlineMeta: type === "text" && !hasPreview && measure.paintedWidth + meta.width + 12 <= maxW - 2 * pad
     property real innerW: inlineMeta ? textW + 12 + meta.width
                                      : Math.max(hasText ? textW : 0, mediaW, meta.width,
                                                 author.visible ? Math.min(maxW - 2 * pad, authorMeasure.paintedWidth + 2) : 0)
@@ -90,6 +97,14 @@ Item {
             color: row.mine ? app.outgoing : platformStyle.colorNormalLight
             opacity: row.mine ? 1 : 0.14
         }
+        Rectangle {  // someone @-mentioned you: a green edge on their bubble
+            visible: model.mentionsMe && !row.mine
+            width: 3
+            height: parent.height - 12
+            y: 6
+            radius: 1
+            color: app.green
+        }
 
         Column {
             id: col
@@ -135,7 +150,8 @@ Item {
                 visible: status === Loader.Ready
                 sourceComponent: row.type === "image" ? imageComp
                                : row.sticker ? stickerComp
-                               : row.type === "audio" ? voiceComp : null
+                               : row.type === "audio" ? voiceComp
+                               : row.hasCard ? kindComp : null
             }
 
             Text {
@@ -151,6 +167,11 @@ Item {
                 font.italic: row.type === "other"
             }
 
+            Loader {  // link preview under the text
+                visible: status === Loader.Ready
+                sourceComponent: row.hasPreview ? previewComp : null
+            }
+
             Item {  // room for the time row when it doesn't fit beside the text
                 visible: !row.inlineMeta
                 width: row.innerW
@@ -164,6 +185,11 @@ Item {
             x: bubble.width - width - row.pad + (row.sticker ? 4 : 0)
             y: bubble.height - height - 5
 
+            Image {  // disappearing messages are on in this chat
+                anchors.verticalCenter: parent.verticalCenter
+                visible: row.ex.ephemeral > 0
+                source: "../images/timer.png"
+            }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: model.edited
@@ -380,6 +406,29 @@ Item {
                 onClicked: row.mine && model.ack === "failed" ? row.retry() : row.openImage(model.msgId)
                 onPressAndHold: row.longPressed()
             }
+        }
+    }
+
+    Component {
+        id: kindComp
+        KindCard {
+            msgId: model.msgId
+            kind: row.kind
+            ex: row.ex
+            mine: row.mine
+            cardW: row.cardW
+            onTapped: row.kindTapped(row.kind, row.ex.file ? row.ex.file.name : "")
+            onHeld: row.longPressed()
+        }
+    }
+
+    Component {
+        id: previewComp
+        LinkCard {
+            msgId: model.msgId
+            info: row.linkInfo
+            mine: row.mine
+            cardW: row.cardW
         }
     }
 

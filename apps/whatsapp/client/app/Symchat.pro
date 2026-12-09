@@ -7,8 +7,8 @@ QT += declarative network
 CONFIG += mobility
 MOBILITY += multimedia
 
-HEADERS += src/version.h src/sha256.h src/relay.h src/audiocache.h src/platform.h src/recorder.h src/uploader.h
-SOURCES += src/main.cpp src/sha256.cpp src/relay.cpp src/audiocache.cpp src/platform.cpp src/recorder.cpp src/uploader.cpp
+HEADERS += src/version.h src/sha256.h src/relay.h src/audiocache.h src/downloads.h src/platform.h src/recorder.h src/uploader.h
+SOURCES += src/main.cpp src/sha256.cpp src/relay.cpp src/audiocache.cpp src/downloads.cpp src/platform.cpp src/recorder.cpp src/uploader.cpp
 RESOURCES += app.qrc
 OTHER_FILES += $$files(qml/*.qml) $$files(qml/js/*.js)
 
