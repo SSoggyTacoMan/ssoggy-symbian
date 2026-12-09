@@ -60,13 +60,39 @@ def html(body=PAGE, ctype="text/html; charset=utf-8"):
 # -- unit: what may be fetched -------------------------------------------------------------------
 @pytest.mark.parametrize("ip", ["127.0.0.1", "10.0.0.5", "172.16.1.1", "192.168.1.1", "169.254.169.254",
                                 "100.64.0.1", "0.0.0.0", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1",
-                                "2002:7f00:1::", "224.0.0.1", "not-an-ip"])
+                                "2002:7f00:1::", "224.0.0.1", "not-an-ip", "64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe",
+                                "64:ff9b:1::a00:1", "2001:0:4136:e378:8000:63bf:3fff:fdd2"])
 def test_non_public_addresses_are_refused(ip):
     assert not preview.address_ok(ip)
 
 
 def test_public_addresses_pass():
     assert preview.address_ok(PUBLIC) and preview.address_ok("2606:2800:220:1:248:1893:25c8:1946")
+    assert preview.address_ok("64:ff9b::5db8:d822")  # NAT64 of a public address is still public
+
+
+async def test_preview_finishing_after_delete_keeps_nothing(env):
+    gate = asyncio.Event()
+
+    class Slow(preview.Fetcher):
+        async def page(self, url):
+            await gate.wait()
+            return preview.Page(url=url, title="T", image="https://example.com/p.png")
+
+        async def image(self, url):
+            return b"\xff\xd8jpeg"
+
+    env.app = create_app(env.settings, wa=env.wa, db=env.db, previewer=Slow())
+    env.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://relay")
+    a = env.user("ann")
+    await a.link()
+    await a.hook("message.received", wa_msg("T1", ALICE, "https://example.com/a", int(time.time())))
+    assert (await a.delete("/messages/T1")).status_code == 200
+    gate.set()
+    await asyncio.sleep(0.1)
+    row = env.db.one("SELECT preview FROM messages WHERE user_id=? AND id=?", (a.id, "T1"))
+    assert row["preview"] == ""
+    assert not [p for p in env.settings.media_dir.rglob("*.jpg")]
 
 
 @pytest.mark.parametrize("url", [

@@ -41,6 +41,8 @@ THUMB = 160
 URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.I)
 TRAILING = ".,;:!?)]}'\""
 
+NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
+
 Resolver = Callable[[str, int], Awaitable[list[str]]]
 
 
@@ -69,10 +71,15 @@ def address_ok(ip: str) -> bool:
         a = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped:
-        a = a.ipv4_mapped
-    if isinstance(a, ipaddress.IPv6Address) and a.sixtofour:   # 2002::/16 wraps an IPv4 address
-        a = a.sixtofour
+    if isinstance(a, ipaddress.IPv6Address):
+        if a.teredo:                       # 2001::/32 tunnels to an IPv4 client: never
+            return False
+        if a.ipv4_mapped:                  # ::ffff:a.b.c.d
+            a = a.ipv4_mapped
+        elif a.sixtofour:                  # 2002::/16 wraps an IPv4 address
+            a = a.sixtofour
+        elif any(a in n for n in NAT64):   # a NAT64 gateway would forward to the embedded IPv4 address
+            a = ipaddress.IPv4Address(int(a) & 0xFFFFFFFF)
     return a.is_global and not a.is_multicast
 
 

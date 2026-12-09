@@ -505,14 +505,18 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                 if not page:
                     return
                 card = {"url": url[:500], "title": page.title, "desc": page.desc}
+                thumb = media.cache_path(settings.media_dir, uid, "preview:" + mid, ".jpg")
                 if page.image:
                     pic = await previewer.image(page.image)
                     if pic:
-                        media.cache_path(settings.media_dir, uid, "preview:" + mid, ".jpg").write_bytes(pic)
+                        thumb.write_bytes(pic)
                         card["thumb"] = True
-                if db.changed("UPDATE messages SET preview=? WHERE user_id=? AND id=? AND deleted=0",
-                               (json.dumps(card, separators=(",", ":")), uid, mid)):
+                # The message may have been deleted or revoked while the page loaded: then keep nothing.
+                if db.changed("UPDATE messages SET preview=? WHERE user_id=? AND id=? AND deleted=0 AND type='text'",
+                              (json.dumps(card, separators=(",", ":")), uid, mid)):
                     emit_message(uid, mid)
+                else:
+                    thumb.unlink(missing_ok=True)
             except Exception as e:  # noqa: BLE001 - a preview is optional; never log the link itself
                 log.info("link preview failed: %s", type(e).__name__)
 
