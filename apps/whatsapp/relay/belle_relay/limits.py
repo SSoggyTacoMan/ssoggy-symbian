@@ -22,6 +22,8 @@ STRIKE_WINDOW = 600
 COOLDOWN = 900
 
 
+REASONS = frozenset({"too_fast", "burst", "hourly_cap", "daily_cap"})  # every Decision.reason a refusal carries
+
 @dataclass(frozen=True)
 class Decision:
     allowed: bool

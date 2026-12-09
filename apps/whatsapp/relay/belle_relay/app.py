@@ -870,7 +870,8 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             ignored = now < told_wait.get(uid, 0.0)
             told_wait[uid] = now + d.retry_after
             if not ignored:
-                log.info("send refused for user %s (%s), wait %s s", uid, d.reason, d.retry_after)
+                log.info("send refused for user %d (%s), wait %d s", int(uid),
+                         d.reason if d.reason in limits.REASONS else "?", int(d.retry_after))
                 raise err(429, "slow down", retry_after=d.retry_after, reason=d.reason)
             db.x("INSERT INTO strikes (user_id, ts, reason) VALUES (?,?,?)", (uid, int(now), d.reason))
             strikes = [r["ts"] for r in db.q("SELECT ts FROM strikes WHERE user_id=? AND ts>?", (uid, int(now) - 600))]
