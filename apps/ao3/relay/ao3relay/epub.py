@@ -12,7 +12,7 @@ from defusedxml import ElementTree as ET  # EPUBs are untrusted input: no entity
 
 _NS = {
     "c": "urn:oasis:names:tc:opendocument:xmlns:container",
-    "o": "http://www.idpf.org/2007/opf",
+    "o": "http://www.idpf.org/2007/opf",  # NOSONAR: an XML namespace identifier, never fetched
     "dc": "http://purl.org/dc/elements/1.1/",
 }
 

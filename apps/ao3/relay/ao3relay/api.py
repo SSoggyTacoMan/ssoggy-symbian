@@ -51,10 +51,10 @@ def make_app(data_dir, key: str) -> web.Application:
                 return web.json_response({"error": "bad key"}, status=403)
         return await handler(request)
 
-    async def health(_):
+    async def health(_):  # NOSONAR: aiohttp handlers must be coroutines
         return web.json_response({"ok": True})
 
-    async def upload_page(_):
+    async def upload_page(_):  # NOSONAR: aiohttp handlers must be coroutines
         return web.Response(text=UPLOAD_PAGE, content_type="text/html")
 
     async def upload(request):
