@@ -184,6 +184,10 @@ class OpenWA:
                 break
         return [stored_to_message(s) for s in reversed(rows)]  # the store answers newest first
 
+    async def group(self, sid: str, chat: str) -> dict:
+        """Name, description and participants of a group (read only). VERIFY-LIVE: GroupInfo shape."""
+        return await self._json("GET", f"/sessions/{_p(sid)}/groups/{_p(chat)}") or {}
+
     async def picture(self, sid: str, chat: str) -> bytes | None:
         """The chat's profile picture, or None when it has none / hides it."""
         path = (f"/sessions/{_p(sid)}/groups/{_p(chat)}/picture" if chat.endswith("@g.us")

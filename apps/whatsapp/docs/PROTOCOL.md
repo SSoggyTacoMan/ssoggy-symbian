@@ -96,15 +96,21 @@ Like `/invite`, the key travels once in clear on plain http.
 | POST | `/chats/{id}/mute` `{muted}` | `{ok, muted}` (relay-local) |
 | DELETE | `/chats/{id}` | `{ok}`: hidden until a newer message arrives |
 | GET | `/avatar/{id}?s=48` | round PNG, 404 when the chat has no picture |
+| GET | `/groups/{id}` | `Group` (W6); 404 for a chat that is not this account's group, 409 when not linked. Kept 10 min per account |
 
 **Chat** = `{id, name, initials, group, snippet, snippet_type, snippet_me, ts, unread, muted}`.
+
+**Group** = `{name, desc, count, members: [{name, initials, admin, owner, me}], created?, announce?}`. Read only:
+the relay offers no route that adds, removes or promotes anyone. `members` is capped at 256 (`count` is the real
+size), admins first, then A–Z, this account last as *You*. Members without a name show as `+number`, as WhatsApp
+shows them; ids never reach the phone. `announce: true` means only admins can send.
 
 ## Messages
 
 | Method | Path | Answer |
 |---|---|---|
 | GET | `/messages?chat=&before=&limit=&around=` | `{messages: [Message] oldest first, more, newer_more?}`; `limit` ≤ 50 |
-| GET | `/search?q=` | `{chats: [Chat], messages: [Message + chat_name, chat_initials, group, unread]}` |
+| GET | `/search?q=` | `{chats: [Chat], messages: [Message + chat_name, chat_initials, group, unread]}`; messages are texts, captions and (W6) document names, places and contacts; never view-once |
 | POST | `/messages` `{chat, text, client_id, reply_to?}` | 202 `Message`; 200 with the same `Message` for a repeated `client_id` |
 | POST | `/messages/voice?chat=&client_id=` body = recording | 202 `Message` (AMR/AAC/WAV → Opus voice note) |
 | POST | `/messages/photo?chat=&client_id=&caption=` body = JPEG/PNG | 202 `Message` (shrunk to 1600 px, EXIF removed) |
@@ -112,6 +118,8 @@ Like `/invite`, the key travels once in clear on plain http.
 | POST | `/messages/{id}/react` `{emoji}` | `Message`; `""` removes ours |
 | POST | `/messages/{id}/edit` `{text}` | `Message` (own text, ≤ 15 min) |
 | POST | `/messages/{id}/forward` `{to, client_id}` | 202 `Message`, only to chats that already exist |
+| POST | `/messages/{id}/star` `{on: true\|false}` | `Message` (W6). Kept by the relay for this account only; nothing goes to WhatsApp, so it is not a send |
+| GET | `/starred` | `{messages: [Message + chat_name, chat_initials, group]}`, newest star first, at most 200 |
 | GET | `/media/{id}?w=320` | JPEG (image) or PNG (sticker), width 160/320/640 |
 | GET | `/media/{id}/audio` | AAC-LC `.m4a`, mono 32 kbit/s |
 | GET | `/media/{id}/video` | `kind: video\|gif` only: H.264 Baseline 3.0 MP4, at most 360 lines and 25 fps, AAC stereo, moov first. 413 when the original is over 64 MB (open it on the main phone), 415 when it does not convert |
@@ -140,6 +148,7 @@ Optional fields (W5). A phone that does not know them keeps showing `type` and `
 | `poll` | `kind: poll` | `{q, options: [≤ 12], multi}`; read only, the phone cannot vote |
 | `ephemeral` | a disappearing message | seconds the chat keeps messages; shown as a timer mark, nothing is deleted early |
 | `mentions_me` | someone @-mentioned this account | `true`. `@number` in `body` is already replaced by `@Name` for people the chat has seen (`@you` for this account); raw ids never reach the phone |
+| `starred` | this account starred it on the phone (W6) | `true`; absent otherwise |
 | `preview` | a text with a link the relay could read | `{url, title, desc?, thumb?}`; `thumb: true` means `/media/{id}/preview` has a 160 px JPEG. The message first arrives without it and again (`msg` event) once the card is ready |
 
 `kind: viewonce`: the relay keeps neither the media nor the caption; `body` is *View once message: open it on

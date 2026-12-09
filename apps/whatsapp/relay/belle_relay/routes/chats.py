@@ -15,6 +15,8 @@ PRESENCE_RENEW = 60             # re-subscribe a chat's typing updates at most o
 TYPING_GAP = 4.0                # the same typing state for the same chat at most every 4 s
 TYPING_MIN_GAP = 1.0            # per-user gap for typing and recording; paused can clear immediately
 MAX_SEARCH = 64
+GROUP_TTL = 600
+MAX_STARRED = 200
 
 
 def register(app, c) -> None:
@@ -30,6 +32,7 @@ def register(app, c) -> None:
     wa = c.wa
 
     presence_subs: dict[tuple[int, str], float] = {}
+    group_cache: dict[tuple[int, str], tuple[float, dict]] = {}
 
     typing_sent: dict[int, tuple[str, str, float]] = {}
 
@@ -212,6 +215,47 @@ def register(app, c) -> None:
         more = len(rows) == limit or not c["history_full"]
         return {"messages": [convert.message_out(r) for r in reversed(rows)], "more": bool(rows) and more}
 
+    @app.get("/groups/{chat}")
+    async def group_info(chat: str, u=Depends(user)):
+        """Name, description and members of a group the phone has (W6). Read only: nothing here changes
+        the group, and adding or removing people is never offered. Kept 10 minutes per user."""
+        c = own_chat(u["id"], chat)
+        if c["kind"] != "group":
+            raise err(404, "not a group")
+        key = (u["id"], chat)
+        hit = group_cache.get(key)
+        if hit and time.time() - hit[0] < GROUP_TTL:
+            return hit[1]
+        if not u["session_id"] or u["state"] != "ready":
+            raise err(409, "not linked")
+        try:
+            info = await wa.group(u["session_id"], chat)
+        except OpenWAError as e:
+            raise err(404 if e.status in (403, 404) else 502, "group unavailable")
+        out = convert.group_out(info, db.user(u["id"])["phone"])
+        out["name"] = out["name"] or c["name"]
+        if len(group_cache) > 500:
+            group_cache.clear()
+        group_cache[key] = (time.time(), out)
+        return out
+
+    @app.get("/starred")
+    async def starred(u=Depends(user)):
+        """Messages this user starred on the phone, newest star first (W6, local to the relay)."""
+        rows = db.q(
+            """SELECT m.*, c.name AS chat_name, c.kind AS chat_kind FROM messages m
+                 JOIN chats c ON c.user_id=m.user_id AND c.id=m.chat_id
+               WHERE m.user_id=? AND m.deleted=0 AND m.starred>0 ORDER BY m.starred DESC LIMIT ?""",
+            (u["id"], MAX_STARRED))
+        out = []
+        for r in rows:
+            m = convert.message_out(r)
+            m["chat_name"] = r["chat_name"] or convert.number_of(r["chat_id"])
+            m["chat_initials"] = convert.initials(m["chat_name"])
+            m["group"] = r["chat_kind"] == "group"
+            out.append(m)
+        return {"messages": out}
+
     @app.get("/search")
     async def search(q: str = "", u=Depends(user)):
         """Chats by name, and messages by text among those the relay has cached (chats opened before)."""
@@ -227,7 +271,8 @@ def register(app, c) -> None:
             """SELECT m.*, c.name AS chat_name, c.kind AS chat_kind,
                       MAX(c.unread, c.marked_unread, 0) AS chat_unread FROM messages m
                  JOIN chats c ON c.user_id=m.user_id AND c.id=m.chat_id
-               WHERE m.user_id=? AND m.deleted=0 AND m.type IN ('text', 'image') AND m.body LIKE ? ESCAPE '\\'
+               WHERE m.user_id=? AND m.deleted=0 AND m.body LIKE ? ESCAPE '\\'
+                 AND (m.type IN ('text', 'image') OR (m.type='other' AND m.extra!='' AND json_extract(m.extra, '$.kind') IN ('file', 'location', 'contact', 'poll')))
                ORDER BY m.ts DESC LIMIT 30""", (uid, like))
         hits = []
         for r in rows:

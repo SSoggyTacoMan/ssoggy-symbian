@@ -187,6 +187,20 @@ def register(app, c) -> None:
             chat_event(u["id"], m["chat_id"])
         return out
 
+    @app.post("/messages/{mid}/star")
+    async def star(mid: str, request: Request, u=Depends(user)):
+        """{"on": true|false}. Stars live on the relay only: nothing is sent to WhatsApp, so this is not a
+        send and does not touch the send budget (W6)."""
+        m = own_message(u["id"], mid)
+        try:
+            on = (await request.json()).get("on")
+        except (ValueError, AttributeError):
+            on = None
+        if not isinstance(on, bool):
+            raise err(400, "on must be true or false")
+        db.x("UPDATE messages SET starred=? WHERE user_id=? AND id=?", (int(time.time()) if on else 0, u["id"], mid))
+        return emit_message(u["id"], m["id"])
+
     @app.post("/messages/{mid}/react")
     async def react(mid: str, request: Request, u=Depends(user)):
         """{"emoji": "👍"}; an empty emoji takes our reaction away."""

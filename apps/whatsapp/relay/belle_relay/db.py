@@ -90,6 +90,7 @@ MIGRATIONS = [
     ("messages", "edited", "INTEGER NOT NULL DEFAULT 0"),
     ("messages", "extra", "TEXT NOT NULL DEFAULT ''"),     # JSON: kind/video/file/location/contact/poll/mentions (W5)
     ("messages", "preview", "TEXT NOT NULL DEFAULT ''"),   # JSON link preview {url,title,desc,thumb} (W5)
+    ("messages", "starred", "INTEGER NOT NULL DEFAULT 0"),  # when this user starred it (W6); local, never sent to WhatsApp
     ("users", "phone", "TEXT NOT NULL DEFAULT ''"),            # the linked number, digits only
     ("users", "last_hook", "INTEGER NOT NULL DEFAULT 0"),      # when OpenWA last posted a webhook for this user
     ("users", "slow", "INTEGER NOT NULL DEFAULT 0"),           # slow mode: stricter send limits (admin slow)

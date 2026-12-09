@@ -250,6 +250,8 @@ def message_out(r: Any) -> dict[str, Any]:
             out[k] = extra[k]
     if extra.get("mentions_me"):
         out["mentions_me"] = True
+    if "starred" in keys and r["starred"]:
+        out["starred"] = True
     preview = _json(r["preview"]) if "preview" in keys else {}
     if preview.get("title"):
         out["preview"] = {k: preview[k] for k in ("url", "title", "desc", "thumb") if preview.get(k)}
@@ -294,3 +296,33 @@ def chat_out(r: Any) -> dict[str, Any]:
         "unread": max(r["unread"], r["marked_unread"] if "marked_unread" in r.keys() else 0, 0),
         "muted": bool(r["muted"]),
     }
+
+
+MAX_MEMBERS = 256
+
+
+def group_out(info: dict, own_number: str) -> dict:
+    """GroupInfo from OpenWA -> what the group info page shows: admins first, then names A-Z, you last
+    among equals. A member without a name shows as their number, as WhatsApp itself does."""
+    members = []
+    for p in info.get("participants") or []:
+        jid = str(p.get("id") or "")
+        number = str(p.get("number") or jid.split("@", 1)[0].split(":", 1)[0])
+        if not number:
+            continue
+        me = bool(own_number) and number == own_number
+        name = "You" if me else (str(p.get("name") or "").strip()[:60] or "+" + number)
+        members.append({"name": name, "initials": initials(name), "admin": bool(p.get("isAdmin") or p.get("isSuperAdmin")),
+                        "owner": bool(p.get("isSuperAdmin")), "me": me})
+    members.sort(key=lambda m: (not m["admin"], m["me"], m["name"].lower()))
+    out = {"name": str(info.get("name") or "")[:100], "desc": str(info.get("description") or "")[:2000],
+           "count": len(members), "members": members[:MAX_MEMBERS]}
+    try:
+        created = int(info.get("createdAt") or 0)
+        if created > 0:
+            out["created"] = created
+    except (TypeError, ValueError):
+        pass
+    if info.get("isAnnounce") or info.get("announce"):
+        out["announce"] = True  # only admins can send
+    return out
