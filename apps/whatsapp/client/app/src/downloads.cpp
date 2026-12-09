@@ -1,4 +1,5 @@
 #include "downloads.h"
+#include "filepolicy.h"
 #include "relay.h"
 
 #include <QCryptographicHash>
@@ -53,6 +54,14 @@ QString Downloads::safeName(const QString &name)
         out = out.left(80 - ext.size()) + ext;
     }
     return out.isEmpty() ? QString::fromLatin1("file") : out;
+}
+
+bool Downloads::openableName(const QString &name)
+{
+    const int dot = name.lastIndexOf(QLatin1Char('.'));
+    if (dot <= 0)
+        return false;
+    return belle::openableExtension(name.mid(dot + 1).toLatin1().constData());
 }
 
 QString Downloads::uniquePath(const QString &dir, const QString &name) const
@@ -129,6 +138,8 @@ void Downloads::fetch(const QString &messageId, const QString &kind, const QStri
                                        .toHex().left(16)) + QLatin1String(".mp4");
     else
         fileName = safeName(name);
+    if (!openableName(fileName))
+        fileName += QLatin1String(".download");   // the phone won't take it for an installer or a script
     const QString path = uniquePath(dir, fileName);
     QFile *file = new QFile(path + QLatin1String(".part"), this);
     if (!file->open(QIODevice::WriteOnly)) {
@@ -227,10 +238,31 @@ void Downloads::cancel(const QString &messageId)
     }
 }
 
-bool Downloads::open(const QString &url)
+bool Downloads::isRemembered(const QString &path) const
+{
+    const QString want = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    QSettings s;
+    s.beginGroup(QLatin1String("downloads"));
+    foreach (const QString &k, s.childKeys()) {
+        if (QDir::cleanPath(QFileInfo(s.value(k).toString()).absoluteFilePath())
+                .compare(want, Qt::CaseInsensitive) == 0)   // Symbian's file system ignores case
+            return true;
+    }
+    return false;
+}
+
+bool Downloads::canOpen(const QString &url) const
 {
     const QUrl u(url);
-    if (u.scheme() != QLatin1String("file") || !QFile::exists(u.toLocalFile()))
-        return false;   // only files this class saved; never a link from a message
-    return QDesktopServices::openUrl(u);
+    if (u.scheme() != QLatin1String("file"))
+        return false;   // never a link from a message
+    const QString path = u.toLocalFile();
+    return QFile::exists(path) && openableName(QFileInfo(path).fileName()) && isRemembered(path);
+}
+
+bool Downloads::open(const QString &url)
+{
+    if (!canOpen(url))
+        return false;   // only viewable files this class saved itself
+    return QDesktopServices::openUrl(QUrl(url));
 }

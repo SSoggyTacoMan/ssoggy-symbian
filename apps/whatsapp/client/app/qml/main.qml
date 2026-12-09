@@ -749,7 +749,10 @@ PageStackWindow {
             if (messageId !== app.downloadId)
                 return;
             app.downloadId = "";
-            if (!downloads.open(url))
+            if (!downloads.canOpen(url))
+                app.statusMessage("Saved in " + downloads.folder("file").replace(/\//g, "\\")
+                                  + ". Not opened here: files of this kind can install software.");
+            else if (!downloads.open(url))
                 app.statusMessage("Saved. No app on this phone opens that file.");
         }
         onFailed: {

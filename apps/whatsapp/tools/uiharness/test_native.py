@@ -1,4 +1,5 @@
-"""The phone's own C++ that can run off the phone: client/app/src/sha256.cpp against Python's hashlib.
+"""The phone's own C++ that can run off the phone: client/app/src/sha256.cpp against Python's hashlib,
+and the received-file allow-list in filepolicy.cpp.
 
 Compiled with the host's C++ compiler as C++98 (what the Symbian toolchain speaks); skipped when there is none.
 """
@@ -68,3 +69,57 @@ def test_hmac_sha256_matches_python(tool, klen):
 
 def test_known_vector(tool):
     assert tool(b"s", b"", b"abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+
+POLICY_DRIVER = r"""
+#include "filepolicy.h"
+#include <stdio.h>
+#include <string.h>
+// one extension per line on stdin; prints 1 or 0 per line
+int main() {
+    char line[64];
+    while (fgets(line, sizeof line, stdin)) {
+        line[strcspn(line, "\n")] = 0;
+        printf("%d\n", belle::openableExtension(line) ? 1 : 0);
+    }
+    return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def policy(tmp_path_factory):
+    if not CXX:
+        pytest.skip("no C++ compiler")
+    d = tmp_path_factory.mktemp("policy")
+    (d / "driver.cpp").write_text(POLICY_DRIVER)
+    exe = d / "driver"
+    subprocess.run([CXX, "-std=c++98", "-Wall", "-Wextra", "-Werror", "-I", SRC, os.path.join(SRC, "filepolicy.cpp"),
+                    str(d / "driver.cpp"), "-o", str(exe)], check=True)
+
+    def run(exts):
+        out = subprocess.run([str(exe)], input="\n".join(exts) + "\n", capture_output=True, text=True, check=True).stdout
+        return [l == "1" for l in out.split()]
+    return run
+
+
+def test_viewable_types_open(policy):
+    ok = ["pdf", "PDF", "Docx", "jpg", "mp4", "3gp", "txt", "xlsx", "m4a"]
+    assert all(policy(ok))
+
+
+def test_installers_and_scripts_never_open(policy):
+    # Symbian: installer, Java, widget; plus anything that runs script or hides behind a long name
+    bad = ["sis", "SISX", "jar", "jad", "wgz", "swf", "html", "htm", "svg", "js", "py", "exe", "apk", "zip",
+           "vcf", "", "pdfx", "pdf.sis", "averyveryverylongextension"]
+    assert not any(policy(bad))
+
+
+def test_harness_copy_matches_cpp(policy):
+    """tools/uiharness/run.py mirrors the list for the stand-in; keep the two the same."""
+    import re
+    src = open(os.path.join(SRC, "filepolicy.cpp")).read()
+    cpp = set(re.findall(r'"([a-z0-9]+)"', src.split("kOpenable[]")[1].split("};")[0]))
+    py = open(os.path.join(os.path.dirname(__file__), "run.py")).read()
+    harness = set(re.findall(r'"([a-z0-9]+)"', py.split("OPENABLE = {")[1].split("}")[0]))
+    assert cpp == harness and all(policy(sorted(cpp)))

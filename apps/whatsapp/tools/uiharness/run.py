@@ -314,6 +314,16 @@ class Platform(QObject):
         self.log.append(f"MARK {name}")
 
 
+# client/app/src/filepolicy.cpp's allow-list (test_native.py checks the C++ against this copy)
+OPENABLE = {"pdf", "txt", "csv", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+            "jpg", "jpeg", "png", "gif", "bmp", "mp3", "m4a", "aac", "amr", "wav", "mp4", "m4v", "3gp"}
+
+
+def openable(name: str) -> bool:
+    dot = name.rfind(".")
+    return dot > 0 and name[dot + 1:].lower() in OPENABLE
+
+
 class Downloads(QObject):
     """Stands in for src/downloads.cpp: fetches the relay's video or document into a temp folder."""
     ready = Signal(str, str, arguments=["messageId", "url"])
@@ -335,7 +345,10 @@ class Downloads(QObject):
                        404: "Not available any more"}
             QTimer.singleShot(100, lambda: self.failed.emit(mid, reasons.get(r.status_code, "Download failed")))
             return
-        target = self.dir / (f"{mid}.mp4" if kind == "video" else (name or "file"))
+        fname = f"{mid}.mp4" if kind == "video" else (name or "file")
+        if not openable(fname):
+            fname += ".download"  # as Downloads::fetch: never an installer's or a script's extension
+        target = self.dir / fname
         target.write_bytes(r.content)
         self.done[mid] = QUrl.fromLocalFile(str(target)).toString()
         QTimer.singleShot(150, lambda: self.progress.emit(mid, 0.5))
@@ -354,7 +367,15 @@ class Downloads(QObject):
         self.log.append(f"DOWNLOAD-CANCEL {mid}")
 
     @Slot(str, result=bool)
+    def canOpen(self, url):
+        path = Path(QUrl(url).toLocalFile())
+        return QUrl(url).scheme() == "file" and path.exists() and openable(path.name) and url in self.done.values()
+
+    @Slot(str, result=bool)
     def open(self, url):
+        if not self.canOpen(url):
+            self.log.append(f"OPEN-REFUSED {Path(QUrl(url).toLocalFile()).name}")
+            return False
         self.log.append(f"OPEN-FILE {Path(QUrl(url).toLocalFile()).name}")
         return True
 
@@ -599,6 +620,7 @@ def add_key(app, key):
 class Relay:
     def __init__(self, tmp: Path, linked: bool, signup: str = "invite"):
         self.fake = fake_openwa.FakeState()
+        self.has_clip = False
         self.fake.qr_png = qr_like_png()
         self.fake.pictures = {MILA: "https://pps.whatsapp.net/mila.jpg", CREW: "https://pps.whatsapp.net/crew.jpg"}
 
@@ -682,6 +704,8 @@ class Relay:
             m("mg1", SAM, "", y + 30, True, "video", gifPlayback=True, media={"mimetype": "video/mp4", "sizeBytes": 90_000}),
             m("md1", SAM, "", y + 60, False, "document",
               media={"mimetype": "application/pdf", "filename": "Tickets Saturday.pdf", "sizeBytes": 241_000}),
+            m("md2", SAM, "", y + 75, False, "document",
+              media={"mimetype": "application/vnd.symbian.install", "filename": "Free WiFi.sisx", "sizeBytes": 9_000}),
             m("ml1", SAM, "", y + 90, False, "location",
               location={"latitude": 52.3731, "longitude": 4.8926, "description": "Dam Square", "address": "Amsterdam"}),
             m("mc1", SAM, "BEGIN:VCARD\nVERSION:3.0\nFN:Noor Bakker\nTEL;type=CELL:+31 6 1234 5678\nEND:VCARD", y + 120,
@@ -692,10 +716,12 @@ class Relay:
             m("me1", SAM, "This chat has disappearing messages on", y + 210, False, ephemeralDuration=604800),
         ]
         clip = video_bytes()
+        self.has_clip = bool(clip)
         if clip:
             self.fake.media["mv1"] = (clip, "video/mp4")
             self.fake.media["mg1"] = (clip, "video/mp4")
         self.fake.media["md1"] = (b"%PDF-1.4 harness ticket", "application/pdf")
+        self.fake.media["md2"] = (b"not really an installer", "application/vnd.symbian.install")
         self.fake.media["h3"] = (photo_bytes(), "image/jpeg")
         self.fake.media["h5"] = (voice_bytes(), "audio/ogg")
         st = io.BytesIO()
@@ -1031,17 +1057,23 @@ class Harness:
             self.at(8500, lambda: self.js("app.openMedia('mv1', 'video', '')"))
             self.at(8700, lambda: self.pjs("list.positionViewAtBeginning()"))
             self.at(8800, lambda: self.shot("04-video-downloading"))
-            self.at(10500, lambda: self.check(any(l.startswith("OPEN-FILE mv1") for l in self.log)
-                                              or any("can't play" in l for l in self.log) or True, "video handed off"))
+            self.at(10500, lambda: self.check(any(l.startswith("OPEN-FILE mv1") for l in self.log) if self.relay.has_clip
+                                              else "Not available" in str(self.js("toast.text")), "video handed off"))
             self.at(10600, lambda: self.js("app.openMedia('md1', 'file', 'Tickets Saturday.pdf')"))
             self.at(12000, lambda: self.check(any(l == "OPEN-FILE Tickets Saturday.pdf" for l in self.log),
                                               "document saved and opened"))
-            self.at(12100, lambda: self.js("app.pageStack.pop()"))
-            self.at(12900, lambda: self.pjs(f"openChat('{CREW}', null)"))
-            self.at(15000, lambda: self.pjs("list.positionViewAtEnd()"))
-            self.at(15500, lambda: self.shot("05-mention"))
-            self.at(15600, lambda: self.check(self.pjs(row_of("g4") + ".mentionsMe") is True, "mention of me is flagged"))
-            end = 16500
+            # a document the sender named like an installer: saved under a harmless name, never opened
+            self.at(12050, lambda: self.js("app.openMedia('md2', 'file', 'Free WiFi.sisx')"))
+            self.at(13000, lambda: self.check(not any("OPEN-FILE Free WiFi" in l for l in self.log)
+                                              and (self.downloads.dir / "Free WiFi.sisx.download").exists()
+                                              and "can install software" in str(self.js("toast.text")),
+                                              "an installer is saved as .download and not opened"))
+            self.at(13100, lambda: self.js("app.pageStack.pop()"))
+            self.at(13900, lambda: self.pjs(f"openChat('{CREW}', null)"))
+            self.at(16000, lambda: self.pjs("list.positionViewAtEnd()"))
+            self.at(16500, lambda: self.shot("05-mention"))
+            self.at(16600, lambda: self.check(self.pjs(row_of("g4") + ".mentionsMe") is True, "mention of me is flagged"))
+            end = 17500
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
