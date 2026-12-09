@@ -30,7 +30,7 @@ runs in.
 | `Client.qml` | `mode` setting (`relay` / `direct`); `request()` and `mediaUrl()` go to the backend in direct mode |
 | `SetupPage.qml` | "Through a relay" / "Directly" chips. Probes `https://slack.com/api/api.test` and suggests Direct when it answers (`chooseMode`, an owner decision point) |
 | `pinning.h` | For `https://slack.com` and `*.slack.com` only: adds `Authorization`, `Cookie: d=` and the browser `User-Agent` (QML's XHR may not set Cookie or User-Agent), keeps Slack cookies out of the cookie jar, and catches the `d` cookie at sign-in |
-| `native/pair.*` | Sign-in from a computer: while the sign-in page's pair view is open, serves one tiny web page on the phone's private Wi-Fi address (random port, one-time code in the path). The token + `d` cookie, or the SSO `ul-slack://` address, are typed there and posted back; `LoginPage.qml` feeds them to `direct.js` like text typed on the phone |
+| `native/pair.*` | Sign-in from a computer: while the sign-in page's pair view is open, serves one tiny web page on the phone's private Wi-Fi address (plain `http://ip:port`, random port). The token + `d` cookie, or the SSO `ul-slack://` address, are typed there and posted back; `LoginPage.qml` feeds them to `direct.js` like text typed on the phone |
 | `native/imageprovider.*` | `image://symbslack/…`: shrunk avatars and files (allow-listed Slack hosts only), letter tiles, custom emoji |
 
 ## Where it differs from relay mode
@@ -74,10 +74,11 @@ carries on by itself.
 
 - The phone listens only while that screen is open, only on its own private IPv4 address
   (192.168/16, 172.16/12, 10/8) and a random port, and drops peers outside those ranges.
-- The one-time code is 6 characters from the OS entropy source and works for one submission: after
-  each well-formed one the address changes and the phone shows the new one (a retry after Slack
-  refuses a session needs it). Five wrong addresses close the page; it also closes after ten
-  minutes, on success, on leaving the page, and on Back.
+- There is no code in the address (owner decision: less to type). Anyone on the same network who
+  finds the port while the page is open can use it. It closes after ten minutes, on success, on
+  leaving the page, and on Back. A POST sent by another web site is refused (`Origin` check).
+- The SSO link on the page asks Slack for a new sign-in request on every click: a SAML request
+  can only be used once, and reusing it fails with "AuthnRequest has already been processed".
 - The page is **plain HTTP**: Qt 4.7 on Symbian can't serve a certificate a browser would trust, so
   the session crosses the Wi-Fi unencrypted. Use it on a home network. The sign-in screen and the
   page both say so; "Type it on the phone instead" is always there.

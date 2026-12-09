@@ -81,7 +81,9 @@ public:
     // Direct mode sign-in from a computer: serves a one-time page on the phone's Wi-Fi address
     // (pair.h) and returns its address, "" when there is no private Wi-Fi address. The result
     // arrives as pairReceived; pairStop() closes the page (also on its own: pairEnded).
-    Q_INVOKABLE QString pairStart(const QString &team, const QString &ssoUrl);
+    Q_INVOKABLE QString pairStart(const QString &team, bool sso);
+    // The answer to pairSsoRequested: a fresh sign-in address, "" when Slack gave none.
+    Q_INVOKABLE void pairSsoUrl(const QString &url);
     Q_INVOKABLE void pairStop();
     // The sign-in page is busy with a request: the pairing page refuses a submission meanwhile.
     Q_INVOKABLE void pairSetBusy(bool busy);
@@ -101,7 +103,7 @@ signals:
     // From the pairing page: kind "token" (a = xoxc- token, b = d cookie) or "sso" (a = address).
     void pairReceived(const QString &kind, const QString &a, const QString &b);
     void pairEnded(const QString &reason);
-    void pairAddress(const QString &url);      // the one-time address changed after a submission
+    void pairSsoRequested();                   // the page's sign-in link was clicked
 
 private slots:
     void httpFinished();

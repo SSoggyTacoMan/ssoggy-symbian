@@ -35,6 +35,27 @@ WebSocket work off the N8's 680 MHz CPU. On a Reborn CFW phone with TLS 1.2 ther
 4. **Real Slack:** run the relay as a service ([relay/README.md](relay/README.md),
    `relay/symbslack.service`). Keep it on your LAN.
 
+## Getting the token and `d` cookie
+
+Only needed for the **Token** sign-in. The sign-in page the phone (or relay) serves shows the same
+steps.
+
+1. On a computer, open [app.slack.com](https://app.slack.com/) and sign in to your workspace in the
+   browser (not the Slack app).
+2. Open the developer tools: F12 (Mac: Cmd+Option+I).
+3. Token: in the Console tab run this (type `allow pasting` first if the browser asks), then copy
+   your workspace's `xoxc-` value:
+
+   ```js
+   Object.values(JSON.parse(localStorage.localConfig_v2).teams).map(t => t.name + ": " + t.token)
+   ```
+
+4. `d` cookie: Application tab (Firefox: Storage), Cookies, `https://app.slack.com`, the cookie
+   named `d`: copy its whole value (`xoxd-…`).
+
+Together they give full access to your account: don't share them. Signing out of that browser
+session signs the phone out too.
+
 ## Features
 
 - Your workspace like the Slack app: **Home** with your sidebar sections, an Unreads section,

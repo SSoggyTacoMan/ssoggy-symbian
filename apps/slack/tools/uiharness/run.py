@@ -88,8 +88,7 @@ def prepare_qml(dst: Path, slack: str) -> Path:
 
 # Stand-ins for the pairing page's address (native/pair.cpp serves plain HTTP on the phone's LAN
 # address by design). Test data only: nothing connects to these.
-PAIR_URL = "http://192.168.1.20:50123/K7Q2XD"  # NOSONAR
-PAIR_URL_2 = "http://192.168.1.20:50123/Z9Y8XW"  # NOSONAR
+PAIR_URL = "http://192.168.1.20:50123"  # NOSONAR
 
 
 # ----------------------------------------------------------------------------- C++ shell stand-ins
@@ -101,7 +100,7 @@ class Native(QObject):
     galleryReady = Signal("QVariantList", arguments=["paths"])
     pairReceived = Signal(str, str, str, arguments=["kind", "a", "b"])
     pairEnded = Signal(str, arguments=["reason"])
-    pairAddress = Signal(str, arguments=["url"])
+    pairSsoRequested = Signal()
 
     def __init__(self, log, base):
         super().__init__()
@@ -152,14 +151,18 @@ class Native(QObject):
         return os.urandom(max(0, min(64, n))).hex()
 
     # ---- direct mode pairing (native/pair.cpp): the page is served on the phone's Wi-Fi address
-    @Slot(str, str, result=str)
-    def pairStart(self, team, ssoUrl):
-        self.log.append(f"PAIR start {team!r} sso={'yes' if ssoUrl else 'no'}")
+    @Slot(str, bool, result=str)
+    def pairStart(self, team, sso):
+        self.log.append(f"PAIR start {team!r} sso={'yes' if sso else 'no'}")
         return PAIR_URL
 
     @Slot()
     def pairStop(self):
         self.log.append("PAIR stop")
+
+    @Slot(str)
+    def pairSsoUrl(self, url):
+        self.log.append(f"PAIR sso-url {url!r}")
 
     @Slot(bool)
     def pairSetBusy(self, busy):
@@ -467,15 +470,25 @@ class Harness:
             step(400, lambda: self.shot("11-pair"))
             step(0, lambda: self.check(self.pjs("view") == "pair" and any(ln.startswith("PAIR start") for ln in self.log),
                                        "pair view shows after startPair()"))
-            step(100, lambda: self.native.pairAddress.emit(PAIR_URL_2))
-            step(200, lambda: self.check(self.pjs("pairUrl") == PAIR_URL_2,
-                                         "the pair view shows the new address after a submission"))
+            # Each click on the served page's sign-in link must fetch a new address (a SAML request
+            # works once). A stand-in client hands out numbered ones.
+            step(100, lambda: self.pjs("client = {real: client, was: st, n: 0, direct: true,"
+                                       " loginStep: function (path, body, done) { this.n += 1;"
+                                       " done(200, {login: {step: 'sso', team: 'T', direct: true,"
+                                       " sso_url: 'https://sso.example/' + this.n}}); }}"))
+            step(100, lambda: self.native.pairSsoRequested.emit())
+            step(100, lambda: self.native.pairSsoRequested.emit())
+            step(300, lambda: self.check(
+                [ln for ln in self.log if ln.startswith("PAIR sso-url")]
+                == ["PAIR sso-url 'https://sso.example/1'", "PAIR sso-url 'https://sso.example/2'"],
+                "each sign-in click gets a fresh SSO address"))
+            step(100, lambda: self.pjs("st = client.was; client = client.real"))
             step(100, lambda: self.pjs("stopPair()"))
             step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
                                          "stopPair() closes the page and goes back to the tabs"))
             step(100, lambda: self.pjs("method = 'token'; startPair()"))
-            step(100, lambda: self.native.pairEnded.emit("attempts"))
-            step(300, lambda: self.check(self.pjs("view") == "method" and "Too many" in str(self.pjs("error")),
+            step(100, lambda: self.native.pairEnded.emit("expired"))
+            step(300, lambda: self.check(self.pjs("view") == "method" and "timed out" in str(self.pjs("error")),
                                          "the page closing on its own returns to the tabs with a message"))
             # What the computer sends lands in the right login step fields.
             step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('token', 'T1', 'D2'))")

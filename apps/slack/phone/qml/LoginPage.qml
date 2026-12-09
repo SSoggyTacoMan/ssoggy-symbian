@@ -30,7 +30,6 @@ Page {
     property string lastLink: ""               // the code/link, kept for the 2FA retry
     property bool pairing: false               // direct mode: the phone is serving its one-time page
     property string pairUrl: ""
-    property bool pairAfterSso: false          // start pairing once the SSO address is known
     Component.onDestruction: { gone = true; if (pairing) nativeApi.pairStop(); }
 
     property bool direct: st.direct === true
@@ -102,9 +101,31 @@ Page {
         if (pairing) stopPair();
         run("reset", {});
     }
+    function offersSso() { return !!(st.sso || st.sso_required || st.sso_url); }
+    // A SAML request works once, so every attempt asks Slack for a new sign-in address.
+    function freshSso(cb) {
+        client.loginStep("sso", {}, function (status, d) {
+            if (page.gone) return;
+            page.apply(status, d);
+            cb(status === 200 && page.st.sso_url ? String(page.st.sso_url) : "");
+        });
+    }
+    function openSso() {
+        if (busy) return;
+        busy = true;
+        freshSso(function (url) {
+            page.busy = false;
+            if (url !== "") page.app.openLink(url);
+        });
+    }
+    // The sign-in link on the served page was clicked.
+    function pairSso() {
+        if (!pairing || !client || !client.direct) { nativeApi.pairSsoUrl(""); return; }
+        freshSso(function (url) { nativeApi.pairSsoUrl(url); });
+    }
     // ---- direct mode: type it on a computer
     function startPair() {
-        var u = nativeApi.pairStart(st.team ? String(st.team) : "", st.sso_url ? String(st.sso_url) : "");
+        var u = nativeApi.pairStart(st.team ? String(st.team) : "", offersSso());
         if (u === "") { error = "Couldn't open a page on this phone. Is Wi-Fi on?"; return; }
         error = "";
         pairUrl = u;
@@ -132,15 +153,13 @@ Page {
     function pairEnd(reason) {
         pairing = false;
         pairUrl = "";
-        error = reason === "attempts" ? "Too many wrong addresses: the page closed. Start it again."
-              : reason === "entropy" ? "The phone couldn't make a safe code. Start it again."
-              : "The page timed out. Start it again.";
+        error = "The page timed out. Start it again.";
     }
     Connections {
         target: nativeApi
         onPairReceived: page.pairGot(kind, a, b)
         onPairEnded: page.pairEnd(reason)
-        onPairAddress: if (page.pairing) page.pairUrl = url
+        onPairSsoRequested: page.pairSso()
     }
     // Direct mode: the pasted session goes straight to direct.js, never into a setting.
     function useToken() {
@@ -154,10 +173,6 @@ Page {
         client.loginStatus(function (status, d) { page.apply(status, d); });
     }
     function run(path, body) {
-        // "Sign in on a computer" asks for the SSO address first, then serves the page; the intent
-        // belongs to this one request, whatever happens to it.
-        var thenPair = pairAfterSso;
-        pairAfterSso = false;
         if (busy) return;
         busy = true;
         error = "";
@@ -168,7 +183,6 @@ Page {
             if (status === 200) {
                 // A new workspace opens on its best way in; a refresh of the same one keeps the tab.
                 if (path === "team") page.method = page.ssoOnly ? "sso" : "email";
-                if (thenPair && page.st.step === "sso" && page.error === "") page.startPair();
             } else {
                 page.poll();         // the step failed: show where the relay stands now
             }
@@ -322,7 +336,7 @@ Page {
                 subtle: true
                 text: "Sign in on a computer"
                 enabled: !page.busy
-                onClicked: { page.pairAfterSso = true; page.run("sso", {}); }
+                onClicked: page.startPair()
             }
 
             // Token
@@ -377,7 +391,7 @@ Page {
                 visible: page.view === "ssoDirect"
                 text: "Open the sign-in page"
                 enabled: (page.st.sso_url || "") !== ""
-                onClicked: page.app.openLink(page.st.sso_url)
+                onClicked: page.openSso()
             }
             Field {
                 id: ssoField
@@ -525,8 +539,8 @@ Page {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: page.st.sso_url ? "Sign in with your company there, paste the address it ends on, or paste a session. This phone carries on by itself."
-                                              : "Paste your Slack token and d cookie there. This phone carries on by itself."
+                        text: page.offersSso() ? "Sign in with your company there, or paste a session. The page says how. This phone carries on by itself."
+                                               : "The page says how to get your Slack token and d cookie. This phone carries on by itself."
                         wrapMode: Text.Wrap
                         color: T.text2
                         font.pixelSize: T.fontTiny
@@ -534,7 +548,7 @@ Page {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: "The page isn't encrypted: use your home Wi-Fi, not a public network. Each address works once. The page closes at most ten minutes after it opened; a new address doesn't restart that."
+                        text: "The page isn't encrypted: use your home Wi-Fi, not a public network. It closes ten minutes after it opened."
                         wrapMode: Text.Wrap
                         color: T.text3
                         font.pixelSize: T.fontTiny - 1

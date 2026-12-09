@@ -417,15 +417,21 @@ void Native::minimize()
 #endif
 }
 
-QString Native::pairStart(const QString &team, const QString &ssoUrl)
+QString Native::pairStart(const QString &team, bool sso)
 {
     if (!m_pair) {
         m_pair = new PairServer(this);
         connect(m_pair, SIGNAL(received(QString, QString, QString)), this, SIGNAL(pairReceived(QString, QString, QString)));
         connect(m_pair, SIGNAL(ended(QString)), this, SIGNAL(pairEnded(QString)));
-        connect(m_pair, SIGNAL(addressChanged(QString)), this, SIGNAL(pairAddress(QString)));
+        connect(m_pair, SIGNAL(ssoRequested()), this, SIGNAL(pairSsoRequested()));
     }
-    return m_pair->start(team, ssoUrl);
+    return m_pair->start(team, sso);
+}
+
+void Native::pairSsoUrl(const QString &url)
+{
+    if (m_pair)
+        m_pair->ssoUrl(url);
 }
 
 void Native::pairStop()

@@ -306,6 +306,22 @@ async def test_handoff_page_token_paste(signed_out):
     assert (await client.get("/auth/" + code)).status == 404   # one use only
 
 
+async def test_handoff_sso_link_asks_slack_on_every_click(signed_out):
+    client, _, fake, _ = signed_out
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme"}
+    await post(client, "/login/team", {"domain": "acme"})
+    fake.responses["auth.sso"] = {"url": "https://idp.example/saml?SAMLRequest=one"}
+    code = (await post(client, "/login/sso", {}))["login"]["handoff"]
+    html = await (await client.get("/auth/" + code)).text()
+    assert f'href="{code}/sso"' in html and "SAMLRequest" not in html
+    for n in ("two", "three"):
+        fake.responses["auth.sso"] = {"url": f"https://idp.example/saml?SAMLRequest={n}"}
+        r = await client.get(f"/auth/{code}/sso", allow_redirects=False)
+        assert r.status == 302 and r.headers["Location"].endswith(n)
+    assert (await client.get("/auth/" + code)).status == 200   # a click doesn't use up the page
+    assert (await client.get("/auth/WRONG1/sso", allow_redirects=False)).status == 404
+
+
 async def test_handoff_page_bad_paste_stays(signed_out):
     client, relay, fake, started = signed_out
     code = (await post(client, "/login/handoff", {}))["login"]["handoff"]
