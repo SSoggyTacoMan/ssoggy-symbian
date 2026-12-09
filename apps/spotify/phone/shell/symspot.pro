@@ -6,7 +6,6 @@ TEMPLATE = app
 TARGET = symspot
 VERSION = 0.3.0
 QT += core gui network declarative multimedia
-CONFIG += stl
 
 SOURCES += src/main.cpp src/settings.cpp src/relaynet.cpp src/pcmplayer.cpp src/mediakeys.cpp \
            src/streamproxy.cpp src/locallibrary.cpp src/nowplaying.cpp
@@ -21,6 +20,10 @@ symbian {
     TARGET.EPOCSTACKSIZE = 0x14000
     TARGET.EPOCHEAPSIZE = 0x20000 0x4000000
 
+    # Symbian's own Standard C++ (libstdcppv5, __SYMBIAN_STDCPP_SUPPORT__), as symbuild links: the home
+    # screen widget headers (hsexception.h) don't compile against STLport (CONFIG += stl).
+    MMP_RULES += STDCPP
+    LIBS += -llibstdcppv5 -llibc -llibm -llibpthread
     MMP_RULES += "SYSTEMINCLUDE /epoc32/include/platform/mw" "SYSTEMINCLUDE /epoc32/include/mw" \
                  "SYSTEMINCLUDE /epoc32/include/platform"
     LIBS += -lavkon -lapgrfx -lapmime -lcone -lefsrv -lbafl -laknicon -laknnotify -lCommonDialogs \
