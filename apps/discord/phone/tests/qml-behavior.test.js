@@ -452,14 +452,15 @@ test("Reconnect distinguishes a changed certificate, an unreachable relay, and H
 // the twelve-space indentation of the form, with bindings one level deeper.
 function setupControl(type, label, globals) {
     const blocks = read("SetupPage.qml").match(new RegExp(
-        "^ {12}" + type + " \\{\\n[\\s\\S]*?^ {12}\\}", "gm")) || [];
+        String.raw`^ {12}${type} \{\n[\s\S]*?^ {12}\}`, "gm")) || [];
     const block = blocks.find((source) => source.includes(label));
     assert.ok(block, "SetupPage.qml: missing control " + label);
     const ctx = vm.createContext(globals);
     function evaluate(name) {
         const match = block.match(new RegExp("^ {16}" + name + ": (.+)$", "m"));
         assert.ok(match, label + ": missing " + name);
-        return vm.runInContext(match[1], ctx);
+        // Evaluates a binding copied from this repo's own QML source inside an empty vm context: test-only, no external input.
+        return vm.runInContext(match[1], ctx); // NOSONAR
     }
     return { binding: evaluate, click: () => evaluate("onClicked") };
 }
