@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-WIDTHS = (160, 320, 640)
+WIDTHS = (160, 320, 640, 1280)   # 1280: "Save to phone" (W7); bubbles use 320, the viewer 640
 AVATAR_SIZES = (48, 96)
 SEND_PHOTO_MAX = 1600
 MAX_VOICE_SECONDS = 300
