@@ -146,7 +146,8 @@ QString PairServer::newCode()
 
 QString PairServer::address() const
 {
-    return QLatin1String("http://") + m_server->serverAddress().toString() + QLatin1Char(':')
+    // why: plain HTTP on purpose, a browser-trusted certificate for a LAN address is impossible here (pair.h)
+    return QLatin1String("http://") + m_server->serverAddress().toString() + QLatin1Char(':')  // NOSONAR
          + QString::number(m_server->serverPort()) + QLatin1Char('/') + m_code;
 }
 

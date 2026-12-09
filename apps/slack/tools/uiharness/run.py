@@ -86,6 +86,12 @@ def prepare_qml(dst: Path, slack: str) -> Path:
     return dst / "qml" / "main.qml"
 
 
+# Stand-ins for the pairing page's address (native/pair.cpp serves plain HTTP on the phone's LAN
+# address by design). Test data only: nothing connects to these.
+PAIR_URL = "http://192.168.1.20:50123/K7Q2XD"  # NOSONAR
+PAIR_URL_2 = "http://192.168.1.20:50123/Z9Y8XW"  # NOSONAR
+
+
 # ----------------------------------------------------------------------------- C++ shell stand-ins
 
 class Native(QObject):
@@ -149,7 +155,7 @@ class Native(QObject):
     @Slot(str, str, result=str)
     def pairStart(self, team, ssoUrl):
         self.log.append(f"PAIR start {team!r} sso={'yes' if ssoUrl else 'no'}")
-        return "http://192.168.1.20:50123/K7Q2XD"
+        return PAIR_URL
 
     @Slot()
     def pairStop(self):
@@ -457,8 +463,8 @@ class Harness:
             step(400, lambda: self.shot("11-pair"))
             step(0, lambda: self.check(self.pjs("view") == "pair" and any(ln.startswith("PAIR start") for ln in self.log),
                                        "pair view shows after startPair()"))
-            step(100, lambda: self.native.pairAddress.emit("http://192.168.1.20:50123/Z9Y8XW"))
-            step(200, lambda: self.check(self.pjs("pairUrl") == "http://192.168.1.20:50123/Z9Y8XW",
+            step(100, lambda: self.native.pairAddress.emit(PAIR_URL_2))
+            step(200, lambda: self.check(self.pjs("pairUrl") == PAIR_URL_2,
                                          "the pair view shows the new address after a submission"))
             step(100, lambda: self.pjs("stopPair()"))
             step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
