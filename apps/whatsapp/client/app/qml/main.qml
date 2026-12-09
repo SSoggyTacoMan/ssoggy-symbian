@@ -111,6 +111,7 @@ PageStackWindow {
     // ---------------------------------------------------------------- network
     function request(method, path, body, cb, base) {
         var xhr = new XMLHttpRequest();
+        var epoch = linkEpoch;
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return;
@@ -120,8 +121,8 @@ PageStackWindow {
             } catch (e) {
                 data = null;
             }
-            if (xhr.status === 401 && !base)
-                app.keyRejected = true;
+            if (xhr.status === 401 && !base && epoch === linkEpoch)
+                app.keyRejected = true;  // only the current account's key, not a replaced one
             if (cb)
                 cb(xhr.status, data);
         };
@@ -223,13 +224,23 @@ PageStackWindow {
     }
 
     function everLinked() {
-        // Older builds kept one marker per relay; it belongs to the account set up then.
-        var old = "linked:" + config.relayUrl;
-        if (Store.get(old, "") === "1") {
-            Store.set(old, "");
-            Store.set(linkedKey(), "1");
-        }
         return Store.get(linkedKey(), "") === "1";
+    }
+
+    // Older builds kept one marker per relay. It belongs to the account configured when this
+    // build first starts, so it moves to that account's key at boot, before Settings or the
+    // welcome page can switch accounts.
+    function migrateLegacyLinked() {
+        var old = "linked:" + config.relayUrl;
+        if (Store.get(old, "") !== "1")
+            return;
+        Store.set(old, "");
+        Store.set(linkedKey(), "1");
+    }
+
+    // The configured account changed: replies to anything asked before are stale.
+    function accountChanged() {
+        linkEpoch++;
     }
 
     function markEverLinked() {
@@ -237,9 +248,15 @@ PageStackWindow {
             Store.set(linkedKey(), "1");
     }
 
-    function forgetLinked() {
+    // After /link/reset. boundarySeq is the relay's event cursor at the reset: events from
+    // before it (a "ready" of the old link) are never replayed; later ones (a new link) are.
+    function forgetLinked(boundarySeq) {
         linkEpoch++;
         Store.set(linkedKey(), "");
+        if (boundarySeq !== undefined && boundarySeq !== null && boundarySeq >= 0) {
+            seq = boundarySeq;
+            Store.set("seq:" + config.relayUrl, seq);
+        }
     }
 
     function showLink() {
@@ -359,8 +376,8 @@ PageStackWindow {
             pollWatchdog.stop();
             if (!polling)
                 return;
-            if (epoch !== linkEpoch && status === 200) {
-                poll();  // events from before an unlink or account switch: ask the new one
+            if (epoch !== linkEpoch) {
+                poll();  // any answer from before an unlink or account switch: ask the new one
                 return;
             }
             if (status === 0 && Live.wasStale()) {
@@ -595,6 +612,8 @@ PageStackWindow {
 
     // ---------------------------------------------------------------- boot
     Component.onCompleted: {
+        if (config.configured)
+            migrateLegacyLinked();
         if (config.configured)
             start();
         else

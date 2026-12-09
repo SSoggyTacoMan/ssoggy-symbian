@@ -103,3 +103,35 @@ async def test_state_check_from_before_an_unlink_is_dropped(env):
     r = await a.post("/messages", json={"chat": ALICE, "text": "late", "client_id": "s1"})
     assert r.status_code == 409
     assert env.db.user(a.id)["state"] == "unlinked"
+
+
+async def test_state_check_started_during_logout_is_dropped(env):
+    a = env.user("ann")
+    await a.link()
+    env.db.x("UPDATE users SET state='connecting' WHERE id=?", (a.id,))
+    answer = asyncio.Event()
+    started = {}
+
+    async def slow_session(sid):  # the gateway still says "ready", but answers after the reset
+        await answer.wait()
+
+    async def send_during_logout(sid):
+        env.fake.before_session_reply = slow_session
+        started["send"] = asyncio.create_task(
+            a.post("/messages", json={"chat": ALICE, "text": "mid", "client_id": "s2"}))
+        await asyncio.sleep(0.05)
+
+    env.fake.before_logout_reply = send_during_logout
+    r = await a.post("/link/reset")
+    assert r.status_code == 200
+    env.fake.before_session_reply = None
+    answer.set()
+    assert (await started["send"]).status_code == 409
+    assert env.db.user(a.id)["state"] == "unlinked"
+
+
+async def test_reset_returns_the_event_cursor(env):
+    a = env.user("ann")
+    await a.link()
+    r = await a.post("/link/reset")
+    assert r.json()["seq"] == env.db.last_seq(a.id)

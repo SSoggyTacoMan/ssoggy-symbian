@@ -593,7 +593,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         db.x("DELETE FROM messages WHERE user_id=?", (uid,))
         shutil.rmtree(settings.media_dir / str(uid), ignore_errors=True)
         set_state(uid, "unlinked")
-        return {"state": "unlinked"}
+        # Again now that logout is done: a check started while it ran answers for the old link.
+        resets[uid] = resets.get(uid, 0) + 1
+        # The phone resumes its event cursor here, so nothing from the old link is replayed.
+        return {"state": "unlinked", "seq": db.last_seq(uid)}
 
     # -- chats -------------------------------------------------------------
     @app.get("/chats")

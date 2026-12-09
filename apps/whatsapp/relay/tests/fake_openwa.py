@@ -32,6 +32,7 @@ class FakeState:
         self.actions: list[dict] = []   # react / edit / delete calls
         self.before_send_reply = None   # async fn(message_id), run before send-text answers
         self.before_session_reply = None  # async fn(session_id), run after reading a session, before answering
+        self.before_logout_reply = None   # async fn(session_id), run before logout answers
 
 
 def build(state: FakeState) -> FastAPI:
@@ -76,6 +77,8 @@ def build(state: FakeState) -> FastAPI:
         auth(x_api_key)
         s = sess(sid)
         state.calls.append(f"logout {sid}")
+        if state.before_logout_reply:
+            await state.before_logout_reply(sid)
         s["engineLoaded"], s["status"] = False, "disconnected"
         return {"ok": True}
 

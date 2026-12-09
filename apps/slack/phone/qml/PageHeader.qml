@@ -22,7 +22,7 @@ Rectangle {
         anchors.right: pill.left; anchors.rightMargin: platformStyle.paddingMedium
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
-        color: platformStyle.colorNormalLight
+        color: T.textBright  // follows the Light / Dark theme
         font.family: platformStyle.fontFamilyRegular
         font.pixelSize: platformStyle.fontSizeLarge + 2
     }
