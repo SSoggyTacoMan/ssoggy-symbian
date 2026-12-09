@@ -127,3 +127,34 @@ dialog is for a certificate met anywhere else. D-W3b signing is opt-in by the re
 accepted by default so older builds keep working; strict mode is `RELAY_HTTP_AUTH=signed`. D-W3c the relay stores the
 signing secret (not the key), so a DB copy can sign requests: documented with backups. D-W3d pairing hands the key over
 once in clear on http, like invites; a key exchange (e.g. DH) was judged not worth the code on a 2011 phone.
+
+## 2026-12-09 — W4 harness and code health
+
+Picked up from a previous session that left W4 half done and uncommitted; finished and committed it.
+
+- `relay/belle_relay/app.py` 1346 → 550 lines: shared state, auth and helpers stay; routes moved to
+  `routes/{public,link,chats,messages,media,events}.py` and webhooks to `hooks.py`, each with `register(app, c)`.
+  Characterization first: `tests/test_routes_golden.py` replays a scripted fake-gateway session over 31 routes and compares
+  the JSON with `tests/golden/routes.json` (placeholders for clock, ids, keys). Same JSON after the move.
+- `ChatPage.qml` 1189 → 778 lines: `ChatHeader`, `Composer`, `ReplyBar`, `MessageMenu`, `ReactionPicker`, `JumpButton`.
+  The plan's `SearchBar.qml` does not apply: search lives in `ChatListPage`, not the chat page.
+- ffmpeg: 2 at once (`media.FFMPEG_SLOTS`), killed after 60 s (`test_ffmpeg_limits.py`).
+- Signed requests: the body is capped while it streams (chunked included), a bad `Content-Length` is 413 not 500, an
+  unknown signer is refused before the body is read.
+- Security fix: the phone took `/health` `time` on trust; on plain http a forged answer could move its clock and collect
+  requests signed for later. Now `/health?n=NONCE` returns `time_sig` (HMAC over time and nonce) and the phone accepts the
+  time only with it (`Config::acceptRelayTime`). `tools/signcheck` cross-checks the C++ proof against Python: 8/8.
+- Harness flake found and fixed: `test_pr_ui.py` waited with `QTest.qWait`, which keeps Python's GIL while Qt waits, so the
+  relay thread in the same process stalled and a case hung about 1 in 6 runs (faulthandler showed the relay thread inside a
+  DB write, the main thread inside qWait). `pump()` sleeps between event rounds: outbox 12/12, suite 10/10 twice. The
+  empty-list case had only passed because the relay was starved; it now waits for the first `/chats` answer.
+- `docs/PERFORMANCE.md`: phone and relay budgets with where each lives and how far it is checked.
+- Totals: relay 229 passed, 4 skipped; Util.js + native 122; harness behaviour 10; harness 54 screenshots, exit 0;
+  qml4check 0 compile errors (8 run-time messages, all from stand-in stubs).
+- Folder clean-up (owner asked): `~/Symbian/README.md` already maps the layout; deleted 12 local branches already merged into
+  `main`; removed `quality/whatsapp`'s upstream link to `origin/main` (a bare `git push` could have aimed at main).
+
+Decision points: D-W4a characterization by golden JSON, not per-route asserts (one file to review after an intended change,
+`UPDATE_GOLDEN=1`); D-W4b `property Item composer` alias keeps every caller of `composer.*` working; D-W4c the 100-message
+memory cap from PLAN.md is not enforced (trimming while the user scrolls up through history breaks the scroll position;
+revisit with an N8 memory reading, H46).
