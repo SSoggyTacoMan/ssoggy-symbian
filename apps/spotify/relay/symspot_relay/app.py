@@ -22,7 +22,7 @@ from aiohttp import ClientSession, ClientTimeout, web
 
 from . import tls
 from .accounts import MAIN, UNUSED_TTL, Accounts, account_dir
-from .api import SERVICES_KEY, PhoneApi, TtlCache, UpstreamError, require_pairing
+from .api import SERVICES_KEY, PhoneApi, TtlCache, UpstreamError, require_pairing, token_of
 from .audio import AudioHub
 from .auth import SpotifyAuth
 from .commands import Commands
@@ -198,6 +198,40 @@ class Services:
 
 
 @web.middleware
+async def log_phone_trouble(request: web.Request, handler):
+    """One log line per refused or failed phone request, by route pattern (no ids or tokens), and
+    one when a phone starts talking to the relay, so the log says whether Symspot ever got here."""
+    try:
+        resp = await handler(request)
+    except web.HTTPException as e:
+        status = e.status
+        raise
+    except Exception:
+        status = 500
+        raise
+    else:
+        status = resp.status
+    finally:
+        route = request.match_info.route.resource
+        pattern = route.canonical if route is not None else "(no route)"
+        if status >= 400 and status != 404:
+            method = request.method if request.method in _METHODS else "?"
+            log.info("%s %s -> %s", method, pattern, status)
+        elif pattern == "/v1/health" and token_of(request):
+            now = time.monotonic()
+            last = request.app[HELLO_KEY]
+            if now - last.get("t", -1e9) > 600:
+                last["t"] = now
+                agent = "".join(c for c in request.headers.get("User-Agent", "?")[:60] if c.isprintable())
+                log.info("phone connected (%s)", agent)
+    return resp
+
+
+_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})  # what logs may echo
+HELLO_KEY = web.AppKey("hello", dict)  # when a paired phone last said hello (the log's "phone connected")
+
+
+@web.middleware
 async def no_store_for_qml(request: web.Request, handler):
     # The phone can load QML straight from the relay while we develop the UI;
     # it must never get a stale cached copy.
@@ -218,9 +252,10 @@ def create_app(
 ) -> web.Application:
     """`background=False` skips librespot, the poller and discovery (for tests)."""
     config = config or Config.from_env()
-    app = web.Application(middlewares=[no_store_for_qml, require_pairing])
+    app = web.Application(middlewares=[log_phone_trouble, no_store_for_qml, require_pairing])
     services = Services(config, fetch=fetch, background=background)
     app[SERVICES_KEY] = services
+    app[HELLO_KEY] = {}
 
     async def lifecycle(app: web.Application):
         services.session = ClientSession(timeout=ClientTimeout(total=15))

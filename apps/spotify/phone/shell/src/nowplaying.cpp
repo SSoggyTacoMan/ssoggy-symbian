@@ -22,11 +22,16 @@ static const char kPopupsKey[] = "ui/popups";
 #include <apgtask.h>
 #include <avkon.hrh>
 #include <coemain.h>
+// SYMSPOT_NO_HSWIDGET (the qmake cross-check build, shell/symspot.pro): no home screen widget. Its
+// header hsexception.h doesn't compile with the Qt SDK's GCCE 4.4.1, and leaving it out also leaves
+// out hswidgetpublisher.dll, which tells whether that library is what keeps Symspot from starting.
+#ifndef SYMSPOT_NO_HSWIDGET
 #include <hsdataobserver.h>
 #include <hsexception.h>
 #include <hswidget.h>
 #include <hswidgetpublisher.h>
 #include <string>
+#endif
 
 // Symspot's UID3 (project.json). The home screen opens the app by it when
 // the widget is tapped while Symspot isn't running, and a tap on a popup
@@ -36,17 +41,21 @@ static const char kWidgetId[] = "0xE5F07A01";
 static const char kWidgetName[] = "Symspot";
 static const char kAppIcon[] = "uid(0xE5F07A01)";
 
+#ifndef SYMSPOT_NO_HSWIDGET
 static std::string utf8(const QString &s)
 {
     QByteArray bytes = s.toUtf8();
     return std::string(bytes.constData(), bytes.size());
 }
 
+#endif
+
 static TPtrC16 ptr(const QString &s)
 {
     return TPtrC16(reinterpret_cast<const TUint16 *>(s.utf16()), s.length());
 }
 
+#ifndef SYMSPOT_NO_HSWIDGET
 // The home screen widget, through the HS Widget Publisher API. Its calls
 // throw HsException on failure; nothing here lets one escape into Qt.
 class NowPlayingWidget : public Hs::IHsDataObserver
@@ -154,6 +163,15 @@ private:
     Hs::HsWidget *m_widget;   // owned by m_publisher
     bool m_gaveUp;
 };
+#else
+class NowPlayingWidget
+{
+public:
+    explicit NowPlayingWidget(NowPlaying *) {}
+    bool ok() const { return false; }
+    bool publish(const QString &, const QString &, const QString &, const QString &) { return false; }
+};
+#endif
 
 static void showPopup(const QString &title, const QString &text)
 {
@@ -509,7 +527,7 @@ void NowPlaying::widgetTapped()
 
 void NowPlaying::onWidgetEvent(int event)
 {
-#ifdef Q_OS_SYMBIAN
+#if defined(Q_OS_SYMBIAN) && !defined(SYMSPOT_NO_HSWIDGET)
     // Added to the home screen, or the home screen is reading again:
     // send the current song (the home screen may have dropped it).
     if (event == Hs::IHsDataObserver::EActivate || event == Hs::IHsDataObserver::EResume) {
