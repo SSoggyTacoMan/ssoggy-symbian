@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import Depends, Query
+from fastapi import Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 
 from .. import emoji, media
@@ -21,6 +21,26 @@ TOO_BIG = "too big for the phone; open it on your phone"
 EXPIRED = "Expired: open it on your main phone"
 
 
+def expired(m, days: int) -> bool:
+    """Old enough that the age sweep may have removed what was cached for this message."""
+    return bool(days) and m["ts"] < time.time() - days * 86400
+
+
+def refuse_swept_forward(m, days: int) -> None:
+    """A forward without a gateway id can't be fetched again: for an old one the swept copy was the only one."""
+    if m["id"].startswith("fwd-") and expired(m, days):
+        raise err(410, EXPIRED)
+
+
+def fetch_failed(e: OpenWAError, m, days: int) -> HTTPException:
+    """What to answer when the gateway did not hand over a message's media."""
+    if e.status != 404:
+        return err(502, "media unavailable")
+    if expired(m, days):
+        return err(410, EXPIRED)
+    return err(404, "media unavailable")
+
+
 def register(app, c) -> None:
     # shared state and helpers from create_app() in app.py
     own_chat = c.own_chat
@@ -29,10 +49,6 @@ def register(app, c) -> None:
     settings = c.settings
     user = c.user
     wa = c.wa
-
-    def expired(m) -> bool:
-        """Old enough that the age sweep may have removed what was cached for this message."""
-        return bool(settings.media_days) and m["ts"] < time.time() - settings.media_days * 86400
 
     async def raw_media(u, m, cap: int | None = None) -> bytes:
         """The original bytes, cached as .raw. With CAP, a bigger original is refused (413) without
@@ -43,17 +59,14 @@ def register(app, c) -> None:
                 p.unlink(missing_ok=True)
                 raise err(413, TOO_BIG)
             return p.read_bytes()
-        if m["id"].startswith("fwd-") and expired(m):  # no gateway id: our swept copy was the only one
-            raise err(410, EXPIRED)
+        refuse_swept_forward(m, settings.media_days)
         require_gateway_id(m)
         try:
             raw, _ = await wa.media(u["session_id"], m["chat_id"], m["id"], limit=cap)
         except MediaTooBig:
             raise err(413, TOO_BIG)
         except OpenWAError as e:
-            if e.status == 404 and expired(m):
-                raise err(410, EXPIRED)
-            raise err(404 if e.status == 404 else 502, "media unavailable")
+            raise fetch_failed(e, m, settings.media_days)
         p.write_bytes(raw)
         return raw
 

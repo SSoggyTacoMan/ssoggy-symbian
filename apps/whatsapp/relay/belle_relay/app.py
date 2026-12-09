@@ -168,10 +168,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
 
     async def sweep_media(now: int) -> None:
         # In a thread: a large cache takes a while to walk, and phones are waiting on the event loop.
-        removed, freed, failed = await asyncio.to_thread(media.sweep, settings.media_dir, settings.media_days, now)
-        if removed or failed:
-            log.info("media cache: removed %d files (%d bytes) older than %d days, %d could not be removed",
-                     removed, freed, settings.media_days, failed)
+        await asyncio.to_thread(media.sweep, settings.media_dir, settings.media_days, now)
 
     async def housekeeping() -> None:
         while True:

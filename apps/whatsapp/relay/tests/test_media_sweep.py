@@ -44,7 +44,8 @@ def test_every_kind_of_cached_file_ages_out(tmp_path, suffix):
     old = put(media.cache_path(tmp_path, 1, "old", suffix), 31)
     new = put(media.cache_path(tmp_path, 1, "new", suffix), 29)
     assert media.sweep(tmp_path, 30, time.time()) == (1, 10, 0)
-    assert not old.exists() and new.exists()
+    assert not old.exists()
+    assert new.exists()
 
 
 def test_zero_days_keeps_everything(tmp_path):
@@ -63,7 +64,9 @@ def test_sweep_stays_inside_the_account_folders(tmp_path):
     age(root / "1" / "link", 1)  # a fresh link: neither it nor what it points at goes
     (root / "7").symlink_to(root / "emoji", target_is_directory=True)
     assert media.sweep(root, 30, time.time()) == (0, 0, 0)
-    assert shared.exists() and stray.exists() and outside.exists()
+    assert shared.exists()
+    assert stray.exists()
+    assert outside.exists()
 
 
 def test_no_cache_folder_yet(tmp_path):
