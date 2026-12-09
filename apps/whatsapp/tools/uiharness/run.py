@@ -105,6 +105,10 @@ class Config(QObject):
         self._notify = True
         self._vibrate = True
         self._tone = True
+        self.moved_url = self.moved_tag = ""  # set by a test of the server rename
+
+    movedFromUrl = Property(str, lambda s: s.moved_url, notify=changed)
+    movedFromTag = Property(str, lambda s: s.moved_tag, notify=changed)
 
     def _relay(self):
         return self.normalize(self._address)

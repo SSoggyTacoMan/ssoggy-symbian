@@ -16,7 +16,7 @@ from tools.uiharness.run import CREW, Harness, MILA, QTest, QUrl, Qt
 
 @pytest.mark.parametrize("case", [
     "empty", "jump", "link", "welcome", "composer-actions", "reaction-preview",
-    "message-tone-setting", "message-tone-eligibility", "native-links", "outbox", "link-gate", "reconnect",
+    "message-tone-setting", "message-tone-eligibility", "native-links", "outbox", "link-gate", "reconnect", "server-rename",
 ])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
@@ -336,6 +336,26 @@ def check_reconnect(ui):
     assert ui.js("app.pollFailures") == 0
 
 
+def check_server_rename(ui):
+    """A phone saved under the server's old name keeps its link, chats and unsent messages."""
+    ui.js("app.stopPolling(); app.outbox.close()")
+    old = "http://old.example:1"
+    kept = {"seq:": "7", "chats:": "[]", "linked:#acct-old": "1", "outbox:#acct-old": '[{"cid":"c1"}]'}
+
+    def key(name, base, tag):
+        prefix, _, had_tag = name.partition("#")
+        return prefix + base + (tag if had_tag else "")
+
+    now = ui.js("config.relayUrl")
+    for name, value in kept.items():
+        ui.js(f"Store.set({json.dumps(key(name, old, '#acct-old'))}, {json.dumps(value)})")
+    ui.config.moved_url, ui.config.moved_tag = old, "acct-old"
+    ui.js("app.moveServer()")
+    for name, value in kept.items():
+        assert ui.js(f"Store.get({json.dumps(key(name, now, '#acct-set'))}, '')") == value, name
+        assert ui.js(f"Store.get({json.dumps(key(name, old, '#acct-old'))}, '')") == "", name
+
+
 def deliver_message(ui, message_id, **overrides):
     message = {"id": message_id, "chat": MILA, "type": "text", "body": message_id,
                "ts": 1, "new": True, "me": False}
@@ -545,7 +565,8 @@ if __name__ == "__main__":
              "native-links": ("main", check_native_links_and_calls),
              "outbox": ("main", check_outbox),
              "link-gate": ("main", check_link_gate),
-             "reconnect": ("main", check_reconnect)}
+             "reconnect": ("main", check_reconnect),
+             "server-rename": ("main", check_server_rename)}
     scenario, check = cases[sys.argv[1]]
     os.environ["HARNESS_LIVE"] = "1"
     with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:

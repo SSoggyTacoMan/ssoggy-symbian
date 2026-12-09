@@ -274,6 +274,28 @@ PageStackWindow {
         Store.set(linkedKey(), "1");
     }
 
+    // The server was renamed and Config switched to the new address: what is kept per address
+    // moves along, so the phone stays linked and unsent messages still go out.
+    function moveServer() {
+        var from = config.movedFromUrl;
+        if (!from)
+            return;
+        var tag = "#" + config.movedFromTag;
+        moveStored("seq:" + from, "seq:" + config.relayUrl);
+        moveStored("chats:" + from, "chats:" + config.relayUrl);
+        moveStored("linked:" + from, "linked:" + config.relayUrl);  // older builds' marker
+        moveStored("linked:" + from + tag, linkedKey());
+        moveStored("outbox:" + from + tag, "outbox:" + config.relayUrl + "#" + config.accountTag);
+    }
+
+    function moveStored(from, to) {
+        var value = Store.get(from, "");
+        if (value === "")
+            return;
+        Store.set(to, value);
+        Store.set(from, "");
+    }
+
     // The configured account changed: replies to anything asked before are stale.
     function accountChanged() {
         linkEpoch++;
@@ -663,8 +685,10 @@ PageStackWindow {
 
     // ---------------------------------------------------------------- boot
     Component.onCompleted: {
-        if (config.configured)
+        if (config.configured) {
+            moveServer();
             migrateLegacyLinked();
+        }
         if (config.configured)
             start();
         else

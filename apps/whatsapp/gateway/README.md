@@ -59,7 +59,7 @@ On the phone, open the browser at `http://<server address>:8080/dl` and tap *Ins
 
 ## 4. Link on the phone
 
-Open Symchat. The app's built-in server is `belle.ssoggy.com` (`BELLE_DEFAULT_SERVER` in `client/app/src/version.h`). To connect to your home server, open **Settings → Server and key**, enter its address with the port (for example, `192.168.1.10:8080`), and tap **Join**. If your server requires an invite, enter the invite code before tapping **Join**. The app then shows a QR code, or a pairing code under *Phone number*. On the modern phone that holds the WhatsApp account: Settings → Linked devices → Link a device, then scan, or choose *Link with phone number instead* and type the code.
+Open Symchat. The app's built-in server is `symchat.ssoggy.com` (`BELLE_DEFAULT_SERVER` in `client/app/src/version.h`; copies installed under its old name, `belle.ssoggy.com`, move over by themselves). To connect to your home server, open **Settings → Server and key**, enter its address with the port (for example, `192.168.1.10:8080`), and tap **Join**. If your server requires an invite, enter the invite code before tapping **Join**. The app then shows a QR code, or a pairing code under *Phone number*. On the modern phone that holds the WhatsApp account: Settings → Linked devices → Link a device, then scan, or choose *Link with phone number instead* and type the code.
 
 Linking is each person's own decision about their own number. Read the ban-risk warning in the main README first.
 
