@@ -177,12 +177,46 @@ Page {
                 }
             }
 
-            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Account" } }
+            ListItem {
+                objectName: "textSizeRow"
+                subItemIndicator: true
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Text size" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: Util.textSizeLabel(app.textBoost) }
+                onClicked: textSizeMenu.open()
+            }
+
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Storage" } }
 
             ListItem {
-                ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Clear saved voice notes" }
-                onClicked: { audioCache.clear(); app.statusMessage("Voice notes cleared"); }
+                objectName: "voiceStorageRow"
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Played voice notes" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"
+                               text: (Util.sizeLabel(page.voiceBytes) || "Nothing kept") + (page.voiceBytes > 0 ? ", tap to clear" : "") }
+                onClicked: if (page.voiceBytes > 0) { audioCache.clear(); page.measure(); app.statusMessage("Voice notes cleared"); }
             }
+            ListItem {
+                objectName: "pictureStorageRow"
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Pictures cache" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"
+                               text: (Util.sizeLabel(page.pictureBytes) || "Empty") + (page.pictureBytes > 0 ? " of 12 MB, tap to clear" : "") }
+                onClicked: if (page.pictureBytes > 0) { storage.clearPictures(); page.measure(); app.statusMessage("Pictures cache cleared"); }
+            }
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * platformStyle.paddingLarge
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "Saved photos go to " + downloads.folder("image").replace(/\//g, "\\")
+                      + ", videos to " + downloads.folder("video").replace(/\//g, "\\")
+                      + ", files to " + downloads.folder("file").replace(/\//g, "\\")
+                      + ". Clearing here never touches them."
+                      + (page.freeMb >= 0 ? " Free on the memory card: " + Util.sizeLabel(page.freeMb * 1024 * 1024) + "." : "")
+            }
+            Item { width: 1; height: platformStyle.paddingMedium }
+
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Account" } }
+
             Item { width: 1; height: platformStyle.paddingLarge; visible: signOutButton.visible }
             Button {
                 id: signOutButton
@@ -211,6 +245,25 @@ Page {
     }
 
     ScrollDecorator { flickableItem: flick }
+
+    property double voiceBytes: 0
+    property double pictureBytes: 0
+    property double freeMb: -1
+    function measure() {
+        voiceBytes = storage.voiceBytes();
+        pictureBytes = storage.pictureBytes();
+        freeMb = platform.freeSpaceMb("E");
+    }
+    Component.onCompleted: measure()
+
+    ContextMenu {
+        id: textSizeMenu
+        MenuLayout {
+            MenuItem { text: "Normal"; onClicked: app.setNumPref("textSize", 0) }
+            MenuItem { text: "Large"; onClicked: app.setNumPref("textSize", 2) }
+            MenuItem { text: "Larger"; onClicked: app.setNumPref("textSize", 4) }
+        }
+    }
 
     // Presets, not an hour picker: three taps on a 3.5" screen beat two spinners (W7).
     ContextMenu {

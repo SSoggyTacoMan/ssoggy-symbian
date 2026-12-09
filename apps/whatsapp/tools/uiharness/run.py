@@ -401,13 +401,38 @@ class Downloads(QObject):
         return True
 
     @Slot(str, result=str)
-    def folder(self, kind):
-        return str(self.dir)
+    def folder(self, kind):  # the phone's folders, for text on screen (files really go to self.dir)
+        return {"image": "E:/Images/Symchat", "video": "E:/Videos/Symchat"}.get(kind, "E:/Downloads/Symchat")
+
+
+class Storage(QObject):
+    """Settings > Storage: sizes of the app's own caches (fixed numbers here), and clearing them."""
+    def __init__(self, log):
+        super().__init__()
+        self.log = log
+        self.pictures = 2_400_000.0
+
+    @Slot(result=float)
+    def voiceBytes(self):
+        return 0.0 if "CLEAR-VOICE" in self.log else 1_300_000.0
+
+    @Slot(result=float)
+    def pictureBytes(self):
+        return self.pictures
+
+    @Slot()
+    def clearPictures(self):
+        self.pictures = 0.0
+        self.log.append("CLEAR-PICTURES")
 
 
 class AudioCache(QObject):
     ready = Signal(str, str, arguments=["messageId", "url"])
     failed = Signal(str, str, arguments=["messageId", "reason"])
+
+    def __init__(self, log=None):
+        super().__init__()
+        self.log = log if log is not None else []
 
     @Slot(str, result=str)
     def cached(self, mid):
@@ -429,7 +454,7 @@ class AudioCache(QObject):
 
     @Slot()
     def clear(self):
-        pass
+        self.log.append("CLEAR-VOICE")
 
 
 class Recorder(QObject):
@@ -812,7 +837,7 @@ class Harness:
         self.config = Config(configured=scenario not in ("welcome", "open", "pair"))
         self.platform = Platform(self.log)
         self.view.installEventFilter(self.platform)
-        self.audio = AudioCache()
+        self.audio = AudioCache(self.log)
         self.downloads = Downloads(self.log)
         self.recorder = Recorder()
         self.uploader = Uploader(self.tmp / "gallery")
@@ -823,6 +848,8 @@ class Harness:
         ctx.setContextProperty("downloads", self.downloads)
         ctx.setContextProperty("recorder", self.recorder)
         ctx.setContextProperty("uploader", self.uploader)
+        self.storage = Storage(self.log)
+        ctx.setContextProperty("storage", self.storage)
         ctx.setContextProperty("platformStyle", {
             "fontFamilyRegular": "Helvetica", "fontSizeLarge": 22, "fontSizeMedium": 20, "fontSizeSmall": 16,
             "paddingSmall": 4, "paddingMedium": 8, "paddingLarge": 12, "borderSizeMedium": 20, "graphicSizeSmall": 32,
@@ -1189,9 +1216,9 @@ class Harness:
             self.at(16100, lambda: self.js("quickReply.close()"))
             # voice notes: the 5-minute cap hands the note to the preview instead of losing it
             self.at(16300, lambda: self.js("app.setPref('voicePreview', true)"))
-            # Dad's chat, not Mila's: in Qt 6 (harness only) Mila's chat right after the quick reply sends Qt's
+            # Sam's chat, not Mila's: in Qt 6 (harness only) Mila's chat right after the quick reply sends Qt's
             # ListView into an endless relayout; adding any contentY handler hides it. HARDWARE H54 checks the N8.
-            self.at(16400, lambda: self.pjs(f"openChat('{DAD}', null)"))
+            self.at(16400, lambda: self.pjs(f"openChat('{SAM}', null)"))
             self.at(18200, lambda: self.pjs("startRecording()"))
             self.at(18800, lambda: self.pjs("composerBar.holding = true; composerBar.slide = -70"))
             self.at(19200, lambda: self.shot("03-hold-slide-to-cancel"))
@@ -1214,7 +1241,19 @@ class Harness:
             self.at(23400, lambda: self.shot("06-quiet-hours-presets"))
             self.at(23500, lambda: self.pjs("quietMenu.close()"))
             self.at(23600, lambda: self.js("app.setNumPref('remindEvery', 0)"))
-            end = 23800
+            # W8 storage and text size
+            self.at(23700, lambda: self.pjs("flick.contentY = %d" % (self.root().findChild(QObject, "textSizeRow").property("y") - 10)))
+            self.at(24300, lambda: self.shot("07-settings-storage"))
+            self.at(24400, lambda: self.js("clicked()", self.root().findChild(QObject, "pictureStorageRow")))
+            self.at(24700, lambda: self.check("CLEAR-PICTURES" in self.log and self.pjs("pictureBytes") == 0,
+                                              "tapping the pictures cache should clear it and show it empty"))
+            self.at(24800, lambda: self.js("app.setNumPref('textSize', 4)"))
+            self.at(24900, lambda: self.js("app.pageStack.pop()"))
+            self.at(25600, lambda: self.shot("08-chats-larger-text"))
+            self.at(25700, lambda: self.pjs(f"openChat('{SAM}', null)"))
+            self.at(27400, lambda: self.shot("09-chat-larger-text"))
+            self.at(27500, lambda: self.js("app.setNumPref('textSize', 0)"))
+            end = 27700
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))

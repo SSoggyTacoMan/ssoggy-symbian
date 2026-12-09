@@ -349,3 +349,7 @@ def test_quiet_and_remind_labels(util):
     assert util("quietLabel", 0, 7).startswith("00:00 to 07:00")
     assert util("remindLabel", 0) == "Off"
     assert util("remindLabel", 5) == "Every 5 minutes, at most 3 times"
+
+
+def test_text_size_label(util):
+    assert [util("textSizeLabel", n) for n in (0, 2, 4)] == ["Normal", "Large", "Larger"]

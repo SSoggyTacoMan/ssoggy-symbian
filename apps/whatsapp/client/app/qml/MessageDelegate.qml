@@ -163,7 +163,7 @@ Item {
                 textFormat: row.richBody !== "" ? Text.RichText : Text.PlainText
                 color: row.mine ? "white" : platformStyle.colorNormalLight
                 font.family: platformStyle.fontFamilyRegular
-                font.pixelSize: platformStyle.fontSizeMedium
+                font.pixelSize: platformStyle.fontSizeMedium + app.textBoost
                 font.italic: row.type === "other"
             }
 

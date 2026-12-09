@@ -96,6 +96,8 @@ PageStackWindow {
     property int quietFrom: Store.num("quietFrom", -1)
     property int quietTo: Store.num("quietTo", -1)
     property int remindEvery: Store.num("remindEvery", 0)
+    // W8 text size: extra pixels for bubble and chat-list text (0 normal, 2 large, 4 larger)
+    property int textBoost: Store.num("textSize", 0)
     property real firstNotifyAt: 0
     property int remindersSent: 0
     property int typingActive: 0
@@ -478,6 +480,7 @@ PageStackWindow {
         if (name === "quietFrom") quietFrom = value;
         if (name === "quietTo") quietTo = value;
         if (name === "remindEvery") remindEvery = value;
+        if (name === "textSize") textBoost = value;
     }
 
     function quietNow() {

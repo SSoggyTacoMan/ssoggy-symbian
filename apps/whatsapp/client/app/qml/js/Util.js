@@ -371,6 +371,10 @@ function remindLabel(everyMin) {
     return everyMin > 0 ? "Every " + everyMin + " minutes, at most 3 times" : "Off";
 }
 
+function textSizeLabel(boost) {
+    return boost >= 4 ? "Larger" : (boost >= 2 ? "Large" : "Normal");
+}
+
 function countLabel(i, n) {
     return n > 1 ? (i + 1) + " of " + n : "";
 }

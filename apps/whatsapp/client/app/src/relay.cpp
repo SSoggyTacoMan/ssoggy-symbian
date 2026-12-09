@@ -1,5 +1,6 @@
 #include "relay.h"
 #include "sha256.h"
+#include "storage.h"
 #include "version.h"
 
 #include <QAtomicInt>
@@ -507,9 +508,7 @@ RelayNam::RelayNam(QObject *parent, bool diskCache)
     connect(this, SIGNAL(sslErrors(QNetworkReply*,QList<QSslError>)),
             this, SLOT(onSslErrors(QNetworkReply*,QList<QSslError>)));
     if (diskCache) {
-        QString dir = QDesktopServices::storageLocation(QDesktopServices::CacheLocation);
-        if (dir.isEmpty())
-            dir = QDesktopServices::storageLocation(QDesktopServices::DataLocation);
+        const QString dir = Storage::cacheRoot();
         if (!dir.isEmpty()) {
             QNetworkDiskCache *cache = new QNetworkDiskCache(this);
             // QML makes one NAM per thread; each gets its own folder so caches never share files.
