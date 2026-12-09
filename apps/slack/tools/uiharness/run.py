@@ -484,6 +484,21 @@ class Harness:
             step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('sso', 'ul-slack://x', ''))")
                                        == '{"path":"sso_finish","body":{"redirect":"ul-slack://x"}}',
                                        "a pasted SSO address maps to the sso_finish step's redirect"))
+            # Direct mode: what the computer sends is run as that login step. A stand-in client
+            # records it; nothing is sent anywhere.
+            step(100, lambda: self.pjs("method = 'token'; startPair()"))
+            step(100, lambda: self.pjs("(function () { var sent = []; client = {direct: true, real: client, sent: sent,"
+                                       " loginStep: function (path, body, done) {"
+                                       " sent.push([path, body]); done(200, {login: st}); }}; })()"))
+            step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
+            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
+            step(300, lambda: self.check(
+                self.pjs("JSON.stringify(client.sent)")
+                == '[["token",{"token":"xoxc-FAKE-token","d":"xoxd-FAKE-cookie"}],'
+                   '["sso_finish",{"redirect":"ul-slack://FAKE-redirect"}]]',
+                "direct mode: received values reach the login steps in their own fields (got %s)"
+                % self.pjs("JSON.stringify(client.sent)")))
+            step(100, lambda: self.pjs("client = client.real; stopPair()"))
             # This harness client is in relay mode: a session posted to the pairing page is dropped.
             step(100, lambda: self.pjs("method = 'token'; startPair()"))
             step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-0000000000000000", "xoxd-FAKE-0000000000000000"))

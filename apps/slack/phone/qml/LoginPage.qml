@@ -534,7 +534,7 @@ Page {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: "The page isn't encrypted: use your home Wi-Fi, not a public network. Each address works once, and the page closes ten minutes after it opened."
+                        text: "The page isn't encrypted: use your home Wi-Fi, not a public network. Each address works once. The page closes at most ten minutes after it opened; a new address doesn't restart that."
                         wrapMode: Text.Wrap
                         color: T.text3
                         font.pixelSize: T.fontTiny - 1

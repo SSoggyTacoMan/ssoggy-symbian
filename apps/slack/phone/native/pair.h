@@ -81,6 +81,7 @@ private:
     QString newCode();
     QString freshCode();
     void failClosed(QTcpSocket *s);
+    void keepForReply(QTcpSocket *s);
     QString address() const;
     bool rotate();
     bool codeMatches(const QByteArray &path) const;

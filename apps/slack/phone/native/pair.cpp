@@ -188,8 +188,17 @@ bool PairServer::rotate()
 void PairServer::failClosed(QTcpSocket *s)
 {
     reply(s, 500, page(QLatin1String("The phone couldn't make a new code. Start again on the phone.")));
-    m_buf.remove(s);                // so stop() doesn't abort the reply that is still being sent
+    keepForReply(s);
     close(QLatin1String("entropy"));
+}
+
+// For a last reply with close() right behind it. Accepted sockets are children of the
+// QTcpServer, and a destroyed socket drops what it hasn't sent yet: move this one out, and keep
+// it from stop(), which aborts the others. It still goes on disconnect or after kConnectionMs.
+void PairServer::keepForReply(QTcpSocket *s)
+{
+    m_buf.remove(s);
+    s->setParent(this);
 }
 
 void PairServer::stop()
@@ -318,6 +327,7 @@ void PairServer::handle(QTcpSocket *s, const QByteArray &method, const QByteArra
     if (!codeMatches(path)) {
         if (path != "/favicon.ico" && ++m_wrong >= kMaxWrong) {   // browsers ask for the icon on their own
             reply(s, 404, QString());
+            keepForReply(s);
             close(QLatin1String("attempts"));
             return;
         }
@@ -427,7 +437,8 @@ QString PairServer::page(const QString &error) const
                         "<label>d cookie (starts with xoxd-)<input name=\"d\" autocomplete=\"off\" "
                         "spellcheck=\"false\"></label><button>Send to the phone</button></form>"
                         "<p class=\"note\">This page is not encrypted: use it on your home Wi-Fi, not a public "
-                        "network. Each address works once, and the page closes ten minutes after the "
-                        "phone opened it. The session is kept only on the phone.</p>"
+                        "network. Each address works once. The page closes at most ten minutes after the "
+                        "phone opened it; a new address does not restart that time. The session is kept "
+                        "only on the phone.</p>"
                         "</body></html>");
 }
