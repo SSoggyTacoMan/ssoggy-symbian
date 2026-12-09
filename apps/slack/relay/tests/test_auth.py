@@ -3,6 +3,7 @@
 import os
 import stat
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -11,6 +12,7 @@ from slackrelay.account import Account, LoggedOut, forget_session, read_session,
 from slackrelay.config import Config
 from slackrelay.core import Relay
 from slackrelay.slack_auth import AuthFailed, SignIn, looks_like_session, magic_token_from
+from slackrelay.slack_http import SlackError
 from slackrelay.store import Store
 
 from .fake_slack import FAKE_D, FAKE_TOKEN
@@ -105,6 +107,59 @@ async def test_sso_flow(fake, signin):
     await signin.sso_finish("ul-slack://magic-login-sso/ssotok")
     assert fake.last("auth.loginMagicSSO").params == {"team": "T0TEAM", "magic_token": "ssotok"}
     assert signin.got[0]["token"] == FAKE_TOKEN
+
+
+@pytest.fixture
+def unit_sso(monkeypatch):
+    complete = AsyncMock()
+    signin = SignIn("https://slack.example/api", complete)
+    call = AsyncMock()
+    monkeypatch.setattr(signin, "http", lambda: SimpleNamespace(call=call))
+    return signin, call, complete
+
+
+async def test_fresh_sso_requires_workspace_before_calling_slack(unit_sso):
+    signin, call, _ = unit_sso
+    with pytest.raises(AuthFailed) as exc:
+        await signin.fresh_sso_url()
+    assert exc.value.code == "no_team"
+    call.assert_not_awaited()
+
+
+async def test_fresh_sso_leaves_existing_handoff_and_deadline_intact(unit_sso, monkeypatch):
+    signin, call, complete = unit_sso
+    clock = SimpleNamespace(now=1000)
+    monkeypatch.setattr(slack_auth, "time", SimpleNamespace(time=lambda: clock.now))
+    signin.state.team_id = "T0TEAM"
+    call.return_value = {"url": "https://idp.example/initial"}
+    initial = await signin.sso_start()
+
+    clock.now += 60
+    call.reset_mock()
+    call.return_value = {"url": "https://idp.example/fresh"}
+    assert await signin.fresh_sso_url() == "https://idp.example/fresh"
+    call.assert_awaited_once_with("auth.sso", {"team": "T0TEAM", "redir": "ul-slack://", "v2": "true"}, auth=False)
+    assert signin.state.sso_url == "https://idp.example/fresh"
+    assert signin.state.public() == initial
+    complete.assert_not_awaited()
+
+
+@pytest.mark.parametrize("error_code", ["no_sso_url", "sso_not_enabled"])
+async def test_sso_start_does_not_issue_handoff_on_refresh_error(unit_sso, error_code):
+    signin, call, complete = unit_sso
+    signin.state.team_id = "T0TEAM"
+    if error_code == "no_sso_url":
+        call.return_value = {"url": ""}
+    else:
+        call.side_effect = SlackError(error_code)
+
+    with pytest.raises(AuthFailed) as exc:
+        await signin.sso_start()
+
+    assert exc.value.code == signin.state.public()["error"] == error_code
+    assert signin.state.public()["handoff"] == ""
+    assert signin.state.sso_url == ""
+    complete.assert_not_awaited()
 
 
 async def test_token_paste_checks_auth_test(fake, signin):
