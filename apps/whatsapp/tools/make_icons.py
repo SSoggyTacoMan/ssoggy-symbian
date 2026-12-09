@@ -144,4 +144,15 @@ d.polygon([(5 * S, 9 * S), (10 * S, 14.5 * S), (15 * S, 9 * S)], fill=WHITE)
 d.line([(3 * S, 15 * S), (3 * S, 18 * S), (17 * S, 18 * S), (17 * S, 15 * S)], fill=WHITE, width=int(1.8 * S))
 save(im, "download.png", 20, 20)
 
+# -- W6 ----------------------------------------------------------------------------------------
+import math
+im, d = canvas(12, 12)  # starred: a five-pointed star in the meta row
+pts = []
+for k in range(10):
+    r = (5.4 if k % 2 == 0 else 2.3) * S
+    a = math.radians(-90 + 36 * k)
+    pts.append((6 * S + r * math.cos(a), 6.4 * S + r * math.sin(a)))
+d.polygon(pts, fill=GREY)
+save(im, "star.png", 12, 12)
+
 print("icons ->", OUT)

@@ -185,6 +185,11 @@ Item {
             x: bubble.width - width - row.pad + (row.sticker ? 4 : 0)
             y: bubble.height - height - 5
 
+            Image {  // starred on this phone (W6)
+                anchors.verticalCenter: parent.verticalCenter
+                visible: model.starred === true
+                source: "../images/star.png"
+            }
             Image {  // disappearing messages are on in this chat
                 anchors.verticalCenter: parent.verticalCenter
                 visible: row.ex.ephemeral > 0

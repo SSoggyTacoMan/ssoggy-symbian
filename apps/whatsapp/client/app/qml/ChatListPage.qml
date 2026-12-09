@@ -64,6 +64,14 @@ Page {
         });
     }
 
+    function openStarred() {
+        var starred = pageStack.push(Qt.resolvedUrl("StarredPage.qml"));
+        starred.openAt.connect(function (chatId, row) {
+            pageStack.pop(null, true);
+            page.openChat(chatId, row);
+        });
+    }
+
     function chatById(id) {
         var i = app.chatIndex(id);
         return i >= 0 ? app.chats.get(i) : null;
@@ -116,7 +124,8 @@ Page {
             if (!matches(hitChat || { group: !!m.group, unread: m.unread || 0 }, ""))
                 continue;
             view.append({ chatId: m.chat, name: m.chat_name, initials: m.chat_initials || "#", group: !!m.group,
-                          snippet: (m.author ? m.author + ": " : "") + m.body, snippetMe: !!m.me,
+                          snippet: (m.author ? m.author + ": " : "") + Util.hitExcerpt(Util.messagePreview(m.type, m.body), q),
+                          snippetMe: !!m.me,
                           snippetType: m.type, ts: m.ts, unread: 0, muted: false, typing: "", typingUntil: 0,
                           section: "Messages", msgId: m.id });
         }
@@ -368,6 +377,7 @@ Page {
         id: mainMenu
         MenuLayout {
             MenuItem { text: "Search"; onClicked: page.openSearch() }
+            MenuItem { text: "Starred messages"; onClicked: page.openStarred() }
             MenuItem { text: "Settings"; onClicked: pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) }
             MenuItem { text: "Exit"; onClicked: Qt.quit() }
         }

@@ -55,4 +55,10 @@ Rectangle {
         }
     }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.12) }
+    MouseArea {  // a group's header opens its info (W6)
+        anchors.fill: parent
+        z: -1
+        enabled: page.isGroup
+        onClicked: page.openGroupInfo()
+    }
 }

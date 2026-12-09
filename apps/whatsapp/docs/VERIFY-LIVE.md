@@ -20,7 +20,7 @@ So the next agent can turn real payloads into fixtures instead of guesses:
 ```bash
 cd gateway
 docker compose -f docker-compose.yml -f docker-compose.record.yml up -d relay   # recording on (redacted)
-# ... run steps 1-24 ...
+# ... run steps L1-L34 ...
 docker compose cp relay:/data/record ./record
 docker compose up -d relay                                                      # recording off
 python ../tools/record_openwa.py check ./record                                 # must say "0 problem(s)"
@@ -62,13 +62,15 @@ Delete `./record` once the fixtures are written. Fields still marked `# VERIFY-L
 | L25 | `admin sends off`, send a message from the phone, wait 1 min, `admin sends on` | Phone shows "Sending paused by the server"; nothing reaches WhatsApp while off; the message goes out within 5 min after on | untested | |
 | L26 | After L22: `admin watch` | The user shows 1 logout in 7 days and the "ended the session" warning (settles which `session.status` OpenWA sends on a logout) | untested | |
 | L27 | `admin backup /data/backup/t.db --slim`, copy it out, open with `sqlite3 t.db 'select name from users'` | Lists the users; no message rows; file mode `-rw-------` | untested | |
-
-## 2. After the session
-
-- Note anything that behaved differently from the expected column in `docs/JOURNAL.md`, with the OpenWA version.
-- If OpenWA was updated for this session, follow the pin procedure in `gateway/README.md` ("Updating OpenWA").
 | L28 | Send a video, a GIF (from the GIF picker), a PDF, a location, a contact and a poll from the main phone to the linked account; `RELAY_RECORD_DIR` on | Each arrives with its `kind` on the phone; the recording settles the field names (`media.sizeBytes`, `media.filename`, `location.*`, `poll.*`, `isGif`/`gifPlayback`) | untested | |
 | L29 | Send a view-once photo | Shows "View once message: open it on your phone"; nothing in the media folder (`find /data/media -newer …`). If OpenWA unwraps it into a plain image, note that here: then it shows as a photo | untested | |
 | L30 | In a group, @-mention the linked account | `mentionedIds` arrives; the phone shows the green edge and "@you" | untested | |
 | L31 | Turn on disappearing messages in a chat, send a text | `ephemeralDuration` arrives; the timer mark shows | untested | |
 | L32 | Revoke ("delete for everyone") a received PDF after opening it on the phone | Relay removes its cached files; the card turns into "This message was deleted" | untested | |
+| L33 | Open a group's info page (Options → Group info) for a group with a description and 2 admins | Name, description, member count, admins first with Owner/Admin badges; the recording settles `participants[].isAdmin/isSuperAdmin`, `description`, `createdAt` (W6) | untested | |
+| L34 | Star a message on the phone, then look on the main phone | Starred list on the N8 shows it; the main phone does **not** (stars are relay-local by design); nothing sent (`admin status` sends unchanged) | untested | |
+
+## 2. After the session
+
+- Note anything that behaved differently from the expected column in `docs/JOURNAL.md`, with the OpenWA version.
+- If OpenWA was updated for this session, follow the pin procedure in `gateway/README.md` ("Updating OpenWA").
