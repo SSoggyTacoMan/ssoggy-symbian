@@ -16,14 +16,28 @@ import logging
 import os
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlparse
 
 from .core import BackendError, Relay
-from .slack_auth import SignIn
+from .slack_auth import AuthFailed, SignIn, workspace_refused
 from .slack_http import Session, SlackError, SlackHttp
 
 log = logging.getLogger("slackrelay.account")
 
 SESSION_KEYS = ("token", "d", "team_id", "user_id", "domain")
+
+
+def session_fields(data: dict) -> dict:
+    """What a saved session keeps. enterprise_id only when there is one."""
+    kept = {k: str(data.get(k) or "") for k in SESSION_KEYS}
+    if data.get("enterprise_id"):
+        kept["enterprise_id"] = str(data["enterprise_id"])
+    return kept
+
+
+def workspace_ok(allowed: list[str], creds: dict) -> bool:
+    names = {str(creds.get(k) or "").lower() for k in ("domain", "team_id", "enterprise_id")}
+    return not allowed or not names.isdisjoint(allowed)
 
 
 def read_session(path: Path) -> dict:
@@ -33,7 +47,7 @@ def read_session(path: Path) -> dict:
         return {}
     if not isinstance(data, dict) or not data.get("token") or not data.get("d"):
         return {}
-    return {k: str(data.get(k) or "") for k in SESSION_KEYS}
+    return session_fields(data)
 
 
 def write_session(path: Path, creds: dict) -> None:
@@ -42,7 +56,7 @@ def write_session(path: Path, creds: dict) -> None:
     # Created 0600 from the start: never a moment where the session is world-readable.
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({k: str(creds.get(k) or "") for k in SESSION_KEYS}, f)
+        json.dump(session_fields(creds), f)
         f.write("\n")
     os.replace(tmp, path)
 
@@ -52,6 +66,22 @@ def forget_session(path: Path) -> None:
         path.unlink()
     except FileNotFoundError:
         pass
+
+
+class PlainSession:
+    """The single-user store: an owner-only JSON file. users.py has the encrypted one."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def read(self) -> dict:
+        return read_session(self.path)
+
+    def write(self, creds: dict) -> None:
+        write_session(self.path, creds)
+
+    def forget(self) -> None:
+        forget_session(self.path)
 
 
 class LoggedOut:
@@ -90,36 +120,64 @@ BackendFactory = Callable[[dict], object]   # creds -> backend
 
 
 class Account:
-    def __init__(self, relay: Relay, session_file: Path, make_backend: BackendFactory, api_base: str):
+    def __init__(self, relay: Relay, session, make_backend: BackendFactory, api_base: str):
+        """`session`: where the Slack session is kept, a path or anything with read/write/forget."""
         self.relay = relay
-        self.session_file = session_file
+        self.session = PlainSession(session) if isinstance(session, (str, Path)) else session
         self.make_backend = make_backend
         self.api_base = api_base
-        self.login = SignIn(api_base, self.sign_in)
+        self.login = SignIn(api_base, self.sign_in, relay.config.workspaces, shared=not relay.config.relay_key)
         self.last_error = ""
+        self.before_save: Callable[[], None] = lambda: None
+        self.after_sign_out: Callable[[], None] = lambda: None
 
     @property
     def signed_in(self) -> bool:
         return not isinstance(self.relay.backend, LoggedOut)
 
     async def start(self) -> None:
-        creds = read_session(self.session_file)
-        if creds:
+        creds = self.session.read()
+        if creds and not workspace_ok(self.relay.config.workspaces, creds):
+            # SLACK_WORKSPACES got narrower since this session was saved.
+            log.warning("a saved session is for a workspace that isn't allowed any more; not using it")
+        elif creds:
             await self._switch(creds)
         else:
             log.info("not signed in: sign in from the phone, or run `slackrelay --set-token`")
 
+    async def _check_workspace(self, creds: dict) -> dict:
+        """Ask Slack whose session this is: what was typed at sign-in proves nothing."""
+        allowed = self.relay.config.workspaces
+        if not allowed:
+            return creds
+        http = SlackHttp(self.api_base, Session(creds["token"], creds["d"]))
+        try:
+            data = await http.call("auth.test", {})
+        except SlackError as e:
+            raise AuthFailed(e.error)
+        finally:
+            await http.close()
+        domain = urlparse(data.get("url") or "").netloc.split(".")[0]
+        checked = {**creds, "domain": domain, "team_id": data.get("team_id") or "",
+                   "enterprise_id": data.get("enterprise_id") or ""}
+        if not workspace_ok(allowed, checked):
+            raise workspace_refused(allowed)
+        return checked
+
     async def sign_in(self, creds: dict) -> None:
-        write_session(self.session_file, creds)
+        creds = await self._check_workspace(creds)
+        self.before_save()
+        self.session.write(creds)
         self.last_error = ""
         await self._switch(creds)
 
     async def sign_out(self, revoke: bool = True) -> None:
-        creds = read_session(self.session_file)
-        forget_session(self.session_file)
+        creds = self.session.read()
+        self.session.forget()
         await self._swap(LoggedOut())
         self.relay.store.reset()          # the next account must not see this one's cache
         self.login.reset()
+        self.after_sign_out()
         if revoke and creds:
             # auth.signout(token, reason): ends the session at Slack too (best effort).
             http = SlackHttp(self.api_base, Session(creds["token"], creds["d"]))
@@ -144,6 +202,12 @@ class Account:
         self.last_error = reason
         await self.sign_out(revoke=False)
 
+    def _login_state(self) -> dict:
+        state = self.login.state.public()
+        if state["handoff"] and self.relay.config.public_url:
+            state["page_url"] = self.relay.config.public_url + "/auth/" + state["handoff"]
+        return state
+
     def status(self) -> dict:
         me = self.relay.backend.me()
         team = self.relay.backend.team()
@@ -153,7 +217,7 @@ class Account:
             "user": me.get("name") if self.signed_in else None,
             "team": team.get("name") if self.signed_in else None,
             "ended": self.last_error,
-            "login": self.login.state.public(),
+            "login": self._login_state(),
         }
 
     async def _switch(self, creds: dict) -> None:

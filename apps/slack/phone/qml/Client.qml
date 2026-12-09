@@ -18,7 +18,10 @@ Item {
     property bool direct: mode === "direct"
     property variant backend: null         // direct mode: DirectBackend, the relay inside the app
     property string relayUrl: ""
-    property string relayKey: ""
+    property string relayKey: ""        // typed (RELAY_KEY relay), or this phone's own secret
+    property string mediaKey: ""        // non-empty = per-phone sign-in: the key picture URLs carry
+    property bool renewing: false
+    property bool renewed: false        // one new secret per outage, not a loop
     property int connectionId: 0           // changes with relay settings or sign-out
     property bool configured: direct || relayUrl !== ""
     property bool canUploadPhotos: !direct // direct mode has no photo upload yet
@@ -197,6 +200,7 @@ Item {
         mode = setting("mode", "relay") === "direct" ? "direct" : "relay";
         relayUrl = setting("relayUrl", "");
         relayKey = setting("relayKey", "");
+        mediaKey = setting("mediaKey", "");
         nativeApi.setRelayUrl(relayUrl);   // the only host whose certificate may be pinned
         var d = setting("drafts", "");
         try { S.drafts = d ? (JSON.parse(d) || {}) : {}; } catch (e) { S.drafts = {}; }
@@ -255,7 +259,11 @@ Item {
         setSetting("fontStep", n);
     }
 
-    function saveRelay(url, key) {
+    function setMediaKey(media) {
+        mediaKey = media ? String(media) : "";
+        setSetting("mediaKey", mediaKey);
+    }
+    function saveRelay(url, key, media) {
         url = U.trim(url);
         if (url.indexOf("://") < 0) url = "https://" + url;
         url = url.replace(/\/+$/, "");
@@ -281,6 +289,7 @@ Item {
         relayKey = key;
         setSetting("relayUrl", relayUrl);
         setSetting("relayKey", relayKey);
+        setMediaKey(media);
         nativeApi.setRelayUrl(relayUrl);
     }
 
@@ -357,7 +366,7 @@ Item {
         var local = bundledEmoji(path);
         if (local) return local;
         if (direct && backend) return backend.imageUrl(path);
-        return relayUrl + path + (path.indexOf("?") >= 0 ? "&" : "?") + "key=" + encodeURIComponent(relayKey);
+        return relayUrl + path + (path.indexOf("?") >= 0 ? "&" : "?") + "key=" + encodeURIComponent(mediaKey !== "" ? mediaKey : relayKey);
     }
     // Common emoji ship inside the app (qml/emoji, made by phone/tools/gen_emoji_pics.py):
     // instant, offline and the same in both modes. Big emoji and the rest still load remotely.
@@ -438,23 +447,49 @@ Item {
         xhr.send();
     }
 
-    // Onboarding check. cb(ok, message)
+    // Onboarding check. cb(ok, message, key, mediaKey, needsKey): save `key` and `mediaKey`
+    // when ok. A relay with per-phone sign-in gives this phone its secret here, so nothing is
+    // typed; one locked with RELAY_KEY answers needsKey until the right one is passed in.
     function testRelay(url, key, cb) {
         url = U.trim(url);
         if (url.indexOf("://") < 0) url = "https://" + url;
         url = url.replace(/\/+$/, "");
+        key = U.trim(key);
+        // The saved secret goes back only to the relay it came from.
+        if (key === "" && url === relayUrl) key = relayKey;
         var previous = relayUrl;
         nativeApi.setRelayUrl(url);        // its certificate is remembered on this first contact
-        request("GET", "/health", null, function (status, d) {
-            var ok = false, msg;
-            if (status === 0) msg = "Can't reach " + url + ". Same Wi-Fi? Is the relay running?";
-            else if (!d || d.app !== "slackrelay") msg = "Something answered, but it isn't a Symbslack relay.";
-            else if (!d.authed) msg = "Wrong relay key.";
-            else if (d.demo) { ok = true; msg = "Connected to a demo relay."; }
-            else { ok = true; msg = "Connected."; }
+        function done(ok, msg, k, media, needsKey) {
             nativeApi.setRelayUrl(previous);
-            cb(ok, msg);
+            cb(ok, msg, k || "", media || "", !!needsKey);
+        }
+        request("GET", "/health", null, function (status, d) {
+            if (status === 0) done(false, "Can't reach " + url + ". Same Wi-Fi? Is the relay running?");
+            else if (!d || d.app !== "slackrelay") done(false, "Something answered, but it isn't a Symbslack relay.");
+            else if (d.authed) done(true, d.demo ? "Connected to a demo relay." : "Connected.", key, d.media_key);
+            else if (d.mode === "users") {
+                request("POST", "/session", {}, function (st, s) {
+                    if (st === 200 && s && s.key) done(true, "Connected.", s.key, s.media_key);
+                    else done(false, "The relay refused this phone (" + st + "). Try again.");
+                }, 8000, url, "");
+            } else done(false, key === "" ? "This relay needs its key." : "Wrong relay key.", "", "", true);
         }, 8000, url, key);
+    }
+
+    // The relay no longer knows this phone's secret (signed out for long, or it restarted
+    // before sign-in finished): get a new one and carry on to the sign-in page.
+    function renewSession(cb) {
+        if (direct || mediaKey === "" || renewing || renewed) return false;
+        renewing = true;
+        var url = relayUrl;
+        request("POST", "/session", {}, function (st, s) {
+            renewing = false;
+            if (url !== relayUrl || st !== 200 || !s || !s.key) return;
+            renewed = true;
+            saveRelay(url, s.key, s.media_key);
+            cb();
+        }, 8000, url, "");
+        return true;
     }
 
     // ======================================================================
@@ -574,6 +609,7 @@ Item {
     }
 
     function applyBootstrap(d) {
+        if (d.media_key && !direct) setMediaKey(d.media_key);
         epoch = d.epoch;
         seq = d.seq;
         ready = d.ready;
@@ -808,6 +844,7 @@ Item {
         connDetail = "";
         everOnline = true;
         backoffStep = 0;
+        renewed = false;
         if (wasDown) {
             flushOutbox();
             scheduleRead();     // a read that failed while offline goes through now
@@ -818,6 +855,7 @@ Item {
 
     function failConnection(status) {
         if (status === 401) {
+            if (renewSession(function () { client.bootstrapped = false; client.start(); })) return;
             connState = "auth";
             connDetail = "The relay rejected the key.";
             return;

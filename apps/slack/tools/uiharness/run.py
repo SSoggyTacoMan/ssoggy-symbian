@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -253,7 +254,7 @@ class Harness:
             self.seed_settings(eng, {"session": json.dumps({"token": FAKE_TOKEN, "d": FAKE_D, "team_id": "T0TEAM",
                                                             "user_id": "U0ME", "domain": "acme"})},
                                table="direct_kv", slot="_seed2")
-        elif scenario != "setup":
+        elif scenario not in ("setup", "keyless"):
             self.seed_settings(eng, {"relayUrl": self.base, "relayKey": KEY, "mode": "relay"})
         if self.theme:   # You tab > Theme, read at start-up (main.qml applyTheme)
             self.seed_settings(eng, {"theme": self.theme}, slot="_theme")
@@ -364,6 +365,15 @@ class Harness:
         if not ok:
             self.log.append(f"HARNESS-ERROR check failed: {why}")
 
+    def paste_session(self):
+        """What the person at the computer does with the one-time page."""
+        sys.path.insert(0, str(ROOT / "relay" / "tests"))
+        from fake_slack import FAKE_D, FAKE_TOKEN
+        url = self.pjs("handoffUrl")
+        self.check(str(url).startswith(self.base + "/auth/"), "one-time page address: %s" % url)
+        form = urllib.parse.urlencode({"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D}).encode()
+        urllib.request.urlopen(str(url), data=form, timeout=10)
+
     def at(self, ms, fn):
         self.steps.append((ms, fn))
 
@@ -377,8 +387,29 @@ class Harness:
 
         if s == "setup":
             step(1200, lambda: self.shot("01-setup"))
-            step(100, lambda: self.pjs(f"urlField.text = '{self.base}'; keyField.text = '{KEY}'; test()"))
+            # This relay is locked with RELAY_KEY: the key field appears once the relay asks.
+            step(0, lambda: self.check(not self.pjs("keyField.visible"), "no key field until a relay asks"))
+            step(100, lambda: self.pjs(f"pick('relay'); urlField.text = '{self.base}'; test()"))
+            step(1200, lambda: self.check(self.pjs("needKey && keyField.visible"), "key field shown when asked"))
+            step(0, lambda: self.shot("01b-setup-needs-key"))
+            step(100, lambda: self.pjs(f"keyField.text = '{KEY}'; test()"))
             step(1500, lambda: self.shot("02-setup-connected"))
+        elif s == "keyless":
+            # No RELAY_KEY: only the address is typed, then sign-in finishes on "a computer".
+            step(1200, lambda: self.pjs(f"pick('relay'); urlField.text = '{self.base}'"))
+            step(300, lambda: self.shot("00-setup"))
+            step(100, lambda: self.pjs("test()"))
+            step(2500, lambda: self.check(
+                self.js("client.relayKey.length >= 40 && client.mediaKey !== '' && !client.signedIn"),
+                "the relay gave this phone its secret"))
+            step(0, lambda: self.shot("01-signin"))
+            step(100, lambda: self.pjs("run('team', {domain: 'acme'})"))
+            step(1500, lambda: self.pjs("run('handoff', {})"))
+            step(1200, lambda: self.check(self.pjs("view") == "handoff", "one-time code shown"))
+            step(0, lambda: self.shot("02-handoff"))
+            step(100, self.paste_session)
+            step(7000, lambda: self.check(self.js("client.signedIn && client.bootstrapped"), "signed in"))
+            step(0, lambda: self.shot("03-home"))
         elif s == "main":
             step(2200, lambda: self.shot("01-home"))
             step(100, lambda: self.open_tab('dms'))
@@ -670,8 +701,11 @@ class Harness:
         return go
 
 
-def start_relay(port: int, tmp: Path) -> subprocess.Popen:
-    env = dict(os.environ, RELAY_KEY=KEY, RELAY_PORT=str(port), RELAY_HOST="127.0.0.1", DEMO_SEED="7",
+def start_relay(port: int, tmp: Path, slack: str = "") -> subprocess.Popen:
+    """The demo relay behind KEY; or, given the fake Slack's address, a real one with no key."""
+    env = dict(os.environ, RELAY_KEY="" if slack else KEY, SLACK_API_BASE=slack and slack + "/api/",
+               SLACK_WS_URL=slack and slack.replace("http", "ws") + "/ws", SLACK_LIVE="poll",
+               RELAY_USERS_DIR=str(tmp / "users"), SLACK_WORKSPACES="", RELAY_PUBLIC_URL="", RELAY_PORT=str(port), RELAY_HOST="127.0.0.1", DEMO_SEED="7",
                DEMO_AUTOPLAY="0", RELAY_MEDIA_CACHE=str(tmp / "media"), RELAY_EMOJI_DIR=str(tmp / "emoji"))
     # Real emoji in the screenshots where the desktop has a colour emoji font (else letter tiles).
     for font in (os.environ.get("HARNESS_EMOJI_FONT", ""), "/System/Library/Fonts/Apple Color Emoji.ttc",
@@ -679,7 +713,8 @@ def start_relay(port: int, tmp: Path) -> subprocess.Popen:
         if font and Path(font).is_file():
             env["RELAY_EMOJI_FONT"] = font
             break
-    proc = subprocess.Popen([sys.executable, "-m", "slackrelay", "--demo", "--env", "/dev/null"], cwd=tmp, env=env,
+    mode = [] if slack else ["--demo"]
+    proc = subprocess.Popen([sys.executable, "-m", "slackrelay", *mode, "--env", "/dev/null"], cwd=tmp, env=env,
                             stdout=open(tmp / "relay.log", "w"), stderr=subprocess.STDOUT)
     for _ in range(100):
         try:
@@ -694,7 +729,7 @@ def start_relay(port: int, tmp: Path) -> subprocess.Popen:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
-    ap.add_argument("--scenario", default="all", choices=["all", "setup", "main", "chat", "login", "direct"])
+    ap.add_argument("--scenario", default="all", choices=["all", "setup", "keyless", "main", "chat", "login", "direct"])
     # The plan's second screen: 360x360 (E6-like square phones). Use another --out folder.
     ap.add_argument("--size", default="360x640", help="window size, WIDTHxHEIGHT")
     # The light theme: e.g. --theme light --out dist/ui-light
@@ -705,7 +740,7 @@ def main():
     if ROOT not in out.parents and out != ROOT:
         ap.error("--out must be inside %s" % ROOT)
     out.mkdir(parents=True, exist_ok=True)
-    scenarios = ["setup", "main", "chat", "login", "direct"] if a.scenario == "all" else [a.scenario]
+    scenarios = ["setup", "keyless", "main", "chat", "login", "direct"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:
@@ -715,7 +750,6 @@ def main():
         sys.exit(bad)
     port = free_port()
     tmp = Path(tempfile.mkdtemp(prefix="symbslack-relay-"))
-    relay = start_relay(port, tmp)
     slack_port = free_port()
     slack = subprocess.Popen([sys.executable, str(Path(__file__).parent / "fake_slack_server.py"), str(slack_port)],
                              stdout=open(tmp / "fake_slack.log", "w"), stderr=subprocess.STDOUT)
@@ -725,6 +759,7 @@ def main():
             break
         except OSError:
             time.sleep(0.1)
+    relay = start_relay(port, tmp, f"http://127.0.0.1:{slack_port}" if scenarios[0] == "keyless" else "")
     try:
         log, shots = Harness(out, scenarios[0], port, f"http://127.0.0.1:{slack_port}", size, a.theme).run()
     finally:

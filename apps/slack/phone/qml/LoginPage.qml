@@ -45,7 +45,9 @@ Page {
                         : direct && step === "sso" ? "ssoDirect"
                         : (step === "sso" || (st.handoff && st.handoff !== "")) ? "handoff"
                         : "method"
-    property string handoffUrl: client && st.handoff ? client.relayUrl + "/auth/" + st.handoff : ""
+    // The relay may name a nicer address for the computer (RELAY_PUBLIC_URL).
+    property string handoffUrl: !client || !st.handoff ? ""
+                                : st.page_url ? st.page_url : client.relayUrl + "/auth/" + st.handoff
 
     // The tabs on the "method" view. SSO-required workspaces have no email sign-in; a
     // workspace that lists no SSO has no SSO tab. Token is always there.
@@ -85,6 +87,7 @@ Page {
 
     function apply(status, d) {
         if (gone) return;
+        if (status === 401 && client && client.renewSession(function () { if (!page.gone) page.poll(); })) return;
         if (status !== 200 || !d) {
             error = status === 0 ? (client && client.direct ? "Can't reach Slack. Check the phone's connection." : "Can't reach the relay.")
                   : status === 401 ? "The relay rejected the key."

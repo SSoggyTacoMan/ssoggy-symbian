@@ -118,9 +118,16 @@ class LoginState:
 Complete = Callable[[dict], Awaitable[None]]   # creds -> None (account stores them, starts the bridge)
 
 
+def workspace_refused(allowed: list[str]) -> AuthFailed:
+    return AuthFailed("workspace_not_allowed", "This relay is only for these Slack workspaces: %s." % ", ".join(allowed))
+
+
 class SignIn:
-    def __init__(self, base: str, on_session: Complete):
+    def __init__(self, base: str, on_session: Complete, allowed: list[str] | None = None, shared: bool = False):
         self.base = base
+        self.allowed = allowed or []     # checked early here, and again on the session (account.py)
+        self.shared = shared             # many users: anyone can make a sign-in page
+        self.code_len = 8 if shared else 6
         self.on_session = on_session
         self.state = LoginState()
         self._http: SlackHttp | None = None
@@ -161,6 +168,8 @@ class SignIn:
             raise self._fail(e)
         if not data.get("team_id"):
             raise self._fail(AuthFailed("team_not_found"))
+        if self.allowed and domain not in self.allowed and str(data["team_id"]).lower() not in self.allowed:
+            raise self._fail(workspace_refused(self.allowed))
         st = self.state = LoginState(step="team", domain=domain, team_id=data["team_id"],
                                      team_name=data.get("team_name") or domain, sso=bool(data.get("sso")))
         # sso_required is a string in slacklet's DTO ("true"/"false"/"admins"…): VERIFY-LIVE.
@@ -256,11 +265,17 @@ class SignIn:
             raise self._fail(e)
         finally:
             await probe.close()
-        await self.on_session({"token": token, "d": d, "team_id": data.get("team_id") or "",
+        await self._hand_over({"token": token, "d": d, "team_id": data.get("team_id") or "",
                                "user_id": data.get("user_id") or "",
                                "domain": urlparse(data.get("url") or "").netloc.split(".")[0]})
         self.state = LoginState(step="done", team_id=data.get("team_id") or "", team_name=data.get("team") or "")
         return self.state.public()
+
+    async def _hand_over(self, creds: dict) -> None:
+        try:
+            await self.on_session(creds)
+        except AuthFailed as e:      # refused: wrong workspace, or the relay is full
+            raise self._fail(e)
 
     async def _complete(self, data: dict, d: str | None) -> None:
         token, user, team = data.get("token"), data.get("user"), data.get("team")
@@ -271,12 +286,12 @@ class SignIn:
             raise self._fail(AuthFailed("no_cookie", "Slack returned no session cookie."))
         domain = self.state.domain
         self.state.magic = ""
-        await self.on_session({"token": token, "d": d, "team_id": team, "user_id": user, "domain": domain})
+        await self._hand_over({"token": token, "d": d, "team_id": team, "user_id": user, "domain": domain})
         self.state = LoginState(step="done", domain=domain, team_id=team, team_name=self.state.team_name)
 
     # ---------------------------------------------------------------- hand-off page
     def new_handoff(self) -> str:
-        self.state.handoff = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+        self.state.handoff = "".join(secrets.choice(CODE_ALPHABET) for _ in range(self.code_len))
         self.state.handoff_until = time.time() + HANDOFF_TTL
         return self.state.handoff
 
@@ -311,8 +326,9 @@ HANDOFF_PAGE = """<!DOCTYPE html>
 input,textarea{{width:100%;box-sizing:border-box;font:inherit;padding:.5em;margin:.3em 0 1em;background:#232529;color:#fff;border:1px solid #323538}}
 button{{font:inherit;padding:.6em 1.2em;background:#007a5a;color:#fff;border:0}}a{{color:#1d9bd1}}
 pre{{background:#232529;padding:.6em;white-space:pre-wrap;word-break:break-all}}li{{margin:.5em 0}}
-.note{{color:#9a9c9e;font-size:.9em}}.err{{color:#e01e5a}}</style></head><body>
+.warn{{border:2px solid #ecb22e;padding:.6em .8em}}.note{{color:#9a9c9e;font-size:.9em}}.err{{color:#e01e5a}}</style></head><body>
 <h1>Sign the relay in to {team}</h1>
+{warning}
 <p class="err">{error}</p>
 {sso}
 <h2>Or: paste your browser's session</h2>
@@ -331,8 +347,12 @@ Copy the <code>xoxc-</code> value of your workspace.</li>
 <label>Token (starts with xoxc-)<input name="token" autocomplete="off" spellcheck="false"></label>
 <label>d cookie (starts with xoxd-)<input name="d" autocomplete="off" spellcheck="false"></label>
 <button>Use this session</button></form>
-<p class="note">These stay on the relay (an owner-only file). They are never sent to the phone.
+<p class="note">They're kept on the relay and never sent to the phone.
 This page works once, for 15 minutes.</p></body></html>"""
+
+# On a shared relay anyone can make one of these pages and send it to someone else.
+SHARED_WARNING = """<p class="warn"><b>Only continue if your own phone is showing this page's address right now.</b>
+Whoever's phone made it gets your Slack account. If someone sent you this link, close it.</p>"""
 
 SSO_BLOCK = """<h2>Single sign-on</h2>
 <ol><li><a href="{url}" target="_blank" rel="noopener noreferrer">Open your workspace's sign-in</a>. Each click is a

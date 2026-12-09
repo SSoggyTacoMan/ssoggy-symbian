@@ -17,25 +17,38 @@ uv venv && uv pip install -e '.[test]'     # or: python3 -m venv .venv && .venv/
 ```
 
 A fake workspace ("Nokia Nostalgia") with channels, sections, DMs, threads, custom emoji and
-users who type, @mention you and react to what you send. The log prints the address and key to
-enter on the phone. `DEMO_SEED=7 DEMO_AUTOPLAY=0` makes it repeatable and quiet (the UI harness
+users who type, @mention you and react to what you send. The log prints the address to enter on
+the phone (demo mode asks for a key only if `RELAY_KEY` is set). `DEMO_SEED=7 DEMO_AUTOPLAY=0` makes it repeatable and quiet (the UI harness
 uses that).
 
 ## 2. Configure and run
 
 ```bash
 cp .env.example .env
-# set RELAY_KEY: python3 -c "import secrets; print(secrets.token_urlsafe(24))"
 .venv/bin/python -m slackrelay
 ```
 
+The relay has two modes:
+
+- **Per-phone sign-in** (`RELAY_KEY` empty, the default). Nothing is typed but the address. The
+  relay hands each phone a random secret, the phone saves it, and that person signs in to their
+  own Slack. Sessions are saved encrypted with the phone's secret, messages are cached in memory
+  only, and people never see each other.
+- **One account behind a key** (`RELAY_KEY` set, 16+ characters). Everyone with the key uses the
+  same Slack account:
+  `python3 -c "import secrets; print(secrets.token_urlsafe(24))"`
+
 | Variable | Default | What |
 |---|---|---|
-| `RELAY_KEY` | (required) | Shared secret the phone sends as `X-Relay-Key`. Guards your whole account. |
+| `RELAY_KEY` | (empty) | Shared secret the phone sends as `X-Relay-Key`. Empty = per-phone sign-in. |
+| `SLACK_WORKSPACES` | (any) | Workspaces allowed to sign in: domains (`acme` for acme.slack.com), team or enterprise ids, comma-separated |
+| `RELAY_USERS_DIR` | `users` | Per-phone mode: the encrypted sessions. A session unused for 30 days is deleted. |
+| `RELAY_MAX_USERS` | `25` | Per-phone mode: how many people may be signed in |
+| `RELAY_PUBLIC_URL` | | Address a computer opens for the one-time sign-in page, if not the phone's |
 | `RELAY_HOST` / `RELAY_PORT` | `0.0.0.0` / `8080` | Where to listen (your LAN only) |
-| `RELAY_TOKEN_FILE` | `session.json` | The Slack session, owner-only (`0600`) |
-| `RELAY_DB` | `relay.db` | Message cache and read markers |
-| `RELAY_MEDIA_CACHE` | `media-cache` | Shrunk images, avatars, emoji |
+| `RELAY_TOKEN_FILE` | `session.json` | Key mode: the Slack session, owner-only (`0600`) |
+| `RELAY_DB` | `relay.db` | Key mode: message cache and read markers |
+| `RELAY_MEDIA_CACHE` | `media-cache` | Key mode: shrunk images, avatars, emoji |
 | `RELAY_EMOJI_DIR` | `emoji-png` | Optional standard emoji PNGs named by code point (Twemoji works) |
 | `RELAY_EMOJI_FONT` | | Optional colour emoji font to draw standard emoji (Noto Color Emoji; Apple Color Emoji on a Mac) |
 | `HIGHLIGHT_WORDS` | | Extra words that highlight a message, comma-separated |
@@ -46,9 +59,9 @@ Without an emoji folder or font, standard emoji show as small lettered tiles.
 
 ## 3. Sign in (one time)
 
-Start the relay, open Symbslack on the N8 and enter the relay address and key. The sign-in page
-offers three ways; the session (`xoxc-` token and `d` cookie) only ever lands in
-`RELAY_TOKEN_FILE`, never on the phone:
+Start the relay, open Symbslack on the N8 and enter the relay address (and the key, if the relay
+asks for one). The sign-in page offers three ways; the session (`xoxc-` token and `d` cookie)
+stays on the relay, never on the phone:
 
 1. **Email code** (default): enter the workspace (`name` or `name.slack.com`), then your email.
    Slack emails you a code or link; type the code (or paste the link) on the phone. Two-factor
@@ -56,7 +69,8 @@ offers three ways; the session (`xoxc-` token and `d` cookie) only ever lands in
 2. **SSO**: for workspaces that require it. The phone shows a short address
    (`http://<relay>/auth/<code>`) to open in a computer's browser; you sign in with your company
    there and paste the final `ul-slack://magic-login-sso/…` address into that page.
-3. **Token** (fallback): on the relay machine, paste a web-client session at hidden prompts
+3. **Token** (fallback): in per-phone mode, paste a web-client session into the one-time page on
+   a computer. With `RELAY_KEY` set you can also, on the relay machine, paste a web-client session at hidden prompts
    (nothing lands in your shell history), then restart the relay:
 
    ```bash
@@ -67,7 +81,8 @@ offers three ways; the session (`xoxc-` token and `d` cookie) only ever lands in
    Get the values from a browser signed in to Slack: the `xoxc-…` token from the web client's
    local storage and the `d` cookie for `slack.com`. Treat both like your password.
 
-Sign out from the app (You → Sign out) or with `--sign-out`; both delete the session file.
+Sign out from the app (You → Sign out), or in key mode with `--sign-out`; both delete the saved
+session.
 
 ## 4. Keep it running (Linux, systemd)
 
@@ -84,11 +99,18 @@ LAN address (a DHCP reservation in your router) so the phone's saved address kee
 
 ## Security notes
 
-- **The relay can act as you.** `session.json` is your whole Slack account: keep the machine's
-  login locked down and keep the file out of backups and git.
+- **The relay can act as you.** `session.json` (key mode) is your whole Slack account: keep the
+  machine's login locked down and keep it, and `users/`, out of backups and git.
+- **Per-phone mode trusts the relay's owner.** Saved sessions are unreadable without the phone's
+  secret, but a running relay holds them in memory and sees every message.
+- **Per-phone mode is open to whoever can reach it.** Set `SLACK_WORKSPACES` to limit it, and
+  put TLS in front of a relay that others use.
+- **Sign-in links can be abused for phishing.** Anyone can start a sign-in and send its one-time
+  page to someone else; whoever finishes it signs *the sender's* phone in. The page warns about
+  this. Tell your users to open only the address their own phone shows.
 - **Keep the relay on your home network.** It speaks plain HTTP; don't make it reachable from
   the internet.
-- Use a long `RELAY_KEY`: anyone who has it can read and send as you.
+- If you set a `RELAY_KEY`, make it long: anyone who has it can read and send as you.
 - Logs redact `xoxc-`, `xoxd-`, `d=` and magic-link tokens (`slackrelay/redact.py`, tested).
 - `/media` only proxies Slack file and avatar hosts, so it can't be used as a proxy into your
   network.
@@ -104,7 +126,8 @@ LAN address (a DHCP reservation in your router) so the phone's saved address kee
 | `slackrelay/slack_bridge.py` | Slack web-client API and WebSocket (or polling) → relay |
 | `slackrelay/slack_http.py` | Requests with token + `d` cookie, Slack `429` handling |
 | `slackrelay/slack_auth.py` | Sign-in: email code, two-factor, SSO hand-off page |
-| `slackrelay/account.py` | Session file, sign-out |
+| `slackrelay/account.py` | Session file, workspace allowlist, sign-out |
+| `slackrelay/users.py` | Per-phone mode: secrets, encrypted sessions, limits |
 | `slackrelay/render.py` | Slack mrkdwn → Qt StyledText subset, mentions, emoji → shortcodes |
 | `slackrelay/media.py` | Image fetch → small JPEG, letter avatars, emoji PNGs |
 | `slackrelay/unread.py` | Unread and mention counts |
