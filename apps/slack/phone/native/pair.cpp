@@ -17,6 +17,8 @@ static const int kTtlMs = 10 * 60 * 1000;
 static const int kConnectionMs = 15 * 1000;     // a client that sits on a connection is dropped
 static const int kMaxRequest = 10000;           // headers + the form; a session is well under 3 KB
 static const int kMaxWrong = 5;
+static const int kMaxClients = 8;               // live connections at once, not only the queued ones
+static const int kCodeTries = 8;
 static const int kMaxToken = 400;
 static const int kMaxCookie = 2000;
 static const int kMaxRedirect = 4000;
@@ -53,7 +55,7 @@ static QString formValue(const QByteArray &body, const char *key)
 }
 
 PairServer::PairServer(QObject *parent)
-    : QObject(parent), m_server(0), m_ttl(new QTimer(this)), m_wrong(0)  // NOSONAR
+    : QObject(parent), m_server(0), m_ttl(new QTimer(this)), m_wrong(0), m_busy(false)  // NOSONAR
 {
     m_ttl->setSingleShot(true);
     connect(m_ttl, SIGNAL(timeout()), this, SLOT(onExpired()));
@@ -112,7 +114,8 @@ QString PairServer::start(const QString &team, const QString &ssoUrl)
     const QHostAddress addr = lanAddress();
     if (addr.isNull())
         return QString();
-    const QString code = newCode();
+    m_used.clear();
+    const QString code = freshCode();
     if (code.isEmpty())
         return QString();           // no entropy: never a guessable code
 
@@ -126,6 +129,8 @@ QString PairServer::start(const QString &team, const QString &ssoUrl)
     }
     connect(m_server, SIGNAL(newConnection()), this, SLOT(onConnection()));
     m_code = code;
+    m_used << code;
+    m_busy = false;
     m_team = team;
     m_ssoUrl = ssoUrl.startsWith(QLatin1String("https://")) ? ssoUrl : QString();
     m_wrong = 0;
@@ -144,6 +149,20 @@ QString PairServer::newCode()
     return code;
 }
 
+// A code that was never issued in this session; "" when the OS gives no entropy or, after a few
+// draws, only repeats (fail closed rather than reopen a consumed address).
+QString PairServer::freshCode()
+{
+    for (int i = 0; i < kCodeTries; ++i) {
+        const QString code = newCode();
+        if (code.isEmpty())
+            return QString();
+        if (!m_used.contains(code))
+            return code;
+    }
+    return QString();
+}
+
 QString PairServer::address() const
 {
     // why: plain HTTP on purpose, a browser-trusted certificate for a LAN address is impossible here (pair.h)
@@ -154,16 +173,23 @@ QString PairServer::address() const
 // A code works for one submission. After a well-formed one it is replaced, so whoever
 // learned the old address can't send the phone another session; a retry (the phone refused
 // the first) needs the new address, which the phone shows.
-void PairServer::rotate(const QString &kind, const QString &a, const QString &b)
+bool PairServer::rotate()
 {
-    const QString code = newCode();
-    if (code.isEmpty()) {
-        close(QLatin1String("entropy"));
-        return;
-    }
+    const QString code = freshCode();
+    if (code.isEmpty())
+        return false;
     m_code = code;
-    emit addressChanged(address());
-    emit received(kind, a, b);
+    m_used << code;
+    return true;
+}
+
+// The code can't be replaced: say so on this connection (it flushes and closes by itself), then
+// close the listener. Never acknowledge a submission the phone can't also make single-use.
+void PairServer::failClosed(QTcpSocket *s)
+{
+    reply(s, 500, page(QLatin1String("The phone couldn't make a new code. Start again on the phone.")));
+    m_buf.remove(s);                // so stop() doesn't abort the reply that is still being sent
+    close(QLatin1String("entropy"));
 }
 
 void PairServer::stop()
@@ -209,6 +235,12 @@ void PairServer::onConnection()
             s->deleteLater();
             continue;
         }
+        if (m_buf.size() >= kMaxClients) {          // the queue cap doesn't count accepted sockets
+            s->abort();
+            s->deleteLater();
+            continue;
+        }
+        s->setReadBufferSize(kMaxRequest + 1);
         m_buf.insert(s, QByteArray());
         connect(s, SIGNAL(readyRead()), this, SLOT(onReadyRead()));
         connect(s, SIGNAL(disconnected()), s, SLOT(deleteLater()));
@@ -228,7 +260,10 @@ void PairServer::onReadyRead()
     if (!s || !m_buf.contains(s))
         return;
     QByteArray &buf = m_buf[s];
-    buf += s->readAll();
+    // Never buffer past the limit: take at most one byte more than allowed, to see the overflow.
+    const qint64 room = (qint64)kMaxRequest + 1 - buf.size();
+    if (room > 0)
+        buf += s->read(room);
     if (buf.size() > kMaxRequest) {
         reply(s, 413, QString());
         return;
@@ -297,6 +332,10 @@ void PairServer::handle(QTcpSocket *s, const QByteArray &method, const QByteArra
         reply(s, 405, QString());
         return;
     }
+    if (m_busy) {                                   // not consumed: the same address works once it's done
+        reply(s, 409, page(QLatin1String("The phone is still signing in. Wait a moment, then send again.")));
+        return;
+    }
     const QString kind = formValue(body, "kind");
     if (kind == QLatin1String("token")) {
         const QString token = formValue(body, "token");
@@ -305,16 +344,22 @@ void PairServer::handle(QTcpSocket *s, const QByteArray &method, const QByteArra
             reply(s, 400, page(QLatin1String("Both the token and the d cookie are needed.")));
             return;
         }
+        if (!rotate()) { failClosed(s); return; }
         reply(s, 200, QString());                   // the done page: the phone says how it went
-        rotate(QLatin1String("token"), token, d);
+        m_busy = true;
+        emit addressChanged(address());
+        emit received(QLatin1String("token"), token, d);
     } else if (kind == QLatin1String("sso")) {
         const QString redirect = formValue(body, "redirect");
         if (redirect.isEmpty() || redirect.length() > kMaxRedirect) {
             reply(s, 400, page(QLatin1String("Paste the address the browser ended on.")));
             return;
         }
+        if (!rotate()) { failClosed(s); return; }
         reply(s, 200, QString());
-        rotate(QLatin1String("sso"), redirect, QString());
+        m_busy = true;
+        emit addressChanged(address());
+        emit received(QLatin1String("sso"), redirect, QString());
     } else {
         reply(s, 400, page(QLatin1String("Choose a way in.")));
     }
@@ -323,7 +368,8 @@ void PairServer::handle(QTcpSocket *s, const QByteArray &method, const QByteArra
 void PairServer::reply(QTcpSocket *s, int status, const QString &html)
 {
     const char *text = status == 200 ? "OK" : status == 400 ? "Bad Request" : status == 404 ? "Not Found"
-                     : status == 405 ? "Method Not Allowed" : "Payload Too Large";
+                     : status == 405 ? "Method Not Allowed" : status == 409 ? "Conflict"
+                     : status == 500 ? "Internal Server Error" : "Payload Too Large";
     QString content = html;
     if (content.isEmpty()) {
         content = status == 200
@@ -381,6 +427,7 @@ QString PairServer::page(const QString &error) const
                         "<label>d cookie (starts with xoxd-)<input name=\"d\" autocomplete=\"off\" "
                         "spellcheck=\"false\"></label><button>Send to the phone</button></form>"
                         "<p class=\"note\">This page is not encrypted: use it on your home Wi-Fi, not a public "
-                        "network. It works for ten minutes, and the session is kept only on the phone.</p>"
+                        "network. Each address works once, and the page closes ten minutes after the "
+                        "phone opened it. The session is kept only on the phone.</p>"
                         "</body></html>");
 }

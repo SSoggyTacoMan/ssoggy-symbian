@@ -161,6 +161,10 @@ class Native(QObject):
     def pairStop(self):
         self.log.append("PAIR stop")
 
+    @Slot(bool)
+    def pairSetBusy(self, busy):
+        pass  # the real page refuses submissions while the sign-in page is mid-request
+
     @Slot(str, result=bool)
     def openUrl(self, url):
         """Same allowlist as Native::openUrl; never actually opens anything here."""
@@ -473,6 +477,21 @@ class Harness:
             step(100, lambda: self.native.pairEnded.emit("attempts"))
             step(300, lambda: self.check(self.pjs("view") == "method" and "Too many" in str(self.pjs("error")),
                                          "the page closing on its own returns to the tabs with a message"))
+            # What the computer sends lands in the right login step fields.
+            step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('token', 'T1', 'D2'))")
+                                       == '{"path":"token","body":{"token":"T1","d":"D2"}}',
+                                       "a pasted token and d cookie map to the token step's fields"))
+            step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('sso', 'ul-slack://x', ''))")
+                                       == '{"path":"sso_finish","body":{"redirect":"ul-slack://x"}}',
+                                       "a pasted SSO address maps to the sso_finish step's redirect"))
+            # This harness client is in relay mode: a session posted to the pairing page is dropped.
+            step(100, lambda: self.pjs("method = 'token'; startPair()"))
+            step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-0000000000000000", "xoxd-FAKE-0000000000000000"))
+            step(300, lambda: self.check(not self.pjs("busy"), "relay mode: a pairing submission is discarded, not sent"))
+            # Menu > Start over closes the served page too.
+            step(100, lambda: self.pjs("startOver()"))
+            step(300, lambda: self.check(not self.pjs("pairing") and self.pjs("view") != "pair",
+                                         "Start over stops pairing"))
         elif s == "chat":
             step(1800, lambda: self.js("app.openChat('C0GENERAL', '')"))
             step(1600, lambda: self.shot("01-general"))

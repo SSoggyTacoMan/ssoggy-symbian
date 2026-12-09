@@ -434,6 +434,12 @@ void Native::pairStop()
         m_pair->stop();
 }
 
+void Native::pairSetBusy(bool busy)
+{
+    if (m_pair)
+        m_pair->setBusy(busy);
+}
+
 bool Native::openUrl(const QString &url)
 {
     const QUrl u(url, QUrl::TolerantMode);

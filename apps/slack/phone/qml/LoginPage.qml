@@ -75,7 +75,7 @@ Page {
         platformInverted: T.isLight
         id: menu
         content: MenuLayout {
-            MenuItem { platformInverted: T.isLight; text: "Start over"; onClicked: page.run("reset", {}) }
+            MenuItem { platformInverted: T.isLight; text: "Start over"; onClicked: page.startOver() }
             MenuItem { platformInverted: T.isLight; text: "Connection settings"; onClicked: page.app.openSetup(false) }
             MenuItem { platformInverted: T.isLight; text: "Exit"; onClicked: Qt.quit() }
         }
@@ -96,16 +96,20 @@ Page {
         }
         st = d.login || {};
         error = st.error ? String(st.message || st.error) : (d.ended ? String(d.ended) : "");
-        if (pairAfterSso && st.step === "sso" && !error) { pairAfterSso = false; startPair(); }
+    }
+    // Menu > Start over: a page being served must not outlive the sign-in it belonged to.
+    function startOver() {
+        if (pairing) stopPair();
+        run("reset", {});
     }
     // ---- direct mode: type it on a computer
     function startPair() {
         var u = nativeApi.pairStart(st.team ? String(st.team) : "", st.sso_url ? String(st.sso_url) : "");
-        pairAfterSso = false;
         if (u === "") { error = "Couldn't open a page on this phone. Is Wi-Fi on?"; return; }
         error = "";
         pairUrl = u;
         pairing = true;
+        nativeApi.pairSetBusy(busy);
     }
     function stopPair() {
         nativeApi.pairStop();
@@ -113,10 +117,17 @@ Page {
         pairUrl = "";
     }
     // The session or SSO address typed on the computer: same path as typing it here.
+    function pairStep(kind, a, b) {
+        return kind === "token" ? { path: "token", body: { token: a, d: b } }
+             : kind === "sso" ? { path: "sso_finish", body: { redirect: a } }
+             : null;
+    }
+    // Only in direct mode (the live mode, not what the last status said): in relay mode a pasted
+    // session must never be sent anywhere from here.
     function pairGot(kind, a, b) {
-        if (!pairing) return;
-        if (kind === "token") run("token", { token: a, d: b });
-        else if (kind === "sso") run("sso_finish", { redirect: a });
+        if (!pairing || !client || !client.direct) return;
+        var s = pairStep(kind, a, b);
+        if (s) run(s.path, s.body);
     }
     function pairEnd(reason) {
         pairing = false;
@@ -143,21 +154,31 @@ Page {
         client.loginStatus(function (status, d) { page.apply(status, d); });
     }
     function run(path, body) {
+        // "Sign in on a computer" asks for the SSO address first, then serves the page; the intent
+        // belongs to this one request, whatever happens to it.
+        var thenPair = pairAfterSso;
+        pairAfterSso = false;
         if (busy) return;
         busy = true;
         error = "";
         client.loginStep(path, body, function (status, d) {
             if (page.gone) return;
             page.busy = false;
-            if (status === 200) page.apply(status, d);
-            else {
-                page.apply(status, d);
+            page.apply(status, d);
+            if (status === 200) {
+                // A new workspace opens on its best way in; a refresh of the same one keeps the tab.
+                if (path === "team") page.method = page.ssoOnly ? "sso" : "email";
+                if (thenPair && page.st.step === "sso" && page.error === "") page.startPair();
+            } else {
                 page.poll();         // the step failed: show where the relay stands now
             }
         });
     }
+    onBusyChanged: if (pairing) nativeApi.pairSetBusy(busy)
 
     onStatusChanged: {
+        // Covered (Setup page, signed in and going home): the served page must not stay open.
+        if (status === PageStatus.Inactive && pairing) stopPair();
         if (status !== PageStatus.Active || !client) return;
         // Already signed in (another page was on top meanwhile): leave, but not from inside
         // the page stack's own activation of this page.
@@ -237,7 +258,7 @@ Page {
             Rectangle {
                 visible: page.view === "method"
                 width: parent.width
-                height: 44
+                height: 54                      // 3 px margins: 48 px touch targets
                 radius: 10
                 smooth: true
                 color: T.container
@@ -513,7 +534,7 @@ Page {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: "The page isn't encrypted: use your home Wi-Fi, not a public network. Each address works once, for ten minutes."
+                        text: "The page isn't encrypted: use your home Wi-Fi, not a public network. Each address works once, and the page closes ten minutes after it opened."
                         wrapMode: Text.Wrap
                         color: T.text3
                         font.pixelSize: T.fontTiny - 1

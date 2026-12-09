@@ -83,6 +83,8 @@ public:
     // arrives as pairReceived; pairStop() closes the page (also on its own: pairEnded).
     Q_INVOKABLE QString pairStart(const QString &team, const QString &ssoUrl);
     Q_INVOKABLE void pairStop();
+    // The sign-in page is busy with a request: the pairing page refuses a submission meanwhile.
+    Q_INVOKABLE void pairSetBusy(bool busy);
 
     // A discreet popup ("Aino in #general" / the message); tapping it brings the app back.
     Q_INVOKABLE void notify(const QString &title, const QString &text);
