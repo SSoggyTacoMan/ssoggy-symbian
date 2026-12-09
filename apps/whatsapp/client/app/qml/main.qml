@@ -209,7 +209,7 @@ PageStackWindow {
             if (epoch !== linkEpoch)
                 return;  // asked before an unlink or an account switch
             if (status === 200 && data) {
-                connected();
+                online = true;  // not the long-poll's failure count: /events can fail while /me works
                 gatewayDown = data.gateway === "down";
                 accountState = data.state;
                 if (data.state === "ready")
@@ -414,12 +414,6 @@ PageStackWindow {
         poll();
     }
 
-    function connected() {
-        online = true;
-        pollFailures = 0;
-        retryDelay = 2000;
-    }
-
     // Tapping "Reconnecting..." or coming back to the app: try now, not when the back-off runs out.
     function reconnect() {
         if (!polling) {
@@ -429,6 +423,8 @@ PageStackWindow {
             retryDelay = 2000;
             refreshMe(null);
             poll();
+        } else {
+            Live.abortStale();  // the poll in flight may be hung: its callback starts a fresh one
         }
     }
 
@@ -456,7 +452,9 @@ PageStackWindow {
                 return;
             }
             if (status === 200 && data) {
-                connected();
+                online = true;
+                pollFailures = 0;
+                retryDelay = 2000;
                 if (data.reset) {
                     seq = data.seq;
                     loadChats();

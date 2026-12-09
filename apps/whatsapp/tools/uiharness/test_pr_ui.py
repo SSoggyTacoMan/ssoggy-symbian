@@ -327,13 +327,15 @@ def check_link_gate(ui):
 
 
 def check_reconnect(ui):
-    """One dropped long-poll is quiet, and a server that answers again ends the banner at once."""
+    """A server that answers again ends the banner at once, and a refresh replaces a waiting long-poll."""
+    ui.js("Live.xhr.old = true; app.reconnect()")
+    assert ui.js("app.polling && Live.xhr.old !== true") is True
     ui.js("app.stopPolling()")
     ui.js("app.pollFailures = 1; app.online = false")
     ui.js("app.refreshMe(function () { platform.mark('me') })")
     wait_for_mark(ui, "me")
     assert ui.js("app.online") is True
-    assert ui.js("app.pollFailures") == 0
+    assert ui.js("app.pollFailures") == 1  # only a long-poll that works resets it
 
 
 def check_server_rename(ui):
