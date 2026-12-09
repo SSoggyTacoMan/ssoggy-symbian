@@ -74,6 +74,46 @@ def test_redactor_keeps_vcards_and_links_parseable():
     assert r.walk({"body": "https://maps.example/?q=52.1,4.3"})["body"] == "https://example.com/redacted"
 
 
+def test_redactor_catches_what_hides_under_unknown_keys():
+    """Fields the redactor has no rule for: links with tokens, credentials, places, free text."""
+    r = redact.Redactor()
+    out = r.walk({
+        "profilePicUrl": "https://pps.whatsapp.net/v/t61/123_456.jpg?oh=SIGNEDTOKEN&oe=6789",
+        "debug": "Authorization: Bearer abcdefghijkl and token=zyxwvu987654",
+        "location": {"degreesLatitude": 52.37, "degreesLongitude": "4.89", "lat": 1.5},
+        "notify": "Alice Realname",
+        "status": "Hey there! I am using WhatsApp",
+        "comment": "a private note",
+        "someNewField": "words somebody typed",
+        "messageId": "3EB0ABCDEF",
+    })
+    flat = json.dumps(out)
+    for leak in ("SIGNEDTOKEN", "pps.whatsapp", "abcdefghijkl", "zyxwvu987654", "52.37", "4.89", "Alice",
+                 "Hey there", "private note", "somebody"):
+        assert leak not in flat, leak
+    assert out["location"] == {"degreesLatitude": 0.0, "degreesLongitude": "0.0", "lat": 0.0}
+    assert out["profilePicUrl"] == "https://example.com/redacted"
+    assert out["messageId"] == "3EB0ABCDEF"  # ids stay: fixtures need them to hang together
+
+
+def test_tool_check_flags_links_credentials_places_and_free_text(tmp_path):
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    rows = [
+        {"kind": "hook", "event": "x", "body": {"url": "https://mmg.whatsapp.net/d/f/abc?token=1"}},
+        {"kind": "hook", "event": "x", "body": {"note": "api_key=supersecretvalue"}},
+        {"kind": "hook", "event": "x", "body": {"latitude": 52.1}},
+        {"kind": "hook", "event": "x", "body": {"body": "not a placeholder"}},
+    ]
+    for n, row in enumerate(rows):
+        (rec / f"openwa-{n}.jsonl").write_text(json.dumps(row) + "\n")
+    out = subprocess.run([sys.executable, str(TOOL), "check", str(rec)], capture_output=True, text=True)
+    assert out.returncode == 1
+    for what in ("web address", "credential", "location", "free text"):
+        assert what in out.stdout, (what, out.stdout)
+    assert "supersecretvalue" not in out.stdout and "mmg.whatsapp" not in out.stdout
+
+
 def test_route_of_hides_ids():
     assert route_of("/sessions/abc-123/messages/31612345678@c.us/3EB0AA/media") == "/sessions/{sid}/messages/{chat}/{msg}/media"
     assert route_of("/sessions/abc/contacts/31612345678@c.us/profile-picture") == "/sessions/{sid}/contacts/{chat}/profile-picture"

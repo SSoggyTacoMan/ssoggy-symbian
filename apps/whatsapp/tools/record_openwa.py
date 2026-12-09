@@ -35,7 +35,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "relay"))
 
-from belle_relay.redact import Redactor  # noqa: E402
+from belle_relay.redact import KEEP_KEYS, LOCATION_KEYS, NAME_KEYS, TEXT_KEYS, Redactor  # noqa: E402
 
 # What the redactor writes for a number: "1" then a zero-padded counter. Anything else of phone length leaks.
 FAKE_NUMBER = re.compile(r"^\+?10{2,}\d{1,6}$")
@@ -46,7 +46,11 @@ LEAKS = [
     ("embedded media", re.compile(r"data:[a-z]+/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]{16,}")),
     ("long base64", re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")),
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("credential", re.compile(r"(?i)\b(bearer|x-api-key|api[_-]?key|secret|signature|token)[\"']?\s*[:=]\s*[\"']?(?!\[redacted\])[^\s\"',;]{6,}")),
+    ("web address", re.compile(r"(?i)\b(?:https?|wss?)://(?!example\.com/redacted)[^\s\"'<>]+")),
 ]
+# Free text is only allowed as the redactor's placeholders.
+PLACEHOLDER = re.compile(r"^(\[text \d+\]|Name \d+|BEGIN:VCARD\n.*)$", re.S)
 PHONE_KEYS = {"phone", "phonenumber", "number", "wid", "jid", "user"}  # numeric fields that can hold a number
 
 
@@ -63,6 +67,21 @@ def _strings(obj, key=""):
         yield key, str(obj)
 
 
+def _numbers(obj, key=""):
+    """Location values that are still set."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _numbers(v, k)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _numbers(v, key)
+    elif key.lower() in LOCATION_KEYS and isinstance(obj, (int, float, str)) and not isinstance(obj, bool):
+        try:
+            yield key, float(obj)
+        except ValueError:
+            yield key, 1.0
+
+
 def scan(entry) -> list[str]:
     found = []
     for key, s in _strings(entry):
@@ -72,6 +91,14 @@ def scan(entry) -> list[str]:
         for m in NUMBER.finditer(s):
             if not FAKE_NUMBER.match(m.group(0)):
                 found.append(f"phone-like number under {key!r}")
+        k = key.lower()
+        if k in KEEP_KEYS:
+            continue
+        if (k in TEXT_KEYS or k in NAME_KEYS or " " in s.strip()) and s and not PLACEHOLDER.match(s):
+            found.append(f"free text under {key!r}")
+    for key, v in _numbers(entry):
+        if v != 0:
+            found.append(f"location under {key!r}")
     return found
 
 

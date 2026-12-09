@@ -24,6 +24,10 @@ _RELAY_KEY = re.compile(r"\bbc_[A-Za-z0-9_-]{8,}")
 _HEX_SECRET = re.compile(r"\b[0-9a-fA-F]{32,}\b")
 _BEARER = re.compile(r"(?i)\b(bearer|x-api-key|api[_-]?key|secret|signature)([\"']?\s*[:=]\s*[\"']?)([^\s\"',;]+)")
 _DATA_URL = re.compile(r"data:[a-z]+/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+")
+# Any web address: CDN links carry signed tokens in the query and ids in the path.
+URL = re.compile(r"(?i)\b(?:https?|wss?)://[^\s\"'<>]+")
+# What may stay under KEEP_KEYS: short enum-like words ("ready", "image", "audio/ogg; codecs=opus").
+_ENUM = re.compile(r"^[A-Za-z0-9_./+:;= -]{0,48}$")
 
 
 def _stub(digits: str) -> str:
@@ -65,10 +69,14 @@ SECRET_KEYS = {"secret", "apikey", "api_key", "x-api-key", "authorization", "tok
 BYTES_KEYS = {"data", "base64", "thumbnail", "jpegthumbnail", "thumb", "file", "buffer"}
 # Keys whose value is something a person wrote or is called: kept as a placeholder of the same kind.
 TEXT_KEYS = {"body", "caption", "text", "lastmessage", "description", "address", "title", "quotedbody",
-             "reaction_text", "filename"}
+             "reaction_text", "filename", "vcard", "content", "comment", "message", "error", "reason",
+             "conversation", "displayname", "about"}
 NAME_KEYS = {"name", "pushname", "shortname", "notifyname", "verifiedname", "chatname", "formattedname",
-             "subject", "author_name"}
-KEEP_KEYS = {"type", "kind", "status", "event", "direction", "mimetype", "mediamimetype", "ack", "state"}
+             "subject", "author_name", "notify", "vname"}
+# Where someone is: always replaced by 0.0, whatever the number.
+LOCATION_KEYS = {"latitude", "longitude", "lat", "lng", "lon", "degreeslatitude", "degreeslongitude"}
+KEEP_KEYS = {"type", "kind", "status", "event", "direction", "mimetype", "mediamimetype", "ack", "state",
+             "content_type", "method"}
 
 
 class Redactor:
@@ -103,11 +111,17 @@ class Redactor:
         return f"[text {len(value)}]"
 
     def string(self, value: str) -> str:
-        """Free text not under a known key: numbers swapped, secrets dropped."""
+        """A string not under a known key: secrets dropped, links replaced, numbers swapped. Anything with a
+        space in it reads like something a person wrote and becomes a text placeholder."""
         value = _DATA_URL.sub("data:…", value)
+        value = URL.sub("https://example.com/redacted", value)
+        value = _BEARER.sub(lambda m: m.group(1) + m.group(2) + "[redacted]", value)
         value = _RELAY_KEY.sub("bc_[redacted]", value)
         value = _HEX_SECRET.sub("[redacted]", value)
-        return _NUMBER.sub(lambda m: self.number(m.group(0)), value)
+        value = _NUMBER.sub(lambda m: self.number(m.group(0)), value)
+        if " " in value.strip() and not value.startswith("https://example.com/redacted"):
+            return f"[text {len(value)}]"
+        return value
 
     def walk(self, obj: Any, key: str = "") -> Any:
         k = key.lower()
@@ -124,9 +138,13 @@ class Redactor:
                 return self.name(obj)
             if k in TEXT_KEYS:
                 return self.text(obj)
-            if k in KEEP_KEYS:
+            if k in KEEP_KEYS and _ENUM.match(obj) and not _NUMBER.search(obj):
                 return obj
+            if k in LOCATION_KEYS:
+                return "0.0"
             return self.string(obj)
+        if isinstance(obj, (int, float)) and not isinstance(obj, bool) and k in LOCATION_KEYS:
+            return 0.0
         if isinstance(obj, int) and not isinstance(obj, bool) and 1_000_000 <= obj and k in ("phone", "phonenumber", "number"):
             return int(self.number(str(obj)))
         return obj
