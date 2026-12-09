@@ -22,7 +22,8 @@ Downloads::Downloads(Config *config, QObject *parent)
 
 QString Downloads::folder(const QString &kind) const
 {
-    const QString sub = kind == QLatin1String("video") ? QLatin1String("Videos") : QLatin1String("Downloads");
+    const QString sub = kind == QLatin1String("video") ? QLatin1String("Videos")
+                      : kind == QLatin1String("image") ? QLatin1String("Images") : QLatin1String("Downloads");
 #ifdef Q_OS_SYMBIAN
     // The memory card when there is one: C: is small on an N8 and fills up with the system's own files.
     const QString root = QDir(QLatin1String("E:/")).exists() ? QLatin1String("E:/") : QLatin1String("C:/Data/");
@@ -141,15 +142,19 @@ void Downloads::fetch(const QString &messageId, const QString &kind, const QStri
         return;
     }
     const bool video = kind == QLatin1String("video");
+    const bool image = kind == QLatin1String("image");
     const QString dir = folder(kind);
     if (!QDir().mkpath(dir)) {
         emit failed(messageId, tr("Can't write to %1").arg(QDir::toNativeSeparators(dir)));
         return;
     }
     QString fileName;
+    const QString hashName = QString::fromLatin1(QCryptographicHash::hash(messageId.toUtf8(), QCryptographicHash::Sha1)
+                                                 .toHex().left(16));
     if (video)
-        fileName = QString::fromLatin1(QCryptographicHash::hash(messageId.toUtf8(), QCryptographicHash::Sha1)
-                                       .toHex().left(16)) + QLatin1String(".mp4");
+        fileName = hashName + QLatin1String(".mp4");
+    else if (image)
+        fileName = QLatin1String("Symchat-") + hashName + QLatin1String(".jpg");
     else
         fileName = safeName(name);
     if (!openableName(fileName))
@@ -163,7 +168,9 @@ void Downloads::fetch(const QString &messageId, const QString &kind, const QStri
     }
     QUrl url(base);
     url.setEncodedPath(url.encodedPath() + "/media/" + QUrl::toPercentEncoding(messageId)
-                       + (video ? "/video" : "/file"));
+                       + (video ? "/video" : image ? "" : "/file"));
+    if (image)
+        url.addEncodedQueryItem("w", "1280");
     QNetworkReply *reply = m_nam->get(QNetworkRequest(url));
     Job job;
     job.id = messageId;

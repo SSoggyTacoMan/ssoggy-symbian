@@ -20,7 +20,9 @@ class Downloads : public QObject
 public:
     explicit Downloads(Config *config, QObject *parent = 0);
 
-    // kind: "video" (relay /media/{id}/video, saved as <hash>.mp4) or "file" (/media/{id}/file, saved as NAME).
+    // kind: "video" (relay /media/{id}/video, saved as <hash>.mp4), "file" (/media/{id}/file, saved as NAME)
+    // or "image" (W7 "Save to phone": /media/{id}?w=1280, EXIF already gone, saved as Symchat-<hash>.jpg
+    // in E:\Images\Symchat, where the Gallery finds it).
     Q_INVOKABLE void fetch(const QString &messageId, const QString &kind, const QString &name);
     Q_INVOKABLE QString saved(const QString &messageId) const;   // file URL of an earlier download, or ""
     Q_INVOKABLE bool busy(const QString &messageId) const;
