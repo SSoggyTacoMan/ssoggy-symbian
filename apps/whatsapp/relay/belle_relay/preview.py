@@ -41,7 +41,8 @@ THUMB = 160
 URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.I)
 TRAILING = ".,;:!?)]}'\""
 
-NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
+NAT64_WKP = ipaddress.ip_network("64:ff9b::/96")         # well-known prefix: IPv4 in the last 32 bits
+NAT64_LOCAL = ipaddress.ip_network("64:ff9b:1::/48")     # local use: any RFC 6052 prefix length, never trusted
 
 Resolver = Callable[[str, int], Awaitable[list[str]]]
 
@@ -78,7 +79,9 @@ def address_ok(ip: str) -> bool:
             a = a.ipv4_mapped
         elif a.sixtofour:                  # 2002::/16 wraps an IPv4 address
             a = a.sixtofour
-        elif any(a in n for n in NAT64):   # a NAT64 gateway would forward to the embedded IPv4 address
+        elif a in NAT64_LOCAL:
+            return False
+        elif a in NAT64_WKP:               # a NAT64 gateway would forward to the embedded IPv4 address
             a = ipaddress.IPv4Address(int(a) & 0xFFFFFFFF)
     return a.is_global and not a.is_multicast
 
