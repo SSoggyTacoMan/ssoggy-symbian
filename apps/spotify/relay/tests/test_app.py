@@ -160,3 +160,15 @@ async def test_qml_cannot_escape_its_folder(client):
     assert resp.status in (403, 404)
     resp = await client.get("/qml/%2e%2e/secret.txt")
     assert resp.status in (403, 404)
+
+
+async def test_refused_requests_and_phone_hello_are_logged_without_tokens(client, auth_headers, caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="symspot_relay.app")
+    await client.get("/v1/health", headers=auth_headers)
+    await client.get("/v1/home", headers={"X-Symspot-Token": "wrong-token"})
+    text = caplog.text
+    assert "phone connected" in text
+    assert "/v1/home -> 401" in text or "/v1/home -> 403" in text
+    assert "wrong-token" not in text and auth_headers["X-Symspot-Token"] not in text

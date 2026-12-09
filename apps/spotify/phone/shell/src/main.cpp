@@ -33,7 +33,7 @@
 #include "settings.h"
 #include "streamproxy.h"
 
-static const char kVersion[] = "0.2.0";
+static const char kVersion[] = "0.3.0";
 
 // The first line of E:\Data\Symspot\dev.txt (or C:), if it is an http URL.
 static QString devQmlBase()
