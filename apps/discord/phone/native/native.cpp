@@ -7,10 +7,14 @@
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QRegExp>
+#include <QtCore/QSettings>
 #include <QtCore/QUrl>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
+#ifndef QT_NO_OPENSSL
+#include <QtNetwork/QSslSocket>
+#endif
 
 #include "photos.h"
 #include "racrypto.h"
@@ -143,12 +147,54 @@ bool Native::isDiscordCdn(const QString &host)
            || h.endsWith(QLatin1String(".discordapp.net"));
 }
 
+static bool g_pinMismatch = false;   // guarded by g_lock, like the relay host it belongs to
+
 void Native::setRelayUrl(const QString &url)
 {
     QMutexLocker lock(&g_lock);
     const QUrl u(url);
-    g_relayHost = url.isEmpty() ? QString() : u.host().toLower();
+    const QString host = url.isEmpty() ? QString() : u.host().toLower();
+    if (host != g_relayHost || u.port(443) != g_relayPort)
+        g_pinMismatch = false;
+    g_relayHost = host;
     g_relayPort = u.port(443);
+}
+
+void Native::notePinMismatch(const QString &host, int port)
+{
+    QMutexLocker lock(&g_lock);
+    if (host.toLower() == g_relayHost && port == g_relayPort)
+        g_pinMismatch = true;
+}
+
+bool Native::relayCertChanged() const
+{
+    QMutexLocker lock(&g_lock);
+    return g_pinMismatch;
+}
+
+void Native::forgetRelayCert(const QString &url)
+{
+    QString full = url.trimmed();
+    if (!full.contains(QLatin1String("://")))
+        full.prepend(QLatin1String("https://"));
+    const QUrl u(full);
+    if (u.host().isEmpty())
+        return;
+    // Same key as PinningNetworkAccessManager::checkPin().
+    QSettings().remove(QLatin1String("pins/") + u.host() + QLatin1Char('_') + QString::number(u.port(443)));
+    QMutexLocker lock(&g_lock);
+    if (u.host().toLower() == g_relayHost && u.port(443) == g_relayPort)
+        g_pinMismatch = false;
+}
+
+bool Native::sslSupported() const
+{
+#ifndef QT_NO_OPENSSL
+    return QSslSocket::supportsSsl();
+#else
+    return false;
+#endif
 }
 
 void Native::setRelayUploadTarget(const QString &url, const QString &key)

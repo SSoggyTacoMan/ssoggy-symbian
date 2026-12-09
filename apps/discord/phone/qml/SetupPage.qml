@@ -14,6 +14,7 @@ Page {
     property bool busy: false
     property bool okResult: false
     property string result: ""
+    property bool certChanged: false   // the last Connect failed on a changed relay certificate
     property string choice: client && client.direct ? "direct" : "relay"
     property bool modeChanged: false
     property bool gone: false
@@ -145,6 +146,15 @@ Page {
                 font.pixelSize: T.fontSmall
                 text: "This signs in as your own account, which breaks Discord's rules: the account can be banned. In direct mode your sign-in token is stored on this phone."
             }
+            Text {
+                textFormat: Text.PlainText
+                visible: page.choice === "direct" && !nativeApi.sslSupported()
+                width: parent.width
+                wrapMode: Text.Wrap
+                color: T.red
+                font.pixelSize: T.fontSmall
+                text: "This phone's Qt has no TLS support, so it can't reach Discord itself. Direct mode needs the Qt TLS patch (Reborn CFW has it). Use the relay instead."
+            }
             Button {
                 visible: page.choice === "direct"
                 width: parent.width
@@ -203,9 +213,11 @@ Page {
                 onClicked: {
                     page.busy = true;
                     page.result = "";
-                    page.client.testRelay(urlField.text, keyField.text, function (ok, msg) {
+                    page.certChanged = false;
+                    page.client.testRelay(urlField.text, keyField.text, function (ok, msg, certChanged) {
                         if (page.gone || page.status !== PageStatus.Active) return;
                         page.busy = false;
+                        page.certChanged = !!certChanged;
                         page.okResult = ok;
                         page.result = msg;
                         if (ok) {
@@ -218,6 +230,20 @@ Page {
                             else saveTimer.start();
                         }
                     });
+                }
+            }
+
+            Button {
+                visible: page.choice === "relay" && page.certChanged
+                width: parent.width
+                height: T.touch
+                enabled: !page.busy
+                text: "Forget relay certificate"
+                onClicked: {
+                    nativeApi.forgetRelayCert(urlField.text);
+                    page.certChanged = false;
+                    page.okResult = true;
+                    page.result = "Forgotten. Tap Connect: this phone then trusts the certificate the relay shows now.";
                 }
             }
 

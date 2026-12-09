@@ -352,3 +352,25 @@ test("Back on Home hides like Messaging unless backAtHome says quit", () => {
     ctx.leaveHome();
     assert.deepEqual(calls, ["quit"]);
 });
+
+test("Connect names a changed relay certificate instead of 'can't reach', and restores the saved relay", () => {
+    const relays = [];
+    let changed = true;
+    const ctx = methods("Client.qml", "testRelay", {
+        U: { trim: (s) => s.trim() },
+        relayUrl: "https://saved:8443",
+        nativeApi: { setRelayUrl: (u) => relays.push(u), relayCertChanged: () => changed },
+        request: (method, path, body, cb) => cb(0, null),
+    });
+    const results = [];
+    ctx.testRelay("relay.example:8443/", "key", (...args) => results.push(args));
+    assert.deepEqual(relays, ["https://relay.example:8443", "https://saved:8443"]);
+    assert.equal(results[0][0], false);
+    assert.match(results[0][1], /certificate changed/);
+    assert.equal(results[0][2], true);
+
+    changed = false;
+    ctx.testRelay("relay.example:8443", "key", (...args) => results.push(args));
+    assert.match(results[1][1], /^Can't reach https:\/\/relay\.example:8443/);
+    assert.equal(results[1][2], false);
+});

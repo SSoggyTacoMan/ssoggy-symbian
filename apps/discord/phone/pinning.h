@@ -77,7 +77,8 @@ private slots:
         } else if (pinned == fingerprint) {
             reply->ignoreSslErrors();
         }
-        // else: mismatch. Do nothing, so Qt aborts the request.
+        else
+            Native::notePinMismatch(url.host(), url.port(443));  // Qt aborts the request; the UI can say why
     }
 };
 
