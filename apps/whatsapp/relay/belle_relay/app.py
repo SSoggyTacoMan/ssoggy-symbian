@@ -18,12 +18,14 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
-from . import __version__, convert, emoji, limits, media, openwa
+from . import __version__, convert, emoji, limits, media, openwa, redact
 from .config import Settings
 from .db import DB
 from .openwa import OpenWA, OpenWAError
+from .record import Recording
 
 log = logging.getLogger("belle.relay")
+redact.install_log_mask(log)  # phone numbers, keys and secrets never reach the server log
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})  # what logs may echo
 
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -90,6 +92,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     db = db or DB(settings.db_path)
     settings.app_sis.parent.mkdir(parents=True, exist_ok=True)  # docker compose cp Symchat.sis relay:/data/dl/
     wa = wa or OpenWA(settings.openwa_url, settings.openwa_key)
+    recording = Recording(settings.record_dir) if settings.record_dir else None
+    if recording:
+        wa.recording = recording
+        log.warning("recording OpenWA replies and webhooks (redacted) to %s", settings.record_dir)
     hub = Hub()
     send_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
     last_code_request: dict[int, float] = {}
@@ -255,6 +261,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         state = STATE_OF.get(s.get("status", ""), "unlinked")
         remember_phone(u["id"], s)
         # The gateway restarted and left a previously linked session stopped: bring it back.
+        # VERIFY-LIVE: engineLoaded after a gateway restart
         if not s.get("engineLoaded", True) and u["state"] in ("ready", "connecting") and state != "ready":
             spawn_start(u["id"], u["session_id"])
             state = "connecting"
@@ -632,7 +639,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         uid = u["id"]
         if u["session_id"] and u["state"] == "ready":
             try:
-                for c in await wa.chats(u["session_id"], 100):
+                for c in await wa.chats(u["session_id"], 100):  # VERIFY-LIVE: chat fields kind/archived/lastMessage*/unreadCount/muted
                     if c.get("kind") not in convert.SHOWN_KINDS or c.get("archived"):
                         continue
                     lt = c.get("lastMessageType") or "text"
@@ -860,7 +867,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                 quoted = convert.snippet(q["type"], q["body"])[:300]
             now = charge(uid)
             try:
-                res = await call(f"belle-{uid}-{cid}")
+                res = await call(f"belle-{uid}-{cid}")  # VERIFY-LIVE: reply has messageId (empty for forward) and timestamp
             except OpenWAError as e:
                 log.warning("send failed: %s", e)
                 raise err(502, "WhatsApp did not accept the message, try again")
@@ -1232,6 +1239,11 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         if payload.get("sessionId") != u["session_id"]:
             return {"ok": False}
         event, data = payload.get("event", ""), payload.get("data") or {}
+        if recording:
+            try:
+                recording.hook(event, payload)
+            except OSError as e:
+                log.warning("recording failed: %s", e)
         if u["revoked"] == 2 and not (
             event == "session.authenticated" or (event == "session.status" and data.get("status") == "ready")
         ):
@@ -1310,25 +1322,26 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                 emit(uid, "msg", out)
             chat_event(uid, row["chat_id"])
         elif event in ("message.ack", "message.failed"):
+            # VERIFY-LIVE: ack payload names (messageId|id, status values sent/delivered/read/failed)
             mid = data.get("messageId") or data.get("id")
             status = data.get("status") or ("failed" if event == "message.failed" else "")
             changed = bump_ack(uid, mid, status)
             if changed:
                 emit(uid, "ack", changed)
         elif event == "message.revoked":
-            mid = data.get("revokedId") or data.get("id")
+            mid = data.get("revokedId") or data.get("id")  # VERIFY-LIVE
             m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))
             if m:
                 db.x("UPDATE messages SET type='other', body='This message was deleted' WHERE user_id=? AND id=?", (uid, mid))
                 emit(uid, "msg", convert.message_out(db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))))
         elif event == "message.edited":
-            mid = data.get("messageId")
+            mid = data.get("messageId")  # VERIFY-LIVE: messageId + body
             m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))
             if m and m["type"] in ("text", "image"):
                 db.x("UPDATE messages SET body=?, edited=1 WHERE user_id=? AND id=?", ((data.get("body") or "")[:8000], uid, mid))
                 emit(uid, "msg", convert.message_out(db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))))
         elif event == "message.reaction":
-            mid, sender = data.get("messageId") or "", str(data.get("senderId") or "")
+            mid, sender = data.get("messageId") or "", str(data.get("senderId") or "")  # VERIFY-LIVE
             reaction = data.get("reaction") or ""
             if not mid or not sender or not isinstance(reaction, str) or len(reaction) > 16:
                 return
@@ -1339,7 +1352,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         elif event == "presence.update":
             typing_event(uid, data)
         elif event == "session.status":
-            state = STATE_OF.get(data.get("status", ""), "unlinked")
+            state = STATE_OF.get(data.get("status", ""), "unlinked")  # VERIFY-LIVE: status names
             set_state(uid, state)
             if state == "connecting":
                 recheck_state_later(uid)
@@ -1354,6 +1367,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         chat = data.get("chatId") or ""
         if not chat or not db.one("SELECT 1 FROM chats WHERE user_id=? AND id=?", (uid, chat)):
             return
+        # VERIFY-LIVE: presence.update shape (chatId, participants[].id/state composing|recording)
         active = [p for p in data.get("participants") or [] if isinstance(p, dict)
                   and p.get("state") in ("composing", "recording")]
         if not active:

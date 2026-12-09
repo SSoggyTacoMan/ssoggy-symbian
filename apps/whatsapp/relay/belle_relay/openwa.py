@@ -42,7 +42,7 @@ STORED_PAGE = 100
 
 def stored_to_message(s: dict) -> dict:
     """A row of OpenWA's message store -> the shape of a live history/webhook message."""
-    direction = s.get("direction") or ""
+    direction = s.get("direction") or ""  # VERIFY-LIVE: stored-message row shape (Baileys store)
     from_me = direction == "outgoing"
     out = {
         "id": s.get("waMessageId") or s.get("id"),
@@ -74,6 +74,7 @@ class OpenWA:
         # Profile pictures come from WhatsApp's CDN, not from OpenWA: a separate client with no key.
         self.pictures = httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), transport=picture_transport,
                                           follow_redirects=False)
+        self.recording = None   # record.Recording when RELAY_RECORD_DIR is set: every reply, redacted
 
     async def close(self) -> None:
         await self.http.aclose()
@@ -84,9 +85,22 @@ class OpenWA:
             r = await self.http.request(method, path, **kw)
         except httpx.HTTPError as e:  # gateway down or timed out
             raise OpenWAError(503, f"{type(e).__name__}: {e}") from e
+        if self.recording is not None:
+            self._record(method, path, r)
         if r.status_code >= 400:
             raise OpenWAError(r.status_code, r.text)
         return r
+
+    def _record(self, method: str, path: str, r: httpx.Response) -> None:
+        ctype = r.headers.get("content-type", "")
+        try:
+            body: Any = r.json() if ctype.startswith("application/json") and r.content else r.content
+        except ValueError:
+            body = r.text
+        try:
+            self.recording.rest(method, path, r.status_code, body, ctype)
+        except OSError:  # a full disk must not break a send
+            pass
 
     async def _json(self, method: str, path: str, **kw: Any) -> Any:
         r = await self._req(method, path, **kw)
@@ -94,7 +108,7 @@ class OpenWA:
 
     # -- sessions --------------------------------------------------------
     async def create_session(self, name: str) -> str:
-        return (await self._json("POST", "/sessions", json={"name": name}))["id"]
+        return (await self._json("POST", "/sessions", json={"name": name}))["id"]  # VERIFY-LIVE: reply has "id"
 
     async def session(self, sid: str) -> dict:
         return await self._json("GET", f"/sessions/{_p(sid)}")
@@ -110,14 +124,14 @@ class OpenWA:
 
     async def qr_png(self, sid: str) -> bytes:
         data = await self._json("GET", f"/sessions/{_p(sid)}/qr")
-        url = data.get("qrCode") or ""
+        url = data.get("qrCode") or ""  # VERIFY-LIVE: data-URL PNG in "qrCode"
         if not url.startswith("data:image/png;base64,"):
             raise OpenWAError(404, "no QR available")
         return base64.b64decode(url.split(",", 1)[1])
 
     async def pairing_code(self, sid: str, phone: str) -> str:
         data = await self._json("POST", f"/sessions/{_p(sid)}/pairing-code", json={"phoneNumber": phone})
-        return data["pairingCode"]
+        return data["pairingCode"]  # VERIFY-LIVE: 8 characters, with or without "-"
 
     async def webhooks(self, sid: str) -> list[dict]:
         return await self._json("GET", f"/sessions/{_p(sid)}/webhooks") or []
@@ -166,7 +180,7 @@ class OpenWA:
         path = (f"/sessions/{_p(sid)}/groups/{_p(chat)}/picture" if chat.endswith("@g.us")
                 else f"/sessions/{_p(sid)}/contacts/{_p(chat)}/profile-picture")
         try:
-            url = ((await self._json("GET", path)) or {}).get("url") or ""
+            url = ((await self._json("GET", path)) or {}).get("url") or ""  # VERIFY-LIVE: CDN host list
         except OpenWAError as e:
             if e.status in (400, 403, 404, 409):
                 return None
@@ -242,6 +256,6 @@ class OpenWA:
             raise ValueError(state)
         await self._req("POST", f"/sessions/{_p(sid)}/chats/typing", json={"chatId": chat, "state": state})
 
-    async def media(self, sid: str, chat: str, msg: str) -> tuple[bytes, str]:
+    async def media(self, sid: str, chat: str, msg: str) -> tuple[bytes, str]:  # VERIFY-LIVE: raw bytes + content-type
         r = await self._req("GET", f"/sessions/{_p(sid)}/messages/{_p(chat)}/{_p(msg)}/media")
         return r.content, r.headers.get("content-type", "application/octet-stream")

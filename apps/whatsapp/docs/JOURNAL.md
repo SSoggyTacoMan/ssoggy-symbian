@@ -36,3 +36,25 @@ Open "pending" items collected from README, PLAN.md and gateway/README.md (each 
 5. Opus playback on Belle "unverified, probably absent" (PLAN §3) → stays relay-converted (plan 4.9, X4).
 6. `cacheBuffer` "tuned on the device" (PLAN §4) → PERFORMANCE.md (W4).
 7. Battery cost of the background long-poll (PLAN §7) → HARDWARE.md H32.
+
+## 2026-12-09 — W1 verification scaffolding
+
+- `relay/belle_relay/redact.py`: one place that knows what must never reach a log or a file. `mask()` for log lines (phone-like digit
+  runs become `31…78`, relay keys, long hex, `data:` URLs and header/secret values are dropped); the relay logger gets a filter that
+  applies it. `Redactor` rewrites a whole OpenWA payload: numbers become stable fake numbers (`1000…`), names `Name N`, message
+  text `[text N]`, media bytes and secrets go.
+- `relay/belle_relay/record.py` + `RELAY_RECORD_DIR`: when set, every OpenWA response and every webhook (after the signature check)
+  is appended, redacted, to `openwa-YYYYMMDD.jsonl`. Off by default. `gateway/docker-compose.record.yml` turns it on for a
+  recording session without touching the main compose file.
+- `tools/record_openwa.py check|fixtures|redact`: `check` refuses a recording that still holds a phone number or key (and prints
+  where, never what); `fixtures` turns a clean recording into one example per webhook event and REST route, for the fake gateway.
+- `# VERIFY-LIVE` markers on every place where the relay guesses at OpenWA's shapes (15); `docs/VERIFY-LIVE.md` is the owner's
+  checklist L1-L24 that settles them.
+- Found and fixed while testing: percent-encoded ids in paths (`%40c.us`) slipped past the redactor; the route is now unquoted
+  and redacted.
+- Tests: `tests/test_redaction.py` (10), including a scan of every tracked file for relay keys and private keys.
+  Relay 170 passed, 4 skipped. Util.js 92, harness behaviour 10. Tested against the fake gateway only; no recording has been
+  made against a real account (not verified).
+
+Decision points: D-W1a recording is switched on by an overlay compose file, not in `docker-compose.yml` (deploy.sh untouched);
+D-W1b the redactor also replaces message text and names, not only numbers and secrets, so a recording can be shared for fixtures.

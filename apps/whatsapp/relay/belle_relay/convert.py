@@ -100,7 +100,10 @@ def contact_text(vcard: str) -> str:
 
 
 def message_row(m: dict[str, Any]) -> dict[str, Any]:
-    """OpenWA message (history item or webhook data) -> DB row fields."""
+    """OpenWA message (history item or webhook data) -> DB row fields.
+
+    VERIFY-LIVE: type names, media.mimetype/filename, contact.pushName, quotedMessage.body, author in groups,
+    location.latitude/longitude, vCard bodies. All inferred from OpenWA docs and the fake gateway."""
     wa_type = m.get("type") or "unknown"
     media = m.get("media") or {}
     contact = m.get("contact") or {}

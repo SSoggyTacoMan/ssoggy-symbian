@@ -1,0 +1,8 @@
+# Optional overlay for the owner's live check (docs/VERIFY-LIVE.md step 0): the relay records every OpenWA
+# reply and webhook, redacted, to /data/record. Never left on: recordings grow with every message.
+#   docker compose -f docker-compose.yml -f docker-compose.record.yml up -d relay     # start recording
+#   docker compose up -d relay                                                         # stop recording
+services:
+  relay:
+    environment:
+      - RELAY_RECORD_DIR=/data/record

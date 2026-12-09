@@ -23,6 +23,8 @@ class Settings:
     # alone (RELAY_BIND=127.0.0.1); defaults to on with RELAY_TLS=1, the cloud set-up.
     trust_proxy: bool = False
     max_users: int = 25
+    # RELAY_RECORD_DIR: write every OpenWA reply and webhook there, redacted (record.py). Off when None.
+    record_dir: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -54,4 +56,5 @@ def load() -> Settings:
         poll_timeout=float(os.environ.get("RELAY_POLL_TIMEOUT", "25")),
         signup=signup,
         max_users=int(os.environ.get("RELAY_MAX_USERS", "25")),
+        record_dir=Path(os.environ["RELAY_RECORD_DIR"]) if os.environ.get("RELAY_RECORD_DIR") else None,
     )
