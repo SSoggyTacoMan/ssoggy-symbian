@@ -35,7 +35,8 @@ Four words, never mixed: *tested against the fake gateway* (relay pytest with `r
 | Gateway + relay (Docker) | tested against the fake gateway; not verified with a real account |
 | Phone app (`Symchat.sis`) | compile-checked in CI; rendered in the harness; not verified on N8 |
 
-Quality plan W0-W8 (branch `quality/whatsapp`, [docs/JOURNAL.md](docs/JOURNAL.md) has the detail and every decision):
+Quality plan W0-W8 (branch `quality/whatsapp`; [docs/QUALITY-REPORT.md](docs/QUALITY-REPORT.md) is the summary,
+[docs/JOURNAL.md](docs/JOURNAL.md) has the detail and every decision):
 
 | Milestone | Relay | Phone | Owner checks |
 |---|---|---|---|
