@@ -12,7 +12,7 @@ needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not
 async def test_conversions_wait_for_a_free_slot(tmp_path, monkeypatch):
     running, peak = 0, 0
 
-    async def fake_run(args):
+    async def fake_run(args, timeout=None):
         nonlocal running, peak
         running += 1
         peak = max(peak, running)

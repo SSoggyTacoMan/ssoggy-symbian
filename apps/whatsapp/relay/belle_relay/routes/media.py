@@ -1,9 +1,12 @@
-"""Pictures and sound for the phone: emoji, avatars, message images and voice notes."""
+"""Pictures and sound for the phone: emoji, avatars, message images, voice notes, videos and documents."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import time
+from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Depends, Query
 from fastapi.responses import FileResponse, Response
@@ -106,6 +109,75 @@ def register(app, c) -> None:
                 raise err(415, "unsupported image")
             out.write_bytes(data)
         return FileResponse(out, media_type="image/png" if sticker else "image/jpeg", headers={"Cache-Control": MEDIA_CACHE})
+
+    def kind_of(m) -> tuple[str, dict]:
+        try:
+            extra = json.loads(m["extra"] or "{}") if "extra" in m.keys() else {}
+        except ValueError:
+            extra = {}
+        return str(extra.get("kind") or ""), extra
+
+    async def capped_raw(u, m, cap: int) -> bytes:
+        """The original bytes, refused before download when WhatsApp already said it is too big."""
+        _, extra = kind_of(m)
+        size = (extra.get("video") or extra.get("file") or {}).get("size") or 0
+        if size > cap:
+            raise err(413, "too big for the phone; open it on your phone")
+        raw = await raw_media(u, m)
+        if len(raw) > cap:
+            raise err(413, "too big for the phone; open it on your phone")
+        return raw
+
+    async def video_source(u, m) -> Path:
+        kind, _ = kind_of(m)
+        if kind not in ("video", "gif"):
+            raise err(404, "not found")
+        await capped_raw(u, m, media.MAX_VIDEO_SOURCE)
+        return media.cache_path(settings.media_dir, u["id"], m["id"], ".raw")
+
+    @app.get("/media/{mid}/video")
+    async def media_video(mid: str, u=Depends(user)):
+        """360p H.264 MP4 the phone hands to its own player (W5). Big clips: 413, open on the phone."""
+        m = own_message(u["id"], mid)
+        out = media.cache_path(settings.media_dir, u["id"], mid, ".360.mp4")
+        if not out.exists():
+            src = await video_source(u, m)
+            try:
+                await media.to_phone_video(src, out)
+            except RuntimeError as e:
+                log.warning("%s", e)
+                raise err(415, "unsupported video")
+        return FileResponse(out, media_type="video/mp4", headers={"Cache-Control": MEDIA_CACHE})
+
+    @app.get("/media/{mid}/thumb")
+    async def media_thumb(mid: str, u=Depends(user)):
+        m = own_message(u["id"], mid)
+        out = media.cache_path(settings.media_dir, u["id"], mid, ".thumb.jpg")
+        if not out.exists():
+            src = await video_source(u, m)
+            try:
+                await media.video_thumb(src, out)
+            except RuntimeError as e:
+                log.warning("%s", e)
+                raise err(415, "unsupported video")
+        return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": MEDIA_CACHE})
+
+    @app.get("/media/{mid}/file")
+    async def media_file(mid: str, u=Depends(user)):
+        """A document as sent, with a name the phone can save it under (Content-Disposition)."""
+        m = own_message(u["id"], mid)
+        kind, extra = kind_of(m)
+        if kind != "file":
+            raise err(404, "not found")
+        raw = await capped_raw(u, m, media.MAX_FILE_BYTES)
+        info = extra.get("file") or {}
+        name = media.safe_filename(str(info.get("name") or "file"), str(info.get("mime") or ""))
+        ascii_name = name.encode("ascii", "replace").decode().replace("?", "_")
+        disposition = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+        # Never let the phone or a browser sniff a document into something it runs.
+        return Response(raw, media_type="application/octet-stream",
+                        headers={"Content-Disposition": disposition, "X-Content-Type-Options": "nosniff",
+                                 "Cache-Control": MEDIA_CACHE})
 
     @app.get("/media/{mid}/audio")
     async def media_audio(mid: str, u=Depends(user)):

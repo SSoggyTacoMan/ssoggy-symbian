@@ -366,19 +366,46 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             raise err(404, "not found")
         return row
 
+    def resolve_mentions(uid: int, row: dict) -> None:
+        """Turn "@4915..." in a message into "@Name" for people this chat has seen, and flag a message that
+        mentions this account (mentions_me), so the phone can highlight it without knowing its own number."""
+        extra = json.loads(row.get("extra") or "{}")
+        mentioned = extra.pop("mentions", None)
+        if not mentioned:
+            return
+        own = db.user(uid)["phone"]
+        body = row["body"]
+        for jid in mentioned:
+            number = reactor_number(jid)
+            if not number.isdigit():
+                continue
+            if own and number == own:
+                extra["mentions_me"] = True
+                name = "you"
+            else:
+                seen = db.one("SELECT author_name FROM messages WHERE user_id=? AND chat_id=? AND author LIKE ? "
+                              "AND author_name!='' ORDER BY ts DESC LIMIT 1", (uid, row["chat_id"], number + "@%"))
+                name = seen["author_name"] if seen else ""
+            if name:
+                body = body.replace("@" + number, "@" + name[:60])
+        row["body"] = body[:8000]
+        row["extra"] = json.dumps(extra, separators=(",", ":")) if extra else ""
+
     def upsert_message(uid: int, row: dict, client_id: str | None = None) -> bool:
         """Returns True when the message is new."""
+        resolve_mentions(uid, row)
         existed = db.one("SELECT 1 FROM messages WHERE user_id=? AND id=?", (uid, row["id"])) is not None
         db.x(
-            """INSERT INTO messages (user_id, id, chat_id, from_me, author, author_name, type, body, ts, ack, client_id, mime, quoted)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """INSERT INTO messages (user_id, id, chat_id, from_me, author, author_name, type, body, ts, ack, client_id, mime, quoted, extra)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(user_id, id) DO UPDATE SET
                  body=excluded.body, type=excluded.type, mime=CASE WHEN excluded.mime!='' THEN excluded.mime ELSE mime END,
                  author_name=CASE WHEN excluded.author_name!='' THEN excluded.author_name ELSE author_name END,
                  client_id=COALESCE(client_id, excluded.client_id),
-                 quoted=CASE WHEN excluded.quoted!='' THEN excluded.quoted ELSE quoted END""",
+                 quoted=CASE WHEN excluded.quoted!='' THEN excluded.quoted ELSE quoted END,
+                 extra=CASE WHEN excluded.extra!='' THEN excluded.extra ELSE extra END""",
             (uid, row["id"], row["chat_id"], row["from_me"], row["author"], row["author_name"], row["type"],
-             row["body"], row["ts"], row["ack"], client_id, row["mime"], row["quoted"]),
+             row["body"], row["ts"], row["ack"], client_id, row["mime"], row["quoted"], row.get("extra", "")),
         )
         early = early_acks.pop((uid, row["id"]), None)
         if early:  # its ack came first; the caller reads the row back and sends it with this tick
@@ -448,8 +475,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             emit(uid, "chat", convert.chat_out(c))
 
     def save_inline_media(uid: int, mid: str, m: dict) -> None:
+        if m.get("isViewOnce") or m.get("viewOnce"):
+            return  # never kept (W5): WhatsApp opens these only on the main phone
         data = (m.get("media") or {}).get("data")
-        if data:
+        if data and len(data) <= media.MAX_VIDEO_SOURCE * 4 // 3 + 4:
             try:
                 media.cache_path(settings.media_dir, uid, mid, ".raw").write_bytes(base64.b64decode(data))
             except (ValueError, OSError) as e:

@@ -85,18 +85,95 @@ def location_text(loc: dict[str, Any]) -> str:
 
 def contact_text(vcard: str) -> str:
     """A shared contact card (vCard) as its name and phone numbers, which the bubble makes tappable."""
+    card = contact_card(vcard)
+    if not card:
+        return "[Contact]"
+    return "\n".join([f"Contact: {card['name']}" if card["name"] else "Contact"] + card["numbers"])
+
+
+VIEW_ONCE_TEXT = "View once message: open it on your phone"
+MAX_POLL_OPTIONS = 12
+
+
+def _size(media: dict[str, Any]) -> int:
+    try:
+        return max(0, int(media.get("sizeBytes") or media.get("filesize") or media.get("size") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def contact_card(vcard: str) -> dict[str, Any] | None:
+    """{name, numbers} from a vCard, or None when it holds neither."""
     name, tels = "", []
     for line in vcard.replace("\r\n", "\n").split("\n"):
         key, _, value = line.partition(":")
         key = key.split(";", 1)[0].strip().upper()
         value = value.strip()
         if key == "FN" and value and not name:
-            name = value
+            name = value[:100]
         elif key.endswith("TEL") and value and len(tels) < 5:
-            tels.append(value)
-    if not name and not tels:
-        return "[Contact]"
-    return "\n".join([f"Contact: {name[:100]}" if name else "Contact"] + [t[:40] for t in tels])
+            tels.append(value[:40])
+    return {"name": name, "numbers": tels} if name or tels else None
+
+
+def extra_of(m: dict[str, Any], wa_type: str) -> dict[str, Any]:
+    """The structured part of a message the phone can show as its own row (W5), all optional.
+
+    VERIFY-LIVE: field names from OpenWA's SDK types (media.sizeBytes/filename/mimetype, location.*,
+    poll.{name,options,allowMultipleAnswers}, mentionedIds, ephemeralDuration). isViewOnce/viewOnce and
+    isGif/gifPlayback are guesses: OpenWA's Baileys mapper unwraps view-once and has no GIF flag."""
+    media = m.get("media") or {}
+    out: dict[str, Any] = {}
+    if m.get("isViewOnce") or m.get("viewOnce"):
+        return {"kind": "viewonce"}
+    mime = str(media.get("mimetype") or "")
+    if wa_type == "video" or (wa_type == "image" and mime == "image/gif"):
+        gif = bool(m.get("isGif") or m.get("gifPlayback") or mime == "image/gif")
+        out["kind"] = "gif" if gif else "video"
+        out["video"] = {"size": _size(media), "gif": gif}
+        try:
+            secs = int(media.get("seconds") or media.get("duration") or 0)
+            if secs > 0:
+                out["video"]["secs"] = secs
+        except (TypeError, ValueError):
+            pass
+    elif wa_type == "document":
+        name = str(media.get("filename") or "").replace("/", "_").replace("\\", "_").strip()[:120] or "file"
+        out["kind"] = "file"
+        out["file"] = {"name": name, "size": _size(media), "mime": mime[:80]}
+    elif wa_type == "location":
+        loc = m.get("location") or {}
+        try:
+            lat, lon = float(loc["latitude"]), float(loc["longitude"])
+            if -90 <= lat <= 90 and -180 <= lon <= 180:
+                label = " - ".join(str(loc[k]).strip() for k in ("description", "address")
+                                   if str(loc.get(k) or "").strip())[:200]
+                out["kind"] = "location"
+                out["location"] = {"lat": round(lat, 6), "lon": round(lon, 6), "label": label}
+        except (KeyError, TypeError, ValueError):
+            pass
+    elif wa_type in ("contact", "vcard"):
+        card = contact_card(m.get("body") or "")
+        if card:
+            out["kind"] = "contact"
+            out["contact"] = card
+    elif wa_type == "poll":
+        poll = m.get("poll") or {}
+        q = str(poll.get("name") or "").strip()[:300]
+        options = [str(o)[:100] for o in (poll.get("options") or []) if str(o).strip()][:MAX_POLL_OPTIONS]
+        if q and options:
+            out["kind"] = "poll"
+            out["poll"] = {"q": q, "options": options, "multi": bool(poll.get("allowMultipleAnswers"))}
+    mentioned = [j for j in (m.get("mentionedIds") or []) if isinstance(j, str) and "@" in j][:20]
+    if mentioned:
+        out["mentions"] = mentioned
+    try:
+        eph = int(m.get("ephemeralDuration") or 0)
+        if eph > 0:
+            out["ephemeral"] = eph
+    except (TypeError, ValueError):
+        pass
+    return out
 
 
 def message_row(m: dict[str, Any]) -> dict[str, Any]:
@@ -109,10 +186,16 @@ def message_row(m: dict[str, Any]) -> dict[str, Any]:
     contact = m.get("contact") or {}
     body = m.get("body") or ""
     t = phone_type(wa_type)
-    if wa_type == "location":
+    extra = extra_of(m, wa_type)
+    if extra.get("kind") == "viewonce":
+        # Never kept: no media saved, no text shown; WhatsApp only opens these on the main phone.
+        t, body = "other", VIEW_ONCE_TEXT
+    elif wa_type == "location":
         body = location_text(m.get("location") or {})
     elif wa_type in ("contact", "vcard") and body.lstrip().upper().startswith("BEGIN:VCARD"):
         body = contact_text(body)
+    elif wa_type == "poll" and extra.get("poll"):
+        body = "Poll: " + extra["poll"]["q"]
     elif t == "other":
         body = label(wa_type, body if wa_type != "revoked" else "", media.get("filename") or "")
     quoted = (m.get("quotedMessage") or {}).get("body") or ""
@@ -133,6 +216,7 @@ def message_row(m: dict[str, Any]) -> dict[str, Any]:
         "ack": "sent" if from_me else "",
         "mime": media.get("mimetype") or "",
         "quoted": quoted[:300],
+        "extra": json.dumps(extra, separators=(",", ":")) if extra else "",
     }
 
 
@@ -159,7 +243,25 @@ def message_out(r: Any) -> dict[str, Any]:
     reactions = reactions_out(r["reactions"])
     if reactions:
         out["reactions"] = reactions
+    keys = r.keys()
+    extra = _json(r["extra"]) if "extra" in keys else {}
+    for k in ("kind", "video", "file", "location", "contact", "poll", "ephemeral"):
+        if k in extra:
+            out[k] = extra[k]
+    if extra.get("mentions_me"):
+        out["mentions_me"] = True
+    preview = _json(r["preview"]) if "preview" in keys else {}
+    if preview.get("title"):
+        out["preview"] = {k: preview[k] for k in ("url", "title", "desc", "thumb") if preview.get(k)}
     return out
+
+
+def _json(raw: str) -> dict[str, Any]:
+    try:
+        v = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return v if isinstance(v, dict) else {}
 
 
 def reactions_out(raw: str) -> list[dict[str, Any]]:

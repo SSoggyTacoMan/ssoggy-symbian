@@ -114,6 +114,9 @@ Like `/invite`, the key travels once in clear on plain http.
 | POST | `/messages/{id}/forward` `{to, client_id}` | 202 `Message`, only to chats that already exist |
 | GET | `/media/{id}?w=320` | JPEG (image) or PNG (sticker), width 160/320/640 |
 | GET | `/media/{id}/audio` | AAC-LC `.m4a`, mono 32 kbit/s |
+| GET | `/media/{id}/video` | `kind: video\|gif` only: H.264 Baseline 3.0 MP4, at most 360 lines and 25 fps, AAC stereo, moov first. 413 when the original is over 64 MB (open it on the main phone), 415 when it does not convert |
+| GET | `/media/{id}/thumb` | `kind: video\|gif` only: first frame, JPEG at most 320 wide |
+| GET | `/media/{id}/file` | `kind: file` only: the document as sent, `application/octet-stream`, `nosniff`, `Content-Disposition` with a name safe for the phone's file system (ASCII `filename` plus UTF-8 `filename*`). 413 over 25 MB |
 | GET | `/emoji/{name}.png?s=32` | emoji picture rendered by the relay |
 
 **Message** = `{id, chat, me, type: text|image|audio|sticker|other, body, ts}` plus, when they apply:
@@ -122,6 +125,26 @@ Like `/invite`, the key travels once in clear on plain http.
 
 `type: other` is a text label the phone shows as is: `[Document: x.pdf]`, `[Video]`, a location
 (`Location: place\nhttps://maps.google.com/?q=lat,lon`) or a contact card (`Contact: name\n+31...`).
+
+Optional fields (W5). A phone that does not know them keeps showing `type` and `body` as before; `type` stays
+`other` for every new kind, so an older build never tries to load a picture for a video.
+
+| Field | When | Shape |
+|---|---|---|
+| `kind` | the message is one of the kinds below | `video`, `gif`, `file`, `location`, `contact`, `poll`, `viewonce` |
+| `video` | `kind: video\|gif` | `{size, gif, secs?}`; bytes as WhatsApp reported them (0 when unknown) |
+| `file` | `kind: file` | `{name, size, mime}`; `name` already has no path in it |
+| `location` | `kind: location` | `{lat, lon, label}`; out-of-range coordinates give no `kind` at all |
+| `contact` | `kind: contact` | `{name, numbers: [≤ 5]}` |
+| `poll` | `kind: poll` | `{q, options: [≤ 12], multi}`; read only, the phone cannot vote |
+| `ephemeral` | a disappearing message | seconds the chat keeps messages; shown as a timer mark, nothing is deleted early |
+| `mentions_me` | someone @-mentioned this account | `true`. `@number` in `body` is already replaced by `@Name` for people the chat has seen (`@you` for this account); raw ids never reach the phone |
+| `preview` | a text with a link the relay could read | `{url, title, desc?, thumb?}`; `thumb` is a relay path (`/preview/{id}.jpg`) |
+
+`kind: viewonce`: the relay keeps neither the media nor the caption; `body` is *View once message: open it on
+your phone* and every `/media/{id}…` route answers 404. VERIFY-LIVE: the flag name (`isViewOnce`/`viewOnce`),
+since OpenWA's Baileys mapper unwraps view-once wrappers and may hand over a plain image instead (then it is
+shown like any image). GIF detection (`isGif`/`gifPlayback`, or `image/gif`) is likewise unverified.
 
 ### What counts as a send
 

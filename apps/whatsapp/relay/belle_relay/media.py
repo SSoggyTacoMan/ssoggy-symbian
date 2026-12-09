@@ -1,6 +1,7 @@
 """Media conversion.
 
-To the phone: images -> small JPEG, stickers (WebP) -> PNG, voice notes (Opus) -> AAC .m4a, avatars -> square JPEG.
+To the phone: images -> small JPEG, stickers (WebP) -> PNG, voice notes (Opus) -> AAC .m4a, avatars -> square JPEG,
+videos and GIFs -> 360p H.264 baseline MP4 plus a first-frame JPEG.
 From the phone: recordings (AMR / AAC / WAV) -> Opus voice notes, photos -> JPEG without metadata."""
 
 from __future__ import annotations
@@ -20,6 +21,11 @@ Image.MAX_IMAGE_PIXELS = 40_000_000  # refuse decompression bombs early (a 40 MP
 AUDIO_DEMUXERS = "ogg,mp3,mov,matroska,wav,aac,amr,flac"
 FFMPEG_SLOTS = 2        # conversions at once; the rest wait their turn (a small server has 1-4 cores)
 FFMPEG_TIMEOUT = 60.0   # seconds; a 5-minute voice note converts in a few, so anything longer is stuck
+VIDEO_DEMUXERS = "mov,matroska,gif,avi"   # mp4/3gp/m4v are the mov demuxer, webm is matroska
+VIDEO_TIMEOUT = 240.0   # a 3-minute clip at 360p takes well under a minute on one core
+MAX_VIDEO_SECONDS = 600
+MAX_VIDEO_SOURCE = 64 * 1024 * 1024   # bytes fetched from WhatsApp before converting; bigger -> "open it on your phone"
+MAX_FILE_BYTES = 25 * 1024 * 1024     # documents handed to the phone as they are
 _slots: dict = {}       # one semaphore per event loop (tests run several loops)
 
 
@@ -31,15 +37,16 @@ def _slot() -> asyncio.Semaphore:
     return _slots[loop]
 
 
-async def _run(args: list[str]) -> tuple[int, bytes]:
-    """Runs ffmpeg; kills it after FFMPEG_TIMEOUT. Returns (exit code, stderr)."""
+async def _run(args: list[str], timeout: float | None = None) -> tuple[int, bytes]:
+    """Runs ffmpeg; kills it after TIMEOUT (FFMPEG_TIMEOUT). Returns (exit code, stderr)."""
+    limit = FFMPEG_TIMEOUT if timeout is None else timeout
     proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
     try:
-        _, err = await asyncio.wait_for(proc.communicate(), FFMPEG_TIMEOUT)
+        _, err = await asyncio.wait_for(proc.communicate(), limit)
     except asyncio.TimeoutError:
         proc.kill()
         await proc.wait()
-        return -1, b"took longer than %d s" % FFMPEG_TIMEOUT
+        return -1, b"took longer than %d s" % limit
     return proc.returncode, err
 
 
@@ -104,7 +111,8 @@ def photo_for_send(raw: bytes) -> bytes:
     return out.getvalue()
 
 
-async def _ffmpeg(src: Path, dst: Path, out_args: list[str]) -> None:
+async def _ffmpeg(src: Path, dst: Path, out_args: list[str], demuxers: str = AUDIO_DEMUXERS,
+                  timeout: float | None = None) -> None:
     tmp = dst.with_name(dst.stem + ".tmp" + dst.suffix)
     # The bytes come from someone else's phone: let ffmpeg read only this local file, and only
     # through plain audio demuxers (no playlists/concat lists that could pull in other files or URLs).
@@ -114,11 +122,11 @@ async def _ffmpeg(src: Path, dst: Path, out_args: list[str]) -> None:
     async with _slot():
         code, err = await _run([
             "ffmpeg", "-nostdin", "-loglevel", "error", "-y",
-            "-protocol_whitelist", "file", "-format_whitelist", AUDIO_DEMUXERS,
+            "-protocol_whitelist", "file", "-format_whitelist", demuxers,
             "-i", str(src),
             *out_args,
             str(tmp),
-        ])
+        ], timeout)
     if code != 0:
         tmp.unlink(missing_ok=True)
         raise RuntimeError(f"ffmpeg failed: {err.decode(errors='replace')[:300]}")
@@ -128,6 +136,40 @@ async def _ffmpeg(src: Path, dst: Path, out_args: list[str]) -> None:
 async def to_m4a(src: Path, dst: Path) -> None:
     """Mono 32 kbps AAC-LC in an MP4 container: plays in the Symbian media framework."""
     await _ffmpeg(src, dst, ["-vn", "-ac", "1", "-ar", "22050", "-c:a", "aac", "-b:a", "32k", "-movflags", "+faststart"])
+
+
+async def to_phone_video(src: Path, dst: Path) -> None:
+    """Something the N8's player opens: H.264 baseline 3.0 at most 360 lines, AAC stereo, moov first so
+    playback starts before the download ends. A GIF (no audio) gets a silent MP4 the same way."""
+    await _ffmpeg(src, dst, [
+        "-t", str(MAX_VIDEO_SECONDS),
+        "-vf", "scale=-2:'min(360,ih)':flags=bicubic,fps=fps='min(25,source_fps)',format=yuv420p",
+        "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0", "-preset", "veryfast",
+        "-crf", "28", "-maxrate", "700k", "-bufsize", "1400k",
+        "-c:a", "aac", "-b:a", "64k", "-ac", "2", "-ar", "44100",
+        "-movflags", "+faststart", "-f", "mp4",
+    ], VIDEO_DEMUXERS, VIDEO_TIMEOUT)
+
+
+async def video_thumb(src: Path, dst: Path) -> None:
+    """The first frame as a 320-wide JPEG for the bubble."""
+    await _ffmpeg(src, dst, ["-frames:v", "1", "-an", "-vf", "scale='min(320,iw)':-2", "-q:v", "5", "-f", "image2"],
+                  VIDEO_DEMUXERS)
+
+
+def safe_filename(name: str, mime: str = "") -> str:
+    """A name the phone's file system takes: no path, no reserved characters, at most 80 chars, an extension
+    kept. Symbian refuses \\ / : * ? " < > | and names ending in a dot or space."""
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    base = "".join("_" if (c in '\\/:*?"<>|' or ord(c) < 32) else c for c in base).strip(" .")
+    stem, dot, ext = base.rpartition(".")
+    if not dot:
+        stem, ext = base, ""
+    ext = "".join(c for c in ext if c.isalnum())[:8]
+    if not ext and mime:
+        ext = {"application/pdf": "pdf", "text/plain": "txt", "application/zip": "zip"}.get(mime, "")
+    stem = stem[: 80 - len(ext) - 1].strip(" .") or "file"
+    return f"{stem}.{ext}" if ext else stem
 
 
 async def to_voice_note(src: Path, dst: Path) -> None:
