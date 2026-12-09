@@ -189,3 +189,50 @@ revisit with an N8 memory reading, H46).
 Decision points: D-W5a `type` stays `other` for new kinds (old phones safe) rather than new `type` values; D-W5b previews
 on by default (plan D2) with an allow-list switch; D-W5c the phone opens saved files only through `Downloads.open`, which
 refuses anything it did not save; D-W5d no "Save to gallery" for photos yet (W7 save media).
+
+## 2026-12-09 — W6 groups, stars, search
+
+- Relay side landed earlier (`1ddca7e`): `/groups/{id}` (members, admins, owner, description), stars kept on the relay
+  only (`/messages/{id}/star`, `/starred`; never sent to WhatsApp, never counted against the send budget) and message search.
+- Phone: `GroupInfoPage.qml` (read-only: description, members with owner/admin badges, retry on error), opened from the
+  chat header for groups. `StarredPage.qml` lists starred messages, unstar in place (put back with a status line when
+  the relay refuses), tap opens the chat at that message. Star/Unstar in the message menu; a star glyph in the meta row.
+- Search: message hits show an excerpt that starts just before the match (`Util.hitExcerpt`, lead 12 characters at a
+  word start), so the match is on screen in a narrow row; tapping a hit opens the chat at that message.
+- qml4check caught `{ on: x }`: `on` is a reserved word for the Qt 4.7 QML parser (Qt 6 accepts it). Keys are now quoted.
+- Harness: new `groups` scenario (group info, star stored in the relay and nothing sent, unstar menu, starred list, open
+  at the starred message, search excerpt).
+
+Decision points: D-W6a stars are relay-local (no WhatsApp star sync: it would be a server-side action on the account);
+D-W6b no highlight of the match in search rows: Qt 4.7 `Text.RichText` cannot elide, so the excerpt does the work;
+D-W6c group info is read-only (no admin actions: they act on other people's accounts and are out of scope).
+
+## 2026-12-09 — W7 voice and notification UX
+
+- Hold to record: press and hold the mic (300 ms) to record, release to send; slide left past 110 px to cancel, up
+  past 80 px to lock (then Send stops and sends). A quick tap still starts a locked recording, as before.
+  `Util.holdGesture` decides; `MouseArea.preventStealing` keeps the list from taking the drag.
+- Voice preview (Settings → Chats, off by default): a finished note waits in the composer with play/pause, length,
+  discard and send. Discard deletes the file. Leaving the chat discards it too.
+- Bug fixed: at the 5-minute cap `Recorder` stopped and the note was lost. It now emits `limitReached(path)`; the
+  chat says "Voice notes stop at 5 minutes" and the note goes to the preview or out, like a normal stop.
+- Notifications: popups for a photo show its caption. Quiet hours (presets: off, 22–07, 23–08, 00–07) keep the popup
+  and silence tone and vibration. Reminders (off, 2, 5, 15 min; at most 3, plan D7 default off) while unread messages
+  wait and the app is in the background.
+- Quick reply: messages that popped up while the app was in the background wait in an inbox (max 20); coming back
+  shows them on a card with "1 of 2" arrows, Reply, Open and Mark read. A reply goes through `app.outbox` exactly like
+  a typed message, so it shares the send budget, waits while sends are paused and survives a lost connection (the
+  harness proves it: paused → nothing sent and one item queued; unpaused → sent through POST /messages).
+- Save to phone: received photos, 1280 px from the relay (new size step; EXIF already stripped, test added), saved
+  to `E:\Images\Symchat` (C:\Data\Images without a card) as `Symchat-<hash>.jpg`, not opened.
+- Harness: new `notify` scenario (6 screenshots), `Platform.active` can now go to the background, `Recorder.hit_limit`,
+  `HARNESS_END` to stop a scenario early when bisecting. In Qt 6 only, opening Mila's chat right after the quick reply
+  froze ListView in an endless relayout (any `onContentYChanged` handler hides it); the scenario opens another chat
+  and HARDWARE H54 asks for the N8 check. The `groups` scenario hung once the same way and passed on rerun.
+- Commits: the W6 changes to ChatPage, MessageMenu, Util.js and the harness share hunks with W7 and landed in the W7
+  phone commit; the W6 commit alone has a header tap that calls a function from the next commit.
+
+Decision points: D-W7a no recording level meter (QtMultimediaKit 1.1 on Belle exposes no input level); D-W7b quiet
+hours and reminders as presets, not a time picker; D-W7c quick reply opens when the app comes to the foreground (a
+Belle popup cannot carry a text field); D-W7d reminders off by default (D7); D-W7e saved photos are 1280 px, not the
+original (the relay keeps only what it shrank, and the original's EXIF must not reach the phone).

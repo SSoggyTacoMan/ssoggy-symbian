@@ -75,6 +75,7 @@ PageStackWindow {
     property string voiceLoadingId: ""
     property string downloadId: ""        // the video or document coming down now (W5)
     property real downloadFraction: 0
+    property string saveId: ""            // the photo being saved to the phone (W7)
     property bool voicePlaying: false
     property int voicePosition: 0
     property int voiceDuration: 0
@@ -89,6 +90,14 @@ PageStackWindow {
     // phone-only preferences (Store.js), read once and kept here so pages can bind to them
     property bool sendTypingPref: Store.flag("typing", true)
     property bool enterSendsPref: Store.flag("enterSends", false)
+    property bool voicePreviewPref: Store.flag("voicePreview", false)   // play a voice note back before it goes (W7)
+    // W7 notifications: quiet hours (no tone or vibration from quietFrom up to quietTo, -1 = off) and
+    // reminders about unread messages every remindEvery minutes, at most 3 times (0 = off, plan D7).
+    property int quietFrom: Store.num("quietFrom", -1)
+    property int quietTo: Store.num("quietTo", -1)
+    property int remindEvery: Store.num("remindEvery", 0)
+    property real firstNotifyAt: 0
+    property int remindersSent: 0
     property int typingActive: 0
 
     Binding {
@@ -439,6 +448,7 @@ PageStackWindow {
 
     function markRead(id) {
         setChatField(id, "unread", 0);
+        dropFromInbox(id);
         request("POST", "/chats/" + encodeURIComponent(id) + "/read", {}, null);
     }
 
@@ -460,6 +470,18 @@ PageStackWindow {
         Store.setFlag(name, on);
         if (name === "typing") sendTypingPref = on;
         if (name === "enterSends") enterSendsPref = on;
+        if (name === "voicePreview") voicePreviewPref = on;
+    }
+
+    function setNumPref(name, value) {
+        Store.setNum(name, value);
+        if (name === "quietFrom") quietFrom = value;
+        if (name === "quietTo") quietTo = value;
+        if (name === "remindEvery") remindEvery = value;
+    }
+
+    function quietNow() {
+        return Util.inQuietHours(new Date().getHours(), quietFrom, quietTo);
     }
 
     // ---------------------------------------------------------------- live events (long-poll)
@@ -588,6 +610,8 @@ PageStackWindow {
         } else if (e.kind === "chat") {
             if (d.id === openChat && platform.active)
                 d.unread = 0;
+            if (d.unread === 0)
+                dropFromInbox(d.id);  // read on the main phone: nothing to quick-reply to
             upsertChat(d);
             saveChats();
         } else if (e.kind === "chat_hidden") {
@@ -614,6 +638,12 @@ PageStackWindow {
         }
     }
 
+    function notifyText(m) {
+        return m.type === "text" || m.type === "other" ? m.body
+             : (m.type === "image" ? (m.body !== "" ? "Photo: " + m.body : "Photo")
+             : (m.type === "audio" ? "Voice message" : "Sticker"));
+    }
+
     function maybeNotify(m) {
         var i = chatIndex(m.chat);
         if (i >= 0 && chatModel.get(i).muted)
@@ -622,6 +652,8 @@ PageStackWindow {
             return;
         if (!platform.active && !config.notifications)
             return;
+        if (!platform.active)
+            addToInbox(m);  // shown in the quick-reply popup when the app comes back
         var now = new Date().getTime();
         if (now - lastNotify < 3000)
             return;  // a burst of messages gives one popup, not ten
@@ -629,20 +661,79 @@ PageStackWindow {
         var title = chatName(m.chat) || "New message";
         if (m.author)
             title = m.author + " @ " + title;
-        var text = m.type === "text" || m.type === "other" ? m.body
-                 : (m.type === "image" ? "Photo" : (m.type === "audio" ? "Voice message" : "Sticker"));
-        platform.notify(title, text);
-        if (config.tone && toneWanted(m))
+        platform.notify(title, notifyText(m));
+        alert();
+    }
+
+    // Tone and vibration for a popup, per Settings; quiet hours keep the popup but silence both.
+    function alert() {
+        if (quietNow())
+            return;
+        if (config.tone)
             platform.playTone();
         if (config.vibrate)
             platform.vibrate(250);
     }
 
-    // Whether a message that already gets a popup should also sound the profile's message tone.
-    // Muted chats, the open chat and bursts never reach here (see maybeNotify).
-    function toneWanted(m) {
-        // TODO(maaren): foreground policy -- see the request in the chat. Default: always sound.
-        return true;
+    // ---------------------------------------------------------------- quick reply and reminders (W7)
+    ListModel { id: inboxModel }
+    property alias inbox: inboxModel
+
+    function addToInbox(m) {
+        for (var i = 0; i < inboxModel.count; i++)
+            if (inboxModel.get(i).msgId === m.id)
+                return;
+        if (inboxModel.count === 0) {
+            firstNotifyAt = new Date().getTime();
+            remindersSent = 0;
+        }
+        inboxModel.append({ msgId: m.id, chat: m.chat, name: chatName(m.chat) || "New message",
+                            author: m.author || "", text: notifyText(m), ts: m.ts });
+        while (inboxModel.count > 20)
+            inboxModel.remove(0);
+    }
+
+    function dropFromInbox(chatId) {
+        for (var i = inboxModel.count - 1; i >= 0; i--)
+            if (inboxModel.get(i).chat === chatId)
+                inboxModel.remove(i);
+        if (inboxModel.count === 0)
+            firstNotifyAt = 0;
+    }
+
+    Timer {  // reminders about unread messages while in the background (off unless set in Settings)
+        interval: 30000
+        repeat: true
+        running: app.remindEvery > 0 && inboxModel.count > 0 && !platform.active
+        onTriggered: {
+            if (!Util.reminderDue(new Date().getTime(), app.firstNotifyAt, app.remindersSent, app.remindEvery, 3))
+                return;
+            app.remindersSent++;
+            var n = inboxModel.count;
+            platform.notify(n === 1 ? "1 unread message" : n + " unread messages", inboxModel.get(n - 1).name);
+            app.alert();
+        }
+    }
+
+    QuickReply {
+        id: quickReply
+        objectName: "quickReply"
+        items: inboxModel
+        onOpenChat: {
+            app.dropFromInbox(chatId);
+            app.openChatFromAnywhere(chatId);
+        }
+    }
+
+    function openChatFromAnywhere(chatId) {
+        var i = chatIndex(chatId);
+        if (i < 0)
+            return;
+        while (pageStack.depth > 1)
+            pageStack.pop(null, true);
+        var list = pageStack.currentPage;
+        if (list && list.objectName === "chatListPage")
+            list.openChat(chatId, null);
     }
 
     Connections {
@@ -651,6 +742,8 @@ PageStackWindow {
             if (platform.active) {
                 app.reconnect();
                 if (app.openChat !== "") app.markRead(app.openChat);
+                if (inboxModel.count > 0)
+                    quickReply.show();
             } else if (!config.notifications) {
                 app.stopPolling();  // user switched background checking off
             }
@@ -675,6 +768,8 @@ PageStackWindow {
             return;
         }
         stopVoice();
+        if (id === "preview")
+            return;  // the composer's own recording: ChatPage.playPreview plays it from the file
         var url = audioCache.cached(id);
         if (url === "") {
             voiceLoadingId = id;
@@ -742,10 +837,23 @@ PageStackWindow {
         downloads.fetch(id, kind, name);
     }
 
+    // A received photo, full size (1280 px, without EXIF), into E:\Images\Symchat where the Gallery finds it.
+    function saveImage(id) {
+        if (saveId !== "")
+            return;
+        saveId = id;
+        downloads.fetch(id, "image", "");
+    }
+
     Connections {
         target: downloads
         onProgress: if (messageId === app.downloadId) app.downloadFraction = fraction
         onReady: {
+            if (messageId === app.saveId) {
+                app.saveId = "";
+                app.statusMessage("Saved in " + downloads.folder("image").replace(/\//g, "\\"));
+                return;
+            }
             if (messageId !== app.downloadId)
                 return;
             app.downloadId = "";
@@ -756,6 +864,12 @@ PageStackWindow {
                 app.statusMessage("Saved. No app on this phone opens that file.");
         }
         onFailed: {
+            if (messageId === app.saveId) {
+                app.saveId = "";
+                if (reason !== "")
+                    app.statusMessage("Not saved: " + reason);
+                return;
+            }
             if (messageId !== app.downloadId)
                 return;
             app.downloadId = "";

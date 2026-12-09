@@ -60,6 +60,8 @@ Result values: `pass`, `fail (note)`, `untested`. Every row starts as `untested`
 | H26 | Lock | Hold, slide up | Recording continues without holding; Send button sends | untested | | |
 | H27 | Preview | With "Preview before sending" on, record and play back | Plays before Send | untested | | |
 | H28 | Voice in a row | Play the first of three received notes | All three play one after another | untested | | |
+| H51 | Five-minute cap | Record past 5:00 | Stops at 5:00 with "Voice notes stop at 5 minutes"; the note goes to the preview (or is sent), not lost | untested | | |
+| H52 | Save a photo | Long-press a received photo → Save to phone | "Saved in E:\Images\Symchat"; the Gallery shows it; no location in its details | untested | | |
 
 ## Background and network
 
@@ -68,6 +70,8 @@ Result values: `pass`, `fail (note)`, `untested`. Every row starts as `untested`
 | H29 | Notification, screen off | Minimise, lock, receive a message | Popup, tone and vibration per the profile | untested | | |
 | H30 | Quick reply | Tap the popup → Reply | Quick-reply view; sent reply shows in the chat | untested | | |
 | H31 | Quiet hours | Set quiet hours to cover now, receive a message | No sound, no vibration; message still arrives | untested | | |
+| H53 | Reminders | Settings → Remind me every 2 minutes; minimise; receive a message; wait 7 minutes | Up to 3 extra popups, then none; opening the app stops them | untested | | |
+| H54 | Chat after quick reply | Quick-reply to a chat from the popup, then Open that chat | The chat opens at the bottom with the reply; the list does not jump or freeze (Qt 6 harness froze here) | untested | | |
 | H32 | Battery | One hour in the background, long-poll on | Note battery % used | untested | | |
 | H33 | Relay restart | Restart the relay while a chat is open | "Reconnecting…", then back without losing messages | untested | | |
 | H34 | Wi-Fi drop | Turn WLAN off 2 min, then on | Outbox sends what was queued, in order | untested | | |

@@ -55,6 +55,8 @@ Page {
     property string typingText: ""         // theirs: "typing", "Bob is typing", "recording audio"
     property real typingSentAt: 0          // ours: when we last told WhatsApp we're typing
     property bool restoringDraft: false     // the composer is being filled by us, not typed in
+    property string pendingVoice: ""        // a finished voice note waiting in the preview row (W7)
+    property int pendingVoiceMs: 0
     // "+31611111111" for a one-to-one chat with a known number: Options -> Call and the green key dial it.
     property string callNumber: isGroup ? "" : Util.phoneOf(chatId)
     property Item composer: composerBar.field  // the text box, inside Composer.qml
@@ -81,6 +83,25 @@ Page {
     }
 
     // ------------------------------------------------------------ model helpers
+    function openGroupInfo() {
+        pageStack.push(Qt.resolvedUrl("GroupInfoPage.qml"), { chatId: chatId, chatName: chatName, initials: initials });
+    }
+
+    // Star or unstar (W6): kept by the relay for this phone only, so it is not a send.
+    function toggleStar(i) {
+        var mid = msgs.get(i).msgId;
+        var want = !msgs.get(i).starred;  // ("on" is a reserved word in Qt 4.7's QML parser)
+        msgs.setProperty(i, "starred", want);
+        app.request("POST", "/messages/" + encodeURIComponent(mid) + "/star", { "on": want }, function (status) {
+            if (status !== 200) {
+                var j = page.indexOf(mid, "");
+                if (j >= 0)
+                    msgs.setProperty(j, "starred", !want);
+                app.statusMessage(want ? "Couldn't star that message" : "Couldn't unstar that message");
+            }
+        });
+    }
+
     function toRow(m) {
         var mine = "";
         var reactions = m.reactions || [];
@@ -92,7 +113,7 @@ Page {
                  day: Util.dayKey(m.ts), localPath: m.localPath || "", progress: 0, fresh: false,
                  actionOwner: 0, edited: !!m.edited, reactions: reactions.length > 0 ? JSON.stringify(reactions) : "",
                  myReaction: mine, replyTo: m.replyTo || "", kind: m.kind || "", extra: extraOf(m),
-                 mentionsMe: !!m.mentions_me, preview: m.preview && m.preview.title ? JSON.stringify(m.preview) : "" };
+                 mentionsMe: !!m.mentions_me, starred: !!m.starred, preview: m.preview && m.preview.title ? JSON.stringify(m.preview) : "" };
     }
 
     // The structured fields of a W5 message, as one string role (ListModel roles stay plain strings).
@@ -448,10 +469,57 @@ Page {
     }
 
     function sendRecording() {
-        var path = recorder.stop();
-        if (path !== "")
-            sendMedia("voice", path, "");
+        var ms = recorder.duration;
+        recorded(recorder.stop(), ms);
     }
+
+    // A finished recording: straight out, or into the preview row when the user asked for one.
+    function recorded(path, ms) {
+        if (path === "")
+            return;
+        if (app.voicePreviewPref) {
+            discardPreview();
+            pendingVoice = path;
+            pendingVoiceMs = ms;
+            return;
+        }
+        sendMedia("voice", path, "");
+    }
+
+    function playPreview() {
+        if (pendingVoice === "")
+            return;
+        if (!app.canPlayAudio) {
+            app.statusMessage("This phone can't play voice notes (QtMultimediaKit missing)");
+            return;
+        }
+        if (app.voiceId === "preview") {
+            app.toggleVoice("preview");  // pause or resume
+            if (app.voiceId === "preview")
+                return;
+        }
+        app.playFile("preview", Util.fileUrl(pendingVoice));
+    }
+
+    function sendPreview() {
+        if (pendingVoice === "")
+            return;
+        var path = pendingVoice;
+        pendingVoice = "";
+        if (app.voiceId === "preview")
+            app.stopVoice();
+        sendMedia("voice", path, "");
+    }
+
+    function discardPreview() {
+        if (pendingVoice === "")
+            return;
+        if (app.voiceId === "preview")
+            app.stopVoice();
+        recorder.discard(pendingVoice);
+        pendingVoice = "";
+    }
+    Component.onDestruction: discardPreview()
 
     function sendPicked(path, caption) {
         sendMedia("photo", path, caption);
@@ -489,6 +557,12 @@ Page {
     Connections {
         target: recorder
         onFailed: app.statusMessage(reason)
+        onLimitReached: {  // 5 minutes, the relay's cut too: what was recorded goes as it is
+            if (page.status !== PageStatus.Active)
+                return;
+            app.statusMessage("Voice notes stop at 5 minutes");
+            page.recorded(path, recorder.duration);
+        }
     }
 
     // ------------------------------------------------------------ live events
@@ -721,6 +795,12 @@ Page {
         onStopClicked: page.sendRecording()
         onMicClicked: page.startRecording()
         onCancelClicked: { recorder.cancel(); page.stopTyping(); }
+        previewing: page.pendingVoice !== ""
+        previewMs: page.pendingVoiceMs
+        previewPlaying: app.voiceId === "preview" && app.voicePlaying
+        onPreviewPlayClicked: page.playPreview()
+        onPreviewSendClicked: page.sendPreview()
+        onPreviewDiscardClicked: page.discardPreview()
     }
 
     Timer {
@@ -788,6 +868,11 @@ Page {
                     app.setChatField(page.chatId, "muted", page.muted);
                     app.request("POST", "/chats/" + encodeURIComponent(page.chatId) + "/mute", { muted: page.muted }, null);
                 }
+            }
+            MenuItem {
+                text: "Group info"
+                visible: page.isGroup
+                onClicked: page.openGroupInfo()
             }
             MenuItem {
                 text: "Load older messages"

@@ -1,5 +1,6 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "js/Util.js" as Util
 
 Page {
     id: page
@@ -112,6 +113,20 @@ Page {
                     onCheckedChanged: if (config.vibrate !== checked) config.vibrate = checked
                 }
             }
+            ListItem {
+                objectName: "quietRow"
+                subItemIndicator: true
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Quiet hours" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: Util.quietLabel(app.quietFrom, app.quietTo) }
+                onClicked: quietMenu.open()
+            }
+            ListItem {
+                objectName: "remindRow"
+                subItemIndicator: true
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Remind me of unread messages" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: Util.remindLabel(app.remindEvery) }
+                onClicked: remindMenu.open()
+            }
 
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Chats" } }
 
@@ -143,6 +158,22 @@ Page {
                     anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
                     Component.onCompleted: checked = app.enterSendsPref
                     onCheckedChanged: if (app.enterSendsPref !== checked) app.setPref("enterSends", checked)
+                }
+            }
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: previewSwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Listen to voice notes before sending"
+                }
+                Switch {
+                    id: previewSwitch
+                    objectName: "voicePreviewSwitch"
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    Component.onCompleted: checked = app.voicePreviewPref
+                    onCheckedChanged: if (app.voicePreviewPref !== checked) app.setPref("voicePreview", checked)
                 }
             }
 
@@ -180,6 +211,31 @@ Page {
     }
 
     ScrollDecorator { flickableItem: flick }
+
+    // Presets, not an hour picker: three taps on a 3.5" screen beat two spinners (W7).
+    ContextMenu {
+        id: quietMenu
+        MenuLayout {
+            MenuItem { text: "Off"; onClicked: page.setQuiet(-1, -1) }
+            MenuItem { text: "22:00 to 07:00"; onClicked: page.setQuiet(22, 7) }
+            MenuItem { text: "23:00 to 08:00"; onClicked: page.setQuiet(23, 8) }
+            MenuItem { text: "00:00 to 07:00"; onClicked: page.setQuiet(0, 7) }
+        }
+    }
+    function setQuiet(fromHour, toHour) {
+        app.setNumPref("quietFrom", fromHour);
+        app.setNumPref("quietTo", toHour);
+    }
+
+    ContextMenu {
+        id: remindMenu
+        MenuLayout {
+            MenuItem { text: "Off"; onClicked: app.setNumPref("remindEvery", 0) }
+            MenuItem { text: "Every 2 minutes"; onClicked: app.setNumPref("remindEvery", 2) }
+            MenuItem { text: "Every 5 minutes"; onClicked: app.setNumPref("remindEvery", 5) }
+            MenuItem { text: "Every 15 minutes"; onClicked: app.setNumPref("remindEvery", 15) }
+        }
+    }
 
     QueryDialog {
         id: forgetDialog

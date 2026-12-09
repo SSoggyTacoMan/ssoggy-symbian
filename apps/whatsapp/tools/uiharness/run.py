@@ -7,7 +7,7 @@ take screenshots and every QML warning or error is collected; the run fails if Q
 It is not the phone: look and Qt 4.7 quirks differ. It catches binding/JS errors and layout mistakes early.
 
   pip install -r relay/requirements.txt PySide6-Essentials
-  python tools/uiharness/run.py [--out DIR] [--scenario main|link|welcome|open|all]
+  python tools/uiharness/run.py [--out DIR] [--scenario main|link|welcome|open|pair|check|media|groups|notify|all]
 """
 
 from __future__ import annotations
@@ -276,7 +276,13 @@ class Platform(QObject):
     callKeyEnabled = Property(bool, lambda self: self._call_key_enabled,
                               lambda self, enabled: setattr(self, "_call_key_enabled", enabled))
 
-    active = Property(bool, lambda s: True, notify=activeChanged)
+    _active = True
+    active = Property(bool, lambda s: s._active, notify=activeChanged)
+
+    def set_active(self, on):
+        """The app going to the background (False) or coming back to the foreground (True)."""
+        self._active = on
+        self.activeChanged.emit()
 
     @Slot(str, str)
     def notify(self, title, text):
@@ -350,13 +356,16 @@ class Downloads(QObject):
     @Slot(str, str, str)
     def fetch(self, mid, kind, name):
         path = "video" if kind == "video" else "file"
-        r = httpx.get(f"{BASE}/media/{mid}/{path}", headers={"X-Api-Key": STATE["key"]}, timeout=120)
+        url = f"{BASE}/media/{mid}?w=1280" if kind == "image" else f"{BASE}/media/{mid}/{path}"
+        r = httpx.get(url, headers={"X-Api-Key": STATE["key"]}, timeout=120)
         if r.status_code != 200:
             reasons = {413: "Too big for this phone. Open it on your main phone.", 415: "This phone can't play that video",
                        404: "Not available any more"}
             QTimer.singleShot(100, lambda: self.failed.emit(mid, reasons.get(r.status_code, "Download failed")))
             return
-        fname = f"{mid}.mp4" if kind == "video" else (name or "file")
+        fname = f"{mid}.mp4" if kind == "video" else (f"Symchat-{mid}.jpg" if kind == "image" else (name or "file"))
+        if kind == "image":
+            self.log.append(f"SAVED-IMAGE {fname} {len(r.content)}")
         if not openable(fname):
             fname += ".download"  # as Downloads::fetch: never an installer's or a script's extension
         target = self.dir / fname
@@ -428,10 +437,12 @@ class Recorder(QObject):
     recordingChanged = Signal()
     durationChanged = Signal()
     failed = Signal(str, arguments=["reason"])
+    limitReached = Signal(str, arguments=["path"])
 
     def __init__(self):
         super().__init__()
         self._rec, self._ms = False, 0
+        self.discarded: list[str] = []
         self._tick = QTimer(self)
         self._tick.setInterval(100)
         self._tick.timeout.connect(self._step)
@@ -476,7 +487,12 @@ class Recorder(QObject):
 
     @Slot(str)
     def discard(self, path):
-        pass
+        self.discarded.append(path)
+
+    def hit_limit(self):
+        """As Recorder::onDuration at 5 minutes: stops by itself and hands over the file."""
+        self._ms = 300_000
+        self.limitReached.emit(self.stop())
 
 
 class Uploader(QObject):
@@ -710,6 +726,16 @@ class Relay:
               mentionedIds=["31600000000@c.us", "31666666666@c.us"]),
         ]
         self.db.x("UPDATE users SET phone=? WHERE id=?", ("31600000000", self.uid))  # this account, for mentions
+        self.fake.groups[CREW] = {  # W6 group info, in OpenWA's GroupInfo shape
+            "id": CREW, "name": "Weekend crew", "description": "Saturday plans, lifts and who brings what.",
+            "createdAt": now - 400 * 86400, "isAnnounce": False,
+            "participants": [
+                {"id": "31655555555@c.us", "number": "31655555555", "name": "Jonas", "isAdmin": True, "isSuperAdmin": True},
+                {"id": "31666666666@c.us", "number": "31666666666", "name": "Priya", "isAdmin": True, "isSuperAdmin": False},
+                {"id": "31600000000@c.us", "number": "31600000000", "isAdmin": False, "isSuperAdmin": False},
+                {"id": MILA, "number": MILA.split("@")[0], "name": "Mila", "isAdmin": False, "isSuperAdmin": False},
+                {"id": "31677777777@c.us", "number": "31677777777", "isAdmin": False, "isSuperAdmin": False},
+            ]}
         # W5 kinds, in Sam's chat (the chat list does not change)
         self.fake.history[(sid, SAM)] = [
             m("mv1", SAM, "", y, False, "video", media={"mimetype": "video/mp4", "sizeBytes": 812_000, "seconds": 2}),
@@ -769,7 +795,7 @@ class Harness:
         self.scenario = scenario
         self.log: list[str] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="belle-ui-"))
-        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main", "check", "media"), signup="open" if scenario == "open" else "invite")
+        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main", "check", "media", "groups", "notify"), signup="open" if scenario == "open" else "invite")
         self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
         # Qt's own stderr goes to a file. A Python message handler would be called from Qt's loader threads
         # while the main thread holds the GIL inside QQmlExpression.evaluate(): a deadlock.
@@ -805,7 +831,7 @@ class Harness:
         })
         self.view.setResizeMode(QQuickView.SizeRootObjectToView)
         self.view.resize(360, 640)
-        if scenario == "main":  # a phone that is already linked: it starts on the chats, not the link screen
+        if scenario in ("main", "notify"):  # a phone that is already linked: it starts on the chats, not the link screen
             # Seeded before the app loads: starting it twice stalls this harness's network.
             seed = main.with_name("_seed.qml")
             marker = f"linked:{self.config.relayUrl}#{self.config.accountTag}"  # as main.qml's linkedKey()
@@ -1086,6 +1112,109 @@ class Harness:
             self.at(16500, lambda: self.shot("05-mention"))
             self.at(16600, lambda: self.check(self.pjs(row_of("g4") + ".mentionsMe") is True, "mention of me is flagged"))
             end = 17500
+        elif s == "groups":  # W6: group info, starring, the starred list, a search hit deep in a long message
+            row_of = lambda mid: f"(function(){{for(var i=0;i<msgs.count;i++) if(msgs.get(i).msgId==='{mid}') return i; return -1}})()"
+            self.at(1800, lambda: self.pjs(f"openChat('{CREW}', null)"))
+            self.at(3600, lambda: self.pjs("openGroupInfo()"))
+            self.at(5200, lambda: self.shot("01-group-info"))
+            self.at(5300, lambda: self.check(self.pjs("members.count") == 5 and self.pjs("members.get(0).name") == "Jonas"
+                                             and self.pjs("members.get(members.count - 1).name") == "You",
+                                             "group info lists admins first and this account last"))
+            self.at(5400, lambda: self.check(self.relay.fake.actions == [] and self.relay.fake.sent == [],
+                                             "group info must not change the group"))
+            self.at(5500, lambda: self.js("app.pageStack.pop()"))
+            self.at(6000, lambda: self.pjs("toggleStar(" + row_of("g4") + ")"))
+            self.at(6300, lambda: self.pjs("list.positionViewAtEnd()"))
+            self.at(6900, lambda: self.shot("02-starred-bubble"))
+            self.at(7000, lambda: self.check(self.relay.db.one("SELECT starred FROM messages WHERE id='g4'")["starred"] > 0,
+                                             "the star reached the relay"))
+            self.at(7050, lambda: self.check(self.relay.fake.sent == [], "starring is not a send"))
+            self.at(7100, lambda: self.pjs("menuId = 'g4'; menuNow = new Date().getTime() / 1000; messageMenu.open()"))
+            self.at(7700, lambda: self.shot("03-menu-unstar"))
+            self.at(7800, lambda: self.pjs("messageMenu.close()"))
+            self.at(8000, lambda: self.js("app.pageStack.pop()"))
+            self.at(8600, lambda: self.pjs("openStarred()"))
+            self.at(9800, lambda: self.shot("04-starred-list"))
+            self.at(9900, lambda: self.check(self.pjs("stars.count") == 1 and self.pjs("stars.get(0).msgId") == "g4",
+                                             "the starred list shows the starred message"))
+            self.at(10000, lambda: self.pjs("openAt(stars.get(0).chatId, {chatId: stars.get(0).chatId, name: stars.get(0).name,"
+                                            " initials: stars.get(0).initials, group: true, unread: 0, muted: false, msgId: 'g4'})"))
+            self.at(11600, lambda: self.check(self.pjs("chatId") == CREW and self.pjs("selectedMessageId") == "g4",
+                                              "tapping a starred message opens its chat at that message"))
+            self.at(11700, lambda: self.js("app.pageStack.pop()"))
+            # Mila's chat was opened (cached); a word near the end of a long message still shows in the hit
+            self.at(12100, lambda: self.pjs(f"openChat('{MILA}', null)"))
+            self.at(13600, lambda: self.js("app.pageStack.pop()"))
+            self.at(14000, lambda: self.pjs("openSearch(); searchField.text = 'station'"))
+            self.at(15400, lambda: self.shot("05-search-excerpt"))
+            self.at(15500, lambda: self.check(any(self.pjs(f"view.get({i}).snippet").startswith("\u2026")
+                                                  and "station" in self.pjs(f"view.get({i}).snippet")
+                                                  for i in range(self.pjs("view.count") or 0)),
+                                              "a late match should start the hit's line near it"))
+            end = 15800
+        elif s == "notify":  # W7: background popups, quiet hours, quick reply through the outbox, voice preview
+            count = lambda prefix: sum(1 for l in self.log if l.startswith(prefix))
+            qr = lambda: self.root().findChild(QObject, "quickReply")
+            hour = time.localtime().tm_hour
+            self.at(1800, lambda: self.platform.set_active(False))
+            self.at(2000, lambda: self.relay.incoming(MILA, "Are you coming tonight?"))
+            self.at(3600, lambda: self.check(count("NOTIFY") == 1 and count("TONE") == 1 and count("VIBRATE") == 1
+                                             and self.js("app.inbox.count") == 1,
+                                             "a message in the background should pop up, ring and wait in the inbox"))
+            # quiet hours around now: the popup still comes, tone and vibration don't
+            self.at(3700, lambda: self.js(f"app.setNumPref('quietFrom', {hour}); app.setNumPref('quietTo', {(hour + 1) % 24})"))
+            self.at(5600, lambda: self.relay.incoming(SAM, "Ping, did you see the photos?"))
+            self.at(7200, lambda: self.check(count("NOTIFY") == 2 and count("TONE") == 1 and count("VIBRATE") == 1
+                                             and self.js("app.inbox.count") == 2,
+                                             "quiet hours should keep the popup and silence tone and vibration"))
+            self.at(7300, lambda: self.js("app.setNumPref('quietFrom', -1); app.setNumPref('quietTo', -1)"))
+            # the server pauses sends: a quick reply waits in the outbox like any other message
+            self.at(7400, lambda: self.relay.db.set_meta("sends", "off"))
+            self.at(7500, lambda: self.platform.set_active(True))
+            self.at(8400, lambda: self.shot("01-quick-reply"))
+            self.at(8500, lambda: self.check(self.js("quickReply.shown") is True, "coming back should show the quick reply"))
+            self.at(8600, lambda: self.js("text = 'On my way'", qr().findChild(QObject, "replyField")))
+            self.at(8700, lambda: self.js("reply()", qr()))
+            self.at(9500, lambda: self.shot("02-quick-reply-next"))
+            self.at(9600, lambda: self.check(self.js("app.inbox.count") == 1 and self.js("quickReply.shown") is True,
+                                             "after a reply the next message should be on the card"))
+            self.at(12000, lambda: self.check(self.relay.fake.sent == [] and self.js("app.outbox.items.length") == 1,
+                                              "a quick reply must wait while sends are paused (same budget as the chat)"))
+            self.at(12100, lambda: self.relay.db.set_meta("sends", "on"))
+            self.at(12200, lambda: self.js("app.sendBlockedUntil = 0; app.outbox.schedule(0)"))  # as if the paused wait ran out
+            self.at(16000, lambda: self.check(any(s.get("text") == "On my way" or s.get("body") == "On my way"
+                                                  for s in self.relay.fake.sent)
+                                              and self.js("app.outbox.items.length") == 0,
+                                              "the quick reply should go out through POST /messages once sends are back"))
+            self.at(16100, lambda: self.js("quickReply.close()"))
+            # voice notes: the 5-minute cap hands the note to the preview instead of losing it
+            self.at(16300, lambda: self.js("app.setPref('voicePreview', true)"))
+            # Dad's chat, not Mila's: in Qt 6 (harness only) Mila's chat right after the quick reply sends Qt's
+            # ListView into an endless relayout; adding any contentY handler hides it. HARDWARE H54 checks the N8.
+            self.at(16400, lambda: self.pjs(f"openChat('{DAD}', null)"))
+            self.at(18200, lambda: self.pjs("startRecording()"))
+            self.at(18800, lambda: self.pjs("composerBar.holding = true; composerBar.slide = -70"))
+            self.at(19200, lambda: self.shot("03-hold-slide-to-cancel"))
+            self.at(19300, lambda: self.pjs("composerBar.holding = false; composerBar.slide = 0"))
+            self.at(19400, self.recorder.hit_limit)
+            self.at(20400, lambda: self.shot("04-voice-preview"))
+            self.at(20500, lambda: self.check(self.pjs("pendingVoice") != "" and self.pjs("composerBar.previewing") is True
+                                              and not any(s.get("path") == "send-voice" for s in self.relay.fake.sent),
+                                              "a note that hits the cap should wait in the preview, not vanish or send"))
+            self.at(20600, lambda: self.pjs("discardPreview()"))
+            self.at(21000, lambda: self.check(len(self.recorder.discarded) == 1 and self.pjs("pendingVoice") == "",
+                                              "discarding the preview should delete the file"))
+            self.at(21100, lambda: self.js("app.setPref('voicePreview', false)"))
+            self.at(21200, lambda: self.js("app.pageStack.pop()"))
+            self.at(21800, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            self.at(22600, lambda: self.js("app.setNumPref('remindEvery', 5)"))
+            self.at(22700, lambda: self.pjs("flick.contentY = 250"))
+            self.at(22800, lambda: self.shot("05-settings-notifications"))
+            self.at(22900, lambda: self.pjs("quietMenu.open()"))
+            self.at(23400, lambda: self.shot("06-quiet-hours-presets"))
+            self.at(23500, lambda: self.pjs("quietMenu.close()"))
+            self.at(23600, lambda: self.js("app.setNumPref('remindEvery', 0)"))
+            end = 23800
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
@@ -1154,8 +1283,10 @@ class Harness:
             self.at(2700, lambda: self.shot("03-joined"))
             self.at(8800, lambda: self.shot("04-link-qr"))
             end = 9000
+        end = int(os.environ.get("HARNESS_END", end))  # debugging: stop a scenario early
         for ms, fn in self.steps:
-            QTimer.singleShot(ms, self._safe(fn))
+            if ms < end:
+                QTimer.singleShot(ms, self._safe(fn))
         QTimer.singleShot(end, self.app.quit)
         self.app.exec()
         self.view.setSource(QUrl())  # drop the QML before the C++ stand-ins go, or bindings see null
@@ -1184,7 +1315,7 @@ def main():
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    scenarios = ["welcome", "open", "link", "pair", "main", "check", "media"] if a.scenario == "all" else [a.scenario]
+    scenarios = ["welcome", "open", "link", "pair", "main", "check", "media", "groups", "notify"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:

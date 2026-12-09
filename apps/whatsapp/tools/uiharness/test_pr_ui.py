@@ -438,7 +438,7 @@ def check_message_tone_eligibility(ui):
 
     # Suppressed events must not consume the next popup and its tone.
     assert deliver_message(ui, "First incoming", type="image") == [
-        "NOTIFY Mila: Photo", "TONE", "VIBRATE 250",
+        "NOTIFY Mila: Photo: First incoming", "TONE", "VIBRATE 250",  # a caption shows, like a text's body
     ]
     assert deliver_message(ui, "Same burst") == []
 

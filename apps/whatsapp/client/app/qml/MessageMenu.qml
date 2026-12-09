@@ -32,6 +32,16 @@ ContextMenu {
             onClicked: page.startEdit(page.menuIndex)
         }
         MenuItem {
+            text: messageMenu.r && messageMenu.r.starred ? "Unstar" : "Star"
+            visible: messageMenu.sent && (messageMenu.live || (messageMenu.r.kind !== "" && messageMenu.r.kind !== "viewonce"))
+            onClicked: page.toggleStar(page.menuIndex)
+        }
+        MenuItem {
+            text: "Save to phone"
+            visible: messageMenu.sent && messageMenu.r.type === "image"
+            onClicked: app.saveImage(page.menuId)
+        }
+        MenuItem {
             text: "Copy text"
             visible: page.menuIndex >= 0 && page.menuIndex < msgs.count && msgs.get(page.menuIndex).body !== ""
             onClicked: platform.copy(msgs.get(page.menuIndex).body)
