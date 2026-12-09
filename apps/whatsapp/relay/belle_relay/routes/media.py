@@ -18,6 +18,7 @@ from ..openwa import MediaTooBig, OpenWAError
 AVATAR_TTL = 24 * 3600
 MEDIA_CACHE = "private, max-age=604800"
 TOO_BIG = "too big for the phone; open it on your phone"
+EXPIRED = "Expired: open it on your main phone"
 
 
 def register(app, c) -> None:
@@ -29,6 +30,10 @@ def register(app, c) -> None:
     user = c.user
     wa = c.wa
 
+    def expired(m) -> bool:
+        """Old enough that the age sweep may have removed what was cached for this message."""
+        return bool(settings.media_days) and m["ts"] < time.time() - settings.media_days * 86400
+
     async def raw_media(u, m, cap: int | None = None) -> bytes:
         """The original bytes, cached as .raw. With CAP, a bigger original is refused (413) without
         being kept: a cached copy over the cap is removed, a download stops as soon as it passes it."""
@@ -38,12 +43,16 @@ def register(app, c) -> None:
                 p.unlink(missing_ok=True)
                 raise err(413, TOO_BIG)
             return p.read_bytes()
+        if m["id"].startswith("fwd-") and expired(m):  # no gateway id: our swept copy was the only one
+            raise err(410, EXPIRED)
         require_gateway_id(m)
         try:
             raw, _ = await wa.media(u["session_id"], m["chat_id"], m["id"], limit=cap)
         except MediaTooBig:
             raise err(413, TOO_BIG)
         except OpenWAError as e:
+            if e.status == 404 and expired(m):
+                raise err(410, EXPIRED)
             raise err(404 if e.status == 404 else 502, "media unavailable")
         p.write_bytes(raw)
         return raw

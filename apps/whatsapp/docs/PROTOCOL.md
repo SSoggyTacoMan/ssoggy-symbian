@@ -167,6 +167,12 @@ limits them to listed sites. Links and pages are never logged.
 A deleted (for me or for everyone) or revoked message loses its structured fields and preview, and the relay
 removes every cached file of it.
 
+Cached media also ages out (`RELAY_MEDIA_DAYS`, default 30). The relay fetches a swept file from the gateway again
+when asked. Optional status: for a message older than that which the gateway no longer has either,
+`/media/{id}`, `/audio`, `/video`, `/thumb` and `/file` answer **410** `{"error": "Expired: open it on your main
+phone"}`. A phone that does not know 410 treats it as any failed download. `/preview` is not fetched again: it
+answers 404 once swept, even though the message still says `thumb: true`, and the phone hides the picture.
+
 ### What counts as a send
 
 Text, voice, photo, forward, react, edit and delete-for-everyone all pass the same per-key budget

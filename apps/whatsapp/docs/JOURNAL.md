@@ -267,3 +267,18 @@ original (the relay keeps only what it shrank, and the original's EXIF must not 
 Decision points: D-W8a text size is a fixed offset, not a scale factor (Belle's fonts come in whole pixel sizes);
 D-W8b storage clears only the app's own caches; D-W8c the relay media cache stays without an age limit for now
 (deleting media under a phone that still shows the message needs a design: the phone would show a broken picture).
+
+## 2026-12-09 — Media cache age limit
+
+- `RELAY_MEDIA_DAYS` (default 30, `0` off): the hourly housekeeping removes cached files older than that from every
+  account's media folder (`media.sweep`, in a thread). Emoji pictures and anything outside the numbered folders stay.
+- D-M1, replaces D-W8c: drop everything, originals included. Keeping `.raw` and dropping only converted files would
+  not bound the disk, since originals are the large ones (video up to 64 MB, documents up to 25 MB). A swept file is
+  fetched from the gateway again; only when the gateway answers 404 for an old message (or there is no gateway id to
+  ask with) does the phone get 410 *Expired: open it on your main phone*. Another account still gets 404.
+- D-M2: age counts from when the relay wrote the file, not from the last view.
+- Cost accepted: where the relay held the only copy (WhatsApp has dropped it), it is gone from the relay after 30
+  days. It is still on the main phone.
+- Not done: the phone does not know 410 yet. It shows *Couldn't load the photo* or *Download failed*, not the relay's
+  text.
+- VERIFY-LIVE: what OpenWA answers for media WhatsApp no longer serves. Only 404 becomes 410; anything else stays 502.

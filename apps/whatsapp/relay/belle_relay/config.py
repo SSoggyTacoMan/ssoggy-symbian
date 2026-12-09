@@ -36,6 +36,9 @@ class Settings:
     # RELAY_PREVIEW_HOSTS=youtube.com,wikipedia.org: preview only links to these sites (and their subdomains).
     # Empty: any public site. Private, loopback and metadata addresses are refused either way (preview.py).
     preview_hosts: tuple[str, ...] = ()
+    # RELAY_MEDIA_DAYS: cached media files older than this are removed by the hourly housekeeping
+    # (media.sweep) and fetched again from the gateway when a phone asks. 0: keep them forever.
+    media_days: int = 30
 
     @property
     def db_path(self) -> Path:
@@ -57,7 +60,11 @@ def load() -> Settings:
     signup = (os.environ.get("RELAY_SIGNUP") or "open").strip().lower()
     if signup not in ("open", "invite"):
         raise SystemExit("RELAY_SIGNUP must be 'open' or 'invite'")
+    media_days = int(os.environ.get("RELAY_MEDIA_DAYS") or 30)
+    if media_days < 0:
+        raise SystemExit("RELAY_MEDIA_DAYS must be 0 (keep forever) or a number of days")
     return Settings(
+        media_days=media_days,
         openwa_url=os.environ.get("OPENWA_URL", "http://openwa:2785/api").rstrip("/"),
         openwa_key=key,
         hook_base=os.environ.get("RELAY_HOOK_BASE", "http://relay:8080").rstrip("/"),

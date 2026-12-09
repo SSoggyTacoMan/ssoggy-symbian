@@ -35,7 +35,7 @@ Verification words: **enforced** (a constant in code), **tested** (a relay or ha
 | ffmpeg run time | 60 s, then the process is killed and the request fails cleanly | `media.FFMPEG_TIMEOUT` | tested |
 | Conversion cache | one converted file per message and size, reused | `media.py` cache | tested |
 | Search | 64 hits | `routes/chats.py MAX_SEARCH` | enforced |
-| Media cache on disk | no age limit; files go with a deleted or unsent message | `media.cache_path` users | open: an age-based sweep is a follow-up |
+| Media cache on disk | files older than `RELAY_MEDIA_DAYS` (30) are removed hourly, and with a deleted or unsent message; no size limit within that window | `media.sweep`, `app.py` housekeeping | tested |
 | Send budget | 3 s gap, burst 5, 60/h, 300/day (slow mode 10 s, 20/h, 100/day) | `limits.py` | tested |
 
 ## How to measure on the N8 (owner)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import io
+import os
 import sys
 from pathlib import Path
 
@@ -75,6 +76,37 @@ def cache_path(root: Path, uid: int, msg_id: str, suffix: str) -> Path:
     p = root / str(uid) / h[:2] / f"{h}{suffix}"
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def sweep(root: Path, days: int, now: float) -> tuple[int, int, int]:
+    """Remove cached files written more than DAYS days ago (0: remove nothing).
+
+    Only the numbered per-account folders under ROOT are walked, so the shared emoji pictures stay,
+    and symlinks are not followed. Folders are left in place: a request may be about to write there.
+    Returns (files removed, bytes freed, files that could not be removed)."""
+    removed = freed = failed = 0
+    if days <= 0 or not root.is_dir():
+        return removed, freed, failed
+    cutoff = now - days * 86400
+    for account in root.iterdir():
+        if not account.name.isdigit() or account.is_symlink() or not account.is_dir():
+            continue
+        for folder, _, names in os.walk(account):
+            for name in names:
+                path = os.path.join(folder, name)
+                try:
+                    info = os.lstat(path)
+                    if info.st_mtime >= cutoff:
+                        continue
+                    os.unlink(path)
+                except FileNotFoundError:
+                    continue  # deleted or replaced while we walked
+                except OSError:
+                    failed += 1
+                    continue
+                removed += 1
+                freed += info.st_size
+    return removed, freed, failed
 
 
 def shrink_image(raw: bytes, width: int, sticker: bool) -> tuple[bytes, str]:
