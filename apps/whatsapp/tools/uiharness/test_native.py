@@ -123,3 +123,58 @@ def test_harness_copy_matches_cpp(policy):
     py = open(os.path.join(os.path.dirname(__file__), "run.py")).read()
     harness = set(re.findall(r'"([a-z0-9]+)"', py.split("OPENABLE = {")[1].split("}")[0]))
     assert cpp == harness and all(policy(sorted(cpp)))
+
+
+CONTENT_DRIVER = r"""
+#include "filepolicy.h"
+#include <stdio.h>
+// argv[1] = extension, stdin = the file's first bytes; prints 1 or 0
+int main(int argc, char **argv) {
+    static unsigned char in[4096];
+    size_t n = fread(in, 1, sizeof in, stdin);
+    printf("%d", argc > 1 && belle::contentMatches(argv[1], in, n) ? 1 : 0);
+    return 0;
+}
+"""
+
+SISX = bytes.fromhex("7a1a2010") + bytes.fromhex("00000000") + bytes(40)       # SISX: UID1 0x10201A7A
+OLD_SIS = bytes(8) + bytes.fromhex("19040010") + bytes(40)                      # SIS: UID3 0x10000419
+JAR = b"PK\x03\x04" + bytes(26) + b"META-INF/MANIFEST.MF" + bytes(40)
+WIDGET = b"PK\x03\x04" + bytes(26) + b"Weather/Info.plist" + bytes(40)
+DOCX = b"PK\x03\x04" + bytes(26) + b"[Content_Types].xml" + bytes(40)
+ODT = b"PK\x03\x04" + bytes(26) + b"mimetypeapplication/vnd.oasis.opendocument.text META-INF/manifest.xml"
+
+
+@pytest.fixture(scope="module")
+def content(tmp_path_factory):
+    if not CXX:
+        pytest.skip("no C++ compiler")
+    d = tmp_path_factory.mktemp("content")
+    (d / "driver.cpp").write_text(CONTENT_DRIVER)
+    exe = d / "driver"
+    subprocess.run([CXX, "-std=c++98", "-Wall", "-Wextra", "-Werror", "-I", SRC, os.path.join(SRC, "filepolicy.cpp"),
+                    str(d / "driver.cpp"), "-o", str(exe)], check=True)
+    return lambda ext, data: subprocess.run([str(exe), ext], input=data, capture_output=True, check=True).stdout == b"1"
+
+
+@pytest.mark.parametrize("ext,data", [
+    ("pdf", b"%PDF-1.4\n..."), ("PDF", b"%PDF-1.7"), ("jpg", b"\xff\xd8\xff\xe0JFIF"), ("png", b"\x89PNG\r\n\x1a\n...."),
+    ("gif", b"GIF89a.."), ("mp4", b"\x00\x00\x00\x18ftypmp42...."), ("3gp", b"\x00\x00\x00\x14ftyp3gp4...."),
+    ("m4a", b"\x00\x00\x00\x20ftypM4A ...."), ("mp3", b"ID3\x03..."), ("mp3", b"\xff\xfb\x90\x64"),
+    ("amr", b"#!AMR\n"), ("wav", b"RIFF\x24\x00\x00\x00WAVEfmt "), ("doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1...."),
+    ("docx", DOCX), ("odt", ODT), ("rtf", b"{\\rtf1\\ansi"), ("txt", "Grocery list\nmilk\n".encode()),
+    ("csv", b"\xef\xbb\xbfname,amount\nA,1\n"), ("aac", b"\xff\xf1\x50\x80"),
+])
+def test_real_files_pass(content, ext, data):
+    assert content(ext, data)
+
+
+@pytest.mark.parametrize("ext,data", [
+    ("pdf", SISX), ("jpg", SISX), ("mp4", OLD_SIS), ("txt", SISX), ("txt", OLD_SIS),   # installers in disguise
+    ("docx", JAR), ("xlsx", WIDGET),                                                    # Java archive, web widget
+    ("txt", b"  <html><script>x()</script>"), ("csv", b"<?xml version='1.0'?><svg/>"),  # pages go to the browser
+    ("pdf", b""), ("pdf", b"%PD"), ("png", b"\x89PNG"), ("mp4", b"\x00\x00\x00\x18ftyp"[:7]),
+    ("sisx", SISX), ("html", b"<html>"), ("zip", DOCX),                                 # not on the list at all
+])
+def test_disguised_or_unknown_files_fail(content, ext, data):
+    assert not content(ext, data)

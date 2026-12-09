@@ -64,6 +64,20 @@ bool Downloads::openableName(const QString &name)
     return belle::openableExtension(name.mid(dot + 1).toLatin1().constData());
 }
 
+bool Downloads::contentOk(const QString &path)
+{
+    const QString name = QFileInfo(path).fileName();
+    const int dot = name.lastIndexOf(QLatin1Char('.'));
+    if (dot <= 0)
+        return false;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray head = f.read(4096);
+    return belle::contentMatches(name.mid(dot + 1).toLatin1().constData(),
+                                 reinterpret_cast<const unsigned char *>(head.constData()), size_t(head.size()));
+}
+
 QString Downloads::uniquePath(const QString &dir, const QString &name) const
 {
     QString path = dir + QLatin1Char('/') + name;
@@ -223,8 +237,16 @@ void Downloads::finished()
         emit failed(job.id, tr("Phone storage full?"));
         return;
     }
-    remember(job.id, job.path);
-    emit ready(job.id, QUrl::fromLocalFile(job.path).toString());
+    QString finalPath = job.path;
+    if (openableName(QFileInfo(finalPath).fileName()) && !contentOk(finalPath)) {
+        // not what its name says (an installer called menu.pdf): keep it, under a name nothing opens
+        const QString renamed = uniquePath(QFileInfo(finalPath).absolutePath(),
+                                           QFileInfo(finalPath).fileName() + QLatin1String(".download"));
+        if (QFile::rename(finalPath, renamed))
+            finalPath = renamed;
+    }
+    remember(job.id, finalPath);
+    emit ready(job.id, QUrl::fromLocalFile(finalPath).toString());
 }
 
 void Downloads::cancel(const QString &messageId)
@@ -257,7 +279,7 @@ bool Downloads::canOpen(const QString &url) const
     if (u.scheme() != QLatin1String("file"))
         return false;   // never a link from a message
     const QString path = u.toLocalFile();
-    return QFile::exists(path) && openableName(QFileInfo(path).fileName()) && isRemembered(path);
+    return QFile::exists(path) && openableName(QFileInfo(path).fileName()) && isRemembered(path) && contentOk(path);
 }
 
 bool Downloads::open(const QString &url)

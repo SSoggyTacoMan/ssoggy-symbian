@@ -324,6 +324,17 @@ def openable(name: str) -> bool:
     return dot > 0 and name[dot + 1:].lower() in OPENABLE
 
 
+def sniff_ok(path: Path) -> bool:
+    """A cut-down filepolicy.cpp contentMatches for the types the harness sends (test_native.py has the rest)."""
+    head = path.read_bytes()[:4096]
+    ext = path.suffix.lower().lstrip(".")
+    if ext == "pdf":
+        return head.startswith(b"%PDF-")
+    if ext in ("mp4", "m4v", "m4a", "3gp"):
+        return head[4:8] == b"ftyp"
+    return True
+
+
 class Downloads(QObject):
     """Stands in for src/downloads.cpp: fetches the relay's video or document into a temp folder."""
     ready = Signal(str, str, arguments=["messageId", "url"])
@@ -369,7 +380,8 @@ class Downloads(QObject):
     @Slot(str, result=bool)
     def canOpen(self, url):
         path = Path(QUrl(url).toLocalFile())
-        return QUrl(url).scheme() == "file" and path.exists() and openable(path.name) and url in self.done.values()
+        return (QUrl(url).scheme() == "file" and path.exists() and openable(path.name) and url in self.done.values()
+                and sniff_ok(path))
 
     @Slot(str, result=bool)
     def open(self, url):

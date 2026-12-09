@@ -34,6 +34,8 @@ public:
     // Whether NAME's extension is on the viewable allow-list (filepolicy.cpp). Other files are saved
     // as NAME.download and never opened from the app.
     static bool openableName(const QString &name);
+    // Whether the file's first 4 KB match the type its extension claims (filepolicy.cpp).
+    static bool contentOk(const QString &path);
 
 signals:
     void ready(const QString &messageId, const QString &url);
