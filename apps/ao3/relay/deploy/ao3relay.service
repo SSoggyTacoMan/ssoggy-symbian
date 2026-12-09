@@ -1,0 +1,26 @@
+# Runs the Symao3 relay on a1 (Ubuntu, user ubuntu). Install: see deploy/README.md.
+# The relay listens on 127.0.0.1 only; nginx (nginx-ao3.conf) is the public, TLS-terminating face.
+[Unit]
+Description=Symao3 relay (AO3 EPUB reader for Nokia N8)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/ao3relay/relay
+# Holds AO3RELAY_KEY=<random 32+ chars>. Create it by hand, mode 600 (README step 2). Never commit it.
+EnvironmentFile=/home/ubuntu/ao3relay/relay.env
+Environment=AO3RELAY_DATA=/home/ubuntu/ao3relay/data
+Environment=AO3RELAY_PORT=8803
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/ao3relay/.venv/bin/python -m ao3relay
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/ao3relay/data
+
+[Install]
+WantedBy=multi-user.target

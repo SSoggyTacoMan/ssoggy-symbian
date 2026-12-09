@@ -1,0 +1,16 @@
+[project]
+name = "ao3relay"
+version = "0.1.0"
+description = "Symao3 relay: AO3 content to small chunks for a Symbian phone"
+requires-python = ">=3.10"
+dependencies = ["defusedxml>=0.7", "aiohttp>=3.9"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.setuptools]
+packages = ["ao3relay"]
