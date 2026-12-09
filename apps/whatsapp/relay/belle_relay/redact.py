@@ -26,6 +26,8 @@ _BEARER = re.compile(r"(?i)\b(bearer|x-api-key|api[_-]?key|secret|signature)([\"
 _DATA_URL = re.compile(r"data:[a-z]+/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+")
 # Any web address: CDN links carry signed tokens in the query and ids in the path.
 URL = re.compile(r"(?i)\b(?:https?|wss?)://[^\s\"'<>]+")
+# "52.3702, 4.8952": a place written as text (a maps link's query, a caption, a log line).
+COORDS = re.compile(r"-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}")
 # What may stay under KEEP_KEYS: short enum-like words ("ready", "image", "audio/ogg; codecs=opus").
 _ENUM = re.compile(r"^[A-Za-z0-9_./+:;= -]{0,48}$")
 
@@ -74,7 +76,8 @@ TEXT_KEYS = {"body", "caption", "text", "lastmessage", "description", "address",
 NAME_KEYS = {"name", "pushname", "shortname", "notifyname", "verifiedname", "chatname", "formattedname",
              "subject", "author_name", "notify", "vname"}
 # Where someone is: always replaced by 0.0, whatever the number.
-LOCATION_KEYS = {"latitude", "longitude", "lat", "lng", "lon", "degreeslatitude", "degreeslongitude"}
+LOCATION_KEYS = {"latitude", "longitude", "lat", "lng", "lon", "degreeslatitude", "degreeslongitude",
+                 "location", "loc", "coords", "coordinates"}
 KEEP_KEYS = {"type", "kind", "status", "event", "direction", "mimetype", "mediamimetype", "ack", "state",
              "content_type", "method"}
 
@@ -115,11 +118,12 @@ class Redactor:
         space in it reads like something a person wrote and becomes a text placeholder."""
         value = _DATA_URL.sub("data:…", value)
         value = URL.sub("https://example.com/redacted", value)
+        value = COORDS.sub("0.0,0.0", value)
         value = _BEARER.sub(lambda m: m.group(1) + m.group(2) + "[redacted]", value)
         value = _RELAY_KEY.sub("bc_[redacted]", value)
         value = _HEX_SECRET.sub("[redacted]", value)
         value = _NUMBER.sub(lambda m: self.number(m.group(0)), value)
-        if " " in value.strip() and not value.startswith("https://example.com/redacted"):
+        if " " in value.strip():
             return f"[text {len(value)}]"
         return value
 

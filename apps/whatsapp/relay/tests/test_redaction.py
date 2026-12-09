@@ -86,10 +86,13 @@ def test_redactor_catches_what_hides_under_unknown_keys():
         "comment": "a private note",
         "someNewField": "words somebody typed",
         "messageId": "3EB0ABCDEF",
+        "where": "52.370216,4.895168",
+        "loc": "Dam Square 1",
+        "trailer": "https://wa.me/x and then private words",
     })
     flat = json.dumps(out)
     for leak in ("SIGNEDTOKEN", "pps.whatsapp", "abcdefghijkl", "zyxwvu987654", "52.37", "4.89", "Alice",
-                 "Hey there", "private note", "somebody"):
+                 "Hey there", "private note", "somebody", "Dam Square", "private words"):
         assert leak not in flat, leak
     assert out["location"] == {"degreesLatitude": 0.0, "degreesLongitude": "0.0", "lat": 0.0}
     assert out["profilePicUrl"] == "https://example.com/redacted"
@@ -104,12 +107,13 @@ def test_tool_check_flags_links_credentials_places_and_free_text(tmp_path):
         {"kind": "hook", "event": "x", "body": {"note": "api_key=supersecretvalue"}},
         {"kind": "hook", "event": "x", "body": {"latitude": 52.1}},
         {"kind": "hook", "event": "x", "body": {"body": "not a placeholder"}},
+        {"kind": "hook", "event": "x", "body": {"id": "52.370216,4.895168"}},
     ]
     for n, row in enumerate(rows):
         (rec / f"openwa-{n}.jsonl").write_text(json.dumps(row) + "\n")
     out = subprocess.run([sys.executable, str(TOOL), "check", str(rec)], capture_output=True, text=True)
     assert out.returncode == 1
-    for what in ("web address", "credential", "location", "free text"):
+    for what in ("web address", "credential", "location", "free text", "coordinates"):
         assert what in out.stdout, (what, out.stdout)
     assert "supersecretvalue" not in out.stdout and "mmg.whatsapp" not in out.stdout
 

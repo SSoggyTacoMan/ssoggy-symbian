@@ -47,6 +47,7 @@ LEAKS = [
     ("long base64", re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")),
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("credential", re.compile(r"(?i)\b(bearer|x-api-key|api[_-]?key|secret|signature|token)[\"']?\s*[:=]\s*[\"']?(?!\[redacted\])[^\s\"',;]{6,}")),
+    ("coordinates", re.compile(r"-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}")),
     ("web address", re.compile(r"(?i)\b(?:https?|wss?)://(?!example\.com/redacted)[^\s\"'<>]+")),
 ]
 # Free text is only allowed as the redactor's placeholders.
