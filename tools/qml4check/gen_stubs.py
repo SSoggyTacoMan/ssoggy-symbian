@@ -47,7 +47,17 @@ text font color style styleColor horizontalAlignment verticalAlignment wrapMode 
 lineCount truncated lineHeight lineHeightMode paintedWidth paintedHeight smooth
 """.split())
 
-MODULE_OF = {}
+# Qt Quick Components for Symbian 1.1. Only names known here (or in the other modules below, or
+# given as the app's C++ types) get a stub: any other unknown name, a typo such as QuickTIle or a
+# component another app defines, is left for the QML compiler to report as "is not a type".
+SYMBIAN_TYPES = set("""
+ApplicationWindow BusyIndicator Button ButtonColumn ButtonRow CheckBox CommonDialog ContextMenu
+Dialog Label ListHeading ListItem ListItemText Menu MenuItem MenuLayout MultiSelectionDialog Page
+PageStack PageStackWindow Popup ProgressBar QueryDialog RadioButton ScrollBar ScrollDecorator
+SearchBox SectionScroller SelectionDialog SelectionListItem Slider StatusBar Switch TabBar
+TabBarLayout TabButton TabGroup TextArea TextField ToolBar ToolBarLayout ToolButton ToolTip Window
+""".split())
+MODULE_OF = {t: "com.nokia.symbian" for t in SYMBIAN_TYPES}
 for t in "InfoBanner RatingIndicator Tumbler TumblerColumn DatePickerDialog TimePickerDialog CountBubble PageIndicator".split():
     MODULE_OF[t] = "com.nokia.extras"
 for t in "ThemeEffect HapticsEffect FileEffect".split():
@@ -207,7 +217,10 @@ def main():
     for t in sorted(uses):
         if t in BUILTIN or t in local_types:
             continue
-        modules[MODULE_OF.get(t, "com.nokia.symbian")].append(t)
+        if t not in MODULE_OF:
+            print("not stubbed (unknown type):", t)
+            continue
+        modules[MODULE_OF[t]].append(t)
     # Every phone module the app imports must exist, even with no type used from it.
     for mod in imports_of:
         if mod != "QtQuick":
