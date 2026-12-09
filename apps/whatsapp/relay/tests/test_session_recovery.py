@@ -74,3 +74,32 @@ async def test_late_failure_does_not_undo_read(env):
     await a.hook("message.failed", {"id": sent["id"], "messageId": sent["id"], "status": "failed", "chatId": ALICE})
     msgs = (await a.get("/messages", params={"chat": ALICE})).json()["messages"]
     assert [m for m in msgs if m["id"] == sent["id"]][0]["ack"] == "read"
+
+
+async def test_early_read_is_not_undone_by_an_early_failure(env):
+    a = env.user("ann")
+    await a.link()
+
+    async def acks_first(mid):  # both receipts beat the gateway's answer, the failure last
+        await a.hook("message.ack", {"id": mid, "messageId": mid, "status": "read", "chatId": ALICE})
+        await a.hook("message.failed", {"id": mid, "messageId": mid, "status": "failed", "chatId": ALICE})
+
+    env.fake.before_send_reply = acks_first
+    sent = (await a.post("/messages", json={"chat": ALICE, "text": "quick", "client_id": "e2"})).json()
+    assert sent["ack"] == "read"
+
+
+async def test_state_check_from_before_an_unlink_is_dropped(env):
+    a = env.user("ann")
+    await a.link()
+    env.db.x("UPDATE users SET state='connecting' WHERE id=?", (a.id,))
+
+    async def unlink_meanwhile(sid):  # the gateway said "ready", then the user unlinked
+        env.fake.before_session_reply = None
+        r = await a.post("/link/reset")
+        assert r.status_code == 200
+
+    env.fake.before_session_reply = unlink_meanwhile
+    r = await a.post("/messages", json={"chat": ALICE, "text": "late", "client_id": "s1"})
+    assert r.status_code == 409
+    assert env.db.user(a.id)["state"] == "unlinked"

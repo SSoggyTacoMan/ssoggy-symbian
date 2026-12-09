@@ -101,6 +101,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     state_checked: dict[int, float] = {}       # uid -> when the gateway was last asked for its state
     recheck_pending: set[int] = set()          # uids with a post-disconnect recheck running
     early_acks: dict[tuple[int, str], tuple[str, float]] = {}  # acks that arrived before their row
+    resets: dict[int, int] = {}                # uid -> unlinks so far; a state check started before one is stale
 
     def spawn(coro, what: str) -> None:
         """Fire and forget, with the error logged: for gateway calls the phone shouldn't wait on."""
@@ -239,7 +240,11 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         if not u["session_id"]:
             return "unlinked"
         state_checked[u["id"]] = time.monotonic()
+        generation = resets.get(u["id"], 0)
         s = await wa.session(u["session_id"])
+        if resets.get(u["id"], 0) != generation:
+            # Unlinked while we waited: this answer is about the old session.
+            return db.user(u["id"])["state"]
         state = STATE_OF.get(s.get("status", ""), "unlinked")
         remember_phone(u["id"], s)
         # The gateway restarted and left a previously linked session stopped: bring it back.
@@ -268,12 +273,14 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             return
         recheck_pending.add(uid)
 
+        generation = resets.get(uid, 0)
+
         async def run() -> None:
             try:
                 for delay in STATE_RECHECKS:
                     await asyncio.sleep(delay)
                     u = db.user(uid)
-                    if not u or u["state"] == "ready" or not u["session_id"]:
+                    if not u or u["state"] == "ready" or not u["session_id"] or resets.get(uid, 0) != generation:
                         return
                     try:
                         if await refresh_state(u) == "ready":
@@ -344,6 +351,14 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             bump_ack(uid, row["id"], early[0])
         return not existed
 
+    def ack_advances(current_ack: str, status: str) -> bool:
+        """Whether STATUS replaces CURRENT_ACK. A late failure must not undo a delivered or read
+        message; any real status replaces a failure."""
+        current = convert.ACK_ORDER.get(current_ack, 0)
+        if status == "failed":
+            return current_ack != "failed" and current < convert.ACK_ORDER["delivered"]
+        return current_ack == "failed" or convert.ACK_ORDER[status] > current
+
     def bump_ack(uid: int, mid: str, status: str) -> dict | None:
         m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))
         if status not in convert.ACK_ORDER:
@@ -354,16 +369,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             for k in [k for k, (_, t) in early_acks.items() if now - t > EARLY_ACK_TTL]:
                 del early_acks[k]
             prev = early_acks.get((uid, mid))
-            if not prev or convert.ACK_ORDER[status] > convert.ACK_ORDER[prev[0]]:
+            if not prev or ack_advances(prev[0], status):
                 early_acks[(uid, mid)] = (status, now)
             return None
-        current = convert.ACK_ORDER.get(m["ack"], 0)
-        if status == "failed":
-            # A late failure must not undo a delivered or read message.
-            advance = m["ack"] != "failed" and current < convert.ACK_ORDER["delivered"]
-        else:
-            advance = m["ack"] == "failed" or convert.ACK_ORDER[status] > current
-        if advance:
+        if ack_advances(m["ack"], status):
             db.x("UPDATE messages SET ack=? WHERE user_id=? AND id=?", (status, uid, mid))
             return {"id": mid, "chat": m["chat_id"], "ack": status}
         return None
@@ -573,6 +582,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     @app.post("/link/reset")
     async def link_reset(u=Depends(user)):
         """Unlink this account from the gateway and forget its cached chats (a new link may be another number)."""
+        resets[u["id"]] = resets.get(u["id"], 0) + 1  # state checks already under way are now stale
         if u["session_id"]:
             try:
                 await wa.logout(u["session_id"])
