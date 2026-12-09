@@ -14,19 +14,37 @@ class QmlLoader : public QObject
     Q_OBJECT
 public:
     QmlLoader(QDeclarativeView *view, const QUrl &source, const QUrl &fallback)
-        : m_view(view), m_source(source), m_fallback(fallback)
+        : m_view(view), m_source(source), m_fallback(fallback), m_report(0)
     {
         connect(view, SIGNAL(statusChanged(QDeclarativeView::Status)), this,
                 SLOT(onStatus(QDeclarativeView::Status)));
     }
 
-    void start() { m_view->setSource(m_source); }
+    // Called with "ui loaded" or "ui failed, error page shown" once the main QML has finished
+    // loading, which is later than start() for a remote (dev) source.
+    void setReporter(void (*report)(const char *)) { m_report = report; }
+
+    void start()
+    {
+        m_view->setSource(m_source);
+        onStatus(m_view->status());   // a local source can finish inside setSource()
+    }
 
 private slots:
     void onStatus(QDeclarativeView::Status status)
     {
-        if (status != QDeclarativeView::Error || m_view->source() == m_fallback)
+        if (m_view->source() == m_fallback)
             return;
+        if (status == QDeclarativeView::Ready && m_report) {
+            m_report("ui loaded");
+            m_report = 0;
+        }
+        if (status != QDeclarativeView::Error)
+            return;
+        if (m_report) {
+            m_report("ui failed, error page shown");
+            m_report = 0;
+        }
         // Show what went wrong instead of a blank screen.
         QStringList lines;
         foreach (const QDeclarativeError &e, m_view->errors())
@@ -43,6 +61,7 @@ private:
     QDeclarativeView *m_view;
     QUrl m_source;
     QUrl m_fallback;
+    void (*m_report)(const char *);
 };
 
 #endif
