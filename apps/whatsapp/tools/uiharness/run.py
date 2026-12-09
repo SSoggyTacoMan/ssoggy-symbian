@@ -360,7 +360,7 @@ class Downloads(QObject):
         r = httpx.get(url, headers={"X-Api-Key": STATE["key"]}, timeout=120)
         if r.status_code != 200:
             reasons = {413: "Too big for this phone. Open it on your main phone.", 415: "This phone can't play that video",
-                       404: "Not available any more"}
+                       404: "Not available any more", 410: "Expired: open it on your main phone"}
             QTimer.singleShot(100, lambda: self.failed.emit(mid, reasons.get(r.status_code, "Download failed")))
             return
         fname = f"{mid}.mp4" if kind == "video" else (f"Symchat-{mid}.jpg" if kind == "image" else (name or "file"))
@@ -446,7 +446,8 @@ class AudioCache(QObject):
             p.write_bytes(r.content)
             QTimer.singleShot(300, lambda: self.ready.emit(mid, QUrl.fromLocalFile(str(p)).toString()))
         else:
-            QTimer.singleShot(100, lambda: self.failed.emit(mid, f"Download failed {r.status_code}"))
+            reason = "Expired: open it on your main phone" if r.status_code == 410 else f"Download failed {r.status_code}"
+            QTimer.singleShot(100, lambda: self.failed.emit(mid, reason))
 
     @Slot(str, result=bool)
     def busy(self, mid):

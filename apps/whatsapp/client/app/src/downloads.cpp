@@ -233,6 +233,8 @@ void Downloads::finished()
             reason = tr("This phone can't play that video");
         else if (status == 404)
             reason = tr("Not available any more");
+        else if (status == 410)
+            reason = tr("Expired: open it on your main phone");
         else
             reason = tr("Download failed");
         emit failed(job.id, reason);

@@ -279,6 +279,8 @@ D-W8b storage clears only the app's own caches; D-W8c the relay media cache stay
 - D-M2: age counts from when the relay wrote the file, not from the last view.
 - Cost accepted: where the relay held the only copy (WhatsApp has dropped it), it is gone from the relay after 30
   days. It is still on the main phone.
-- Not done: the phone does not know 410 yet. It shows *Couldn't load the photo* or *Download failed*, not the relay's
-  text.
+- The phone shows the relay's text. Downloads and voice notes read the 410 directly. QML's `Image` does not give a
+  status, so a picture that fails is asked for once more (`ExpiredNote.qml`): one extra request per failed picture,
+  and nothing changes unless the answer is 410. Checked in the UI harness (`expired-media`); the two C++ lines are
+  not compiled here, and nothing is verified on the N8. Link preview pictures just disappear.
 - VERIFY-LIVE: what OpenWA answers for media WhatsApp no longer serves. Only 404 becomes 410; anything else stays 502.

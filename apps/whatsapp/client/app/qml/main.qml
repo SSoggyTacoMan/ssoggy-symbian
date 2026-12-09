@@ -172,6 +172,13 @@ PageStackWindow {
         return config.relayUrl + "/media/" + encodeURIComponent(msgId) + "?w=" + w;
     }
 
+    // For ExpiredNote.qml: the text to show for a picture that would not load, "" when it isn't expired.
+    function whyNoPicture(msgId, w, cb) {
+        request("GET", "/media/" + encodeURIComponent(msgId) + "?w=" + w, null, function (status, data) {
+            cb(status === 410 ? Util.friendlyError(status, data) : "");
+        });
+    }
+
     // ---------------------------------------------------------------- start-up
     function start() {
         linkEpoch++;

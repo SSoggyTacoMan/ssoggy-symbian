@@ -162,6 +162,7 @@
     <file>qml/Composer.qml</file>
     <file>qml/KindCard.qml</file>
     <file>qml/LinkCard.qml</file>
+    <file>qml/ExpiredNote.qml</file>
     <file>qml/JumpButton.qml</file>
     <file>qml/ReplyBar.qml</file>
     <file>qml/MessageMenu.qml</file>

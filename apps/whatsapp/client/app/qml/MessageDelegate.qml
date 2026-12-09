@@ -399,6 +399,11 @@ Item {
                 sourceSize.width: model.localPath !== "" ? 320 : 0
                 source: model.localPath !== "" ? model.localPath : app.mediaUrl(model.msgId, 320)
             }
+            ExpiredNote {
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
+                msgId: model.msgId
+                failed: img.status === Image.Error && model.localPath === ""
+            }
             Rectangle {  // upload progress
                 visible: row.local && model.ack === "pending"
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -439,13 +444,24 @@ Item {
 
     Component {
         id: stickerComp
-        Image {
+        Item {
             width: 140
             height: 140
-            asynchronous: true
-            smooth: true
-            fillMode: Image.PreserveAspectFit
-            source: app.mediaUrl(model.msgId, 160)
+            Image {
+                id: stickerImg
+                anchors.fill: parent
+                asynchronous: true
+                smooth: true
+                fillMode: Image.PreserveAspectFit
+                source: app.mediaUrl(model.msgId, 160)
+            }
+            ExpiredNote {
+                anchors.centerIn: parent
+                width: parent.width
+                msgId: model.msgId
+                w: 160
+                failed: stickerImg.status === Image.Error
+            }
         }
     }
 
