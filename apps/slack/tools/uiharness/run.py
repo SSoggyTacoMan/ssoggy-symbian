@@ -505,6 +505,17 @@ class Harness:
                                        " sent.push([path, body]); done(200, {login: st}); }}; })()"))
             step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
             step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
+            # Nothing is used until the owner confirms on the phone.
+            step(200, lambda: self.check(self.pjs("pairAsking") and self.pjs("client.sent.length") == 0,
+                                         "a received sign-in waits for a yes on the phone"))
+            step(100, lambda: self.shot("12-pair-confirm"))
+            step(100, lambda: self.pjs("pairAnswer(false)"))
+            step(100, lambda: self.check(not self.pjs("pairAsking") and self.pjs("client.sent.length") == 0,
+                                         "saying no throws it away"))
+            step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
+            step(100, lambda: self.pjs("pairAnswer(true)"))
+            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
+            step(100, lambda: self.pjs("pairAnswer(true)"))
             step(300, lambda: self.check(
                 self.pjs("JSON.stringify(client.sent)")
                 == '[["token",{"token":"xoxc-FAKE-token","d":"xoxd-FAKE-cookie"}],'

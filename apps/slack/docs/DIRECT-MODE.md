@@ -77,6 +77,8 @@ carries on by itself.
 - There is no code in the address (owner decision: less to type). Anyone on the same network who
   finds the port while the page is open can use it. It closes after ten minutes, on success, on
   leaving the page, and on Back. A POST sent by another web site is refused (`Origin` check).
+- Whatever the page receives is held until the owner taps "Yes, sign in" on the phone, so another
+  device on the network can't sign the phone in to an account of its choosing.
 - The SSO link on the page asks Slack for a new sign-in request on every click: a SAML request
   can only be used once, and reusing it fails with "AuthnRequest has already been processed".
 - The page is **plain HTTP**: Qt 4.7 on Symbian can't serve a certificate a browser would trust, so

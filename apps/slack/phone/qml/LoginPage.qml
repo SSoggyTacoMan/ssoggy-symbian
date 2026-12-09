@@ -30,6 +30,8 @@ Page {
     property string lastLink: ""               // the code/link, kept for the 2FA retry
     property bool pairing: false               // direct mode: the phone is serving its one-time page
     property string pairUrl: ""
+    property bool pairAsking: false            // the computer sent a sign-in: waiting for a yes
+    property variant pairHeld                  // that sign-in's login step, until answered
     Component.onDestruction: { gone = true; if (pairing) nativeApi.pairStop(); }
 
     property bool direct: st.direct === true
@@ -129,11 +131,13 @@ Page {
         if (u === "") { error = "Couldn't open a page on this phone. Is Wi-Fi on?"; return; }
         error = "";
         pairUrl = u;
+        pairDrop();
         pairing = true;
         nativeApi.pairSetBusy(busy);
     }
     function stopPair() {
         nativeApi.pairStop();
+        pairDrop();
         pairing = false;
         pairUrl = "";
     }
@@ -143,14 +147,31 @@ Page {
              : kind === "sso" ? { path: "sso_finish", body: { redirect: a } }
              : null;
     }
+    // The page has no code, so anyone on the network could post to it: nothing it receives is
+    // used until the owner says yes here. Meanwhile it refuses further submissions.
     // Only in direct mode (the live mode, not what the last status said): in relay mode a pasted
     // session must never be sent anywhere from here.
     function pairGot(kind, a, b) {
-        if (!pairing || !client || !client.direct) return;
+        if (!pairing || !client || !client.direct || pairAsking) return;
         var s = pairStep(kind, a, b);
-        if (s) run(s.path, s.body);
+        if (!s) return;
+        pairHeld = s;
+        pairAsking = true;
+        nativeApi.pairSetBusy(true);
+    }
+    function pairDrop() {
+        pairAsking = false;
+        pairHeld = undefined;
+    }
+    function pairAnswer(yes) {
+        if (!pairAsking || busy) return;
+        var s = pairHeld;
+        pairDrop();
+        if (yes) run(s.path, s.body);
+        if (!busy) nativeApi.pairSetBusy(false);
     }
     function pairEnd(reason) {
+        pairDrop();
         pairing = false;
         pairUrl = "";
         error = "The page timed out. Start it again.";
@@ -188,7 +209,7 @@ Page {
             }
         });
     }
-    onBusyChanged: if (pairing) nativeApi.pairSetBusy(busy)
+    onBusyChanged: if (pairing) nativeApi.pairSetBusy(busy || pairAsking)
 
     onStatusChanged: {
         // Covered (Setup page, signed in and going home): the served page must not stay open.
@@ -539,8 +560,8 @@ Page {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: page.offersSso() ? "Sign in with your company there, or paste a session. The page says how. This phone carries on by itself."
-                                               : "The page says how to get your Slack token and d cookie. This phone carries on by itself."
+                        text: page.offersSso() ? "Sign in with your company there, or paste a session. The page says how. The phone then asks you to confirm."
+                                               : "The page says how to get your Slack token and d cookie. The phone then asks you to confirm."
                         wrapMode: Text.Wrap
                         color: T.text2
                         font.pixelSize: T.fontTiny
@@ -553,9 +574,32 @@ Page {
                         color: T.text3
                         font.pixelSize: T.fontTiny - 1
                     }
+                    Text {
+                        visible: page.pairAsking
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: "A sign-in just arrived from the page. Did you send it?"
+                        wrapMode: Text.Wrap
+                        color: T.textBright
+                        font.pixelSize: T.fontSmall
+                        font.bold: true
+                    }
+                    PrimaryButton {
+                        visible: page.pairAsking
+                        text: "Yes, sign in"
+                        enabled: !page.busy
+                        onClicked: page.pairAnswer(true)
+                    }
+                    PrimaryButton {
+                        visible: page.pairAsking
+                        subtle: true
+                        text: "No, throw it away"
+                        onClicked: page.pairAnswer(false)
+                    }
                     Row {
+                        visible: !page.pairAsking
                         spacing: 10
-                        BusyIndicator { platformInverted: T.isLight; width: 22; height: 22; running: page.view === "pair" }
+                        BusyIndicator { platformInverted: T.isLight; width: 22; height: 22; running: page.view === "pair" && !page.pairAsking }
                         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
                                text: page.busy ? "Signing in…" : "Waiting for the computer…"; color: T.text2; font.pixelSize: T.fontTiny }
                     }

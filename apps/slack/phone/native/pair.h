@@ -9,7 +9,8 @@
 //    port, never on all interfaces; connections from non-private peers are dropped.
 //  - The address is just http://ip:port (owner decision: no code to type). Anyone on the same
 //    network who finds the port while it is open can use the page; it expires after ten minutes.
-//    A POST from another web site is refused (Origin check).
+//    A POST from another web site is refused (Origin check), and the phone asks the owner to
+//    confirm whatever arrives before using it (LoginPage.qml).
 //  - SSO: the page links to /sso, and each click asks Slack for a new sign-in request (a SAML
 //    request can only be used once).
 //  - The page is plain HTTP: Qt 4.7 on Symbian has no way to serve a certificate a browser would

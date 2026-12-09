@@ -248,7 +248,7 @@ void PairServer::handle(QTcpSocket *s, const QByteArray &method, const QByteArra
     // the phone asks Slack for a new one every time and sends the browser on to it.
     if (path == "/sso" && method == "GET" && m_sso) {
         if (m_busy) {
-            reply(s, 409, page(QLatin1String("The phone is still signing in. Wait a moment, then try again.")));
+            reply(s, 409, page(QLatin1String("The phone is busy with a sign-in. Check its screen, then try again.")));
             return;
         }
         m_ssoWaiting << QPointer<QTcpSocket>(s);
@@ -274,7 +274,7 @@ void PairServer::handle(QTcpSocket *s, const QByteArray &method, const QByteArra
         return;
     }
     if (m_busy) {
-        reply(s, 409, page(QLatin1String("The phone is still signing in. Wait a moment, then send again.")));
+        reply(s, 409, page(QLatin1String("The phone already has a sign-in waiting. Check its screen, then send again.")));
         return;
     }
     const QString kind = formValue(body, "kind");
@@ -342,7 +342,7 @@ void PairServer::reply(QTcpSocket *s, int status, const QString &html)
                             "content=\"width=device-width,initial-scale=1\"><title>Sent</title>"
                             "<style>body{font:16px sans-serif;background:#1a1d21;color:#d1d2d3;max-width:36em;"
                             "margin:2em auto;padding:0 1em}</style></head><body><h1>Sent to the phone</h1>"
-                            "<p>Look at the phone: it signs in by itself. If it says Slack refused the "
+                            "<p><b>Now tap &quot;Yes, sign in&quot; on the phone.</b> If it says Slack refused the "
                             "session, go back to this address and send it again.</p></body></html>")
             : QLatin1String("<!DOCTYPE html><p>Not available.</p>");
     }
