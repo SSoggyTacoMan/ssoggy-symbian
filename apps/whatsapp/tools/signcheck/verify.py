@@ -20,6 +20,8 @@ CASES = [
     ("DELETE", "http://192.168.1.10:8080/messages/ABC?everyone=1", b""),
 ]
 
+TIME_CASES = [(1800000000, "0123456789abcdef0123456789abcdef"), (17, "zz" * 10)]
+
 
 def emit(exe, out_path):
     rows = []
@@ -30,6 +32,9 @@ def emit(exe, out_path):
         os.unlink(f.name)
         headers = dict(line.split(": ", 1) for line in out.splitlines() if ": " in line)
         rows.append({"method": method, "url": url, "body": base64.b64encode(body).decode(), "headers": headers})
+    for t, nonce in TIME_CASES:
+        out = subprocess.run([exe, "time", KEY, str(t), nonce], stdout=subprocess.PIPE, check=True).stdout.decode()
+        rows.append({"time": t, "nonce": nonce, "proof": out.split("TimeProof: ", 1)[1].strip()})
     with open(out_path, "w") as f:
         json.dump(rows, f, indent=1)
 
@@ -40,6 +45,12 @@ def check(path):
     rows = json.load(open(path))
     bad = 0
     for r in rows:
+        if "proof" in r:
+            want = signing.time_proof(signing.sign_secret(KEY).hex(), r["time"], r["nonce"])
+            ok = want == r["proof"]
+            bad += 0 if ok else 1
+            print("ok  " if ok else "FAIL", "time proof", r["time"])
+            continue
         h = {k.lower(): v for k, v in r["headers"].items()}
         target = h.pop("target").encode()
         body = base64.b64decode(r["body"])

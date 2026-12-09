@@ -11,6 +11,12 @@
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    if (argc == 5 && QByteArray(argv[1]) == "time") {
+        // time key relayTime nonce: the proof /health's time_sig must match (Config::acceptRelayTime)
+        QTextStream(stdout) << "TimeProof: " << Config::timeProof(QByteArray(argv[2]), QByteArray(argv[3]).toLongLong(),
+                                                                  QByteArray(argv[4])) << "\n";
+        return 0;
+    }
     if (argc < 5)
         return 2;
     // method url key bodyfile

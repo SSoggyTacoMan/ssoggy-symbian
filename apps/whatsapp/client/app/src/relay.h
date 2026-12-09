@@ -73,8 +73,12 @@ public:
     int relayProto() const;
     void setRelayProto(int proto);
     bool signsRequests() const;
-    // The relay's clock (from /health "time") minus ours: signed requests carry the relay's time.
-    Q_INVOKABLE void setClockOffset(int seconds);
+    // The relay's clock: signed requests carry the relay's time, whatever this phone's clock says.
+    // healthNonce() goes in /health?n=; acceptRelayTime() takes /health's time only when time_sig
+    // proves it came from the relay that knows our key (a man in the middle cannot move our clock and
+    // collect requests signed for later). Over https (no signing) the time is not needed: ignored.
+    Q_INVOKABLE QString healthNonce();
+    Q_INVOKABLE bool acceptRelayTime(double relayTime, const QString &timeSig);
 
     // "192.168.1.10:8080" -> "http://192.168.1.10:8080"; "symchat.ssoggy.com" -> "https://symchat.ssoggy.com:9445"
     // (no port: the TLS proxy port; port 443/9445: https); empty when unusable.
@@ -94,6 +98,8 @@ public:
     static bool acceptCertificate(const QUrl &url, const QByteArray &sha256, const QByteArray &sha1);
     // X-Belle-* headers for a signed request (signing.py on the relay).
     static void signRequest(QNetworkRequest *req, const QByteArray &method, const QByteArray &key, const QByteArray &body);
+    // hex HMAC-SHA256(sign secret, "symchat-time\n" time "\n" nonce): signing.time_proof on the relay.
+    static QByteArray timeProof(const QByteArray &key, qint64 relayTime, const QByteArray &nonce);
 
 signals:
     void changed();

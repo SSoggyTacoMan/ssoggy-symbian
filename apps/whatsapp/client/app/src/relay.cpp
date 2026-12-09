@@ -34,6 +34,7 @@ QByteArray g_seenPin;     // the certificate behind a "new"/"changed" problem
 QString g_problem;        // "", "new", "changed"
 bool g_sign = false;      // plain http to a relay with signed requests (proto >= 2)
 int g_clockOffset = 0;    // relay clock - ours, seconds
+QByteArray g_healthNonce; // the nonce of the /health request whose time we wait for
 QPointer<Config> g_config;
 
 QByteArray hex(const unsigned char *d, int n)
@@ -257,10 +258,49 @@ bool Config::signsRequests() const
     return g_sign;
 }
 
-void Config::setClockOffset(int seconds)
+QString Config::healthNonce()
 {
+    static QAtomicInt counter;
+    const QByteArray nonce = sha256hex(QByteArray::number(qint64(QDateTime::currentDateTime().toTime_t())) + '/'
+                                       + QByteArray::number(counter.fetchAndAddOrdered(1)) + '/'
+                                       + QByteArray::number(qrand()) + '/' + QByteArray::number(qrand())).left(32);
     QMutexLocker l(&g_lock);
-    g_clockOffset = seconds;
+    g_healthNonce = nonce;
+    return QString::fromLatin1(nonce);
+}
+
+bool Config::acceptRelayTime(double relayTime, const QString &timeSig)
+{
+    const qint64 t = qint64(relayTime);
+    QMutexLocker l(&g_lock);
+    if (!g_sign) {
+        // https or an old relay: requests carry the key, not a time; nothing depends on the offset.
+        g_clockOffset = int(t - qint64(QDateTime::currentDateTime().toTime_t()));
+        return true;
+    }
+    if (g_healthNonce.isEmpty() || timeSig.size() != 64)
+        return false;  // unproven: keep the offset we had
+    const QByteArray want = timeProof(g_key, t, g_healthNonce);
+    const QByteArray got = timeSig.toLatin1().toLower();
+    unsigned char diff = 0;  // constant time, like hmac.compare_digest
+    for (int i = 0; i < 64; ++i)
+        diff |= static_cast<unsigned char>(want.at(i) ^ got.at(i));
+    if (diff != 0)
+        return false;
+    g_healthNonce.clear();  // one answer per nonce: a replayed /health reply is not taken twice
+    g_clockOffset = int(t - qint64(QDateTime::currentDateTime().toTime_t()));
+    return true;
+}
+
+QByteArray Config::timeProof(const QByteArray &key, qint64 relayTime, const QByteArray &nonce)
+{
+    unsigned char secret[32];
+    const QByteArray signSeed = QByteArray("symchat-sign\n") + key;
+    belle::sha256(signSeed.constData(), signSeed.size(), secret);
+    const QByteArray message = QByteArray("symchat-time\n") + QByteArray::number(relayTime) + '\n' + nonce;
+    unsigned char mac[32];
+    belle::hmacSha256(secret, sizeof secret, message.constData(), message.size(), mac);
+    return hex(mac, 32);
 }
 
 void Config::setNotifications(bool on)

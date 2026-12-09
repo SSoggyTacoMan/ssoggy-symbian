@@ -219,12 +219,13 @@ PageStackWindow {
 
     // The relay's protocol level (plain http + level 2: requests are signed, the key stays on the phone)
     // and its clock (signed requests carry the relay's time, whatever this phone's clock says).
+    // The time counts only with time_sig, the relay's proof over our nonce (Config::acceptRelayTime).
     function checkHealth(done) {
-        request("GET", "/health", null, function (status, data) {
+        request("GET", "/health?n=" + config.healthNonce(), null, function (status, data) {
             if (status === 200 && data && data.ok) {
                 config.setRelayProto(data.proto || 1);
                 if (data.time)
-                    config.setClockOffset(data.time - Math.floor(new Date().getTime() / 1000));
+                    config.acceptRelayTime(data.time, data.time_sig || "");
             }
             if (done) done(status, data);
         });

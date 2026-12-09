@@ -25,7 +25,7 @@ None of it is verified with a real WhatsApp account yet (see [VERIFY-LIVE.md](VE
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/health` | `{ok, version, proto, tls, signup: "open"\|"invite", time}`; `time` (proto 2) is the relay's clock, epoch s |
+| GET | `/health?n=` | `{ok, version, proto, tls, signup: "open"\|"invite", time, time_sig?}`; `time` (proto 2) is the relay's clock, epoch s; `time_sig` see below |
 | GET | `/dl` | HTML install page |
 | GET | `/dl/app.sis` | the uploaded `Symchat.sis`, or 404 |
 | POST | `/invite` `{code}` | `{name, key}`. Wrong code 403; brute force capped (5 per IP per 10 min, 30 per hour in total) → 429 |
@@ -47,6 +47,10 @@ sig    = hex(HMAC-SHA-256(secret, string))                # X-Belle-Sig
 
 - `target` is the path and query exactly as sent (`/messages?chat=31600000001%40c.us`), no scheme or host.
 - `time` (`X-Belle-Time`) is epoch seconds by the relay's clock: the phone keeps the offset from `/health` `time`. More than 300 s off → 401.
+- The phone trusts that clock only with proof. It asks `/health?n=NONCE` (16-64 letters and digits, fresh each time) with
+  its `X-Belle-Id`; the relay adds `time_sig = hex(HMAC-SHA-256(secret, "symchat-time\n" time "\n" nonce))`. Without a valid
+  `time_sig` the phone keeps its old offset, so a man in the middle on the Wi-Fi cannot move the phone's clock forward and
+  collect requests signed for later. Each nonce is accepted once. Over https (no signing) the time is not used.
 - `nonce` (`X-Belle-Nonce`): 16-64 letters and digits, used once per user within 10 minutes. A replay → 401.
 - Any wrong part answers 401 `invalid signature`, the same for an unknown id, so a guess learns nothing. The reason goes to the log; the signature does not.
 - A signed body is read whole to hash it (at most 8 MB, else 413).

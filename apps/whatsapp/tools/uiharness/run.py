@@ -151,9 +151,16 @@ class Config(QObject):
         if v > self._proto:  # same rule as relay.cpp: never down for the same relay
             self._sp(v)
 
-    @Slot(int)
-    def setClockOffset(self, s):
-        self._clock = s
+    @Slot(result=str)
+    def healthNonce(self):
+        self._nonce = "0123456789abcdef0123456789abcdef"
+        return self._nonce
+
+    @Slot(float, str, result=bool)
+    def acceptRelayTime(self, t, sig):
+        # The harness relay runs on https-less http without signing (signsRequests is False): taken as is.
+        self._clock = int(t) - int(time.time())
+        return True
 
     def show_certificate(self, problem):
         """What relay.cpp does when the relay presents an unpinned (new) or different (changed) certificate."""
