@@ -1,0 +1,58 @@
+import QtQuick 1.1
+import com.nokia.symbian 1.1
+
+// The conversation's top bar: avatar, name and the typing line.
+// Part of ChatPage.qml: uses its ids (page, msgs, list, header, contextBar, ...).
+Rectangle {
+    id: header
+    height: 56
+    color: Qt.rgba(1, 1, 1, 0.06)
+
+    Avatar {
+        id: avatar
+        anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+        chatId: page.chatId
+        initials: page.initials
+        size: 38
+    }
+    Column {  // name, and under it "typing..." with bouncing dots while they type
+        anchors {
+            left: avatar.right; leftMargin: platformStyle.paddingMedium
+            right: parent.right; rightMargin: platformStyle.paddingLarge
+            verticalCenter: parent.verticalCenter
+        }
+        Text {
+            width: parent.width
+            text: page.chatName
+            elide: Text.ElideRight
+            color: platformStyle.colorNormalLight
+            font.family: platformStyle.fontFamilyRegular
+            font.pixelSize: platformStyle.fontSizeLarge
+            font.bold: true
+        }
+        Item {
+            width: parent.width
+            height: page.typingText !== "" ? typingLabel.paintedHeight : 0
+            clip: true
+            Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+            Row {
+                spacing: 5
+                opacity: page.typingText !== "" ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Text {
+                    id: typingLabel
+                    text: page.typingText
+                    color: app.green
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: platformStyle.fontSizeSmall
+                }
+                TypingDots {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: 2
+                    visible: page.typingText !== ""
+                }
+            }
+        }
+    }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.12) }
+}

@@ -151,6 +151,12 @@
     <file>qml/ChatDelegate.qml</file>
     <file>qml/ChatListPage.qml</file>
     <file>qml/ChatPage.qml</file>
+    <file>qml/ChatHeader.qml</file>
+        <file>qml/Composer.qml</file>
+    <file>qml/JumpButton.qml</file>
+    <file>qml/ReplyBar.qml</file>
+    <file>qml/MessageMenu.qml</file>
+    <file>qml/ReactionPicker.qml</file>
     <file>qml/Outbox.qml</file>
     <file>qml/EmojiButton.qml</file>
     <file>qml/EmptyState.qml</file>
