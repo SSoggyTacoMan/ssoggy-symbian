@@ -12,6 +12,9 @@ SOURCES += src/main.cpp src/settings.cpp src/relaynet.cpp src/pcmplayer.cpp src/
 HEADERS += src/settings.h src/relaynet.h src/pcmplayer.h src/mediakeys.h src/loader.h \
            src/streamproxy.h src/locallibrary.h src/nowplaying.h
 RESOURCES += qml.qrc
+# No home screen widget here (see nowplaying.cpp): its SDK header needs GCC 4.6, and this build
+# then also shows whether hswidgetpublisher.dll is what stops Symspot from starting.
+DEFINES += SYMSPOT_NO_HSWIDGET
 
 symbian {
     # Same UID as the symbuild package: either one installs over the other.
@@ -28,7 +31,7 @@ symbian {
                  "SYSTEMINCLUDE /epoc32/include/platform"
     LIBS += -lavkon -lapgrfx -lapmime -lcone -lefsrv -lbafl -laknicon -laknnotify -lCommonDialogs \
             -lcentralrepository -lremconcoreapi -lremconinterfacebase -lremconmediainformationapi \
-            -lremconplayerinformation -lhswidgetpublisher
+            -lremconplayerinformation
 
     vendorinfo = "%{\"Symspot\"}" ":\"Symspot\""
     componentsdep = "(0x200346DE), 1, 1, 0, {\"Qt Quick components for Symbian\"}"
