@@ -83,6 +83,44 @@ Phones use `https://<server>:9445`. The app trusts the certificate it sees on *T
 
 The relay refuses sends that come too fast, per key: at least 3 s apart, bursts of 5 at most, 60 an hour, 300 a day. A refused send says how long to wait; a phone that comes back sooner three times within 10 minutes is paused for 15 minutes. The app waits as told, so normal chatting never gets paused. Messages only go to chats that already exist; there is no way to message new numbers, list contacts or broadcast.
 
+## Pausing sends and watching for trouble
+
+WhatsApp bans numbers that behave like bots. The relay cannot see a ban coming, but it notices the signs and gives you two brakes. All of these are `docker compose exec relay python -m belle_relay.admin <command>`:
+
+| Command | What it does |
+|---|---|
+| `status` | relay and OpenWA versions, ffmpeg, uptime, send switch, database and media size, free disk, and per user: link state, last webhook, sends in 24 h, warnings. No keys or numbers in it: safe to paste into an issue. |
+| `watch [name]` | per user: sends, refused sends, disconnects in 24 h, logouts in 7 days, and plain-language warnings (any logout; 5+ disconnects or 20+ refused sends in a day; 80% of the daily cap). |
+| `sends off` / `sends on` | the kill switch: every send from every phone is refused at once (`429`, reason `paused`), no restart. Phones keep their messages queued and show *Sending paused by the server*; reading, receiving and linking keep working. |
+| `slow <name> on\|off` | slow mode for one number: sends at least 10 s apart, 20 an hour, 100 a day (instead of 3 s, 60, 300). |
+
+`RELAY_SENDS=off` in `.env` pauses sending from the start, for example while you investigate after a restart; the CLI cannot switch it back on while that is set. The default is on.
+
+When `watch` shows *WhatsApp ended the session*: stop sending (`sends off`), open WhatsApp on the owner's phone and look for a warning or a ban notice before linking again.
+
+## Backups
+
+```bash
+docker compose exec relay python -m belle_relay.admin backup /data/backup/relay-$(date +%F).db
+docker compose cp relay:/data/backup ./backup
+```
+
+The copy is consistent while the relay runs (SQLite's online backup). Add `--slim` to leave out the message cache and event log (the relay fetches history again), `--media` to also write the cached pictures and voice notes as `<file>.media.tar.gz`. The file holds key *hashes* (not keys) and each user's webhook secret: keep it like `.env`, it is written readable by its owner only.
+
+Restore: `docker compose stop relay`, copy the backup over `relay.db` in the `relay-data` volume (and remove `relay.db-wal` and `relay.db-shm` next to it), `docker compose start relay`. Phones keep their keys. If OpenWA's own volume (`openwa-data`) was lost too, every user links again with a QR code.
+
+On `docker stop` the relay folds its write-ahead log into `relay.db`, so a plain copy of the volume taken while it is stopped is also complete.
+
+## Logs
+
+Both containers log to stdout. Docker keeps those logs without a size limit unless told otherwise; on a small server set a limit once, either for all containers in `/etc/docker/daemon.json` (then restart Docker):
+
+```json
+{ "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }
+```
+
+or per service in `docker-compose.yml` with `logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}`. The relay never logs message text, keys or full phone numbers (numbers are cut to their first and last two digits).
+
 ## Updating
 
 ```bash
@@ -93,6 +131,17 @@ docker compose up -d --build
 Keys, links and the message cache live in the `relay-data` and `openwa-data` volumes and survive updates.
 
 `./deploy.sh` does the same with a lock, a health wait and a rollback if the new version comes up unhealthy.
+
+### Updating OpenWA
+
+OpenWA is pinned (`OPENWA_TAG` in `.env`, default in `docker-compose.yml`). WhatsApp changes its protocol often; a new OpenWA can fix a broken link or break a working one, so move one step at a time:
+
+1. Read the OpenWA release notes between the current and the new tag: look for changed webhook events, renamed fields, engine changes and anything about sessions or logouts.
+2. Back up first (`admin backup`, and a copy of the `openwa-data` volume with both containers stopped).
+3. In a checkout: set the new tag, run `cd relay && python -m pytest -q` (the isolation suite runs with it). The fake gateway only knows the shapes we recorded, so a green run says the relay is unchanged, not that OpenWA is.
+4. On the server: `OPENWA_TAG=<new> docker compose up -d openwa`, then `admin status` (gateway version) and `admin watch`.
+5. Run the live checklist in [docs/VERIFY-LIVE.md](../docs/VERIFY-LIVE.md) from the top, with recording on (step 0), and refresh the fixtures from the recording.
+6. Roll back if a row fails: put the old tag back and `docker compose up -d openwa`. Whether linked sessions survive a downgrade is not verified; if one does not, the user links again.
 
 ## Auto-deploy from GitHub
 

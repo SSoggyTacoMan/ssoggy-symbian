@@ -58,3 +58,35 @@ Open "pending" items collected from README, PLAN.md and gateway/README.md (each 
 
 Decision points: D-W1a recording is switched on by an overlay compose file, not in `docker-compose.yml` (deploy.sh untouched);
 D-W1b the redactor also replaces message text and names, not only numbers and secrets, so a recording can be shared for fixtures.
+
+Later the same day: a security review of the W1 commit flagged gaps in the recording redactor (links with tokens,
+`key=value` credentials, coordinates and free text under keys it had no rule for, and a prefix check that let words
+after a link through). Fixed in two commits, with tests and matching checks in `record_openwa.py check`.
+
+## 2026-12-09 — W2 gateway safety net
+
+- Kill switch: `admin sends off|on` (a `meta` row, no restart) and `RELAY_SENDS=off` (environment; the CLI cannot
+  override it). Default on (plan D4). Checked in `charge()`, the one place every send passes, so it covers text, photo,
+  voice, react, edit, forward and delete-for-everyone; a test runs each of those routes with the switch off. A paused send
+  is `429 reason=paused, retry_after=300`, earns no strike and counts against nothing. The phone shows
+  *Sending paused by the server* (Outbox `why = "paused"`, ChatPage banner, actions' status line). Older phones see "Slow down".
+- Slow mode: `admin slow <name> on|off` (`users.slow`): 10 s gap, 20/hour, 100/day. Only ever stricter (tested).
+- Ban-risk watch: new `watch` table (kept 30 days) records disconnects, logouts (a `session.status` that ends a ready
+  link) and refused sends; `users.last_hook` is the last webhook time. `admin watch` prints counts and plain warnings.
+- `admin status`: relay version and uptime, OpenWA version and engine (`GET /api/health`, marked VERIFY-LIVE: the fields
+  are a guess), ffmpeg, send switch, users, database/media size, free disk, per-user state and last webhook. No keys or
+  numbers (tested).
+- `admin backup FILE [--slim] [--media]`: SQLite online backup while running, written 0600 through a `.part` file;
+  restore procedure in `gateway/README.md` and a test that a restored copy keeps the phone's key working.
+- Shutdown: the lifespan now checkpoints the WAL (`PRAGMA wal_checkpoint(TRUNCATE)`) and records `started`/`version` in
+  `meta`. `/health` gained `proto: 1`.
+- `gateway/README.md`: pausing and watching, backups and restore, log size limits, OpenWA update and roll-back procedure.
+- Harness: `35-sending-paused` in the main scenario, with a check on the banner text.
+- Banner waits over a minute read in minutes (`Util.waitText`, 9 cases): a paused send says "sending in 5 min", not "299 s".
+- Tests: `tests/test_safety_net.py` (20). Totals: relay 192 passed, 4 skipped; Util.js 101; harness behaviour 10
+  (`jump` timed out once more under load, passed on the rerun); harness 47 screenshots, exit 0; qml4check 0 compile errors.
+
+Decision points: D-W2a status is CLI only (`admin status`), no `/admin/status` route, so no admin credential has to exist
+on the network; D-W2b log rotation is documented (daemon.json or a `logging:` block), not applied, because
+`docker-compose.yml` is server config; D-W2c risk thresholds (any logout, 5 disconnects/day, 20 refused/day, 80% of the
+daily cap) are conservative guesses, constants at the top of `admin.py`; D-W2d the wuzapi spike (optional in 4.2) is not done.

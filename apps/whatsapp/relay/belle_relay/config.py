@@ -25,6 +25,9 @@ class Settings:
     max_users: int = 25
     # RELAY_RECORD_DIR: write every OpenWA reply and webhook there, redacted (record.py). Off when None.
     record_dir: Path | None = None
+    # RELAY_SENDS=off: nothing is sent to WhatsApp for anyone (the global kill switch). `admin sends off`
+    # does the same without a restart; either one is enough to pause.
+    sends: bool = True
 
     @property
     def db_path(self) -> Path:
@@ -57,4 +60,5 @@ def load() -> Settings:
         signup=signup,
         max_users=int(os.environ.get("RELAY_MAX_USERS", "25")),
         record_dir=Path(os.environ["RELAY_RECORD_DIR"]) if os.environ.get("RELAY_RECORD_DIR") else None,
+        sends=(os.environ.get("RELAY_SENDS") or "on").strip().lower() not in ("off", "0", "no", "false"),
     )

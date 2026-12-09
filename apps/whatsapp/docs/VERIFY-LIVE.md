@@ -58,7 +58,10 @@ Delete `./record` once the fixtures are written. Fields still marked `# VERIFY-L
 | L21 | Restart OpenWA (`docker compose restart openwa`) | Session comes back without a new link | untested | |
 | L22 | Log the linked device out from the main phone | Phone shows "Account unlinked"; relay `admin status` shows it | untested | |
 | L23 | Link again after L22 | Works; old chats not mixed with new | untested | |
-| L24 | `python -m belle_relay.admin status` during the session | Engine, version, last webhook time, sends today all filled in | untested | |
+| L24 | `python -m belle_relay.admin status` during the session | Gateway version and engine (not \"unknown\": settles the `/health` shape), last webhook time, sends today all filled in | untested | |
+| L25 | `admin sends off`, send a message from the phone, wait 1 min, `admin sends on` | Phone shows "Sending paused by the server"; nothing reaches WhatsApp while off; the message goes out within 5 min after on | untested | |
+| L26 | After L22: `admin watch` | The user shows 1 logout in 7 days and the "ended the session" warning (settles which `session.status` OpenWA sends on a logout) | untested | |
+| L27 | `admin backup /data/backup/t.db --slim`, copy it out, open with `sqlite3 t.db 'select name from users'` | Lists the users; no message rows; file mode `-rw-------` | untested | |
 
 ## 2. After the session
 

@@ -87,6 +87,15 @@ function duration(ms) {
     return Math.floor(s / 60) + ":" + pad(s % 60);
 }
 
+// A wait the relay asked for, as the banner says it: seconds under a minute, then whole minutes.
+function waitText(seconds) {
+    if (!seconds || seconds < 0)
+        return "0 s";
+    if (seconds < 60)
+        return Math.ceil(seconds) + " s";
+    return Math.ceil(seconds / 60) + " min";
+}
+
 function friendlyError(status, data) {
     if (data && data.error)
         return data.error.charAt(0).toUpperCase() + data.error.substring(1);

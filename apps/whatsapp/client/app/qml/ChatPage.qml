@@ -33,6 +33,7 @@ Page {
     property int queued: app.outbox.items.length > 0 ? app.outbox.countFor(chatId) : 0
     property string slowDown: queued === 0 ? ""
                               : app.outbox.why === "cooldown" ? "Too many messages, pausing"
+                              : app.outbox.why === "paused" ? "Sending paused by the server"
                               : app.outbox.why === "slow" ? "Slow down"
                               : app.outbox.why === "offline" ? "No connection"
                               : app.outbox.why === "unlinked" ? "Waiting for WhatsApp"
@@ -604,7 +605,7 @@ Page {
         anchors.top: header.bottom
         visible: page.slowDown !== ""
         kind: "warn"
-        text: page.slowDown + " - sending in " + page.retryIn + " s"
+        text: page.slowDown + " - sending in " + Util.waitText(page.retryIn)
     }
     Banner {
         id: offlineBanner

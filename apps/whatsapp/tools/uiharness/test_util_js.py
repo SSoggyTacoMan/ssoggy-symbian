@@ -251,3 +251,9 @@ def test_repeated_calls_do_not_share_regex_state(util):
 ])
 def test_ticks_only_move_forward(util, current, nxt, ok):
     assert util("ackAdvances", current, nxt) is ok
+
+
+@pytest.mark.parametrize("seconds,text", [(0, "0 s"), (None, "0 s"), (-3, "0 s"), (5, "5 s"), (59, "59 s"),
+                                          (60, "1 min"), (61, "2 min"), (299, "5 min"), (300, "5 min")])
+def test_wait_text(util, seconds, text):
+    assert util("waitText", seconds) == text

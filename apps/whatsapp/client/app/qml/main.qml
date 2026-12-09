@@ -33,6 +33,8 @@ PageStackWindow {
         if (status === 429) {
             var seconds = (data && data.retry_after) || 5;
             blockSends(seconds);
+            if (data && data.reason === "paused")
+                return what + ": sending is paused on the server for now.";
             return what + ": too much at once. Try again in " + seconds + " s.";
         }
         return what + ": " + Util.friendlyError(status, data);

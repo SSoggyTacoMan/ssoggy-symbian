@@ -838,9 +838,17 @@ class Harness:
                 after(17500, lambda: self.pjs("deleteForEveryone(msgs.get(" + last_mine + ").msgId)"))
                 after(18300, lambda: self.shot("34-deleted-for-everyone"))
                 after(18400, lambda: self.check(self.relay.fake.actions[-1].get("forEveryone") is True, "unsend never reached WhatsApp"))
+                # the server's kill switch (admin sends off): the message waits, the banner says why
+                after(18600, lambda: self.relay.db.set_meta("sends", "off"))
+                after(18700, lambda: self.pjs(say("held for now")))
+                # the phone spaces its own sends; give the outbox time to try and hear "paused"
+                after(23000, lambda: self.shot("35-sending-paused"))
+                after(23100, lambda: self.check(self.pjs("slowDown") == "Sending paused by the server",
+                                                "a paused server should say so in the chat"))
+                after(23200, lambda: self.relay.db.set_meta("sends", "on"))
 
             self.swipe_from(43800, last_in, 110, shot="25-swiping", then=after_swipe)
-            end = 67000  # allow the swipe to retry finding the bubble before the action sequence
+            end = 73000  # allow the swipe to retry finding the bubble before the action sequence
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))

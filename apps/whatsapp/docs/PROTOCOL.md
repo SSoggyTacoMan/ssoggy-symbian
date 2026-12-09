@@ -18,13 +18,13 @@ None of it is verified with a real WhatsApp account yet (see [VERIFY-LIVE.md](VE
 
 | proto | Relay version | What it added |
 |---|---|---|
-| 1 | 1.1.0 | Everything below the "Added later" headings (the routes the phone used before the quality plan). `/health` had no `proto` field: a phone that sees none assumes 1. |
+| 1 | 1.1.0 | Everything below the "Added later" headings (the routes the phone used before the quality plan). `/health` had no `proto` field before W2: a phone that sees none assumes 1. W2 added `proto` to `/health` and the 429 reason `paused`; neither needs a level of its own (an older phone shows a paused send as "Slow down"). |
 
 ## Public routes
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/health` | `{ok, version, tls, signup: "open"\|"invite"}` |
+| GET | `/health` | `{ok, version, proto, tls, signup: "open"\|"invite"}` |
 | GET | `/dl` | HTML install page |
 | GET | `/dl/app.sis` | the uploaded `Symchat.sis`, or 404 |
 | POST | `/invite` `{code}` | `{name, key}`. Wrong code 403; brute force capped (5 per IP per 10 min, 30 per hour in total) → 429 |
@@ -83,6 +83,12 @@ None of it is verified with a real WhatsApp account yet (see [VERIFY-LIVE.md](VE
 Text, voice, photo, forward, react, edit and delete-for-everyone all pass the same per-key budget
 (`limits.py`: 3 s gap, bucket of 5 refilled 1 per 12 s, 60 per hour, 300 per day; three ignored waits in 10 min → 15 min cool-down).
 A refused send is 429 `{retry_after, reason}`. Typing indicators are throttled separately and are not sends.
+
+`reason` is one of `too_fast`, `burst`, `hourly_cap`, `daily_cap` (wait and try again), `cooldown` (the phone ignored
+too many waits), or `paused`: the server's kill switch is on (`admin sends off` or `RELAY_SENDS=off`). A paused send
+gets `retry_after: 300`, counts against nothing and earns no strike; the phone keeps it queued and says
+*Sending paused by the server*. A user in slow mode (`admin slow <name> on`) gets the same reasons with stricter
+numbers: 10 s gap, 20 per hour, 100 per day.
 
 ## Live events
 

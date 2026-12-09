@@ -72,6 +72,10 @@ CREATE INDEX IF NOT EXISTS sends_user ON sends (user_id, ts);
 CREATE TABLE IF NOT EXISTS strikes (user_id INTEGER NOT NULL, ts INTEGER NOT NULL, reason TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS invites (code_hash TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+-- Signs of ban risk, kept 30 days: disconnect, logout, refused (a 429 from our own limits).
+CREATE TABLE IF NOT EXISTS watch (user_id INTEGER NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS watch_user ON watch (user_id, ts);
 """
 
 # Columns added after the first release: (table, column, definition). Added on start when missing.
@@ -83,6 +87,8 @@ MIGRATIONS = [
     ("messages", "reactions", "TEXT NOT NULL DEFAULT '{}'"),   # JSON {reactor: emoji}; "me" is this account
     ("messages", "edited", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "phone", "TEXT NOT NULL DEFAULT ''"),            # the linked number, digits only
+    ("users", "last_hook", "INTEGER NOT NULL DEFAULT 0"),      # when OpenWA last posted a webhook for this user
+    ("users", "slow", "INTEGER NOT NULL DEFAULT 0"),           # slow mode: stricter send limits (admin slow)
 ]
 
 INVITE_TTL = 7 * 86400
@@ -220,8 +226,48 @@ class DB:
         r = self.one("SELECT MAX(seq) AS s FROM events WHERE user_id=?", (uid,))
         return int(r["s"] or 0) if r else 0
 
+    # -- meta: small server-wide settings the admin CLI can change while the relay runs ---------
+    def meta(self, k: str, default: str = "") -> str:
+        r = self.one("SELECT v FROM meta WHERE k=?", (k,))
+        return r["v"] if r else default
+
+    def set_meta(self, k: str, v: str) -> None:
+        self.x("INSERT INTO meta (k, v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+
+    def watch(self, uid: int, kind: str, now: int | None = None) -> None:
+        self.x("INSERT INTO watch (user_id, ts, kind) VALUES (?,?,?)", (uid, int(now or time.time()), kind))
+
+    def watch_counts(self, uid: int, since: int) -> dict[str, int]:
+        rows = self.q("SELECT kind, COUNT(*) AS n FROM watch WHERE user_id=? AND ts>? GROUP BY kind", (uid, since))
+        return {r["kind"]: r["n"] for r in rows}
+
+    def checkpoint(self) -> None:
+        """Fold the write-ahead log into the database file: called on shutdown, and before a backup."""
+        with self.lock:
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def backup_to(self, dest: Path | str, slim: bool = False) -> None:
+        """A consistent copy while the relay runs (SQLite online backup). slim: without the message
+        cache and event log, which the relay can fetch again."""
+        dest = Path(dest)
+        tmp = dest.with_name(dest.name + ".part")
+        tmp.unlink(missing_ok=True)
+        out = sqlite3.connect(str(tmp))
+        try:
+            with self.lock:
+                self.conn.backup(out)
+            if slim:
+                out.executescript("DELETE FROM messages; DELETE FROM events; DELETE FROM deliveries; VACUUM;")
+            out.execute("PRAGMA journal_mode=DELETE")
+            out.commit()
+        finally:
+            out.close()
+        tmp.chmod(0o600)  # holds hook secrets and key hashes: treat it like .env
+        tmp.replace(dest)
+
     def prune(self, now: int) -> None:
         self.x("UPDATE users SET signup_ip=NULL WHERE signup_ip IS NOT NULL AND created<=?", (now - 86400,))
         self.x("DELETE FROM events WHERE ts<?", (now - 7 * 86400,))
         self.x("DELETE FROM sends WHERE ts<?", (now - 2 * 86400,))
         self.x("DELETE FROM deliveries WHERE ts<?", (now - 86400,))
+        self.x("DELETE FROM watch WHERE ts<?", (now - 30 * 86400,))

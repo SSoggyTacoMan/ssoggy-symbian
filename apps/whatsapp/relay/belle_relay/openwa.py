@@ -106,6 +106,11 @@ class OpenWA:
         r = await self._req(method, path, **kw)
         return r.json() if r.content else None
 
+    async def health(self) -> dict:
+        """The gateway's own health reply, for `admin status`. VERIFY-LIVE: OpenWA's fields (version, engine)."""
+        r = await self._json("GET", "/health")
+        return r if isinstance(r, dict) else {}
+
     # -- sessions --------------------------------------------------------
     async def create_session(self, name: str) -> str:
         return (await self._json("POST", "/sessions", json={"name": name}))["id"]  # VERIFY-LIVE: reply has "id"

@@ -84,6 +84,12 @@ class Hub:
             self.waiters[uid].discard(ev)
 
 
+# Protocol level reported by /health (docs/PROTOCOL.md). Bump when a route or field is added.
+PROTO = 1
+# How long a phone waits before trying again while sending is paused (admin sends off / RELAY_SENDS=off).
+PAUSED_RETRY = 300
+
+
 def err(status: int, msg: str, **extra: Any) -> HTTPException:
     return HTTPException(status, {"error": msg, **extra})
 
@@ -182,9 +188,20 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        db.set_meta("started", str(int(time.time())))
+        db.set_meta("version", __version__)
+        if not settings.sends:
+            log.warning("RELAY_SENDS=off: nothing will be sent to WhatsApp")
         task = asyncio.create_task(housekeeping())
         yield
+        # SIGTERM (docker stop) lands here: fold the write-ahead log into the file so a copy of relay.db
+        # taken after the stop is complete on its own.
         task.cancel()
+        try:
+            db.checkpoint()
+        except Exception as e:  # noqa: BLE001 - shutting down; say so and go
+            log.warning("checkpoint on shutdown failed: %s", e)
+        log.info("relay stopped")
 
     app = FastAPI(title="Symchat relay", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.db, app.state.wa, app.state.hub = db, wa, hub
@@ -518,7 +535,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     # -- public ----------------------------------------------------------
     @app.get("/health")
     async def health():
-        return {"ok": True, "version": __version__, "tls": settings.tls, "signup": settings.signup}
+        return {"ok": True, "version": __version__, "proto": PROTO, "tls": settings.tls, "signup": settings.signup}
 
     @app.get("/dl", response_class=HTMLResponse)
     async def dl_page():
@@ -891,12 +908,17 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         """One more thing sent to WhatsApp for this key: refused (429) past the per-key limits, with
         strikes and a cooldown for keys that keep pushing. Callers hold send_locks[uid]."""
         now = time.time()
-        cool = db.user(uid)["cooldown_until"]
+        if not settings.sends or db.meta("sends") == "off":
+            # The kill switch: no strike, nothing counted. The phone holds its queue and tries again later.
+            raise err(429, "sending is paused on this server", retry_after=PAUSED_RETRY, reason="paused")
+        u = db.user(uid)
+        cool = u["cooldown_until"]
         if cool > now:
             raise err(429, "cooling down", retry_after=int(cool - now) + 1, reason="cooldown")
         history = [r["ts"] for r in db.q("SELECT ts FROM sends WHERE user_id=? AND ts>? ORDER BY ts", (uid, now - 86400))]
-        d = limits.check_send_allowed(history, now)
+        d = limits.check_send_allowed(history, now, slow=bool(u["slow"]))
         if not d.allowed:
+            db.watch(uid, "refused", int(now))
             # A strike is for a phone that ignores "wait": one that waited as told and still hit a limit
             # (it can't see the token bucket) just gets the next wait, not a step towards a cool-down.
             ignored = now < told_wait.get(uid, 0.0)
@@ -1239,6 +1261,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         if payload.get("sessionId") != u["session_id"]:
             return {"ok": False}
         event, data = payload.get("event", ""), payload.get("data") or {}
+        db.x("UPDATE users SET last_hook=? WHERE id=?", (int(time.time()), uid))
         if recording:
             try:
                 recording.hook(event, payload)
@@ -1353,12 +1376,17 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             typing_event(uid, data)
         elif event == "session.status":
             state = STATE_OF.get(data.get("status", ""), "unlinked")  # VERIFY-LIVE: status names
+            if state == "unlinked" and db.user(uid)["state"] == "ready":
+                # WhatsApp dropped a working link: the strongest sign of trouble with a number. `admin watch`.
+                db.watch(uid, "logout")
+                log.warning("user %d: the gateway reports the WhatsApp session ended", int(uid))
             set_state(uid, state)
             if state == "connecting":
                 recheck_state_later(uid)
         elif event == "session.authenticated":
             set_state(uid, "ready")
         elif event == "session.disconnected":
+            db.watch(uid, "disconnect")
             set_state(uid, "connecting")
             recheck_state_later(uid)
 
