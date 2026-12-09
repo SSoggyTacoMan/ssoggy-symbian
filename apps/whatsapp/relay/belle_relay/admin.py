@@ -82,7 +82,7 @@ def watch_rows(db: DB, now: int, name: str | None = None) -> list[dict]:
     if name:
         sql, a = "SELECT * FROM users WHERE name=?", [name]
     rows = []
-    for u in db.q(sql + " ORDER BY id", a):
+    for u in map(dict, db.q(sql + " ORDER BY id", a)):
         c = db.watch_counts(u["id"], now - 86400)
         week = db.watch_counts(u["id"], now - 7 * 86400).get("logout", 0)
         sends = db.one("SELECT COUNT(*) n FROM sends WHERE user_id=? AND ts>?", (u["id"], now - 86400))["n"]

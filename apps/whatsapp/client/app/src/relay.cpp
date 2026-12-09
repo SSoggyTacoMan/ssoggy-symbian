@@ -412,7 +412,7 @@ void Config::publish()
     QMutexLocker l(&g_lock);
     split(relayUrl(), &g_host, &g_port);
     g_key = m_key.toUtf8();
-    g_sign = m_proto >= 2 && relayUrl().startsWith(QLatin1String("http://"));
+    g_sign = m_proto >= 2 && relayUrl().startsWith(QLatin1String("http://"));   // NOSONAR: finds plain http, to sign it
 }
 
 bool Config::keyFor(const QUrl &url, QByteArray *key, bool *sign)

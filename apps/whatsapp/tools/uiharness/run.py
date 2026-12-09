@@ -1310,9 +1310,10 @@ class Harness:
                 self.check(bool(re.match(r"^[A-Z2-9]{4}-[A-Z2-9]{4}$", code or "")), "no pairing code on screen")
                 self.check(pairing.approve(self.relay.db, code, "harness-pair") == "harness-pair", "approve failed")
             self.at(2400, approve)
-            self.at(9000, lambda: self.check(self.config._key.startswith("bc_"), "the paired phone never got its key"))
-            self.at(9100, lambda: self.shot("02-paired"))
-            end = 9300
+            # the phone polls every 5 s: leave time for a second poll, a slow runner can miss the first
+            self.at(12500, lambda: self.check(self.config._key.startswith("bc_"), "the paired phone never got its key"))
+            self.at(12600, lambda: self.shot("02-paired"))
+            end = 12800
         else:  # welcome: type the invite code, Join, straight on to the QR code
             code = self.relay.db.invite("harness")
             self.at(1200, lambda: self.shot("01-welcome"))
@@ -1323,10 +1324,7 @@ class Harness:
             self.at(8800, lambda: self.shot("04-link-qr"))
             end = 9000
         end = int(os.environ.get("HARNESS_END", end))  # debugging: stop a scenario early
-        for ms, fn in self.steps:
-            if ms < end:
-                QTimer.singleShot(ms, self._safe(fn))
-        QTimer.singleShot(end, self.app.quit)
+        self._play(end)
         self.app.exec()
         self.view.setSource(QUrl())  # drop the QML before the C++ stand-ins go, or bindings see null
         self.relay.server.should_exit = True
@@ -1335,6 +1333,21 @@ class Harness:
         if self.qtlog.exists():
             self.log = [l for l in self.qtlog.read_text(errors="replace").splitlines() if l.strip()] + self.log
         return self.log, self.shots
+
+    def _play(self, end):
+        """Run the steps in time order, each one its planned gap after the step before it has run.
+
+        A timer per step, all started at once, does not keep them apart: Qt's default timers may be 5% off,
+        so a step and a check 100 ms after it can fire together, and a slow machine closes longer gaps too."""
+        due = sorted((step for step in self.steps if step[0] < end), key=lambda step: step[0])
+        queue = iter([(ms, self._safe(fn)) for ms, fn in due] + [(end, self.app.quit)])
+
+        def schedule(after):
+            ms, fn = next(queue, (None, None))
+            if fn is not None:
+                QTimer.singleShot(ms - after, lambda: (fn(), schedule(ms)))
+
+        schedule(0)
 
     def _safe(self, fn):
         def go():

@@ -14,12 +14,21 @@ static const char *const kOpenable[] = {
     0
 };
 
+// Length of S, but no further than MAX.
+static size_t lengthUpTo(const char *s, size_t max)
+{
+    size_t n = 0;
+    while (n < max && s[n])
+        ++n;
+    return n;
+}
+
 bool openableExtension(const char *ext)
 {
     if (!ext)
         return false;
     char low[8];
-    size_t n = strlen(ext);
+    const size_t n = lengthUpTo(ext, sizeof low);
     if (n == 0 || n >= sizeof low)
         return false;
     for (size_t i = 0; i < n; ++i)
@@ -38,7 +47,7 @@ static bool starts(const unsigned char *h, size_t n, const char *sig, size_t len
 
 static bool contains(const unsigned char *h, size_t n, const char *needle)
 {
-    const size_t len = strlen(needle);
+    const size_t len = lengthUpTo(needle, n + 1);
     for (size_t i = 0; i + len <= n; ++i)
         if (memcmp(h + i, needle, len) == 0)
             return true;
@@ -68,7 +77,7 @@ bool contentMatches(const char *ext, const unsigned char *head, size_t n)
     if (!openableExtension(ext) || !head || n == 0)
         return false;
     char e[8];
-    size_t len = strlen(ext);
+    const size_t len = lengthUpTo(ext, sizeof e - 1);
     for (size_t i = 0; i < len; ++i)
         e[i] = (char)tolower((unsigned char)ext[i]);
     e[len] = '\0';

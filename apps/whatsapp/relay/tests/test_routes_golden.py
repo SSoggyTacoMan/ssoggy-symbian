@@ -99,7 +99,8 @@ async def script(env, tmp_path) -> dict:
 
 
 async def test_routes_answer_as_recorded(env, monkeypatch, tmp_path):
-    from belle_relay import limits
+    from belle_relay import emoji, limits
+    monkeypatch.setattr(emoji, "font", lambda: None)  # recorded without an emoji font; CI has one installed
     monkeypatch.setattr(limits, "MIN_GAP", 0.0)  # the script sends back to back; spacing has its own tests
     monkeypatch.setattr(limits, "BUCKET_SIZE", 50.0)
     got = await script(env, tmp_path)
