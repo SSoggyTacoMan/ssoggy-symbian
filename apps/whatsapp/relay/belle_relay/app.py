@@ -24,6 +24,7 @@ from .db import DB
 from .openwa import OpenWA, OpenWAError
 
 log = logging.getLogger("belle.relay")
+_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})  # what logs may echo
 
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PHONE_RE = re.compile(r"^[0-9]{6,15}$")
@@ -189,7 +190,8 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         if exc.status_code not in (401, 404):  # the phone asks for pictures that don't exist all the time
             # The route's pattern, not the path: no chat ids or numbers in the server log.
             route = getattr(request.scope.get("route"), "path", "?")
-            log.info("%s %s -> %s %s", request.method, route, exc.status_code, body.get("error", ""))
+            method = request.method if request.method in _METHODS else "?"
+            log.info("%s %s -> %s %s", method, route, exc.status_code, body.get("error", ""))
         return JSONResponse(body, status_code=exc.status_code, headers=getattr(exc, "headers", None))
 
     # -- helpers ---------------------------------------------------------
