@@ -98,12 +98,42 @@ async def test_rate_limit_and_cooldown(env):
     a = env.user("ann")
     await a.link()
     assert (await a.post("/messages", json={"chat": ALICE, "text": "1", "client_id": "r1"})).status_code == 202
-    for i in range(2):
+    # The first refusal only says wait; coming back before that wait is over earns strikes.
+    for i in range(3):
         r = await a.post("/messages", json={"chat": ALICE, "text": "x", "client_id": f"r{i + 2}"})
         assert r.status_code == 429 and r.json()["reason"] == "too_fast" and r.json()["retry_after"] >= 1
+    assert len(env.db.q("SELECT * FROM strikes")) == 2
     r = await a.post("/messages", json={"chat": ALICE, "text": "x", "client_id": "r9"})
     assert r.status_code == 429 and r.json()["reason"] == "cooldown" and r.json()["retry_after"] > 800
     assert len(env.fake.sent) == 1
+
+
+async def test_a_phone_that_waits_as_told_is_never_cooled_down(env, monkeypatch):
+    """The phone can't see the token bucket, so it hits it now and then; if it waits each time as
+    told, every message goes out and no cool-down ever starts."""
+    import time as _time
+    from types import SimpleNamespace
+
+    from belle_relay import app as app_module
+
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(app_module, "time", SimpleNamespace(time=lambda: clock[0], monotonic=_time.monotonic))
+    a = env.user("ann")
+    await a.link()
+    sent, refusals = 0, 0
+    while sent < 15:
+        r = await a.post("/messages", json={"chat": ALICE, "text": f"m{sent}", "client_id": f"p{sent}"})
+        if r.status_code == 429:
+            assert r.json()["reason"] != "cooldown"
+            refusals += 1
+            clock[0] += r.json()["retry_after"]
+            continue
+        assert r.status_code == 202, r.text
+        sent += 1
+        clock[0] += 3.2  # the phone's own pacing
+    assert refusals > 0  # it did run into the bucket
+    assert not env.db.q("SELECT * FROM strikes")
+    assert len(env.fake.sent) == 15
 
 
 async def test_gateway_send_failure_is_502(env):

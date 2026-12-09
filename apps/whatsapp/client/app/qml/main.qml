@@ -4,6 +4,7 @@ import com.nokia.extras 1.1
 import "js/Util.js" as Util
 import "js/Store.js" as Store
 import "js/Live.js" as Live
+import "js/Pending.js" as Pending
 
 PageStackWindow {
     id: app
@@ -108,6 +109,10 @@ PageStackWindow {
     ListModel { id: chatModel }
     property alias chats: chatModel
 
+    // What the phone still has to send, across all chats; kept on the phone (Outbox.qml).
+    Outbox { id: outboxQueue }
+    property alias outbox: outboxQueue
+
     // ---------------------------------------------------------------- network
     function request(method, path, body, cb, base) {
         var xhr = new XMLHttpRequest();
@@ -115,6 +120,7 @@ PageStackWindow {
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return;
+            Pending.release(xhr);
             var data = null;
             try {
                 data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
@@ -126,6 +132,7 @@ PageStackWindow {
             if (cb)
                 cb(xhr.status, data);
         };
+        Pending.hold(xhr);  // see Pending.js: an unreferenced request can be collected mid-flight
         xhr.open(method, (base || config.relayUrl) + path);
         if (body !== undefined && body !== null) {
             xhr.setRequestHeader("Content-Type", "application/json");
@@ -153,6 +160,7 @@ PageStackWindow {
         chatModel.clear();
         for (var i = 0; i < cached.length; i++)
             upsertChat(cached[i]);
+        outboxQueue.open("outbox:" + config.relayUrl + "#" + config.accountTag);
         pageStack.clear();
         pageStack.push(Qt.resolvedUrl("ChatListPage.qml"));
         refreshMe(function (state) {
@@ -252,6 +260,7 @@ PageStackWindow {
     // before it (a "ready" of the old link) are never replayed; later ones (a new link) are.
     function forgetLinked(boundarySeq) {
         linkEpoch++;
+        outboxQueue.clear();  // a new link may be another number: never send the old queue there
         Store.set(linkedKey(), "");
         if (boundarySeq !== undefined && boundarySeq !== null && boundarySeq >= 0) {
             seq = boundarySeq;

@@ -81,7 +81,7 @@ Phones use `https://<server>:9445`. The app trusts the certificate it sees on *T
 
 ## Send limits
 
-The relay refuses sends that come too fast, per key: at least 3 s apart, bursts of 5 at most, 60 an hour, 300 a day. Three refusals within 10 minutes pause sending for 15 minutes. Messages only go to chats that already exist; there is no way to message new numbers, list contacts or broadcast.
+The relay refuses sends that come too fast, per key: at least 3 s apart, bursts of 5 at most, 60 an hour, 300 a day. A refused send says how long to wait; a phone that comes back sooner three times within 10 minutes is paused for 15 minutes. The app waits as told, so normal chatting never gets paused. Messages only go to chats that already exist; there is no way to message new numbers, list contacts or broadcast.
 
 ## Updating
 

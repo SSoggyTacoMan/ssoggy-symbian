@@ -68,6 +68,37 @@ def initials(name: str) -> str:
     return ("".join(letters[:2]) or "#").upper()
 
 
+def location_text(loc: dict[str, Any]) -> str:
+    """A shared location as text the phone can use: the place, then a map link the bubble makes
+    tappable (the N8's browser opens it). Never the message body: whatsapp-web.js puts the map
+    thumbnail there as base64."""
+    try:
+        lat, lng = float(loc["latitude"]), float(loc["longitude"])
+    except (KeyError, TypeError, ValueError):
+        return "[Location]"
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return "[Location]"
+    place = " - ".join(str(loc[k]).strip() for k in ("description", "address") if str(loc.get(k) or "").strip())
+    head = f"Location: {place[:200]}" if place else "Location"
+    return f"{head}\nhttps://maps.google.com/?q={lat:.6f},{lng:.6f}"
+
+
+def contact_text(vcard: str) -> str:
+    """A shared contact card (vCard) as its name and phone numbers, which the bubble makes tappable."""
+    name, tels = "", []
+    for line in vcard.replace("\r\n", "\n").split("\n"):
+        key, _, value = line.partition(":")
+        key = key.split(";", 1)[0].strip().upper()
+        value = value.strip()
+        if key == "FN" and value and not name:
+            name = value
+        elif key.endswith("TEL") and value and len(tels) < 5:
+            tels.append(value)
+    if not name and not tels:
+        return "[Contact]"
+    return "\n".join([f"Contact: {name[:100]}" if name else "Contact"] + [t[:40] for t in tels])
+
+
 def message_row(m: dict[str, Any]) -> dict[str, Any]:
     """OpenWA message (history item or webhook data) -> DB row fields."""
     wa_type = m.get("type") or "unknown"
@@ -75,7 +106,11 @@ def message_row(m: dict[str, Any]) -> dict[str, Any]:
     contact = m.get("contact") or {}
     body = m.get("body") or ""
     t = phone_type(wa_type)
-    if t == "other":
+    if wa_type == "location":
+        body = location_text(m.get("location") or {})
+    elif wa_type in ("contact", "vcard") and body.lstrip().upper().startswith("BEGIN:VCARD"):
+        body = contact_text(body)
+    elif t == "other":
         body = label(wa_type, body if wa_type != "revoked" else "", media.get("filename") or "")
     quoted = (m.get("quotedMessage") or {}).get("body") or ""
     from_me = bool(m.get("fromMe"))

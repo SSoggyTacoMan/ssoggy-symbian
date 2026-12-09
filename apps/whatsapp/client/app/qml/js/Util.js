@@ -249,3 +249,18 @@ function linkify(text, color) {
     }
     return "<span style=\"white-space:pre-wrap\">" + out + escapeHtml(text.substring(last)) + "</span>";
 }
+
+// Whether a tick may replace the one shown: ticks only move forward (a late "delivered" never
+// undoes "read"); "failed" only replaces a message that hasn't reached anyone yet, and a later
+// tick after "failed" means it went out after all. Same rule as the relay's.
+var ACK_RANK = { "": 0, "pending": 1, "sent": 2, "delivered": 3, "read": 4 };
+
+function ackAdvances(current, next) {
+    if (next === current)
+        return false;
+    if (next === "failed")
+        return (ACK_RANK[current] || 0) < ACK_RANK["delivered"];
+    if (current === "failed")
+        return next !== "" && next !== "pending";
+    return (ACK_RANK[next] || 0) > (ACK_RANK[current] || 0);
+}

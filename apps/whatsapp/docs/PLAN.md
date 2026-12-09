@@ -85,7 +85,7 @@ All endpoints except `/health` and `/dl*` need `X-Api-Key`. Every query is filte
 **Admin CLI** (`relay/admin.py`): `issue <name>` (prints the key once), `revoke`, `list`, `strikes`, `unlink`.
 
 ### Rate limits (per key)
-Minimum 3 s between sends. Token bucket of 5, refilling 1 per 12 s. 60 per hour, 300 per day. Existing chats only. Every 429 is logged as a strike. Three strikes in 10 min trigger a 15-minute cool-down.
+Minimum 3 s between sends. Token bucket of 5, refilling 1 per 12 s. 60 per hour, 300 per day. Existing chats only. A 429 says how long to wait; coming back before that wait is over is a strike. Three strikes in 10 min trigger a 15-minute cool-down.
 
 > Done: `check_send_allowed(history, now) -> Decision` in `relay/belle_relay/limits.py` (3 s gap, bucket of 5, 60/h, 300/day, strikes → 15 min cool-down).
 

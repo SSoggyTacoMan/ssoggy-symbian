@@ -24,6 +24,7 @@ from .db import DB
 from .openwa import OpenWA, OpenWAError
 
 log = logging.getLogger("belle.relay")
+_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})  # what logs may echo
 
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PHONE_RE = re.compile(r"^[0-9]{6,15}$")
@@ -101,6 +102,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     state_checked: dict[int, float] = {}       # uid -> when the gateway was last asked for its state
     recheck_pending: set[int] = set()          # uids with a post-disconnect recheck running
     early_acks: dict[tuple[int, str], tuple[str, float]] = {}  # acks that arrived before their row
+    told_wait: dict[int, float] = {}           # uid -> when its last "slow down" said it may send again
     resets: dict[int, int] = {}                # uid -> unlinks so far; a state check started before one is stale
 
     def spawn(coro, what: str) -> None:
@@ -183,8 +185,13 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     app.state.drop_stale_signups = drop_stale_signups  # housekeeping step, callable from tests
 
     @app.exception_handler(HTTPException)
-    async def http_error(_: Request, exc: HTTPException):
+    async def http_error(request: Request, exc: HTTPException):
         body = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
+        if exc.status_code not in (401, 404):  # the phone asks for pictures that don't exist all the time
+            # The route's pattern, not the path: no chat ids or numbers in the server log.
+            route = getattr(request.scope.get("route"), "path", "?")
+            method = request.method if request.method in _METHODS else "?"
+            log.info("%s %s -> %s %s", method, route, exc.status_code, body.get("error", ""))
         return JSONResponse(body, status_code=exc.status_code, headers=getattr(exc, "headers", None))
 
     # -- helpers ---------------------------------------------------------
@@ -861,6 +868,14 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         history = [r["ts"] for r in db.q("SELECT ts FROM sends WHERE user_id=? AND ts>? ORDER BY ts", (uid, now - 86400))]
         d = limits.check_send_allowed(history, now)
         if not d.allowed:
+            # A strike is for a phone that ignores "wait": one that waited as told and still hit a limit
+            # (it can't see the token bucket) just gets the next wait, not a step towards a cool-down.
+            ignored = now < told_wait.get(uid, 0.0)
+            told_wait[uid] = now + d.retry_after
+            if not ignored:
+                log.info("send refused for user %d (%s), wait %d s", int(uid),
+                         d.reason if d.reason in limits.REASONS else "?", int(d.retry_after))
+                raise err(429, "slow down", retry_after=d.retry_after, reason=d.reason)
             db.x("INSERT INTO strikes (user_id, ts, reason) VALUES (?,?,?)", (uid, int(now), d.reason))
             strikes = [r["ts"] for r in db.q("SELECT ts FROM strikes WHERE user_id=? AND ts>?", (uid, int(now) - 600))]
             until = limits.cooldown_after_strikes(strikes, int(now))

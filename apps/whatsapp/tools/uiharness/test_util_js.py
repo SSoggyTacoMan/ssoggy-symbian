@@ -241,3 +241,13 @@ def test_repeated_calls_do_not_share_regex_state(util):
     first = util("linkify", "www.a.org and www.b.org", LINK)
     assert util("linkify", "www.c.org", LINK) == rich(a("www.c.org"))
     assert util("linkify", "www.a.org and www.b.org", LINK) == first
+
+
+@pytest.mark.parametrize("current,nxt,ok", [
+    ("pending", "sent", True), ("sent", "delivered", True), ("delivered", "read", True),
+    ("read", "delivered", False), ("read", "sent", False), ("delivered", "delivered", False),
+    ("pending", "failed", True), ("sent", "failed", True), ("delivered", "failed", False), ("read", "failed", False),
+    ("failed", "sent", True), ("failed", "read", True), ("failed", "pending", False), ("", "sent", True),
+])
+def test_ticks_only_move_forward(util, current, nxt, ok):
+    assert util("ackAdvances", current, nxt) is ok

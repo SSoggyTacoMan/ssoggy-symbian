@@ -16,14 +16,14 @@ from tools.uiharness.run import CREW, Harness, MILA, QTest, QUrl, Qt
 
 @pytest.mark.parametrize("case", [
     "empty", "jump", "link", "welcome", "composer-actions", "reaction-preview",
-    "message-tone-setting", "message-tone-eligibility", "native-links",
+    "message-tone-setting", "message-tone-eligibility", "native-links", "outbox",
 ])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
     # network loader are not reliably reusable across multiple QQuickViews.
     result = subprocess.run([sys.executable, "-m", "tools.uiharness.test_pr_ui", case],
                             cwd=Path(__file__).resolve().parents[2],
-                            capture_output=True, text=True, timeout=25)
+                            capture_output=True, text=True, timeout=40 if case == "outbox" else 25)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -456,6 +456,39 @@ def check_native_links_and_calls(ui):
     assert opened(green_key) == []
 
 
+def check_outbox(ui):
+    """A sent message belongs to the window's outbox (not the chat page), saved on the phone: a relay
+    that says "wait" or restarting the app never drops it."""
+    open_mila = ("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
+                 + "{chatId: " + json.dumps(MILA) + ", chatName: 'Mila'})")
+    ui.js(open_mila)
+    wait_until(ui, "loaded")
+    # The relay said wait: the message is queued, not refused again and not failed.
+    ui.js("app.blockSends(60)")
+    ui.pjs("composer.text = 'outbox survives leaving'; send()")
+    assert ui.js("app.outbox.items.length") == 1
+    assert ui.pjs("msgs.get(msgs.count - 1).ack") == "pending"
+    wait_until(ui, "slowDown === 'Queued' && app.outbox.retryIn > 50")
+    # Starting the app again keeps it: the queue is saved on the phone. (A second page load stalls
+    # this desktop harness's network, so the reload is of the queue, not of the page.)
+    ui.js("app.outbox.open(app.outbox.storeKey)")
+    assert ui.js("app.outbox.items.length") == 1
+    assert json.loads(ui.pjs("JSON.stringify(app.outbox.forChat(chatId))"))[0]["text"] == "outbox survives leaving"
+    ui.js("app.sendBlockedUntil = 0; app.lastSendAt = 0; app.outbox.schedule(0)")
+    wait_until(ui, "app.outbox.items.length === 0", 8000)
+    assert ui.js("app.outbox.why") == ""
+    wait_until(ui, "(function () { for (var i = 0; i < msgs.count; i++) { var r = msgs.get(i);"
+               " if (r.body === 'outbox survives leaving') return r.msgId.indexOf('local-') !== 0; }"
+               " return false; })()", 4000)
+    # A message the relay can never take (unknown chat) fails visibly instead of looping.
+    ui.js("app.sendBlockedUntil = 0; app.lastSendAt = 0")
+    ui.js("app.outbox.add({cid: 'c-nowhere-1', chat: 'nobody@c.us', text: 'x', ts: 1})")
+    wait_until(ui, "app.outbox.items.length === 0", 8000)
+    assert ui.js("toast.text").startswith("Not sent:")
+    ui.js("app.stopPolling(); app.outbox.close()")  # nothing left on the relay at shutdown
+    QTest.qWait(300)
+
+
 if __name__ == "__main__":
     cases = {"empty": ("main", check_empty_chat_list_states),
              "jump": ("main", check_jump_button),
@@ -465,7 +498,8 @@ if __name__ == "__main__":
              "reaction-preview": ("main", check_reaction_preview),
              "message-tone-setting": ("main", check_message_tone_setting),
              "message-tone-eligibility": ("main", check_message_tone_eligibility),
-             "native-links": ("main", check_native_links_and_calls)}
+             "native-links": ("main", check_native_links_and_calls),
+             "outbox": ("main", check_outbox)}
     scenario, check = cases[sys.argv[1]]
     os.environ["HARNESS_LIVE"] = "1"
     with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:
@@ -482,3 +516,8 @@ if __name__ == "__main__":
             os.close(ui._saved_err)
             shutil.rmtree(ui.tmp, ignore_errors=True)
             assert not ui.relay.thread.is_alive()
+    # The relay's worker threads can still be busy with a picture the view no longer wants, and a
+    # normal interpreter exit waits for them (sometimes for good). The check is done: leave now.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)

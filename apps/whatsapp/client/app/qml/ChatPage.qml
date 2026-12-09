@@ -29,8 +29,15 @@ Page {
     property bool loadingOlder: false
     property bool more: false
     property int unreadMarker: -1
-    property string slowDown: ""
-    property int retryIn: 0
+    // The window's outbox holds what this chat still has to send; its state drives the banner.
+    property int queued: app.outbox.items.length > 0 ? app.outbox.countFor(chatId) : 0
+    property string slowDown: queued === 0 ? ""
+                              : app.outbox.why === "cooldown" ? "Too many messages, pausing"
+                              : app.outbox.why === "slow" ? "Slow down"
+                              : app.outbox.why === "offline" ? "No connection"
+                              : app.outbox.why === "unlinked" ? "Waiting for WhatsApp"
+                              : app.outbox.retryIn > 0 ? "Queued" : ""
+    property int retryIn: app.outbox.why !== "" ? app.outbox.retryIn : 0  // the relay said wait
     property string menuId: ""
     property int menuIndex: menuId !== "" && msgs.count > 0 ? indexOf(menuId) : -1
     property real menuNow: 0               // when the menu opened: edit/unsend have time limits
@@ -164,6 +171,7 @@ Page {
             loaded = true;
             if (status !== 200 || !data) {
                 errorLabel.text = Util.friendlyError(status, data);
+                addQueued();
                 if (msgs.count > 0)
                     app.statusMessage(errorLabel.text);  // the list stays, so say it in a banner
                 return;
@@ -171,6 +179,8 @@ Page {
             msgs.clear();
             for (var i = 0; i < data.messages.length; i++)
                 msgs.append(toRow(data.messages[i]));
+            if (selected === "")
+                addQueued();
             more = data.more;
             newerMissing = selected !== "" && !!data.newer_more;
             if (selected === "")
@@ -231,14 +241,15 @@ Page {
         var now = Math.round(new Date().getTime() / 1000);
         upsert({ id: "local-" + cid, client_id: cid, me: true, type: "text", body: text, ts: now, ack: "pending",
                  quoted: replyId !== "" ? replyText : "", replyTo: replyId }, true);
-        var replyTo = replyId;
+        var replyTo = replyId, quotedText = replyText;
         closeContext();
         composer.text = "";
         Store.saveDraft(chatId, "");
         unreadMarker = -1;
         typingSentAt = 0;  // the message itself ends our "typing..." in WhatsApp
         pausedTimer.stop();
-        submit({ cid: cid, text: text, replyTo: replyTo });
+        app.outbox.add({ cid: cid, chat: chatId, text: text, replyTo: replyTo,
+                         quoted: replyTo !== "" ? quotedText : "", ts: now });
     }
 
     // ------------------------------------------------------------ reply, edit, react, forward, unsend
@@ -358,100 +369,30 @@ Page {
         pageStack.push(Qt.resolvedUrl("ForwardPage.qml"), { msgId: r.msgId, preview: Util.messagePreview(r.type, r.body), sourceChat: page });
     }
 
-    // One path for everything that goes out. While the relay has said "wait", new messages join the
-    // queue instead of being refused again: every refusal is a strike, and three strikes pause sending
-    // for 15 minutes.
-    function submit(item) {
-        var wait = app.sendWaitMs();
-        if (countdown.running || retryQueue.length > 0) {
-            retryQueue = retryQueue.concat([item]);  // variant arrays are copies: reassign
-        } else if (wait > 0) {
-            retryQueue = retryQueue.concat([item]);
-            startCountdown(Math.ceil(wait / 1000), "");
-        } else {
-            dispatch(item);
-        }
-    }
-
-    function dispatch(item) {
-        app.lastSendAt = new Date().getTime();
-        if (item.kind)
-            upload(item.kind, item.path, item.cid, item.text);
-        else
-            post(item.cid, item.text, item.replyTo || "");
-    }
-
-    function post(cid, text, replyTo) {
-        var body = { chat: chatId, text: text, client_id: cid };
-        if (replyTo !== "")
-            body.reply_to = replyTo;
-        app.request("POST", "/messages", body, function (status, data) {
-            var i = indexOf("local-" + cid, cid);
-            if ((status === 202 || status === 200) && data) {
-                slowDown = "";
-                upsert(data, false);
-            } else if (status === 429 && data) {
-                // the relay decides when; wait it out and resend the same message (same client_id), first in line
-                retryQueue = [{ cid: cid, text: text, replyTo: replyTo }].concat(retryQueue);  // variant arrays are copies: reassign
-                startCountdown(data.retry_after || 5, data.reason === "cooldown" ? "cooldown" : "slow");
-            } else if (status === 0) {
-                retryQueue = [{ cid: cid, text: text, replyTo: replyTo }].concat(retryQueue);
-                startCountdown(5, "offline");
-            } else if (i >= 0) {
-                msgs.setProperty(i, "ack", "failed");
-                app.statusMessage(Util.friendlyError(status, data));
-            }
-        });
-    }
-
-    property variant retryQueue: []
-    // why: "cooldown" (relay paused this key), "slow" (relay refused), "offline", "" (our own pacing)
-    function startCountdown(seconds, why) {
-        if (why !== "")
-            app.blockSends(seconds);
-        retryIn = Math.max(retryIn, Math.ceil(seconds));
-        var text = why === "cooldown" ? "Too many messages, pausing"
-                 : why === "slow" ? "Slow down"
-                 : why === "offline" ? "No connection" : "Queued";
-        if (slowDown === "" || why !== "")
-            slowDown = text;
-        countdown.start();
-    }
-
-    Timer {
-        id: countdown
-        interval: 1000
-        repeat: true
-        onTriggered: {
-            page.retryIn--;
-            if (page.retryIn <= 0) {
-                var wait = app.sendWaitMs();
-                if (page.retryQueue.length > 0 && wait > 0) {
-                    page.retryIn = Math.ceil(wait / 1000);
-                    return;
-                }
-                stop();
-                page.slowDown = "";
-                var q = page.retryQueue;
-                page.retryQueue = [];
-                if (q.length > 0) {
-                    page.dispatch(q[0]);  // one at a time; the rest wait for the next slot
-                    for (var i = 1; i < q.length; i++)
-                        page.retryQueue = page.retryQueue.concat([q[i]]);
-                    if (q.length > 1)
-                        page.startCountdown(app.sendSpacingMs / 1000, "");
-                }
-            }
-        }
-    }
-
     function retry(i) {
         var r = msgs.get(i);
+        if (app.outbox.has(r.clientId))
+            return;
         msgs.setProperty(i, "ack", "pending");
         if (r.localPath !== "" && (r.type === "audio" || r.type === "image"))
-            submit({ cid: r.clientId, kind: r.type === "audio" ? "voice" : "photo", path: r.localPath, text: r.body });
+            app.outbox.add({ cid: r.clientId, chat: chatId, kind: r.type === "audio" ? "voice" : "photo",
+                             path: r.localPath, text: r.body, ts: r.ts });
         else
-            submit({ cid: r.clientId, text: r.body, replyTo: r.replyTo });
+            app.outbox.add({ cid: r.clientId, chat: chatId, text: r.body, replyTo: r.replyTo, quoted: r.quoted, ts: r.ts });
+    }
+
+    // Queued messages aren't on the relay yet: a fresh load shows them again as pending bubbles.
+    function addQueued() {
+        var q = app.outbox.forChat(chatId);
+        for (var i = 0; i < q.length; i++) {
+            if (indexOf("local-" + q[i].cid, q[i].cid) >= 0)
+                continue;
+            var media = q[i].kind === "voice" || q[i].kind === "photo";
+            upsert({ id: "local-" + q[i].cid, client_id: q[i].cid, me: true,
+                     type: media ? (q[i].kind === "voice" ? "audio" : "image") : "text",
+                     body: q[i].text || "", ts: q[i].ts || Math.round(new Date().getTime() / 1000), ack: "pending",
+                     quoted: q[i].quoted || "", replyTo: q[i].replyTo || "", localPath: media ? q[i].path : "" }, false);
+        }
     }
 
     // ------------------------------------------------------------ voice notes and photos
@@ -507,17 +448,7 @@ Page {
         upsert({ id: "local-" + cid, client_id: cid, me: true, type: kind === "voice" ? "audio" : "image",
                  body: caption, ts: now, ack: "pending", localPath: path }, true);
         unreadMarker = -1;
-        submit({ cid: cid, kind: kind, path: path, text: caption });
-    }
-
-    function upload(kind, path, cid, caption) {
-        var why = uploader.send(kind, path, chatId, cid, caption);
-        if (why !== "") {
-            var i = indexOf("local-" + cid, cid);
-            if (i >= 0)
-                msgs.setProperty(i, "ack", "failed");
-            app.statusMessage(why);
-        }
+        app.outbox.add({ cid: cid, chat: chatId, kind: kind, path: path, text: caption, ts: now });
     }
 
     Connections {
@@ -527,29 +458,16 @@ Page {
             if (i >= 0)
                 msgs.setProperty(i, "progress", total > 0 ? sent / total : 0);
         }
-        onFinished: {
-            var i = page.indexOf("local-" + clientId, clientId);
-            if (i < 0)
-                return;  // not this chat's
-            var data = null;
-            try { data = JSON.parse(body); } catch (e) { data = null; }
-            if ((status === 202 || status === 200) && data) {
-                page.slowDown = "";
-                data.localPath = msgs.get(i).localPath;
-                page.upsert(data, false);
+    }
+
+    Connections {
+        target: app.outbox
+        onFailed: {
+            if (chat !== page.chatId)
                 return;
-            }
-            if (status === 429 && data) {
-                // same as text: wait it out, then send the same upload again (same client_id)
-                var r = msgs.get(i);
-                page.retryQueue = [{ cid: clientId, kind: r.type === "audio" ? "voice" : "photo",
-                                     path: r.localPath, text: r.body }].concat(page.retryQueue);
-                page.startCountdown(data.retry_after || 5, data.reason === "cooldown" ? "cooldown" : "slow");
-                return;
-            }
-            msgs.setProperty(i, "ack", "failed");
-            app.statusMessage(status === 0 ? "No connection. Tap the message to try again."
-                                           : Util.friendlyError(status, data));
+            var i = page.indexOf("local-" + cid, cid);
+            if (i >= 0)
+                msgs.setProperty(i, "ack", "failed");
         }
     }
 
@@ -574,7 +492,7 @@ Page {
             if (a.chat !== page.chatId)
                 return;
             var i = page.indexOf(a.id, "");
-            if (i >= 0)
+            if (i >= 0 && Util.ackAdvances(msgs.get(i).ack, a.ack))
                 msgs.setProperty(i, "ack", a.ack);
         }
         onTypingEvent: {

@@ -151,6 +151,7 @@
     <file>qml/ChatDelegate.qml</file>
     <file>qml/ChatListPage.qml</file>
     <file>qml/ChatPage.qml</file>
+    <file>qml/Outbox.qml</file>
     <file>qml/EmojiButton.qml</file>
     <file>qml/EmptyState.qml</file>
     <file>qml/ForwardPage.qml</file>
@@ -164,6 +165,8 @@
     <file>qml/VoiceNote.qml</file>
     <file>qml/WelcomePage.qml</file>
     <file>qml/js/Live.js</file>
+    <file>qml/js/Pending.js</file>
+    <file>qml/js/OutboxLive.js</file>
     <file>qml/js/Store.js</file>
     <file>qml/js/Emoji.js</file>
     <file>qml/js/Util.js</file>
