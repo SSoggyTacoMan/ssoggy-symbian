@@ -7,6 +7,7 @@ Four hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML 
 | **Symchat** | [`apps/whatsapp`](apps/whatsapp) | Unofficial WhatsApp client | `client/` | `relay/`, `gateway/` | [belle-chat](https://github.com/SSoggyTacoMan/belle-chat) |
 | **Symspot** | [`apps/spotify`](apps/spotify) | Spotify client and Connect player | `phone/` | `relay/` | [symspot](https://github.com/SSoggyTacoMan/symspot) |
 | **Symbiscord** | [`apps/discord`](apps/discord) | Discord client | `phone/` | `relay/` | [symbiscord](https://github.com/SSoggyTacoMan/symbiscord) |
+| **Symao3** | [`apps/ao3`](apps/ao3) | AO3 reader: upload an EPUB, read it on the phone | not built yet | `relay/` | new here |
 | **Symbslack** | [`apps/slack`](apps/slack) | Slack client (relay mode, plus an experimental direct mode) | `phone/` | `relay/` | [symbslack](https://github.com/SSoggyTacoMan/symbslack) |
 
 | **Symstore** | [`apps/store`](apps/store) | On-phone app store for the three above | `phone/` | `relay/deploy` (an nginx block, no code) | new here |
@@ -23,13 +24,14 @@ Each app is licensed on its own, and they share no code:
 | `apps/spotify` | GPL-3.0-only (parts ported from BitChord, see its `NOTICE.md`) |
 | `apps/discord` | MIT |
 | `apps/store` | MIT |
+| `apps/ao3` | MIT |
 | `apps/slack` | none chosen yet (no LICENSE file) |
 
 Vendored third-party code, such as mbedtls in `apps/discord/phone/3rdparty`, keeps its own license.
 
 ## CI
 
-Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`). Each one only runs when files under its own `apps/<name>/` change. The Symchat, Symspot and Symbiscord build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symbslack's build (`slack-build-sis.yml`) is manual-only and is not in the store yet.
+Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`). Each one only runs when files under its own `apps/<name>/` change. The Symchat, Symspot and Symbiscord build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symbslack's build (`slack-build-sis.yml`) is manual-only and is not in the store yet.
 
 ## Releases
 

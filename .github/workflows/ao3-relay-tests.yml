@@ -1,0 +1,26 @@
+name: ao3 / relay-tests
+
+on:
+  push:
+    paths: ["apps/ao3/relay/**", ".github/workflows/ao3-relay-tests.yml"]
+  pull_request:
+    paths: ["apps/ao3/relay/**", ".github/workflows/ao3-relay-tests.yml"]
+  workflow_dispatch:
+  workflow_call: # ao3-deploy-relay.yml runs this first and deploys only if it passes
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/ao3/relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"     # the server's Python
+      - run: pip install -q -e '.[dev]'
+      - run: python -m pytest -q
