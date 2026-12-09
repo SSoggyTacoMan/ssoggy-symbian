@@ -24,7 +24,7 @@ ssh a1 'ss -ltn | grep -E ":(8803|9448)\b" || echo both free'
 
    ```sh
    ssh a1
-   git clone https://github.com/SSoggyTacoMan/<this-repo>.git ~/ao3relay-src   # or copy apps/ao3/relay
+   git clone https://github.com/SSoggyTacoMan/ssoggy-symbian.git ~/ao3relay-src   # or copy apps/ao3/relay
    mkdir -p ~/ao3relay/data && cp -r ~/ao3relay-src/apps/ao3/relay ~/ao3relay/relay
    python3 -m venv ~/ao3relay/.venv && ~/ao3relay/.venv/bin/pip install -e ~/ao3relay/relay
    ```
@@ -85,7 +85,9 @@ the fingerprint it shows with `sudo openssl x509 -in /etc/nginx/ao3relay/relay.c
 then asks a1 to deploy that commit. It follows the Symbiscord setup
 ([apps/discord/relay/deploy/README.md](../../../discord/relay/deploy/README.md)): a deploy key tied to a forced
 command that can only run `~/ao3relay/deploy.sh deploy <40-char commit id>`. The script refuses commits not on
-`main`, copies the new code in, restarts `ao3relay`, checks `/v1/health`, and rolls back if it doesn't come back.
+`main` or older than the commit already live (`~/ao3relay/deployed.sha`, checked under the lock, since GitHub may
+start queued runs out of order), copies the new code in, restarts `ao3relay`, checks `/v1/health`, and rolls back if
+the install, the restart or the health check fails.
 **It is off until you finish this and set `AO3_DEPLOY_ENABLED=true`**; nothing here has been run.
 
 One-time setup, from the repo root (nothing secret is printed; the private key is deleted at the end):

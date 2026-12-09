@@ -9,3 +9,6 @@
 
 Open: how a personal relay can read AO3 without evading that check. See options in the session summary.
 Fixture: `../tests/fixtures/tag_works.error.html` (the 429 page).
+
+The probe script (`m0_fetch.py`) was removed: the relay never fetches from AO3, so there is nothing left to run.
+The findings above and the fixture stay as the record.

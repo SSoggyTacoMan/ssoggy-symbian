@@ -105,5 +105,59 @@ def test_epub_rejects_entity_bomb(tmp_path):
                    '<!DOCTYPE c [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;&a;">]>'
                    '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
                    '<rootfile full-path="&b;"/></rootfiles></container>')
-    with pytest.raises(Exception):
+    from defusedxml.common import EntitiesForbidden
+
+    # the specific rejection, not any failure: the archive has no OPF, so a parser that expanded
+    # the entity would fail later with an unrelated error and a bare Exception check would still pass
+    with pytest.raises(EntitiesForbidden):
         read_epub(p)
+
+
+def test_balance_is_linear_and_nests_correctly():
+    import time
+
+    from ao3relay.render import _balance
+
+    # balanced nesting is untouched, a mismatched open tag is closed innermost-first
+    assert _balance("<b>a<i>b</i></b>") == "<b>a<i>b</i></b>"
+    assert _balance("<b><i><b>x</b>") == "<b><i><b>x</b></i></b>"
+    t = time.perf_counter()
+    n = 300_000
+    assert _balance("<b>" * n + "x" + "</b>" * n) == "<b>" * n + "x" + "</b>" * n
+    assert _balance("<b>" * n + "<i>" * n + "</b>" * n).endswith("</i>" * n)
+    assert time.perf_counter() - t < 5
+
+
+def test_heading_extraction_is_linear_and_decoded():
+    import time
+
+    from ao3relay.epub import _heading
+
+    assert _heading("<h2>Salt &amp; Pepper</h2>") == "Salt & Pepper"
+    assert _heading('<p>x</p><h1 class="t">One <i>two</i></h1>') == "One two"
+    assert _heading("<h1><h2>Inner</h2>") == "Inner"
+    t = time.perf_counter()
+    assert _heading("<h1>" * 200_000) == ""
+    assert _heading("<h1 " * 200_000) == ""
+    assert time.perf_counter() - t < 5
+
+
+def test_failed_save_leaves_no_temp_file(tmp_path, monkeypatch):
+    import json
+
+    import pytest
+
+    from ao3relay.library import Library
+
+    lib = Library(tmp_path)
+    book = {"id": "0123456789abcdef", "title": "T", "author": "", "chapters": []}
+    lib.save(book)
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(json, "dump", boom)
+    with pytest.raises(OSError):
+        lib.save(dict(book, title="new"))
+    assert [p.name for p in tmp_path.iterdir()] == ["0123456789abcdef.json"]
+    assert lib.get(book["id"])["title"] == "T"  # the old book survived

@@ -1,4 +1,5 @@
 """On-disk library: one JSON file per imported book, already rendered into phone-sized chunks."""
+import contextlib
 import hashlib
 import io
 import json
@@ -43,9 +44,13 @@ class Library:
     def save(self, book: dict):
         p = self._path(book["id"])
         fd, tmp = tempfile.mkstemp(dir=self.root, suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(book, f, ensure_ascii=False)
-        os.replace(tmp, p)  # atomic: a crash never leaves half a book
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(book, f, ensure_ascii=False)
+            os.replace(tmp, p)  # atomic: a crash never leaves half a book
+        finally:
+            with contextlib.suppress(FileNotFoundError):  # gone after a successful replace
+                os.unlink(tmp)
 
     def get(self, bid) -> dict:
         try:
@@ -66,7 +71,7 @@ class Library:
                 continue
             try:
                 b = json.loads(p.read_text(encoding="utf-8"))
-            except ValueError:
+            except (ValueError, FileNotFoundError):  # unreadable, or deleted since the glob
                 continue
             out.append({"id": b["id"], "title": b["title"], "author": b["author"], "chapters": len(b["chapters"])})
         return sorted(out, key=lambda b: b["title"].lower())

@@ -20,6 +20,8 @@ fetch('/v1/upload',{method:'POST',headers:{'X-Relay-Key':document.getElementById
 
 
 def _chapter_page(book, n, page):
+    if n < 0 or page < 0:  # a negative index would silently wrap to the end of the list
+        raise IndexError("negative chapter or page")
     chapters = book["chapters"]
     ch = chapters[n]
     pages = len(ch["chunks"])
@@ -60,28 +62,30 @@ def make_app(data_dir, key: str) -> web.Application:
         if not data:
             return web.json_response({"error": "empty body"}, status=400)
         try:
-            book = await asyncio.get_running_loop().run_in_executor(None, build_book, data)
+            book = await asyncio.to_thread(build_book, data)
         except Exception as e:  # bad zip, bad xml, too large, no chapters: the user's file is the problem
             return web.json_response({"error": "cannot import: %s" % e}, status=400)
-        lib.save(book)
+        # Library I/O reads and writes whole books: keep it off the event loop so health checks stay responsive.
+        # Library is safe to call from threads: saves are atomic (tmp file + os.replace), the rest only read or unlink.
+        await asyncio.to_thread(lib.save, book)
         return web.json_response({"id": book["id"], "title": book["title"], "chapters": len(book["chapters"])})
 
     async def library(_):
-        return web.json_response({"books": lib.list()})
+        return web.json_response({"books": await asyncio.to_thread(lib.list)})
 
-    def _book(request):
+    async def _book(request):
         try:
-            return lib.get(request.match_info["id"])
+            return await asyncio.to_thread(lib.get, request.match_info["id"])
         except KeyError:
             raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
 
     async def book_info(request):
-        b = _book(request)
+        b = await _book(request)
         return web.json_response({"id": b["id"], "title": b["title"], "author": b["author"],
                                   "chapters": [{"title": c["title"], "pages": len(c["chunks"])} for c in b["chapters"]]})
 
     async def chapter(request):
-        b = _book(request)
+        b = await _book(request)
         try:
             n = int(request.match_info["n"])
             page = int(request.query.get("page", "0"))
@@ -91,7 +95,7 @@ def make_app(data_dir, key: str) -> web.Application:
 
     async def delete(request):
         try:
-            lib.delete(request.match_info["id"])
+            await asyncio.to_thread(lib.delete, request.match_info["id"])
         except KeyError:
             raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
         return web.json_response({"ok": True})

@@ -85,7 +85,9 @@ def html_to_paragraphs(html):
 
 def _balance(p):
     """Close any tag left open (bad markup would break the whole Text item)."""
-    stack = []
+    # Positions of the still-open tags, kept per tag name: a close tag pops the innermost open tag of
+    # its own name in O(1), so hostile input (a million nested <b>) stays linear.
+    opens = {"b": [], "i": [], "u": []}
     i = 0
     while True:
         j = p.find("<", i)
@@ -94,12 +96,12 @@ def _balance(p):
         k = p.find(">", j)
         tag = p[j + 1:k]
         i = k + 1
-        if tag in ("b", "i", "u"):
-            stack.append(tag)
-        elif tag in ("/b", "/i", "/u"):
-            if tag[1:] in stack:
-                stack.remove(tag[1:])
-    return p + "".join("</%s>" % t for t in reversed(stack))
+        if tag in opens:
+            opens[tag].append(j)
+        elif tag[:1] == "/" and opens.get(tag[1:]):
+            opens[tag[1:]].pop()
+    left = sorted(((pos, t) for t, ps in opens.items() for pos in ps), reverse=True)
+    return p + "".join("</%s>" % t for _, t in left)
 
 
 def chunk_paragraphs(paras, max_chars=5000):

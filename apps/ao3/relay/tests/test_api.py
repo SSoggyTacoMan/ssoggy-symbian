@@ -76,3 +76,16 @@ def test_bad_uploads_and_path_traversal(tmp_path):
             assert (await c.get("/v1/book/" + bad, headers=H)).status == 404
 
     run(tmp_path, s)
+
+
+def test_negative_chapter_and_page_are_not_found(tmp_path):
+    epub = tmp_path / "w.epub"
+    _make_epub(epub)
+
+    async def s(c):
+        bid = (await (await c.post("/v1/upload", data=epub.read_bytes(), headers=H)).json())["id"]
+        assert (await c.get("/v1/book/%s/ch/-1" % bid, headers=H)).status == 404
+        assert (await c.get("/v1/book/%s/ch/0?page=-1" % bid, headers=H)).status == 404
+        assert (await c.get("/v1/book/%s/ch/0" % bid, headers=H)).status == 200
+
+    run(tmp_path, s)

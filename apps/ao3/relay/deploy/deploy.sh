@@ -39,6 +39,17 @@ if ! git -C "$SRC" merge-base --is-ancestor "$SHA" origin/main; then
     log "refused: $SHA is not on main"
     exit 4
 fi
+# Under the lock: refuse a commit older than the one already live. GitHub doesn't guarantee that queued runs
+# start in push order, so an old run can arrive after its descendant has deployed.
+DEPLOYED_FILE="$BASE/deployed.sha"
+if [ -s "$DEPLOYED_FILE" ]; then
+    LAST="$(tr -d '[:space:]' < "$DEPLOYED_FILE")"
+    if [ "$LAST" != "$SHA" ] && git -C "$SRC" cat-file -e "${LAST}^{commit}" 2>/dev/null \
+        && git -C "$SRC" merge-base --is-ancestor "$SHA" "$LAST"; then
+        log "refused: $SHA is older than the deployed $LAST"
+        exit 6
+    fi
+fi
 
 NEW="$(mktemp -d)"
 trap 'rm -rf "$NEW"' EXIT
@@ -60,20 +71,29 @@ install_deps() { "$BASE/.venv/bin/pip" install -q -e "$LIVE"; }
 log "deploying $SHA (dependencies changed: $deps_changed)"
 mkdir -p "$PREV"
 rsync -a --delete "${KEEP[@]}" "$LIVE/" "$PREV/"
-rsync -a --delete "${KEEP[@]}" "$NEW/apps/ao3/relay/" "$LIVE/"
-if [ "$deps_changed" = 1 ]; then install_deps; fi
 
-sudo -n systemctl restart "$UNIT"
-if health; then
+# Every step after the snapshot is guarded with `|| ok=0` (set -e would exit here and skip the rollback below).
+ok=1
+rsync -a --delete "${KEEP[@]}" "$NEW/apps/ao3/relay/" "$LIVE/" || { log "copying the new code failed"; ok=0; }
+if [ "$ok" = 1 ] && [ "$deps_changed" = 1 ]; then
+    install_deps || { log "installing dependencies failed"; ok=0; }
+fi
+if [ "$ok" = 1 ]; then
+    sudo -n systemctl restart "$UNIT" || { log "restart failed"; ok=0; }
+fi
+if [ "$ok" = 1 ] && health; then
+    echo "$SHA" > "$DEPLOYED_FILE"
     log "deployed $SHA"
     exit 0
 fi
 
-log "relay didn't come back after $SHA: rolling back"
-rsync -a --delete "${KEEP[@]}" "$PREV/" "$LIVE/"
-if [ "$deps_changed" = 1 ]; then install_deps; fi
-sudo -n systemctl restart "$UNIT"
-if health; then
+log "deploy of $SHA failed: rolling back"
+rb=1
+rsync -a --delete "${KEEP[@]}" "$PREV/" "$LIVE/" || rb=0
+# Dependencies may have been (partly) changed even if the install failed: put the old set back.
+if [ "$rb" = 1 ] && [ "$deps_changed" = 1 ]; then install_deps || rb=0; fi
+if [ "$rb" = 1 ]; then sudo -n systemctl restart "$UNIT" || rb=0; fi
+if [ "$rb" = 1 ] && health; then
     log "rolled back"
 else
     log "rollback didn't come back either: check 'journalctl -u $UNIT'"

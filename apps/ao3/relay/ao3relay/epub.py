@@ -4,7 +4,9 @@ Stdlib only: an EPUB is a zip with META-INF/container.xml -> OPF -> spine of XHT
 AO3 EPUBs hold a preface page (title, tags, summary), then one XHTML file per chapter.
 """
 import posixpath
+import re
 import zipfile
+from html import unescape
 
 from defusedxml import ElementTree as ET  # EPUBs are untrusted input: no entity expansion
 
@@ -66,8 +68,11 @@ def _text(el):
     return (el.text or "").strip() if el is not None else ""
 
 
-def _heading(html):
-    import re
+# The tempered content (?:(?!<h[1-3]\b).) and the [^<>]* in the open tag stop each attempt at the next heading
+# or tag, so a hostile chapter ("<h1>" * 200000, no closing tag) costs linear time, not quadratic.
+_HEADING = re.compile(r"<h[1-3](?:\s[^<>]*)?>((?:(?!<h[1-3][\s>]).)*?)</h[1-3]>", re.S | re.I)
 
-    m = re.search(r"<h[1-3][^>]*>(.*?)</h[1-3]>", html, re.S | re.I)
-    return re.sub(r"<[^>]+>", "", m.group(1)).strip() if m else ""
+
+def _heading(html):
+    m = _HEADING.search(html)
+    return unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip() if m else ""
