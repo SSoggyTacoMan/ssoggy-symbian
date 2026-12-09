@@ -1,6 +1,14 @@
 # Phone ⇄ relay protocol (v1)
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e11b5fb12bdb6216c28de152efa67c6d5e8e832490ae9a9ccf442f7c35498acd -->
+
 Plain HTTP/1.1 + JSON on the LAN. Designed for Qt 4.7/4.8 `XMLHttpRequest` and PyS60 `httplib`.
+
+The phone's [startup error screen and log](../phone/README.md#startup-recovery) are local diagnostics. They do not change v1 requests, responses, or events in either mode.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Conventions
 

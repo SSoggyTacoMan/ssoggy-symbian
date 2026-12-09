@@ -204,14 +204,23 @@ password.
 
 ## Status
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3acaacf692f3b992314168306778a611fe340291842011bd723a19d23b45e435 -->
+
 | Milestone | State |
 |---|---|
 | M0 pipe | Done: relay `/health`, PyS60 pipe test (its JSON decoder is tested against live relay output) |
-| M1 read + live | Done: relay is tested end to end (86 tests, incl. QR sign-in against a fake gateway, token sign-in, GIFs, voice via ffmpeg); QML written, untested on hardware |
+| M1 read + live | Done: relay is tested end to end (87 tests, incl. QR sign-in against a fake gateway, token sign-in, GIFs, voice via ffmpeg); QML written, untested on hardware |
 | M2 send | Done: rate limit with 429, nonces, failure states |
 | M3 comfort | Done: unread, mention tone, avatars/media, polish. Phone-only mute (7 Node tests), profile-aware tone, background pop-ups that open the chat, and Back hiding like Messaging (2 Node tests) written, untested on hardware |
 | M4 packaging | Done: the `.sis` builds in CI on a Windows runner; each successful build of a `phone/` change on `main` becomes a [release](../../releases) (a newer push cancels an older build) |
-| Direct mode | Built: in-app relay (`phone/qml/js/direct.js`) + native layer; 81 Node tests incl. render, emoji, server emoji, forward, GIF and voice parity with the relay. Not yet run on an N8 |
+| Direct mode | Built: in-app relay (`phone/qml/js/direct.js`) + native layer; 74 direct mode tests incl. render, emoji, server emoji, forward, GIF and voice parity with the relay. Not yet run on an N8 |
+| Startup recovery | If the phone UI fails to load, the app shows the error and the path to the startup log when saved. Shared by both modes; protocol unchanged. |
+
+The full phone suite has 106 Node tests, including the direct mode tests and setup behavior checks.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **Not verified on a real N8 yet:** everything under `phone/`. See the hardware checklist in
 [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm).

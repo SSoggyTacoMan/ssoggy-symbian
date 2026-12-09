@@ -14,7 +14,7 @@ Page {
     property bool busy: false
     property bool okResult: false
     property string result: ""
-    property bool certChanged: false   // the last Connect failed on a changed relay certificate
+    property string certChangedUrl: ""   // address whose certificate failed the last check
     property string choice: client && client.direct ? "direct" : "relay"
     property bool modeChanged: false
     property bool gone: false
@@ -54,6 +54,44 @@ Page {
         page.client.bootstrapped = false;
         page.client.everOnline = false;
         page.client.start();
+    }
+
+    function testConnection() {
+        var checkedUrl = urlField.text;
+        page.busy = true;
+        page.result = "";
+        page.certChangedUrl = "";
+        page.client.testRelay(checkedUrl, keyField.text, function (ok, msg, certChanged) {
+            if (page.gone || page.status !== PageStatus.Active) return;
+            page.busy = false;
+            if (urlField.text !== checkedUrl) return;
+            if (certChanged) page.certChangedUrl = checkedUrl;
+            page.okResult = ok;
+            page.result = msg;
+            if (ok) {
+                page.modeChanged = page.modeChanged || page.client.direct;
+                page.client.setMode("relay");
+                page.client.saveRelay(checkedUrl, keyField.text);
+                page.busy = true;          // no second test during the pause
+                page.connectNow();
+                if (page.firstRun || page.modeChanged) page.app.goHome();
+                else saveTimer.start();
+            }
+        });
+    }
+
+    function forgetCheckedRelayCert() {
+        if (page.certChangedUrl === "" || page.certChangedUrl !== urlField.text) return;
+        nativeApi.forgetRelayCert(page.certChangedUrl);
+        page.certChangedUrl = "";
+        page.okResult = true;
+        page.result = "Forgotten. Tap Connect: this phone then trusts the certificate the relay shows now.";
+    }
+
+    function clearCertificateResult() {
+        if (page.certChangedUrl === "") return;
+        page.certChangedUrl = "";
+        page.result = "";
     }
 
     tools: ToolBarLayout {
@@ -189,6 +227,7 @@ Page {
                 width: parent.width
                 text: page.client && page.client.relayUrl !== "" ? page.client.relayUrl
                       : C.DEFAULT_RELAY !== "" ? C.DEFAULT_RELAY : "https://"
+                onTextChanged: page.clearCertificateResult()
                 placeholderText: "https://1.2.3.4:8443"
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
             }
@@ -210,41 +249,16 @@ Page {
                 height: T.touch
                 text: page.busy ? "Checking…" : "Connect"
                 enabled: !page.busy
-                onClicked: {
-                    page.busy = true;
-                    page.result = "";
-                    page.certChanged = false;
-                    page.client.testRelay(urlField.text, keyField.text, function (ok, msg, certChanged) {
-                        if (page.gone || page.status !== PageStatus.Active) return;
-                        page.busy = false;
-                        page.certChanged = !!certChanged;
-                        page.okResult = ok;
-                        page.result = msg;
-                        if (ok) {
-                            page.modeChanged = page.modeChanged || page.client.direct;
-                            page.client.setMode("relay");
-                            page.client.saveRelay(urlField.text, keyField.text);
-                            page.busy = true;          // no second test during the pause
-                            page.connectNow();
-                            if (page.firstRun || page.modeChanged) page.app.goHome();
-                            else saveTimer.start();
-                        }
-                    });
-                }
+                onClicked: page.testConnection()
             }
 
             Button {
-                visible: page.choice === "relay" && page.certChanged
+                visible: page.choice === "relay" && page.certChangedUrl !== "" && page.certChangedUrl === urlField.text
                 width: parent.width
                 height: T.touch
                 enabled: !page.busy
                 text: "Forget relay certificate"
-                onClicked: {
-                    nativeApi.forgetRelayCert(urlField.text);
-                    page.certChanged = false;
-                    page.okResult = true;
-                    page.result = "Forgotten. Tap Connect: this phone then trusts the certificate the relay shows now.";
-                }
+                onClicked: page.forgetCheckedRelayCert()
             }
 
             Text {

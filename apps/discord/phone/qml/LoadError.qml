@@ -30,8 +30,10 @@ Rectangle {
             }
             Text {
                 width: parent.width
-                text: "The app's screens failed to load. The details are saved in "
-                      + "Data\\Symbiscord\\startup.log on the memory card; please send them along."
+                textFormat: Text.PlainText
+                text: startupLogPath !== ""
+                      ? "Please send the log at " + startupLogPath + "."
+                      : "The startup log couldn't be saved. Please send the error details below."
                 color: "#b5bac1"
                 font.pixelSize: 16
                 wrapMode: Text.WordWrap

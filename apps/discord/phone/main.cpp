@@ -49,7 +49,7 @@ static QUrl pickSource()
 // Data\Symbiscord\startup.log on the first drive that takes it: rewritten at every launch
 // with the steps reached and, if the UI failed to load, Qt's errors. A phone that shows a
 // blank or error screen then says why without a debugger.
-static void startupLog(const QString &text, bool first = false)
+static QString startupLog(const QString &text, bool first = false)
 {
     const char *dirs[] = { "E:/Data/Symbiscord", "F:/Data/Symbiscord", "C:/Data/Symbiscord" };
     for (unsigned i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) {
@@ -60,15 +60,17 @@ static void startupLog(const QString &text, bool first = false)
 #endif
         if (!QDir().mkpath(dir))
             continue;
-        QFile file(dir + QLatin1String("/startup.log"));
+        const QString path = dir + QLatin1String("/startup.log");
+        QFile file(path);
         QIODevice::OpenMode mode = QIODevice::WriteOnly | QIODevice::Text;
         mode |= first ? QIODevice::Truncate : QIODevice::Append;
         if (!file.open(mode))
             continue;
-        file.write(text.toUtf8());
-        file.write("\n");
-        return;
+        const QByteArray record = text.toUtf8() + '\n';
+        if (file.write(record) == record.size() && file.flush())
+            return path;
     }
+    return QString();
 }
 
 int main(int argc, char *argv[])
@@ -86,6 +88,7 @@ int main(int argc, char *argv[])
 #endif
 
     QDeclarativeView view;
+    QObject::connect(view.engine(), SIGNAL(quit()), &app, SLOT(quit()));
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);
     // Opaque root: skip clearing/blending the background every frame.
     view.setAttribute(Qt::WA_OpaquePaintEvent);
@@ -123,7 +126,8 @@ int main(int argc, char *argv[])
         if (lines.isEmpty())
             lines << QLatin1String("main.qml made no root item");
         QString text = lines.join(QLatin1String("\n"));
-        startupLog(QLatin1String("ui failed:\n") + text);
+        const QString logPath = startupLog(QLatin1String("ui failed:\n") + text);
+        view.rootContext()->setContextProperty(QLatin1String("startupLogPath"), logPath);
         view.rootContext()->setContextProperty(QLatin1String("loadErrors"), text);
         view.setSource(QUrl(QLatin1String("qrc:/qml/LoadError.qml")));
     } else {

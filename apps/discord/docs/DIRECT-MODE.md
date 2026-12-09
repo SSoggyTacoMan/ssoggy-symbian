@@ -1,9 +1,17 @@
 # Direct mode: the N8 talks to Discord itself
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f77f7407ce175a2a45e585124adf6299fdce1849645c0fa070a65570951ed3eb -->
+
 Status: **built, not yet run on an N8.** The `.sis` builds in CI; the core is tested on the
-Mac (`node --test phone/tests/`, 44 tests, including byte-for-byte render parity with the
-relay). Phase 0 (a TLS probe) was skipped at the owner's call: Reborn's TLS 1.2 patch for
+host (`node --test phone/tests/*.test.js` from `apps/discord`, including byte-for-byte render
+parity with the relay). Phase 0 (a TLS probe) was skipped at the owner's call: Reborn's TLS 1.2 patch for
 Qt apps is known to work on their phone.
+
+Both modes show the same [startup error screen](../phone/README.md#startup-recovery) if the UI fails to load. The screen and log do not change the protocol.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **Relay mode stays**, unchanged and the default. Direct mode is a second mode with every
 feature relay mode has, chosen in Connection settings → Connect through: Relay / Direct.

@@ -456,18 +456,19 @@ function setupControl(type, label, globals) {
     const block = blocks.find((source) => source.includes(label));
     assert.ok(block, "SetupPage.qml: missing control " + label);
     const ctx = vm.createContext(globals);
-    return {
-        binding(name) {
-            const match = block.match(new RegExp("^ {16}" + name + ": (.+)$", "m"));
-            assert.ok(match, label + ": missing " + name + " binding");
-            return vm.runInContext(match[1], ctx);
-        },
-        click() {
-            const handler = block.match(/^ {16}onClicked: \{\n([\s\S]*?)^ {16}\}/m);
-            assert.ok(handler, label + ": missing click handler");
-            vm.runInContext(handler[1], ctx);
-        },
-    };
+    function evaluate(name) {
+        const match = block.match(new RegExp("^ {16}" + name + ": (.+)$", "m"));
+        assert.ok(match, label + ": missing " + name);
+        return vm.runInContext(match[1], ctx);
+    }
+    return { binding: evaluate, click: () => evaluate("onClicked") };
+}
+
+function setupActions(globals) {
+    const actions = methods("SetupPage.qml", "testConnection forgetCheckedRelayCert", globals);
+    globals.page.testConnection = actions.testConnection;
+    globals.page.forgetCheckedRelayCert = actions.forgetCheckedRelayCert;
+    return globals;
 }
 
 test("Setup offers to forget the pin after Connect reports a mismatch and requires a fresh Connect", () => {
@@ -475,14 +476,14 @@ test("Setup offers to forget the pin after Connect reports a mismatch and requir
     const forgotten = [];
     const attempts = [];
     const page = {
-        busy: false, gone: false, status: 1, choice: "relay", certChanged: true,
+        busy: false, gone: false, status: 1, choice: "relay", certChangedUrl: address,
         client: { testRelay: (...args) => attempts.push(args) },
     };
-    const globals = {
+    const globals = setupActions({
         page, PageStatus: { Active: 1 },
         urlField: { text: address }, keyField: { text: "key" },
         nativeApi: { forgetRelayCert: (url) => forgotten.push(url) },
-    };
+    });
     const connect = setupControl("Button", '"Connect"', globals);
     const forget = setupControl("Button", '"Forget relay certificate"', globals);
 
@@ -513,23 +514,23 @@ test("Setup offers to forget the pin after Connect reports a mismatch and requir
 test("Setup does not show Forget for a generic failure or a late reply after leaving", () => {
     let complete;
     const page = {
-        busy: false, gone: false, status: 1, certChanged: false,
+        busy: false, gone: false, status: 1, certChangedUrl: "",
         client: { testRelay: (url, key, cb) => { complete = cb; } },
     };
-    const connect = setupControl("Button", '"Connect"', {
+    const connect = setupControl("Button", '"Connect"', setupActions({
         page, PageStatus: { Active: 1 },
         urlField: { text: "relay.example" }, keyField: { text: "key" },
-    });
+    }));
 
     connect.click();
     complete(false, "Can't reach the relay");
     assert.equal(page.busy, false);
-    assert.equal(page.certChanged, false);
+    assert.equal(page.certChangedUrl, "");
 
     connect.click();
     page.gone = true;
     complete(false, "Certificate changed", true);
-    assert.equal(page.certChanged, false);
+    assert.equal(page.certChangedUrl, "");
     assert.equal(page.result, "");
 });
 
@@ -552,4 +553,48 @@ test("The startup error screen is bundled and imports only stock Qt Quick 1.0", 
     const manifest = read("../symbiscord.qrc");
     assert.match(manifest, /<file>\s*qml\/LoadError\.qml\s*<\/file>/);
     assert.deepEqual(read("LoadError.qml").match(/^import .+$/gm), ["import QtQuick 1.0"]);
+});
+
+test("setup can forget only the relay whose certificate failed the check", () => {
+    const first = "https://first.example:8443";
+    const second = "https://second.example:8443";
+    const forgotten = [];
+    const urlField = { text: first };
+    const page = { status: 1, client: {} };
+    let finish;
+    page.client.testRelay = (url, key, callback) => {
+        assert.equal(url, first);
+        finish = callback;
+    };
+    const ctx = methods("SetupPage.qml", "testConnection clearCertificateResult forgetCheckedRelayCert", {
+        page, urlField, keyField: { text: "key" }, PageStatus: { Active: 1 },
+        nativeApi: { forgetRelayCert: (url) => forgotten.push(url) },
+    });
+
+    ctx.testConnection();
+    urlField.text = second;
+    ctx.clearCertificateResult();
+    finish(false, "Certificate changed", true);
+    ctx.forgetCheckedRelayCert();
+    assert.equal(page.busy, false);
+    assert.equal(page.result, "");
+    assert.deepEqual(forgotten, []);
+
+    urlField.text = first;
+    ctx.testConnection();
+    finish(false, "Certificate changed", true);
+    assert.equal(page.result, "Certificate changed");
+    urlField.text = second;
+    ctx.forgetCheckedRelayCert(); // The action guards against stale state too.
+    assert.deepEqual(forgotten, []);
+    ctx.clearCertificateResult();
+    assert.equal(page.result, "");
+    urlField.text = first;
+    ctx.forgetCheckedRelayCert();
+    assert.deepEqual(forgotten, []);
+
+    ctx.testConnection();
+    finish(false, "Certificate changed", true);
+    ctx.forgetCheckedRelayCert();
+    assert.deepEqual(forgotten, [first]);
 });

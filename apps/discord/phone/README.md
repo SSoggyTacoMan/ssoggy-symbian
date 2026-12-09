@@ -54,9 +54,31 @@ F:\Data\Symbiscord\qml\main.qml     (microSD)
 C:\Data\Symbiscord\qml\main.qml
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:059006749e9545f152b837ebef41f504ff8250bb0586df9ba8ac95cacc45e20f -->
+
 So: connect the N8 by USB in Mass Storage mode, copy this repo's `phone/qml` folder to
 `E:\Data\Symbiscord\qml`, unplug and launch. Edit, copy, relaunch. Delete the folder to go
 back to the QML baked into the `.sis`.
+
+## Startup recovery
+
+If the main screen fails to load, **Symbiscord couldn't start** shows the QML errors
+and a **Close** button. If the error was logged, the screen shows the file that
+contains it. The app tries `E:/Data/Symbiscord/startup.log` (N8 mass memory),
+`F:/Data/Symbiscord/startup.log` (microSD), then `C:/Data/Symbiscord/startup.log`
+(phone memory). If none can be written, copy the errors shown on screen. Each
+launch rewrites the startup log where it records the first entry, so copy the
+log before trying again.
+
+On an N8, check that a normal launch opens the UI and logs `ui loaded`. Then use
+a dev build with a broken `main.qml` override: check that the screen shows the
+error, the displayed log contains it, and **Close** exits the app. With E: and
+F: unavailable or unwritable to the app, check that the log is saved on C:.
+Remove the override and confirm that the UI loads again.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Things that only hardware can confirm
 
