@@ -90,6 +90,15 @@ QString Config::relayUrl() const { return normalize(m_address); }
 QString Config::address() const { return m_address; }
 bool Config::configured() const { return !relayUrl().isEmpty() && !m_key.isEmpty(); }
 QString Config::keyHint() const { return m_key.isEmpty() ? QString() : QString::fromLatin1("...") + m_key.right(4); }
+// Names the account (relay and personal key) without revealing the key: the phone keys
+// per-account state such as "linked here before" on it.
+QString Config::accountTag() const
+{
+    if (m_key.isEmpty())
+        return QString();
+    QByteArray seed = relayUrl().toUtf8() + '\n' + m_key.toUtf8();
+    return QString::fromLatin1(QCryptographicHash::hash(seed, QCryptographicHash::Sha1).toHex().left(16));
+}
 bool Config::notifications() const { return m_notifications; }
 bool Config::vibrate() const { return m_vibrate; }
 bool Config::tone() const { return m_tone; }

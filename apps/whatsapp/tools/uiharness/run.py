@@ -113,6 +113,7 @@ class Config(QObject):
     address = Property(str, lambda s: s._address, notify=changed)
     configured = Property(bool, lambda s: bool(s._relay() and s._key), notify=changed)
     keyHint = Property(str, lambda s: "...abcd" if s._key else "", notify=changed)
+    accountTag = Property(str, lambda s: ("acct-" + s._key) if s._key else "", notify=changed)
     version = Property(str, lambda s: "1.1.0-harness", constant=True)
     defaultServer = Property(str, lambda s: f"127.0.0.1:{PORT}", constant=True)
     certHint = Property(str, lambda s: "", notify=changed)

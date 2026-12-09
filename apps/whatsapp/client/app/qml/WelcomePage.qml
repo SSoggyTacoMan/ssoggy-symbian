@@ -79,6 +79,7 @@ Page {
         app.request("POST", "/signup", {}, function (status, data) {
             if (status === 200 && data && data.key) {
                 config.save(server, data.key);  // also keeps the certificate seen just now
+                app.accountChanged();  // replies for the old account are stale from now on
                 busy = false;
                 ok = true;
                 result = "You're in. Now link WhatsApp...";
@@ -111,6 +112,7 @@ Page {
             app.request("POST", "/invite", { code: code }, function (status, data) {
                 if (status === 200 && data && data.key) {
                     config.save(server, data.key);  // also keeps the certificate seen just now
+                    app.accountChanged();  // replies for the old account are stale from now on
                     busy = false;
                     ok = true;
                     result = "Welcome, " + data.name + "!";
@@ -129,6 +131,7 @@ Page {
             app.request("GET", "/me", null, function (s2, me) {
                 if (s2 === 200 && me) {
                     config.save(serverText(), key.text);
+                    app.accountChanged();  // replies for the old account are stale from now on
                     busy = false;
                     ok = true;
                     result = "Connected as " + me.name;

@@ -18,6 +18,7 @@
         <file>qml/ImageViewerPage.qml</file>
         <file>qml/LoginPage.qml</file>
         <file>qml/MessageDelegate.qml</file>
+        <file>qml/PageHeader.qml</file>
         <file>qml/PhotoPickerPage.qml</file>
         <file>qml/PrimaryButton.qml</file>
         <file>qml/PullRefresh.qml</file>

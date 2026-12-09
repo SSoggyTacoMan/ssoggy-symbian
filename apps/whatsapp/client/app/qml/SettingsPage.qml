@@ -168,10 +168,10 @@ Page {
         acceptButtonText: "Unlink"
         rejectButtonText: "Cancel"
         onAccepted: {
-            app.request("POST", "/link/reset", {}, function (status) {
+            app.request("POST", "/link/reset", {}, function (status, data) {
                 app.chats.clear();
                 Store.setJson("chats:" + config.relayUrl, []);
-                Store.set("linked:" + config.relayUrl, "");  // a new link may be another number
+                app.forgetLinked(data ? data.seq : -1);  // a new link may be another number; drops older replies and events
                 app.accountState = "unlinked";
                 app.showLink();
             });

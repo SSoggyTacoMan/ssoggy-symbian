@@ -47,7 +47,17 @@ text font color style styleColor horizontalAlignment verticalAlignment wrapMode 
 lineCount truncated lineHeight lineHeightMode paintedWidth paintedHeight smooth
 """.split())
 
-MODULE_OF = {}
+# Qt Quick Components for Symbian 1.1. Only names known here (or in the other modules below, or
+# given as the app's C++ types) get a stub: any other unknown name, a typo such as QuickTIle or a
+# component another app defines, is left for the QML compiler to report as "is not a type".
+SYMBIAN_TYPES = set("""
+ApplicationWindow BusyIndicator Button ButtonColumn ButtonRow CheckBox CommonDialog ContextMenu
+Dialog Label ListHeading ListItem ListItemText Menu MenuItem MenuLayout MultiSelectionDialog Page
+PageStack PageStackWindow Popup ProgressBar QueryDialog RadioButton ScrollBar ScrollDecorator
+SearchBox SectionScroller SelectionDialog SelectionListItem Slider StatusBar Switch TabBar
+TabBarLayout TabButton TabGroup TextArea TextField ToolBar ToolBarLayout ToolButton ToolTip Window
+""".split())
+MODULE_OF = dict.fromkeys(SYMBIAN_TYPES, "com.nokia.symbian")
 for t in "InfoBanner RatingIndicator Tumbler TumblerColumn DatePickerDialog TimePickerDialog CountBubble PageIndicator".split():
     MODULE_OF[t] = "com.nokia.extras"
 for t in "ThemeEffect HapticsEffect FileEffect".split():
@@ -162,100 +172,144 @@ APPS = {
 }
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("app", choices=sorted(APPS))
-    a = ap.parse_args()
-    qml_dir, stub_dir, a.app_module, a.app_types = APPS[a.app]
-    a.dirs = [os.path.join(REPO, qml_dir)]
-    a.out = os.path.join(STUB_ROOT, stub_dir)
-
-    local_types = set()
-    files = []
-    for d in a.dirs:
+def qml_files(dirs):
+    """Every .qml file under DIRS, and the local type names they define."""
+    local_types, files = set(), []
+    for d in dirs:
         for root, _, fs in os.walk(d):
             for f in fs:
                 if f.endswith(".qml"):
                     local_types.add(f[:-4])
                     files.append(os.path.join(root, f))
-    uses = defaultdict(dict)
-    imports_of = {}
+    return local_types, files
+
+
+def root_types(files):
+    """File's type name -> the type at the root of that file."""
     root_of = {}
     for f in files:
-        m = TYPE_OPEN.search(strip_comments_and_strings(open(f, encoding="utf-8").read()))
+        with open(f, encoding="utf-8") as src:
+            m = TYPE_OPEN.search(strip_comments_and_strings(src.read()))
         if m:
             root_of[os.path.basename(f)[:-4]] = m.group(1)
+    return root_of
+
+
+def platform_base(t, root_of, local_types):
+    """The non-local type a local type T is built on (ChatDelegate -> ListItem), or None."""
+    base, seen = root_of.get(t), set()
+    while base in local_types and base not in seen:
+        seen.add(base)
+        base = root_of.get(base)
+    return base if base and base not in BUILTIN else None
+
+
+def group_by_module(uses, local_types, imports_of):
+    """Module name -> the platform types to stub in it."""
+    modules = defaultdict(list)
+    for t in sorted(uses):
+        if t in BUILTIN or t in local_types:
+            continue
+        if t not in MODULE_OF:
+            print("not stubbed (unknown type):", t)
+            continue
+        modules[MODULE_OF[t]].append(t)
+    # Every phone module the app imports must exist, even with no type used from it.
+    for mod in imports_of:
+        if mod != "QtQuick":
+            modules.setdefault(mod, [])
+    return modules
+
+
+def is_builtin_member(t, name):
+    if name in ITEM_PROPS:
+        return True
+    if t in text_based and name in TEXT_PROPS:
+        return True
+    return t in rect_based and name in ("color", "radius", "gradient", "border")
+
+
+def member_line(t, name, kind, props):
+    """The stub's declaration for one member the app assigns, or None."""
+    if is_builtin_member(t, name):
+        return None
+    if name.startswith("on") and len(name) > 2 and name[2].isupper():
+        sig = name[2].lower() + name[3:]
+        if not sig.endswith("Changed"):
+            return "    signal %s" % sig
+        prop = sig[: -len("Changed")]
+        if prop in ITEM_PROPS or prop in props:
+            return None
+        return "    property variant %s" % prop
+    typ = {"object": "QtObject", "list": "list<QtObject>"}.get(kind, "variant")
+    return "    property %s %s" % (typ, name)
+
+
+def stub_source(t, props):
+    if t in text_based:
+        base = "Text"
+    elif t in rect_based:
+        base = "Rectangle"
+    else:
+        base = "Item"
+    lines = ["import QtQuick 1.1", "", base + " {"]
+    seen = set()
+    for name, kind in sorted(props.items()):
+        line = member_line(t, name, kind, props)
+        # A property and a signal must not share a name (onFooChanged vs foo).
+        if line is None or line.split()[-1] in seen:
+            continue
+        seen.add(line.split()[-1])
+        lines.append(line)
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def write_module(out, mod, types, version, uses):
+    # Module and type names come from the app's QML: only plain identifiers become paths.
+    parts = mod.split(".")
+    types[:] = [t for t in types if SAFE_NAME.match(t)]
+    if not all(SAFE_NAME.match(part) for part in parts):
+        return
+    d = os.path.join(out, *parts)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "qmldir"), "w") as q:
+        for t in types:
+            q.write("%s %s %s.qml\n" % (t, version, t))
+    for t in types:
+        with open(os.path.join(d, t + ".qml"), "w") as f:
+            f.write(stub_source(t, uses[t]))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("app", choices=sorted(APPS))
+    a = ap.parse_args()
+    qml_dir, stub_dir, app_module, app_types = APPS[a.app]
+    out = os.path.join(STUB_ROOT, stub_dir)
+
+    local_types, files = qml_files([os.path.join(REPO, qml_dir)])
+    root_of = root_types(files)
+    uses = defaultdict(dict)
+    imports_of = {}
     local_uses = defaultdict(dict)
     for f in files:
         scan(f, local_types, uses, imports_of, local_uses)
     # Properties set on an instance of a local type (ChatDelegate { onPressAndHold: ... }) land on
     # the stub its file's root comes from (ListItem), unless the file declares them itself.
     for t, props in local_uses.items():
-        base, seen = root_of.get(t), set()
-        while base in local_types and base not in seen:
-            seen.add(base)
-            base = root_of.get(base)
-        if base and base not in BUILTIN:
+        base = platform_base(t, root_of, local_types)
+        if base:
             for name, kind in props.items():
                 uses[base].setdefault(name, kind)
-    app_types = [t for t in a.app_types.split(",") if t]
-    for t in app_types:
-        MODULE_OF[t] = a.app_module
+    for t in (t for t in app_types.split(",") if t):
+        MODULE_OF[t] = app_module
         uses[t]
 
-    modules = defaultdict(list)
-    for t in sorted(uses):
-        if t in BUILTIN or t in local_types:
-            continue
-        modules[MODULE_OF.get(t, "com.nokia.symbian")].append(t)
-    # Every phone module the app imports must exist, even with no type used from it.
-    for mod in imports_of:
-        if mod != "QtQuick":
-            modules.setdefault(mod, [])
-
+    modules = group_by_module(uses, local_types, imports_of)
     for mod, types in modules.items():
-        # Module and type names come from the app's QML: only plain identifiers become paths.
-        parts = mod.split(".")
-        types[:] = [t for t in types if SAFE_NAME.match(t)]
-        if not all(SAFE_NAME.match(part) for part in parts):
-            continue
-        d = os.path.join(a.out, *parts)
-        os.makedirs(d, exist_ok=True)
-        ver = imports_of.get(mod, "1.1")
-        with open(os.path.join(d, "qmldir"), "w") as q:
-            for t in types:
-                q.write("%s %s %s.qml\n" % (t, ver, t))
-        for t in types:
-            base = "Text" if t in text_based else "Rectangle" if t in rect_based else "Item"
-            lines = ["import QtQuick 1.1", "", base + " {"]
-            for name, kind in sorted(uses[t].items()):
-                if name in ITEM_PROPS or (t in text_based and name in TEXT_PROPS) or (t in rect_based and name in ("color", "radius", "gradient", "border")):
-                    continue
-                if name.startswith("on") and len(name) > 2 and name[2].isupper():
-                    sig = name[2].lower() + name[3:]
-                    if sig.endswith("Changed"):
-                        base = sig[: -len("Changed")]
-                        if base in ITEM_PROPS or base in uses[t]:
-                            continue
-                        lines.append("    property variant %s" % base)
-                    else:
-                        lines.append("    signal %s" % sig)
-                    continue
-                typ = {"object": "QtObject", "list": "list<QtObject>"}.get(kind, "variant")
-                lines.append("    property %s %s" % (typ, name))
-            lines.append("}")
-            # A property and a signal must not share a name (onFooChanged vs foo).
-            seen, uniq = set(), []
-            for ln in lines:
-                key = ln.split()[-1] if ln.startswith("    ") else ln
-                if ln.startswith("    ") and key in seen:
-                    continue
-                seen.add(key)
-                uniq.append(ln)
-            with open(os.path.join(d, t + ".qml"), "w") as f:
-                f.write("\n".join(uniq) + "\n")
+        write_module(out, mod, types, imports_of.get(mod, "1.1"), uses)
     print("stubs:", {m: len(t) for m, t in modules.items()})
-
 
 if __name__ == "__main__":
     main()
