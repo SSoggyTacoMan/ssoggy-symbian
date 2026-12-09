@@ -50,7 +50,9 @@ sig    = hex(HMAC-SHA-256(secret, string))                # X-Belle-Sig
 - The phone trusts that clock only with proof. It asks `/health?n=NONCE` (16-64 letters and digits, fresh each time) with
   its `X-Belle-Id`; the relay adds `time_sig = hex(HMAC-SHA-256(secret, "symchat-time\n" time "\n" nonce))`. Without a valid
   `time_sig` the phone keeps its old offset, so a man in the middle on the Wi-Fi cannot move the phone's clock forward and
-  collect requests signed for later. Each nonce is accepted once. Over https (no signing) the time is not used.
+  collect requests signed for later. Each nonce is accepted once, and only within 60 s of asking. Nonces (here and in
+  `X-Belle-Nonce`) are an HMAC with the phone's signing secret over time, a counter and a per-install start count, so
+  nobody without the key can guess the next one and fetch its answer ahead of time. Over https (no signing) the time is not used.
 - `nonce` (`X-Belle-Nonce`): 16-64 letters and digits, used once per user within 10 minutes. A replay → 401.
 - Any wrong part answers 401 `invalid signature`, the same for an unknown id, so a guess learns nothing. The reason goes to the log; the signature does not.
 - A signed body is read whole to hash it (at most 8 MB, else 413).

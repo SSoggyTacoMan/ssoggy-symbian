@@ -35,6 +35,8 @@ QString g_problem;        // "", "new", "changed"
 bool g_sign = false;      // plain http to a relay with signed requests (proto >= 2)
 int g_clockOffset = 0;    // relay clock - ours, seconds
 QByteArray g_healthNonce; // the nonce of the /health request whose time we wait for
+qint64 g_healthNonceAt = 0;
+int g_boots = 0;          // app starts on this install: keeps nonces unique across restarts  // when it was made (ms); an answer more than a minute later is not taken
 QPointer<Config> g_config;
 
 QByteArray hex(const unsigned char *d, int n)
@@ -47,6 +49,25 @@ QByteArray sha256hex(const QByteArray &data)
     unsigned char out[32];
     belle::sha256(data.constData(), data.size(), out);
     return hex(out, 32);
+}
+
+// A nonce nobody without the key can guess: HMAC with the phone's signing secret over inputs that never
+// repeat (time, a counter, a per-install boot count, qrand, an address). Time and counter alone would be
+// predictable: someone on the Wi-Fi could fetch the relay's answer for a guessed /health nonce ahead of time
+// and replay it later. Called with g_lock held or with a key passed in.
+QByteArray unguessableNonce(const QByteArray &key, const void *salt)
+{
+    static QAtomicInt counter;
+    const int boots = g_boots;  // set once in Config's constructor, before any request
+    unsigned char secret[32];
+    const QByteArray seed = QByteArray("symchat-sign\n") + key;
+    belle::sha256(seed.constData(), seed.size(), secret);
+    const QByteArray input = QByteArray("symchat-nonce\n") + QByteArray::number(QDateTime::currentMSecsSinceEpoch())
+                             + '/' + QByteArray::number(counter.fetchAndAddOrdered(1)) + '/' + QByteArray::number(boots)
+                             + '/' + QByteArray::number(qrand()) + '/' + QByteArray::number(quintptr(salt));
+    unsigned char mac[32];
+    belle::hmacSha256(secret, sizeof secret, input.constData(), input.size(), mac);
+    return hex(mac, 32).left(32);
 }
 
 QString pairs(const QByteArray &pin, int count, int perLine)
@@ -95,6 +116,8 @@ Config::Config(QObject *parent)
     m_vibrate = s.value("ui/vibrate", true).toBool();
     m_tone = s.value("ui/tone", true).toBool();
     m_proto = s.value("relay/proto", 1).toInt();
+    g_boots = s.value("relay/boots", 0).toInt() + 1;
+    s.setValue("relay/boots", g_boots);
     {
         QMutexLocker l(&g_lock);
         g_pin = s.value("relay/pin256").toByteArray();
@@ -260,13 +283,10 @@ bool Config::signsRequests() const
 
 QString Config::healthNonce()
 {
-    static QAtomicInt counter;
-    const QByteArray nonce = sha256hex(QByteArray::number(qint64(QDateTime::currentDateTime().toTime_t())) + '/'
-                                       + QByteArray::number(counter.fetchAndAddOrdered(1)) + '/'
-                                       + QByteArray::number(qrand()) + '/' + QByteArray::number(qrand())).left(32);
     QMutexLocker l(&g_lock);
-    g_healthNonce = nonce;
-    return QString::fromLatin1(nonce);
+    g_healthNonce = unguessableNonce(g_key, &g_healthNonce);
+    g_healthNonceAt = QDateTime::currentMSecsSinceEpoch();
+    return QString::fromLatin1(g_healthNonce);
 }
 
 bool Config::acceptRelayTime(double relayTime, const QString &timeSig)
@@ -278,8 +298,9 @@ bool Config::acceptRelayTime(double relayTime, const QString &timeSig)
         g_clockOffset = int(t - qint64(QDateTime::currentDateTime().toTime_t()));
         return true;
     }
-    if (g_healthNonce.isEmpty() || timeSig.size() != 64)
-        return false;  // unproven: keep the offset we had
+    if (g_healthNonce.isEmpty() || timeSig.size() != 64
+            || QDateTime::currentMSecsSinceEpoch() - g_healthNonceAt > 60000)
+        return false;  // unproven or stale: keep the offset we had
     const QByteArray want = timeProof(g_key, t, g_healthNonce);
     const QByteArray got = timeSig.toLatin1().toLower();
     unsigned char diff = 0;  // constant time, like hmac.compare_digest
@@ -467,9 +488,7 @@ void Config::signRequest(QNetworkRequest *req, const QByteArray &method, const Q
         offset = g_clockOffset;
     }
     const QByteArray ts = QByteArray::number(qint64(QDateTime::currentDateTime().toTime_t()) + offset);
-    static QAtomicInt counter;
-    const QByteArray nonce = sha256hex(ts + '/' + QByteArray::number(counter.fetchAndAddOrdered(1)) + '/'
-                                       + QByteArray::number(qrand()) + '/' + QByteArray::number(quintptr(req))).left(32);
+    const QByteArray nonce = unguessableNonce(key, req);
     QByteArray target = req->url().toEncoded(QUrl::RemoveScheme | QUrl::RemoveAuthority | QUrl::RemoveFragment);
     if (target.isEmpty())
         target = "/";
