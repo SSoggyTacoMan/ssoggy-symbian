@@ -25,12 +25,18 @@ Everything WhatsApp-related runs on a server you own. The phone only talks to th
 
 ## Status
 
-All parts are written and tested off-device; the first test on a real phone is next.
+All parts are written and checked off-device. **Nothing has run on an N8 or against a real WhatsApp account yet.**
+Four words, never mixed: *tested against the fake gateway* (relay pytest with `relay/tests/fake_openwa.py`), *rendered* (desktop UI harness screenshot),
+*compile-checked* (CI `.sis` build and `tools/qml4check` on Qt 4.8), *not verified on N8* (the owner's [HARDWARE.md](docs/HARDWARE.md) and
+[VERIFY-LIVE.md](docs/VERIFY-LIVE.md) checklists decide that).
 
 | Part | State |
 |---|---|
-| Gateway + relay (Docker) | done, 70+ automated tests; not yet run against a real WhatsApp account |
-| Phone app (`Symchat.sis`) | builds in CI; UI checked on the desktop harness; device test pending |
+| Gateway + relay (Docker) | tested against the fake gateway; not verified with a real account |
+| Phone app (`Symchat.sis`) | compile-checked in CI; rendered in the harness; not verified on N8 |
+
+Test counts (local run, 2026-12-09, quality plan W0 baseline): relay 160 passed, 4 skipped (3 need the Noto Color Emoji font, 1 needs an ffmpeg with AMR);
+`Util.js` 92; harness behaviour checks 10; harness screenshots 46; qml4check 0 compile errors.
 
 The phone app does: chats and groups with profile pictures, search (chat names and cached messages), All / Unread / Groups filters, mark as unread, "typing..." and "recording audio..." both ways, text, photos both ways (viewer with zoom), stickers, voice notes both ways (recorded on the phone, converted on the server), delivery and read ticks, unread counts, notifications and vibration while in the background, drafts, web addresses, phone numbers and e-mail addresses in messages that open in the phone's own browser, dialler and mail, a Call option (and the green Call key) in one-to-one chats for an ordinary phone call, linking by QR code or phone number. A fresh install needs no code: it opens on the QR code (servers can opt into invite codes with `RELAY_SIGNUP=invite`). It does not make WhatsApp calls or show statuses.
 

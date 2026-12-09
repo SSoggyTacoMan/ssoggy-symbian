@@ -1,0 +1,80 @@
+# Hardware test protocol (owner only)
+
+Symchat has **never run on a Nokia N8**. Everything in the README is *compile-checked* (CI `.sis`, `tools/qml4check`),
+*rendered* (desktop harness `tools/uiharness`) or *tested against the fake gateway*. This table turns "verified on an N8"
+into a checkbox the owner ticks. **Agents never fill in a result.**
+
+How to run: install the `.sis` from a branch build (the `Symchat-sis` artifact of `whatsapp-build-sis.yml`) or from `/dl` on your
+relay. Note the firmware (`*#0000#`) and Qt version (Device Check page, row "Qt") at the top of each session.
+
+| Firmware | Qt | Date | Tester |
+|---|---|---|---|
+| | | | |
+
+Result values: `pass`, `fail (note)`, `untested`. Every row starts as `untested`.
+
+## Install and first run
+
+| # | Test | Steps | Expected | N8 result | Date | Firmware |
+|---|---|---|---|---|---|---|
+| H1 | Install | Open `http://<relay>:8080/dl`, tap *Install Symchat* | Installs; icon in the menu | untested | | |
+| H2 | Cold start | Launch from the menu, time it | Welcome or chat list in < 4 s, no white screen | untested | | |
+| H3 | Device Check | Settings → Device Check | Every row shows pass or a clear reason; "Copy report" copies text without the key | untested | | |
+| H4 | TLS | Device Check row "TLS to the relay" against an `https://` relay | Pass on Reborn / Delight with the TLS patch; a clear "plain HTTP only" on stock Belle | untested | | |
+| H5 | Trust dialog | First connection to an `https://` relay | Dialog shows host and SHA-256 fingerprint; Accept pins it | untested | | |
+| H6 | Forget certificate | Settings → Certificate → Forget, reconnect | The trust dialog appears again | untested | | |
+| H7 | Certificate changed | Swap the relay certificate | "The server's certificate changed" message; no request with the key goes out | untested | | |
+| H8 | Signed HTTP fallback | Plain `http://` relay with signing on | Messages load; `X-Api-Key` absent from a packet capture | untested | | |
+| H9 | Pairing code | Settings → Pair this phone → relay `admin approve CODE` | Phone gets its key without typing it | untested | | |
+
+## Linking
+
+| # | Test | Steps | Expected | N8 result | Date | Firmware |
+|---|---|---|---|---|---|---|
+| H10 | QR link | Fresh install, scan the QR with WhatsApp on the main phone | Chat list appears by itself | untested | | |
+| H11 | Code link | Link → Phone number, type the 8-character code on the main phone | Chat list appears by itself | untested | | |
+
+## Chats and messages
+
+| # | Test | Steps | Expected | N8 result | Date | Firmware |
+|---|---|---|---|---|---|---|
+| H12 | Big chat list | Account with 100+ chats, scroll top to bottom | Smooth scroll, avatars fill in, no stall > 0.5 s | untested | | |
+| H13 | Long chat | Open a chat with 100+ messages, scroll up to load older | Older pages load, scroll position kept | untested | | |
+| H14 | Send and ticks | Send text, watch the ticks | Clock → ✓ → ✓✓ → blue | untested | | |
+| H15 | Image viewer | Tap a photo, pinch | Full screen, zoom works | untested | | |
+| H16 | New media rows | Receive a video, a PDF, a location, a contact, a link | Each shows its own row; links open in the browser | untested | | |
+| H17 | Video hand-off | Tap a received video | Opens in the system player (black-screen risk on N8/E7/X7/C7) | untested | | |
+| H18 | File download | Tap Download on a document | Saved to `E:\Downloads`, size matches | untested | | |
+| H19 | Save photo | Long-press a photo → Save | Appears in `E:\Images` / Gallery | untested | | |
+| H20 | Group info | Open a group → Options → Group info | Name, description, members; no Add/Remove | untested | | |
+| H21 | Starred | Star a message, Options → Starred | It is listed and opens at the message | untested | | |
+| H22 | Split-screen keyboard | Type a long message in portrait | Conversation stays visible above the keyboard | untested | | |
+| H23 | Call key | Press the green key in a one-to-one chat | Phone's own "Call?" flow | untested | | |
+
+## Voice
+
+| # | Test | Steps | Expected | N8 result | Date | Firmware |
+|---|---|---|---|---|---|---|
+| H24 | Record 10 s | Hold the mic 10 s, release | Note sent; timer counted; plays on the main phone | untested | | |
+| H25 | Slide to cancel | Hold, slide left | Nothing sent | untested | | |
+| H26 | Lock | Hold, slide up | Recording continues without holding; Send button sends | untested | | |
+| H27 | Preview | With "Preview before sending" on, record and play back | Plays before Send | untested | | |
+| H28 | Voice in a row | Play the first of three received notes | All three play one after another | untested | | |
+
+## Background and network
+
+| # | Test | Steps | Expected | N8 result | Date | Firmware |
+|---|---|---|---|---|---|---|
+| H29 | Notification, screen off | Minimise, lock, receive a message | Popup, tone and vibration per the profile | untested | | |
+| H30 | Quick reply | Tap the popup → Reply | Quick-reply view; sent reply shows in the chat | untested | | |
+| H31 | Quiet hours | Set quiet hours to cover now, receive a message | No sound, no vibration; message still arrives | untested | | |
+| H32 | Battery | One hour in the background, long-poll on | Note battery % used | untested | | |
+| H33 | Relay restart | Restart the relay while a chat is open | "Reconnecting…", then back without losing messages | untested | | |
+| H34 | Wi-Fi drop | Turn WLAN off 2 min, then on | Outbox sends what was queued, in order | untested | | |
+
+## Appearance
+
+| # | Test | Steps | Expected | N8 result | Date | Firmware |
+|---|---|---|---|---|---|---|
+| H35 | Font size | Settings → Text size Large | Bubbles and list text grow; nothing overlaps | untested | | |
+| H36 | Theme | Switch the Belle theme dark ↔ light | Text stays readable on both | untested | | |

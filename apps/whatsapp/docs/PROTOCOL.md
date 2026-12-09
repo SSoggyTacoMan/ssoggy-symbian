@@ -1,0 +1,107 @@
+# Phone ⇄ relay protocol
+
+The contract between Symchat on the phone (`client/app/qml`) and the relay (`relay/belle_relay`).
+It grew out of the table in [PLAN.md §3](PLAN.md#3-phone--relay-api-v1); this file is now the reference.
+
+Rules every change follows:
+
+- **New fields are optional.** An old phone ignores what it does not know; a new phone treats a missing field as "not there".
+- `/health` reports `version` (relay version) and `proto` (protocol level, an integer). Bump `proto` when a route or field is added.
+- All routes except `/health`, `/dl*`, `/invite`, `/signup` and `/hook/*` need the `X-Api-Key` header. The key is **never** in a URL.
+- Every query is filtered by key → user. Someone else's chat, message or media answers **404, never 403** (`tests/test_isolation.py`).
+- Compact JSON, timestamps in epoch seconds. Errors are `{"error": "...", ...extra}`; a 429 carries `retry_after` (s) and `reason`.
+
+Verification words: every route here is *tested against the fake gateway* (`relay/tests/fake_openwa.py`) unless a row says otherwise.
+None of it is verified with a real WhatsApp account yet (see [VERIFY-LIVE.md](VERIFY-LIVE.md)).
+
+## Protocol levels
+
+| proto | Relay version | What it added |
+|---|---|---|
+| 1 | 1.1.0 | Everything below the "Added later" headings (the routes the phone used before the quality plan). `/health` had no `proto` field: a phone that sees none assumes 1. |
+
+## Public routes
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/health` | `{ok, version, tls, signup: "open"\|"invite"}` |
+| GET | `/dl` | HTML install page |
+| GET | `/dl/app.sis` | the uploaded `Symchat.sis`, or 404 |
+| POST | `/invite` `{code}` | `{name, key}`. Wrong code 403; brute force capped (5 per IP per 10 min, 30 per hour in total) → 429 |
+| POST | `/signup` | Open servers only: `{name, key}`. Invite-only 403 `{signup: "invite"}`; full 403 `{signup: "full"}`; capped 429 |
+
+## Account and linking
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/me` | `{name, state: ready\|linking\|connecting\|unlinked, gateway: up\|down, last_seq}` |
+| POST | `/link/start` | `{state}`; starts the gateway session in the background |
+| POST | `/link/code` `{phone}` | `{code: "ABCD-EFGH"}` or `{state: "ready"}`. One request per 30 s (429) |
+| GET | `/link/qr.png` | PNG, `Cache-Control: no-store`; 404 while there is none |
+| POST | `/link/reset` | `{state: "unlinked", seq}`: logs out and forgets the cached chats |
+
+## Chats
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/chats` | `{chats: [Chat]}` newest first, at most 150 |
+| POST | `/chats/{id}/read` | `{ok}` |
+| POST | `/chats/{id}/unread` | `{ok}` (mark as unread) |
+| POST | `/chats/{id}/typing` `{state: typing\|recording\|paused}` | `{ok}`; throttled, not a send |
+| POST | `/chats/{id}/mute` `{muted}` | `{ok, muted}` (relay-local) |
+| DELETE | `/chats/{id}` | `{ok}`: hidden until a newer message arrives |
+| GET | `/avatar/{id}?s=48` | round PNG, 404 when the chat has no picture |
+
+**Chat** = `{id, name, initials, group, snippet, snippet_type, snippet_me, ts, unread, muted}`.
+
+## Messages
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/messages?chat=&before=&limit=&around=` | `{messages: [Message] oldest first, more, newer_more?}`; `limit` ≤ 50 |
+| GET | `/search?q=` | `{chats: [Chat], messages: [Message + chat_name, chat_initials, group, unread]}` |
+| POST | `/messages` `{chat, text, client_id, reply_to?}` | 202 `Message`; 200 with the same `Message` for a repeated `client_id` |
+| POST | `/messages/voice?chat=&client_id=` body = recording | 202 `Message` (AMR/AAC/WAV → Opus voice note) |
+| POST | `/messages/photo?chat=&client_id=&caption=` body = JPEG/PNG | 202 `Message` (shrunk to 1600 px, EXIF removed) |
+| DELETE | `/messages/{id}?everyone=` | delete for me `{ok}`, or for everyone (own, ≤ 2 days) `Message` |
+| POST | `/messages/{id}/react` `{emoji}` | `Message`; `""` removes ours |
+| POST | `/messages/{id}/edit` `{text}` | `Message` (own text, ≤ 15 min) |
+| POST | `/messages/{id}/forward` `{to, client_id}` | 202 `Message`, only to chats that already exist |
+| GET | `/media/{id}?w=320` | JPEG (image) or PNG (sticker), width 160/320/640 |
+| GET | `/media/{id}/audio` | AAC-LC `.m4a`, mono 32 kbit/s |
+| GET | `/emoji/{name}.png?s=32` | emoji picture rendered by the relay |
+
+**Message** = `{id, chat, me, type: text|image|audio|sticker|other, body, ts}` plus, when they apply:
+`ack` (own messages: `pending|sent|delivered|read|failed`), `author` (group sender), `client_id`, `quoted`, `edited: true`,
+`reactions: [{e, n, me}]`.
+
+`type: other` is a text label the phone shows as is: `[Document: x.pdf]`, `[Video]`, a location
+(`Location: place\nhttps://maps.google.com/?q=lat,lon`) or a contact card (`Contact: name\n+31...`).
+
+### What counts as a send
+
+Text, voice, photo, forward, react, edit and delete-for-everyone all pass the same per-key budget
+(`limits.py`: 3 s gap, bucket of 5 refilled 1 per 12 s, 60 per hour, 300 per day; three ignored waits in 10 min → 15 min cool-down).
+A refused send is 429 `{retry_after, reason}`. Typing indicators are throttled separately and are not sends.
+
+## Live events
+
+`GET /events?since=SEQ` long-polls up to 25 s. Answer `{events: [{seq, kind, data}], seq}`; `{reset: true}` when the relay's
+database is older than the phone's cursor.
+
+| kind | data |
+|---|---|
+| `msg` | `Message`, plus `new: true` for a message that was not stored before |
+| `ack` | `{id, chat, ack}` |
+| `del` | `{id, chat}` (deleted for me) |
+| `chat` | `Chat` |
+| `chat_hidden` | `{id}` |
+| `session` | `{state}` |
+| `typing` | `{chat, state: typing\|recording\|"", who}` |
+
+## Gateway → relay (webhooks)
+
+OpenWA posts to `/hook/{uid}` with `X-OpenWA-Signature: sha256=<HMAC of the body with the user's hook secret>`.
+Handled events: `message.received`, `message.sent`, `message.ack`, `message.failed`, `message.revoked`, `message.edited`,
+`message.reaction`, `presence.update`, `session.status`, `session.authenticated`, `session.disconnected`.
+Repeated `deliveryId`s are dropped.
