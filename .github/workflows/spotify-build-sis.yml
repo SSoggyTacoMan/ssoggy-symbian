@@ -128,3 +128,37 @@ jobs:
             build/LICENSE.txt
             build/NOTICE.txt
           if-no-files-found: error
+
+  # The same app built the standard way (qmake + sbs + GCCE 4.4.1 from the Qt SDK, as Symchat is), as a
+  # separate artifact for testing on the phone: if this one starts where symspot-sis doesn't, the custom
+  # build in tools/symbuild.py is at fault. Signed like Symchat (the SDK's default certificate); never released.
+  sis-qmake:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    continue-on-error: true   # a test build: never holds back the store release of symspot-sis
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache SDK downloads
+        uses: actions/cache@v4
+        with:
+          path: D:\dl
+          key: qtsdk121-ef3c33cb-da6e98f3
+
+      - name: Download toolchain (pinned, MD5-checked)
+        shell: pwsh
+        run: ./apps/whatsapp/ci/fetch.ps1
+
+      - name: Assemble Symbian Belle toolchain in C:\QtSDK
+        shell: pwsh
+        run: ./apps/whatsapp/ci/assemble-sdk.ps1
+
+      - name: Build symspot.sis with qmake
+        shell: cmd
+        run: call apps\spotify\phone\ci\build-qmake.cmd
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symspot-qmake-sis
+          path: C:\build\spotify\phone\shell\*.sis
+          if-no-files-found: error
