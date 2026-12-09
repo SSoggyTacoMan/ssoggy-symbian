@@ -21,7 +21,7 @@ def _dd(html, cls):
     inner = _between(html, '<dd class="%s tags">' % cls, "</dd>")
     if inner is None:
         return []
-    return [unescape(t).strip() for t in re.findall(r'<a [^>]*class="tag"[^>]*>(.*?)</a>', inner)]
+    return [unescape(t).strip() for t in re.findall(r'<a [^>]*>(.*?)</a>', inner)]
 
 
 def _stat(html, cls):
