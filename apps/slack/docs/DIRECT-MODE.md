@@ -74,8 +74,10 @@ carries on by itself.
 
 - The phone listens only while that screen is open, only on its own private IPv4 address
   (192.168/16, 172.16/12, 10/8) and a random port, and drops peers outside those ranges.
-- The one-time code is 6 characters from the OS entropy source. Five wrong addresses close the
-  page; it also closes after ten minutes, on success, on leaving the page, and on Back.
+- The one-time code is 6 characters from the OS entropy source and works for one submission: after
+  each well-formed one the address changes and the phone shows the new one (a retry after Slack
+  refuses a session needs it). Five wrong addresses close the page; it also closes after ten
+  minutes, on success, on leaving the page, and on Back.
 - The page is **plain HTTP**: Qt 4.7 on Symbian can't serve a certificate a browser would trust, so
   the session crosses the Wi-Fi unencrypted. Use it on a home network. The sign-in screen and the
   page both say so; "Type it on the phone instead" is always there.

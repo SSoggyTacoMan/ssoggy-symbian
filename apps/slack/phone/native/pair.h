@@ -8,7 +8,8 @@
 //  - Only on the phone's own private IPv4 address (10/8, 172.16/12, 192.168/16) and a random
 //    port, never on all interfaces; connections from non-private peers are dropped.
 //  - The address carries a one-time code (6 characters from the OS entropy source) as its path.
-//    Five wrong paths close the server; it expires after ten minutes either way.
+//    The code is single-use: after each well-formed submission it is replaced (a retry needs the new
+//    address, shown on the phone). Five wrong paths close the server; it expires after ten minutes.
 //  - The page is plain HTTP: Qt 4.7 on Symbian has no way to serve a certificate a browser would
 //    trust. The sign-in page says so; it is meant for a home network. Nothing is logged.
 //  - Nothing is stored here. A received session is handed to QML through `received`, which
@@ -49,8 +50,10 @@ public:
 signals:
     // kind "token": a = xoxc- token, b = d cookie. kind "sso": a = the ul-slack:// address, b = "".
     void received(const QString &kind, const QString &a, const QString &b);
-    // The server closed on its own: "expired" or "attempts".
+    // The server closed on its own: "expired", "attempts" or "entropy".
     void ended(const QString &reason);
+    // The code is single-use: after each submission the address changes (and the old one stops working).
+    void addressChanged(const QString &url);
 
 private slots:
     void onConnection();
@@ -70,6 +73,9 @@ private:
     void reply(QTcpSocket *s, int status, const QString &html);
     void handle(QTcpSocket *s, const QByteArray &method, const QByteArray &path, const QByteArray &body);
     QString page(const QString &error) const;
+    QString newCode();
+    QString address() const;
+    void rotate(const QString &kind, const QString &a, const QString &b);
     bool codeMatches(const QByteArray &path) const;
     void close(const QString &reason);
 };

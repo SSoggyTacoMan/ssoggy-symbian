@@ -122,12 +122,14 @@ Page {
         pairing = false;
         pairUrl = "";
         error = reason === "attempts" ? "Too many wrong addresses: the page closed. Start it again."
-                                      : "The page timed out. Start it again.";
+              : reason === "entropy" ? "The phone couldn't make a safe code. Start it again."
+              : "The page timed out. Start it again.";
     }
     Connections {
         target: nativeApi
         onPairReceived: page.pairGot(kind, a, b)
         onPairEnded: page.pairEnd(reason)
+        onPairAddress: if (page.pairing) page.pairUrl = url
     }
     // Direct mode: the pasted session goes straight to direct.js, never into a setting.
     function useToken() {
@@ -511,7 +513,7 @@ Page {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: "The page isn't encrypted: use your home Wi-Fi, not a public network. It works for ten minutes."
+                        text: "The page isn't encrypted: use your home Wi-Fi, not a public network. Each address works once, for ten minutes."
                         wrapMode: Text.Wrap
                         color: T.text3
                         font.pixelSize: T.fontTiny - 1

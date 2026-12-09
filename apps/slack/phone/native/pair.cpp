@@ -112,12 +112,9 @@ QString PairServer::start(const QString &team, const QString &ssoUrl)
     const QHostAddress addr = lanAddress();
     if (addr.isNull())
         return QString();
-    QByteArray rnd;
-    if (!Native::secureRandomBytes(kCodeLength, &rnd))
-        return QString();           // never a guessable code
-    QString code;
-    for (int i = 0; i < kCodeLength; ++i)
-        code += QLatin1Char(kAlphabet[((unsigned char)rnd.at(i)) & 31]);
+    const QString code = newCode();
+    if (code.isEmpty())
+        return QString();           // no entropy: never a guessable code
 
     m_server = new QTcpServer(this);
     m_server->setMaxPendingConnections(8);
@@ -133,8 +130,39 @@ QString PairServer::start(const QString &team, const QString &ssoUrl)
     m_ssoUrl = ssoUrl.startsWith(QLatin1String("https://")) ? ssoUrl : QString();
     m_wrong = 0;
     m_ttl->start(kTtlMs);
-    return QLatin1String("http://") + addr.toString() + QLatin1Char(':')
-         + QString::number(m_server->serverPort()) + QLatin1Char('/') + code;
+    return address();
+}
+
+QString PairServer::newCode()
+{
+    QByteArray rnd;
+    if (!Native::secureRandomBytes(kCodeLength, &rnd))
+        return QString();
+    QString code;
+    for (int i = 0; i < kCodeLength; ++i)
+        code += QLatin1Char(kAlphabet[((unsigned char)rnd.at(i)) & 31]);
+    return code;
+}
+
+QString PairServer::address() const
+{
+    return QLatin1String("http://") + m_server->serverAddress().toString() + QLatin1Char(':')
+         + QString::number(m_server->serverPort()) + QLatin1Char('/') + m_code;
+}
+
+// A code works for one submission. After a well-formed one it is replaced, so whoever
+// learned the old address can't send the phone another session; a retry (the phone refused
+// the first) needs the new address, which the phone shows.
+void PairServer::rotate(const QString &kind, const QString &a, const QString &b)
+{
+    const QString code = newCode();
+    if (code.isEmpty()) {
+        close(QLatin1String("entropy"));
+        return;
+    }
+    m_code = code;
+    emit addressChanged(address());
+    emit received(kind, a, b);
 }
 
 void PairServer::stop()
@@ -277,7 +305,7 @@ void PairServer::handle(QTcpSocket *s, const QByteArray &method, const QByteArra
             return;
         }
         reply(s, 200, QString());                   // the done page: the phone says how it went
-        emit received(QLatin1String("token"), token, d);
+        rotate(QLatin1String("token"), token, d);
     } else if (kind == QLatin1String("sso")) {
         const QString redirect = formValue(body, "redirect");
         if (redirect.isEmpty() || redirect.length() > kMaxRedirect) {
@@ -285,7 +313,7 @@ void PairServer::handle(QTcpSocket *s, const QByteArray &method, const QByteArra
             return;
         }
         reply(s, 200, QString());
-        emit received(QLatin1String("sso"), redirect, QString());
+        rotate(QLatin1String("sso"), redirect, QString());
     } else {
         reply(s, 400, page(QLatin1String("Choose a way in.")));
     }
@@ -303,7 +331,8 @@ void PairServer::reply(QTcpSocket *s, int status, const QString &html)
                             "<style>body{font:16px sans-serif;background:#1a1d21;color:#d1d2d3;max-width:36em;"
                             "margin:2em auto;padding:0 1em}</style></head><body><h1>Sent to the phone</h1>"
                             "<p>Look at the phone: it signs in by itself. If it says Slack refused the "
-                            "session, fix it and send it again from this page.</p></body></html>")
+                            "session, open the new address the phone shows and send it again: this "
+                            "address worked once.</p></body></html>")
             : QLatin1String("<!DOCTYPE html><p>Not available.</p>");
     }
     const QByteArray bytes = content.toUtf8();

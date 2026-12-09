@@ -99,6 +99,7 @@ signals:
     // From the pairing page: kind "token" (a = xoxc- token, b = d cookie) or "sso" (a = address).
     void pairReceived(const QString &kind, const QString &a, const QString &b);
     void pairEnded(const QString &reason);
+    void pairAddress(const QString &url);      // the one-time address changed after a submission
 
 private slots:
     void httpFinished();

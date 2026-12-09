@@ -95,6 +95,7 @@ class Native(QObject):
     galleryReady = Signal("QVariantList", arguments=["paths"])
     pairReceived = Signal(str, str, str, arguments=["kind", "a", "b"])
     pairEnded = Signal(str, arguments=["reason"])
+    pairAddress = Signal(str, arguments=["url"])
 
     def __init__(self, log, base):
         super().__init__()
@@ -456,6 +457,9 @@ class Harness:
             step(400, lambda: self.shot("11-pair"))
             step(0, lambda: self.check(self.pjs("view") == "pair" and any(ln.startswith("PAIR start") for ln in self.log),
                                        "pair view shows after startPair()"))
+            step(100, lambda: self.native.pairAddress.emit("http://192.168.1.20:50123/Z9Y8XW"))
+            step(200, lambda: self.check(self.pjs("pairUrl") == "http://192.168.1.20:50123/Z9Y8XW",
+                                         "the pair view shows the new address after a submission"))
             step(100, lambda: self.pjs("stopPair()"))
             step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
                                          "stopPair() closes the page and goes back to the tabs"))

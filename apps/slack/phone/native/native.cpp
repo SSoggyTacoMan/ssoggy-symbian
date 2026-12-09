@@ -423,6 +423,7 @@ QString Native::pairStart(const QString &team, const QString &ssoUrl)
         m_pair = new PairServer(this);
         connect(m_pair, SIGNAL(received(QString, QString, QString)), this, SIGNAL(pairReceived(QString, QString, QString)));
         connect(m_pair, SIGNAL(ended(QString)), this, SIGNAL(pairEnded(QString)));
+        connect(m_pair, SIGNAL(addressChanged(QString)), this, SIGNAL(pairAddress(QString)));
     }
     return m_pair->start(team, ssoUrl);
 }
