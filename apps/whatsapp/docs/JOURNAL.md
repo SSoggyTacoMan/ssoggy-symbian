@@ -236,3 +236,34 @@ Decision points: D-W7a no recording level meter (QtMultimediaKit 1.1 on Belle ex
 hours and reminders as presets, not a time picker; D-W7c quick reply opens when the app comes to the foreground (a
 Belle popup cannot carry a text field); D-W7d reminders off by default (D7); D-W7e saved photos are 1280 px, not the
 original (the relay keeps only what it shrank, and the original's EXIF must not reach the phone).
+
+## 2026-12-09 — W8 polish and docs
+
+- Text size (Settings → Chats): Normal, Large, Larger add 0/2/4 px to bubble text and chat-list names and snippets;
+  chat rows grow with it. Bubbles still shrink-wrap (the measuring Text shares the body's font).
+- Settings → Storage: played voice notes and the pictures cache with their sizes, tap to clear; where saved photos,
+  videos and files go (clearing never touches those); free space on E:. New `Storage` C++ class (portable Qt, no
+  Symbian calls), which `RelayNam` now also asks for its cache folder. The old "Clear saved voice notes" row moved here.
+- Theme check: `tools/uiharness/test_theme.py` reads the colours from the QML and asserts WCAG AA (4.5:1) for bubble
+  text and times, list snippets, unread times and the quick-reply card on the dark Belle theme. All pass (lowest:
+  outgoing time 6.1:1). A light or third-party theme stays a hardware check (H36).
+- C++ compile check: `storage.cpp`, `relay.cpp`, `downloads.cpp`, `audiocache.cpp` with `g++ -fsyntax-only` against
+  Qt 4.8 headers (the qml4check container); `recorder.cpp` against two small QtMobility stand-in headers (the container
+  has no QtMobility), so only its own code is checked, not the QtMobility API. `platform.cpp` and `main.cpp` include
+  Symbian headers and are left to the CI build.
+- Docs: README status table per milestone with the four words and the list of what is not done; gateway README
+  "Other settings" (poll timeout, access log and why it is off, proxy trust, recording) and what the relay keeps per
+  user; PERFORMANCE rows for the phone's caches, text size and the relay media cache (no age limit: open).
+- Branch history scanned for keys, tokens and phone numbers: only test values (`bc_signcheck-not-a-real-key-…`, fixture
+  numbers like 31611111111). Nothing pushed; the branch has no upstream.
+
+- Harness freeze bisected: opening Mila's chat right after a quick reply loops inside Qt 6's ListView only when
+  `positionViewAtEnd()` runs (also with `positionViewAtIndex(count-1, ListView.End)`); with no positioning the chat
+  renders normally (10 messages, 794 px). Animations, reactions, rich text and the `atBottom` geometry check are not
+  involved. Qt 4.7's ListView positions differently, so this stays harness-only until H54 says otherwise; the scenario
+  opens Sam's chat. In the full run `check` and `groups` each failed once (a timing check and the same freeze); both
+  pass alone (5 screenshots, 0 errors each).
+
+Decision points: D-W8a text size is a fixed offset, not a scale factor (Belle's fonts come in whole pixel sizes);
+D-W8b storage clears only the app's own caches; D-W8c the relay media cache stays without an age limit for now
+(deleting media under a phone that still shows the message needs a design: the phone would show a broken picture).

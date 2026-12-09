@@ -16,12 +16,13 @@ Verification words: **enforced** (a constant in code), **tested** (a relay or ha
 | Messages per page | 30 per request, older pages on scroll-up | `ChatPage.qml` `limit=30` | enforced |
 | Messages in memory per chat | 100 (PLAN.md) | **not enforced**: older pages are appended without trimming (decision D-W4c) | open |
 | List delegates kept off-screen | `cacheBuffer` 600 px (chat), 400 px (chat list) | `ChatPage.qml`, `ChatListPage.qml` | enforced; H-row to tune (H46) |
-| Image decode size | relay sends 160/320/640 px wide JPEG; the phone's own unsent photo decodes at `sourceSize.width: 320`; avatars 48/96 | `media.py WIDTHS`, `MessageDelegate.qml`, `Avatar.qml` | enforced; tested (relay sizes) |
+| Image decode size | relay sends 160/320/640 px wide JPEG (1280 only for Save to phone, written to disk, not decoded); the phone's own unsent photo decodes at `sourceSize.width: 320`; avatars 48/96 | `media.py WIDTHS`, `MessageDelegate.qml`, `Avatar.qml` | enforced; tested (relay sizes) |
 | Images loading at once | `asynchronous: true` on every network image | QML | enforced |
 | Timers | none per list row; the chat list has two page-level timers (search 400 ms, rebuild 150 ms) | QML | enforced (review rule) |
 | Animations in lists | none, except the swipe-to-reply offset of the one row being dragged | `MessageDelegate.qml` | enforced (review rule) |
 | Long-poll | 25 s hold, backing off to 60 s idle in the background | `main.qml` polling | tested against the fake gateway (relay side); battery not verified on N8 (H32) |
-| Cached media on the phone | the Qt network disk cache only; no own cache folder yet | — | open (W8 storage settings) |
+| Cached media on the phone | pictures: Qt network disk cache, 12 MB; played voice notes: own folder, pruned after 14 days; both shown and clearable in Settings → Storage (W8) | `relay.cpp RelayNam`, `audiocache.cpp prune()`, `storage.cpp` | enforced; rendered; not verified on N8 |
+| Text size | +0/+2/+4 px on bubble and chat-list text; chat rows grow with it | `main.qml textBoost` | rendered; not verified on N8 (H35) |
 
 ## Relay
 
@@ -34,6 +35,7 @@ Verification words: **enforced** (a constant in code), **tested** (a relay or ha
 | ffmpeg run time | 60 s, then the process is killed and the request fails cleanly | `media.FFMPEG_TIMEOUT` | tested |
 | Conversion cache | one converted file per message and size, reused | `media.py` cache | tested |
 | Search | 64 hits | `routes/chats.py MAX_SEARCH` | enforced |
+| Media cache on disk | no age limit; files go with a deleted or unsent message | `media.cache_path` users | open: an age-based sweep is a follow-up |
 | Send budget | 3 s gap, burst 5, 60/h, 300/day (slow mode 10 s, 20/h, 100/day) | `limits.py` | tested |
 
 ## How to measure on the N8 (owner)

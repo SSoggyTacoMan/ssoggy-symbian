@@ -120,7 +120,7 @@ shows them; ids never reach the phone. `announce: true` means only admins can se
 | POST | `/messages/{id}/forward` `{to, client_id}` | 202 `Message`, only to chats that already exist |
 | POST | `/messages/{id}/star` `{on: true\|false}` | `Message` (W6). Kept by the relay for this account only; nothing goes to WhatsApp, so it is not a send |
 | GET | `/starred` | `{messages: [Message + chat_name, chat_initials, group]}`, newest star first, at most 200 |
-| GET | `/media/{id}?w=320` | JPEG (image) or PNG (sticker), width 160/320/640 |
+| GET | `/media/{id}?w=320` | JPEG (image) or PNG (sticker), width 160/320/640, or 1280 for Save to phone (W7; older relays answer 640, the largest they have). Always upright, never EXIF |
 | GET | `/media/{id}/audio` | AAC-LC `.m4a`, mono 32 kbit/s |
 | GET | `/media/{id}/video` | `kind: video\|gif` only: H.264 Baseline 3.0 MP4, at most 360 lines and 25 fps, AAC stereo, moov first. 413 when the original is over 64 MB (open it on the main phone), 415 when it does not convert |
 | GET | `/media/{id}/thumb` | `kind: video\|gif` only: first frame, JPEG at most 320 wide |

@@ -117,6 +117,23 @@ Restore: `docker compose stop relay`, copy the backup over `relay.db` in the `re
 
 On `docker stop` the relay folds its write-ahead log into `relay.db`, so a plain copy of the volume taken while it is stopped is also complete.
 
+## Other settings
+
+Rarely needed; all go in `.env`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `RELAY_POLL_TIMEOUT` | `25` | Seconds a phone's long-poll waits for news before an empty answer. Phones back off to 60 s when idle by themselves. |
+| `RELAY_ACCESS_LOG` | `0` | `1` logs every request line. Off by default: request paths carry chat ids, which are phone numbers. Switch it on only while debugging, then off again. |
+| `RELAY_TRUST_PROXY` | follows `RELAY_TLS` | Believe `X-Real-IP` from the nginx in front (for the sign-up and pairing limits). Leave it unset unless you run your own proxy. |
+| `RELAY_RECORD_DIR` | unset | Writes every gateway reply, redacted, for the first real-account check ([docs/VERIFY-LIVE.md](../docs/VERIFY-LIVE.md)). Leave unset in normal use. |
+
+What the relay keeps per user, besides keys and the message cache: stars (*Starred messages* on the phone live only on
+the relay, never on WhatsApp, and are in backups), shrunk copies of pictures in four sizes (160, 320, 640 px for the
+chat, 1280 px when a phone saves a photo), converted voice notes and 360p videos. None of them carry the original's location data. Media files go when
+their message is deleted or unsent; there is no age limit yet, so watch the `relay-data` volume on a small disk
+(`admin backup --slim` leaves media out).
+
 ## Logs
 
 Both containers log to stdout. Docker keeps those logs without a size limit unless told otherwise; on a small server set a limit once, either for all containers in `/etc/docker/daemon.json` (then restart Docker):
