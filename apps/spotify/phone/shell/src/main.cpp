@@ -24,6 +24,7 @@
 #endif
 
 #include "loader.h"
+#include "startuplog.h"
 #include "locallibrary.h"
 #include "mediakeys.h"
 #include "nowplaying.h"
@@ -49,36 +50,12 @@ static QString devQmlBase()
     return QString();
 }
 
-// Symspot's own files go to the mass memory, which has room.
-static QString dataDir()
-{
-    if (QDir(QLatin1String("E:/")).exists())
-        return QLatin1String("E:/Data/Symspot");
-    return QDir::tempPath() + QLatin1String("/symspot");
-}
-
 // Covers and other cached responses go to the mass memory, which has room.
 static QString cacheDir()
 {
     if (QDir(QLatin1String("E:/")).exists())
         return QLatin1String("E:/Data/Symspot/cache");
     return QDir::tempPath() + QLatin1String("/symspot-cache");
-}
-
-// E:\Data\Symspot\startup.log, rewritten at every launch. Each step writes its line before it
-// runs, so if Symspot closes before its window shows, the last line names the step it died in.
-// The UI's outcome ("ui loaded" or "ui failed") is written once QML loading has finished.
-static void startupStep(const char *what)
-{
-    static bool first = true;
-    QDir().mkpath(dataDir());
-    QFile file(dataDir() + QLatin1String("/startup.log"));
-    if (!file.open(first ? (QIODevice::WriteOnly | QIODevice::Truncate) : (QIODevice::WriteOnly | QIODevice::Append)))
-        return;
-    first = false;
-    file.write(what);
-    file.write("\n");
-    file.flush();
 }
 
 int main(int argc, char *argv[])
@@ -157,7 +134,6 @@ int main(int argc, char *argv[])
     QUrl source = devBase.isEmpty() ? QUrl(QLatin1String("qrc:/qml/main.qml"))
                                     : QUrl(devBase + QLatin1String("/qml/main.qml"));
     QmlLoader shell(&view, source, QUrl(QLatin1String("qrc:/qml/LoadError.qml")));
-    shell.setReporter(startupStep);   // "ui loaded" or "ui failed" once loading finishes
     startupStep("loading ui");
     shell.start();
     QObject::connect(view.engine(), SIGNAL(quit()), &app, SLOT(quit()));

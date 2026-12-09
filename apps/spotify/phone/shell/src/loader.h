@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QUrl>
 
+#include "startuplog.h"
+
 // Loads the UI; if it fails (a QML error, or the relay is down in dev mode),
 // shows the errors on a fallback page instead of a blank screen.
 class QmlLoader : public QObject
@@ -14,15 +16,11 @@ class QmlLoader : public QObject
     Q_OBJECT
 public:
     QmlLoader(QDeclarativeView *view, const QUrl &source, const QUrl &fallback)
-        : m_view(view), m_source(source), m_fallback(fallback), m_report(0)
+        : m_view(view), m_source(source), m_fallback(fallback), m_reported(false)
     {
         connect(view, SIGNAL(statusChanged(QDeclarativeView::Status)), this,
                 SLOT(onStatus(QDeclarativeView::Status)));
     }
-
-    // Called with "ui loaded" or "ui failed, error page shown" once the main QML has finished
-    // loading, which is later than start() for a remote (dev) source.
-    void setReporter(void (*report)(const char *)) { m_report = report; }
 
     void start()
     {
@@ -35,15 +33,17 @@ private slots:
     {
         if (m_view->source() == m_fallback)
             return;
-        if (status == QDeclarativeView::Ready && m_report) {
-            m_report("ui loaded");
-            m_report = 0;
+        // The outcome goes to startup.log once the main QML has finished loading, which is
+        // later than start() for a remote (dev) source.
+        if (status == QDeclarativeView::Ready && !m_reported) {
+            startupStep("ui loaded");
+            m_reported = true;
         }
         if (status != QDeclarativeView::Error)
             return;
-        if (m_report) {
-            m_report("ui failed, error page shown");
-            m_report = 0;
+        if (!m_reported) {
+            startupStep("ui failed, error page shown");
+            m_reported = true;
         }
         // Show what went wrong instead of a blank screen.
         QStringList lines;
@@ -61,7 +61,7 @@ private:
     QDeclarativeView *m_view;
     QUrl m_source;
     QUrl m_fallback;
-    void (*m_report)(const char *);
+    bool m_reported;
 };
 
 #endif
