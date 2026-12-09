@@ -116,6 +116,7 @@ Like `/invite`, the key travels once in clear on plain http.
 | GET | `/media/{id}/audio` | AAC-LC `.m4a`, mono 32 kbit/s |
 | GET | `/media/{id}/video` | `kind: video\|gif` only: H.264 Baseline 3.0 MP4, at most 360 lines and 25 fps, AAC stereo, moov first. 413 when the original is over 64 MB (open it on the main phone), 415 when it does not convert |
 | GET | `/media/{id}/thumb` | `kind: video\|gif` only: first frame, JPEG at most 320 wide |
+| GET | `/media/{id}/preview` | link preview picture, JPEG at most 160 px, when `preview.thumb` |
 | GET | `/media/{id}/file` | `kind: file` only: the document as sent, `application/octet-stream`, `nosniff`, `Content-Disposition` with a name safe for the phone's file system (ASCII `filename` plus UTF-8 `filename*`). 413 over 25 MB |
 | GET | `/emoji/{name}.png?s=32` | emoji picture rendered by the relay |
 
@@ -139,12 +140,21 @@ Optional fields (W5). A phone that does not know them keeps showing `type` and `
 | `poll` | `kind: poll` | `{q, options: [≤ 12], multi}`; read only, the phone cannot vote |
 | `ephemeral` | a disappearing message | seconds the chat keeps messages; shown as a timer mark, nothing is deleted early |
 | `mentions_me` | someone @-mentioned this account | `true`. `@number` in `body` is already replaced by `@Name` for people the chat has seen (`@you` for this account); raw ids never reach the phone |
-| `preview` | a text with a link the relay could read | `{url, title, desc?, thumb?}`; `thumb` is a relay path (`/preview/{id}.jpg`) |
+| `preview` | a text with a link the relay could read | `{url, title, desc?, thumb?}`; `thumb: true` means `/media/{id}/preview` has a 160 px JPEG. The message first arrives without it and again (`msg` event) once the card is ready |
 
 `kind: viewonce`: the relay keeps neither the media nor the caption; `body` is *View once message: open it on
 your phone* and every `/media/{id}…` route answers 404. VERIFY-LIVE: the flag name (`isViewOnce`/`viewOnce`),
 since OpenWA's Baileys mapper unwraps view-once wrappers and may hand over a plain image instead (then it is
 shown like any image). GIF detection (`isGif`/`gifPlayback`, or `image/gif`) is likewise unverified.
+
+Link previews are read by the relay, never the phone (`preview.py`): only the first http(s) link of a text that
+arrived in the last 24 hours, ports 80/443, names that resolve only to public addresses (the connection goes to
+the address that was checked), ≤ 3 redirects each checked again, ≤ 512 KB of `text/html`, ≤ 1 MB picture, 6 s in
+all, 2 at a time per relay, 30 per account per hour. `RELAY_PREVIEWS=off` turns them off; `RELAY_PREVIEW_HOSTS`
+limits them to listed sites. Links and pages are never logged.
+
+A deleted (for me or for everyone) or revoked message loses its structured fields and preview, and the relay
+removes every cached file of it.
 
 ### What counts as a send
 

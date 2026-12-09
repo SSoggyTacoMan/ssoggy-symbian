@@ -209,3 +209,46 @@ async def test_playlist_disguised_as_video_is_refused(env):
     env.fake.media["V3"] = (b"#EXTM3U\nfile:///etc/passwd\n", "video/mp4")
     await receive(a, wa_msg("V3", ALICE, "", 10, type_="video", media={"mimetype": "video/mp4"}))
     assert (await a.get("/media/V3/video")).status_code == 415
+
+
+# -- security review follow-ups ------------------------------------------------------------------
+async def test_revoked_or_deleted_media_is_gone(env, tmp_path):
+    a = env.user("ann")
+    await a.link()
+    env.fake.media["D1"] = (b"%PDF old", "application/pdf")
+    await receive(a, wa_msg("D1", ALICE, "", 12, type_="document", media={"mimetype": "application/pdf", "filename": "x.pdf"}))
+    assert (await a.get("/media/D1/file")).status_code == 200
+    assert list(env.settings.media_dir.rglob("*.raw"))
+    await a.hook("message.revoked", {"revokedId": "D1", "chatId": ALICE})
+    got = (await messages(a))["D1"]
+    assert "kind" not in got and "file" not in got
+    assert (await a.get("/media/D1/file")).status_code == 404
+    assert not list(env.settings.media_dir.rglob("*.raw"))
+    # deleted on this phone only: same
+    env.fake.media["D2"] = (b"%PDF", "application/pdf")
+    await receive(a, wa_msg("D2", ALICE, "", 13, type_="document", media={"mimetype": "application/pdf", "filename": "y.pdf"}))
+    assert (await a.get("/media/D2/file")).status_code == 200
+    assert (await a.delete("/messages/D2")).status_code == 200
+    assert not list(env.settings.media_dir.rglob("*.raw"))
+
+
+async def test_oversized_download_is_abandoned_and_not_kept(env, monkeypatch):
+    a = env.user("ann")
+    await a.link()
+    monkeypatch.setattr(media, "MAX_FILE_BYTES", 1000)
+    env.fake.media["D9"] = (b"x" * 5000, "application/zip")  # WhatsApp gave no size
+    await receive(a, wa_msg("D9", ALICE, "", 12, type_="document", media={"mimetype": "application/zip", "filename": "z.zip"}))
+    assert (await a.get("/media/D9/file")).status_code == 413
+    assert not list(env.settings.media_dir.rglob("*.raw"))
+
+
+@pytest.mark.skipif(not x264(), reason="ffmpeg without libx264")
+async def test_huge_frame_video_is_refused_by_the_decoder(env, tmp_path):
+    a = env.user("ann")
+    await a.link()
+    p = tmp_path / "big.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=5000x5000:d=0.1",
+                    "-c:v", "libx264", "-frames:v", "1", str(p)], check=True)
+    env.fake.media["VB"] = (p.read_bytes(), "video/mp4")
+    await receive(a, wa_msg("VB", ALICE, "", 10, type_="video", media={"mimetype": "video/mp4"}))
+    assert (await a.get("/media/VB/thumb")).status_code == 415

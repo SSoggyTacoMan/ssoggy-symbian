@@ -31,6 +31,11 @@ class Settings:
     # RELAY_HTTP_AUTH=signed: on a relay without TLS, refuse X-Api-Key and take signed requests only
     # (signing.py). Default "any": older phones still send the key.
     http_auth: str = "any"
+    # RELAY_PREVIEWS=off: the relay never opens links in messages (W5 link previews, decision D2: on).
+    previews: bool = True
+    # RELAY_PREVIEW_HOSTS=youtube.com,wikipedia.org: preview only links to these sites (and their subdomains).
+    # Empty: any public site. Private, loopback and metadata addresses are refused either way (preview.py).
+    preview_hosts: tuple[str, ...] = ()
 
     @property
     def db_path(self) -> Path:
@@ -65,4 +70,7 @@ def load() -> Settings:
         record_dir=Path(os.environ["RELAY_RECORD_DIR"]) if os.environ.get("RELAY_RECORD_DIR") else None,
         sends=(os.environ.get("RELAY_SENDS") or "on").strip().lower() not in ("off", "0", "no", "false"),
         http_auth="signed" if (os.environ.get("RELAY_HTTP_AUTH") or "").strip().lower() == "signed" else "any",
+        previews=(os.environ.get("RELAY_PREVIEWS") or "on").strip().lower() not in ("off", "0", "no", "false"),
+        preview_hosts=tuple(h.strip().lower() for h in (os.environ.get("RELAY_PREVIEW_HOSTS") or "").split(",")
+                            if h.strip()),
     )

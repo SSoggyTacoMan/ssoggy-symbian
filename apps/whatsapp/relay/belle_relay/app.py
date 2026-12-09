@@ -24,7 +24,7 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from . import __version__, convert, limits, media, openwa, pairing, redact, signing
+from . import __version__, convert, limits, media, openwa, pairing, preview, redact, signing
 from .config import Settings
 from .db import DB
 from .openwa import OpenWA, OpenWAError
@@ -38,6 +38,7 @@ MAX_PHOTO_UPLOAD = 8_000_000
 MAX_SIGNED_BODY = MAX_PHOTO_UPLOAD  # a signed body is read whole to check its hash
 STALE_SIGNUP = 24 * 3600        # an open sign-up that never linked is removed after a day
 STATE_RECHECKS = (5, 15, 30, 60, 120)  # seconds after a disconnect to look at the session again
+PREVIEW_MAX_AGE = 24 * 3600      # links in older messages (history sync) are never opened
 EARLY_ACK_TTL = 120             # an ack that beats its send's answer is kept this long
 
 STATE_OF = {
@@ -81,8 +82,10 @@ def err(status: int, msg: str, **extra: Any) -> HTTPException:
     return HTTPException(status, {"error": msg, **extra})
 
 
-def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = None) -> FastAPI:
+def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = None,
+               previewer: preview.Fetcher | None = None) -> FastAPI:
     db = db or DB(settings.db_path)
+    previewer = previewer or preview.Fetcher(allow_hosts=settings.preview_hosts)
     settings.app_sis.parent.mkdir(parents=True, exist_ok=True)  # docker compose cp Symchat.sis relay:/data/dl/
     wa = wa or OpenWA(settings.openwa_url, settings.openwa_key)
     recording = Recording(settings.record_dir) if settings.record_dir else None
@@ -181,6 +184,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         # SIGTERM (docker stop) lands here: fold the write-ahead log into the file so a copy of relay.db
         # taken after the stop is complete on its own.
         task.cancel()
+        await previewer.close()
         try:
             db.checkpoint()
         except Exception as e:  # noqa: BLE001 - shutting down; say so and go
@@ -473,6 +477,48 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         c = db.one("SELECT * FROM chats WHERE user_id=? AND id=?", (uid, chat_id))
         if c:
             emit(uid, "chat", convert.chat_out(c))
+
+    def forget_media(uid: int, mid: str) -> None:
+        """A deleted or revoked message keeps no structured fields, preview or cached media of any size."""
+        db.x("UPDATE messages SET extra='', preview='' WHERE user_id=? AND id=?", (uid, mid))
+        for key in (mid, "preview:" + mid):
+            probe = media.cache_path(settings.media_dir, uid, key, "")
+            for f in probe.parent.glob(probe.name + "*"):
+                f.unlink(missing_ok=True)
+
+    def queue_preview(uid: int, row: dict) -> None:
+        """Read the first link of a fresh text message in the background; the message goes out at once and
+        again, with `preview`, when the card is ready. Old history is never crawled."""
+        if not settings.previews or row["type"] != "text" or row["chat_id"].endswith("@broadcast"):
+            return
+        url = preview.first_url(row["body"])
+        if not url or abs(time.time() - row["ts"]) > PREVIEW_MAX_AGE:
+            return
+        mid = row["id"]
+        have = db.one("SELECT preview FROM messages WHERE user_id=? AND id=?", (uid, mid))
+        if (have and have["preview"]) or not previewer.charge(uid):
+            return
+
+        async def run() -> None:
+            try:
+                page = await previewer.page(url)
+                if not page:
+                    return
+                card = {"url": url[:500], "title": page.title, "desc": page.desc}
+                if page.image:
+                    pic = await previewer.image(page.image)
+                    if pic:
+                        media.cache_path(settings.media_dir, uid, "preview:" + mid, ".jpg").write_bytes(pic)
+                        card["thumb"] = True
+                if db.changed("UPDATE messages SET preview=? WHERE user_id=? AND id=? AND deleted=0",
+                               (json.dumps(card, separators=(",", ":")), uid, mid)):
+                    emit_message(uid, mid)
+            except Exception as e:  # noqa: BLE001 - a preview is optional; never log the link itself
+                log.info("link preview failed: %s", type(e).__name__)
+
+        t = asyncio.create_task(run())
+        background.add(t)
+        t.add_done_callback(background.discard)
 
     def save_inline_media(uid: int, mid: str, m: dict) -> None:
         if m.get("isViewOnce") or m.get("viewOnce"):

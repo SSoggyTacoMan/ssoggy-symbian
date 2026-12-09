@@ -30,6 +30,7 @@ def register(app, c) -> None:
     db = c.db
     emit = c.emit
     emit_message = c.emit_message
+    forget_media = c.forget_media
     learn_phone = c.learn_phone
     linked_now = c.linked_now
     own_chat = c.own_chat
@@ -170,6 +171,7 @@ def register(app, c) -> None:
         m = own_message(u["id"], mid)
         if not everyone:
             db.x("UPDATE messages SET deleted=1 WHERE user_id=? AND id=?", (u["id"], mid))
+            forget_media(u["id"], mid)
             emit(u["id"], "del", {"id": mid, "chat": m["chat_id"]})
             return {"ok": True}
         if not m["from_me"]:
@@ -179,6 +181,7 @@ def register(app, c) -> None:
         await act(u, m, lambda: wa.delete_for_everyone(u["session_id"], m["chat_id"], mid))
         db.x("UPDATE messages SET type='other', body='You deleted this message', reactions='{}' "
              "WHERE user_id=? AND id=?", (u["id"], mid))
+        forget_media(u["id"], mid)
         out = emit_message(u["id"], mid)
         if refresh_preview(u["id"], m["chat_id"], mid):
             chat_event(u["id"], m["chat_id"])

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import io
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -26,6 +27,8 @@ VIDEO_TIMEOUT = 240.0   # a 3-minute clip at 360p takes well under a minute on o
 MAX_VIDEO_SECONDS = 600
 MAX_VIDEO_SOURCE = 64 * 1024 * 1024   # bytes fetched from WhatsApp before converting; bigger -> "open it on your phone"
 MAX_FILE_BYTES = 25 * 1024 * 1024     # documents handed to the phone as they are
+MAX_DECODE_PIXELS = 4096 * 4096       # per frame; a tiny file claiming 60000x60000 is refused by the decoder
+FFMPEG_MEMORY = 1536 * 1024 * 1024    # address-space limit for one ffmpeg (Linux; macOS ignores RLIMIT_AS)
 _slots: dict = {}       # one semaphore per event loop (tests run several loops)
 
 
@@ -37,10 +40,20 @@ def _slot() -> asyncio.Semaphore:
     return _slots[loop]
 
 
+def _limit_memory() -> None:  # runs in the child between fork and exec
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (FFMPEG_MEMORY, FFMPEG_MEMORY))
+    except (ImportError, ValueError, OSError):
+        pass
+
+
 async def _run(args: list[str], timeout: float | None = None) -> tuple[int, bytes]:
     """Runs ffmpeg; kills it after TIMEOUT (FFMPEG_TIMEOUT). Returns (exit code, stderr)."""
     limit = FFMPEG_TIMEOUT if timeout is None else timeout
-    proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+    extra = {"preexec_fn": _limit_memory} if sys.platform.startswith("linux") else {}
+    proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+                                                **extra)
     try:
         _, err = await asyncio.wait_for(proc.communicate(), limit)
     except asyncio.TimeoutError:
@@ -123,6 +136,7 @@ async def _ffmpeg(src: Path, dst: Path, out_args: list[str], demuxers: str = AUD
         code, err = await _run([
             "ffmpeg", "-nostdin", "-loglevel", "error", "-y",
             "-protocol_whitelist", "file", "-format_whitelist", demuxers,
+            "-max_pixels", str(MAX_DECODE_PIXELS),
             "-i", str(src),
             *out_args,
             str(tmp),

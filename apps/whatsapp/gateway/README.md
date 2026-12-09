@@ -100,6 +100,8 @@ WhatsApp bans numbers that behave like bots. The relay cannot see a ban coming, 
 
 `RELAY_SENDS=off` in `.env` pauses sending from the start, for example while you investigate after a restart; the CLI cannot switch it back on while that is set. The default is on.
 
+Link previews: the relay opens the first link of a new text message to show a title and picture, so the phone never does. That means the sites see the server's address, not the phone's. `RELAY_PREVIEWS=off` in `.env` turns this off; `RELAY_PREVIEW_HOSTS=youtube.com,wikipedia.org` limits it to those sites. Links to private or local addresses are never opened either way.
+
 When `watch` shows *WhatsApp ended the session*: stop sending (`sends off`), open WhatsApp on the owner's phone and look for a warning or a ban notice before linking again.
 
 ## Backups

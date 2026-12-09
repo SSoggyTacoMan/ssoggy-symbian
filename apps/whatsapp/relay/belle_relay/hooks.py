@@ -20,7 +20,9 @@ def register(app, c) -> None:
     db = c.db
     emit = c.emit
     emit_message = c.emit_message
+    forget_media = c.forget_media
     learn_phone = c.learn_phone
+    queue_preview = c.queue_preview
     reactor_number = c.reactor_number
     recheck_state_later = c.recheck_state_later
     recording = c.recording
@@ -119,6 +121,8 @@ def register(app, c) -> None:
             if row["from_me"]:
                 bump_ack(uid, row["id"], "sent")
             save_inline_media(uid, row["id"], data)
+            if new or event == "message.sent":  # own texts sent from this phone exist before their hook
+                queue_preview(uid, row)
             touch_chat(uid, row["chat_id"], data.get("kind", "individual"), row, new and not row["from_me"])
             c = db.one("SELECT name FROM chats WHERE user_id=? AND id=?", (uid, row["chat_id"]))
             if c and not c["name"] and not data.get("isGroup") and row["author_name"] and not row["from_me"]:
@@ -141,6 +145,7 @@ def register(app, c) -> None:
             m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))
             if m:
                 db.x("UPDATE messages SET type='other', body='This message was deleted' WHERE user_id=? AND id=?", (uid, mid))
+                forget_media(uid, mid)
                 emit(uid, "msg", convert.message_out(db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))))
         elif event == "message.edited":
             mid = data.get("messageId")  # VERIFY-LIVE: messageId + body

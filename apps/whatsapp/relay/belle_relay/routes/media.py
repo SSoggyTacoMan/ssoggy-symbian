@@ -13,10 +13,11 @@ from fastapi.responses import FileResponse, Response
 
 from .. import emoji, media
 from ..app import err, log
-from ..openwa import OpenWAError
+from ..openwa import MediaTooBig, OpenWAError
 
 AVATAR_TTL = 24 * 3600
 MEDIA_CACHE = "private, max-age=604800"
+TOO_BIG = "too big for the phone; open it on your phone"
 
 
 def register(app, c) -> None:
@@ -28,13 +29,20 @@ def register(app, c) -> None:
     user = c.user
     wa = c.wa
 
-    async def raw_media(u, m) -> bytes:
+    async def raw_media(u, m, cap: int | None = None) -> bytes:
+        """The original bytes, cached as .raw. With CAP, a bigger original is refused (413) without
+        being kept: a cached copy over the cap is removed, a download stops as soon as it passes it."""
         p = media.cache_path(settings.media_dir, u["id"], m["id"], ".raw")
         if p.exists():
+            if cap is not None and p.stat().st_size > cap:
+                p.unlink(missing_ok=True)
+                raise err(413, TOO_BIG)
             return p.read_bytes()
         require_gateway_id(m)
         try:
-            raw, _ = await wa.media(u["session_id"], m["chat_id"], m["id"])
+            raw, _ = await wa.media(u["session_id"], m["chat_id"], m["id"], limit=cap)
+        except MediaTooBig:
+            raise err(413, TOO_BIG)
         except OpenWAError as e:
             raise err(404 if e.status == 404 else 502, "media unavailable")
         p.write_bytes(raw)
@@ -111,22 +119,24 @@ def register(app, c) -> None:
         return FileResponse(out, media_type="image/png" if sticker else "image/jpeg", headers={"Cache-Control": MEDIA_CACHE})
 
     def kind_of(m) -> tuple[str, dict]:
+        """The W5 kind of a live message. Only `type: other` rows carry one; a deleted, revoked or
+        view-once message never yields a kind the media routes would serve."""
+        if m["type"] != "other" or m["deleted"]:
+            return "", {}
         try:
-            extra = json.loads(m["extra"] or "{}") if "extra" in m.keys() else {}
+            extra = json.loads(m["extra"] or "{}")
         except ValueError:
-            extra = {}
-        return str(extra.get("kind") or ""), extra
+            return "", {}
+        kind = str(extra.get("kind") or "")
+        return ("", {}) if kind == "viewonce" else (kind, extra)
 
     async def capped_raw(u, m, cap: int) -> bytes:
         """The original bytes, refused before download when WhatsApp already said it is too big."""
         _, extra = kind_of(m)
         size = (extra.get("video") or extra.get("file") or {}).get("size") or 0
         if size > cap:
-            raise err(413, "too big for the phone; open it on your phone")
-        raw = await raw_media(u, m)
-        if len(raw) > cap:
-            raise err(413, "too big for the phone; open it on your phone")
-        return raw
+            raise err(413, TOO_BIG)
+        return await raw_media(u, m, cap)
 
     async def video_source(u, m) -> Path:
         kind, _ = kind_of(m)
@@ -178,6 +188,15 @@ def register(app, c) -> None:
         return Response(raw, media_type="application/octet-stream",
                         headers={"Content-Disposition": disposition, "X-Content-Type-Options": "nosniff",
                                  "Cache-Control": MEDIA_CACHE})
+
+    @app.get("/media/{mid}/preview")
+    async def media_preview(mid: str, u=Depends(user)):
+        """The picture of a link preview card, when the relay found one (message has preview.thumb)."""
+        own_message(u["id"], mid)
+        p = media.cache_path(settings.media_dir, u["id"], "preview:" + mid, ".jpg")
+        if not p.exists():
+            raise err(404, "not found")
+        return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": MEDIA_CACHE})
 
     @app.get("/media/{mid}/audio")
     async def media_audio(mid: str, u=Depends(user)):

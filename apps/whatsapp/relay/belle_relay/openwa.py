@@ -24,6 +24,10 @@ HOOK_EVENTS = [
 CHAT_STATES = ("typing", "recording", "paused")
 
 
+class MediaTooBig(Exception):
+    """A media download passed the caller's byte limit and was abandoned."""
+
+
 class OpenWAError(Exception):
     def __init__(self, status: int, body: str):
         super().__init__(f"OpenWA {status}: {body[:200]}")
@@ -261,6 +265,26 @@ class OpenWA:
             raise ValueError(state)
         await self._req("POST", f"/sessions/{_p(sid)}/chats/typing", json={"chatId": chat, "state": state})
 
-    async def media(self, sid: str, chat: str, msg: str) -> tuple[bytes, str]:  # VERIFY-LIVE: raw bytes + content-type
-        r = await self._req("GET", f"/sessions/{_p(sid)}/messages/{_p(chat)}/{_p(msg)}/media")
-        return r.content, r.headers.get("content-type", "application/octet-stream")
+    async def media(self, sid: str, chat: str, msg: str, limit: int | None = None) -> tuple[bytes, str]:  # VERIFY-LIVE: raw bytes + content-type
+        """The message's media. With LIMIT, streamed and given up (MediaTooBig) as soon as it passes LIMIT
+        bytes, so an oversized video never sits in memory or on disk."""
+        path = f"/sessions/{_p(sid)}/messages/{_p(chat)}/{_p(msg)}/media"
+        if limit is None:
+            r = await self._req("GET", path)
+            return r.content, r.headers.get("content-type", "application/octet-stream")
+        try:
+            async with self.http.stream("GET", path) as r:
+                if r.status_code >= 400:
+                    await r.aread()
+                    raise OpenWAError(r.status_code, r.text)
+                declared = r.headers.get("content-length", "")
+                if declared.isdigit() and int(declared) > limit:
+                    raise MediaTooBig()
+                body = bytearray()
+                async for chunk in r.aiter_bytes():
+                    body += chunk
+                    if len(body) > limit:
+                        raise MediaTooBig()
+                return bytes(body), r.headers.get("content-type", "application/octet-stream")
+        except httpx.HTTPError as e:
+            raise OpenWAError(503, f"{type(e).__name__}: {e}") from e
