@@ -3,9 +3,13 @@
 // itself signs in and keeps the session, so SSO and Token finish here instead.
 //   1. Workspace: "acme" or "acme.slack.com" (looked up at Slack).
 //   2. A way in, as tabs: Email code (Slack mails a code or link; paste it here, 2FA pin
-//      if asked), SSO (relay: finish on a computer via the relay's one-time page; direct:
-//      the phone's browser, then paste the ul-slack:// address it ends on), or Token
-//      (relay: paste a session on that computer page; direct: paste it here).
+//      if asked; not offered when the workspace requires SSO), SSO (relay: finish on a computer
+//      via the relay's one-time page; direct: the phone's browser, then paste the ul-slack://
+//      address it ends on), or Token (relay: paste a session on that computer page; direct:
+//      paste it here).
+//   Direct mode can also hand the typing to a computer: the phone serves a one-time page on its
+//   Wi-Fi address (native/pair.h), the token or SSO address is entered there and comes back by
+//   itself (view "pair").
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/theme.js" as T
@@ -24,12 +28,16 @@ Page {
     property string error: ""
     property bool gone: false
     property string lastLink: ""               // the code/link, kept for the 2FA retry
-    Component.onDestruction: gone = true
+    property bool pairing: false               // direct mode: the phone is serving its one-time page
+    property string pairUrl: ""
+    property bool pairAfterSso: false          // start pairing once the SSO address is known
+    Component.onDestruction: { gone = true; if (pairing) nativeApi.pairStop(); }
 
     property bool direct: st.direct === true
     property string step: st.step ? st.step : "idle"
     property bool haveTeam: st.team !== undefined && st.team !== "" && step !== "idle"
-    property string view: !haveTeam ? "workspace"
+    property string view: pairing ? "pair"
+                        : !haveTeam ? "workspace"
                         : step === "email_sent" ? "code"
                         : step === "two_factor" ? "pin"
                         : direct && step === "sso" ? "ssoDirect"
@@ -37,12 +45,27 @@ Page {
                         : "method"
     property string handoffUrl: client && st.handoff ? client.relayUrl + "/auth/" + st.handoff : ""
 
+    // The tabs on the "method" view. SSO-required workspaces have no email sign-in; a
+    // workspace that lists no SSO has no SSO tab. Token is always there.
+    property bool ssoOnly: st.sso_required === true
+    property variant methods: ssoOnly ? ["sso", "token"]
+                            : st.sso === true ? ["email", "sso", "token"]
+                            : ["email", "token"]
+    function methodLabel(k) { return k === "email" ? "Email code" : k === "sso" ? "SSO" : "Token"; }
+    function inMethods(k) {
+        for (var i = 0; i < methods.length; i++) if (methods[i] === k) return true;
+        return false;
+    }
+    // A new workspace answer can drop the tab that was selected (or should open on SSO).
+    onMethodsChanged: if (!inMethods(method)) method = methods[0]
+
     tools: ToolBarLayout {
         ToolButton {
             platformInverted: T.isLight
             iconSource: "toolbar-back"
             onClicked: {
                 if (page.view === "workspace") Qt.quit();
+                else if (page.pairing) page.stopPair();
                 else page.run("reset", {});
             }
         }
@@ -73,6 +96,38 @@ Page {
         }
         st = d.login || {};
         error = st.error ? String(st.message || st.error) : (d.ended ? String(d.ended) : "");
+        if (pairAfterSso && st.step === "sso" && !error) { pairAfterSso = false; startPair(); }
+    }
+    // ---- direct mode: type it on a computer
+    function startPair() {
+        var u = nativeApi.pairStart(st.team ? String(st.team) : "", st.sso_url ? String(st.sso_url) : "");
+        pairAfterSso = false;
+        if (u === "") { error = "Couldn't open a page on this phone. Is Wi-Fi on?"; return; }
+        error = "";
+        pairUrl = u;
+        pairing = true;
+    }
+    function stopPair() {
+        nativeApi.pairStop();
+        pairing = false;
+        pairUrl = "";
+    }
+    // The session or SSO address typed on the computer: same path as typing it here.
+    function pairGot(kind, a, b) {
+        if (!pairing) return;
+        if (kind === "token") run("token", { token: a, d: b });
+        else if (kind === "sso") run("sso_finish", { redirect: a });
+    }
+    function pairEnd(reason) {
+        pairing = false;
+        pairUrl = "";
+        error = reason === "attempts" ? "Too many wrong addresses: the page closed. Start it again."
+                                      : "The page timed out. Start it again.";
+    }
+    Connections {
+        target: nativeApi
+        onPairReceived: page.pairGot(kind, a, b)
+        onPairEnded: page.pairEnd(reason)
     }
     // Direct mode: the pasted session goes straight to direct.js, never into a setting.
     function useToken() {
@@ -175,7 +230,8 @@ Page {
                 onClicked: page.run("team", { domain: U.trim(teamField.text) })
             }
 
-            // ---- 2. the way in: segmented tabs
+            // ---- 2. the way in: segmented tabs. A workspace that requires SSO has no email
+            // sign-in at all, so it gets no Email tab and opens on SSO.
             Rectangle {
                 visible: page.view === "method"
                 width: parent.width
@@ -187,27 +243,23 @@ Page {
                     anchors.fill: parent
                     anchors.margins: 3
                     Repeater {
-                        model: ListModel {
-                            ListElement { key: "email"; label: "Email code" }
-                            ListElement { key: "sso"; label: "SSO" }
-                            ListElement { key: "token"; label: "Token" }
-                        }
+                        model: page.methods
                         delegate: Rectangle {
-                            property bool on: page.method === key
-                            width: (parent.width) / 3
+                            property bool on: page.method === modelData
+                            width: (parent.width) / page.methods.length
                             height: parent.height
                             radius: 8
                             smooth: true
                             color: on ? T.elevated : "transparent"
-                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: label
+                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: page.methodLabel(modelData)
                                    color: parent.on ? T.textBright : T.text2; font.pixelSize: T.fontTiny + 1; font.bold: parent.on }
-                            MouseArea { anchors.fill: parent; onClicked: { page.app.tap(); page.method = key; page.error = ""; } }
+                            MouseArea { anchors.fill: parent; onClicked: { page.app.tap(); page.method = modelData; page.error = ""; } }
                         }
                     }
                 }
             }
 
-            // Email
+            // Email (never offered when the workspace requires SSO)
             Field {
                 id: emailField
                 visible: page.view === "method" && page.method === "email"
@@ -215,13 +267,13 @@ Page {
                 placeholder: "name@work-email.com"
                 text: page.st.email ? page.st.email : ""
                 hints: Qt.ImhEmailCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-                hint: page.st.sso_required ? "This workspace needs SSO: use the SSO tab." : "Slack emails you a sign-in code."
+                hint: "Slack emails you a sign-in code."
                 onAccepted: if (U.trim(text) !== "") page.run("email", { email: U.trim(text) })
             }
             PrimaryButton {
                 visible: page.view === "method" && page.method === "email"
                 text: page.busy ? "Sending…" : "Email me a code"
-                enabled: U.trim(emailField.text) !== "" && !page.busy && !page.st.sso_required
+                enabled: U.trim(emailField.text) !== "" && !page.busy
                 onClicked: page.run("email", { email: U.trim(emailField.text) })
             }
 
@@ -230,8 +282,7 @@ Page {
                 visible: page.view === "method" && page.method === "sso"
                 width: parent.width
                 textFormat: Text.PlainText
-                text: !(page.st.sso || page.st.sso_required) ? "This workspace doesn't list single sign-on. Try Email code."
-                      : page.direct ? "Your company's sign-in page opens in the phone's browser. When it is done, copy the address it ends on (ul-slack://…) and paste it here."
+                text: page.direct ? "Your company's sign-in page opens in the phone's browser. When it is done, copy the address it ends on (ul-slack://…) and paste it here. Or do all of it on a computer."
                       : "Your company's sign-in page needs a full browser. You'll finish on a computer: this phone waits and continues by itself."
                 wrapMode: Text.Wrap
                 color: T.text
@@ -243,16 +294,37 @@ Page {
                 enabled: !page.busy
                 onClicked: page.run("sso", {})
             }
+            PrimaryButton {
+                visible: page.view === "method" && page.method === "sso" && page.direct
+                subtle: true
+                text: "Sign in on a computer"
+                enabled: !page.busy
+                onClicked: { page.pairAfterSso = true; page.run("sso", {}); }
+            }
 
             // Token
             Text {
                 visible: page.view === "method" && page.method === "token"
                 width: parent.width
                 textFormat: Text.PlainText
-                text: page.direct ? "Already signed in to Slack in a browser? Paste its xoxc- token and its d cookie. They are kept on this phone."
+                text: page.direct ? "Already signed in to Slack in a browser? Open a page from this phone on that computer and paste the xoxc- token and d cookie there: nothing long to type on the phone. They are kept on this phone."
                                   : "Already signed in to Slack in a browser? Paste that session on a computer, into a page the relay serves for a few minutes. Nothing secret is typed on this phone."
                 wrapMode: Text.Wrap
                 color: T.text
+                font.pixelSize: T.fontSmall
+            }
+            PrimaryButton {
+                visible: page.view === "method" && page.method === "token" && page.direct
+                text: "Type it on a computer"
+                enabled: !page.busy
+                onClicked: page.startPair()
+            }
+            Text {
+                visible: page.view === "method" && page.method === "token" && page.direct
+                width: parent.width
+                textFormat: Text.PlainText
+                text: "Or type it here:"
+                color: T.text2
                 font.pixelSize: T.fontSmall
             }
             Field {
@@ -272,7 +344,7 @@ Page {
             }
             PrimaryButton {
                 visible: page.view === "method" && page.method === "token"
-                text: page.busy ? (page.direct ? "Signing in…" : "Starting…") : (page.direct ? "Sign in" : "Get a one-time page")
+                text: page.busy ? (page.direct ? "Signing in…" : "Starting…") : (page.direct ? "Sign in with what's typed here" : "Get a one-time page")
                 enabled: !page.busy && (!page.direct || (U.trim(tokenField.text) !== "" && U.trim(cookieField.text) !== ""))
                 onClicked: page.direct ? page.useToken() : page.run("handoff", {})
             }
@@ -298,6 +370,13 @@ Page {
                 text: page.busy ? "Signing in…" : "Sign in"
                 enabled: U.trim(ssoField.text) !== "" && !page.busy
                 onClicked: page.run("sso_finish", { redirect: U.trim(ssoField.text) })
+            }
+            PrimaryButton {
+                visible: page.view === "ssoDirect"
+                subtle: true
+                text: "Finish on a computer instead"
+                enabled: !page.busy
+                onClicked: page.startPair()
             }
 
             // ---- email sent: paste the code or link
@@ -393,6 +472,63 @@ Page {
                 subtle: true
                 text: "New code"
                 onClicked: page.run("handoff", {})
+            }
+
+            // ---- pair: the phone serves a one-time page; a computer on the same Wi-Fi opens it
+            Rectangle {
+                visible: page.view === "pair"
+                width: parent.width
+                height: visible ? pairCol.height + 32 : 0
+                radius: 10
+                smooth: true
+                color: T.raised
+                border.width: 1
+                border.color: T.lineStrong
+                Column {
+                    id: pairCol
+                    x: 16; y: 16
+                    width: parent.width - 32
+                    spacing: 10
+                    Text { textFormat: Text.PlainText; text: "On a computer on the same Wi-Fi, open"; color: T.text2; font.pixelSize: T.fontTiny }
+                    Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: page.pairUrl
+                        wrapMode: Text.WrapAnywhere
+                        color: T.textBright
+                        font.pixelSize: T.fontSmall + 1
+                        font.bold: true
+                    }
+                    Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: page.st.sso_url ? "Sign in with your company there, paste the address it ends on, or paste a session. This phone carries on by itself."
+                                              : "Paste your Slack token and d cookie there. This phone carries on by itself."
+                        wrapMode: Text.Wrap
+                        color: T.text2
+                        font.pixelSize: T.fontTiny
+                    }
+                    Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: "The page isn't encrypted: use your home Wi-Fi, not a public network. It works for ten minutes."
+                        wrapMode: Text.Wrap
+                        color: T.text3
+                        font.pixelSize: T.fontTiny - 1
+                    }
+                    Row {
+                        spacing: 10
+                        BusyIndicator { platformInverted: T.isLight; width: 22; height: 22; running: page.view === "pair" }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
+                               text: page.busy ? "Signing in…" : "Waiting for the computer…"; color: T.text2; font.pixelSize: T.fontTiny }
+                    }
+                }
+            }
+            PrimaryButton {
+                visible: page.view === "pair"
+                subtle: true
+                text: "Type it on the phone instead"
+                onClicked: page.stopPair()
             }
 
             // ---- errors

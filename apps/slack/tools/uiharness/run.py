@@ -93,6 +93,8 @@ class Native(QObject):
     httpDone = Signal(str, int, str, arguments=["id", "status", "body"])
     uploadProgress = Signal(str, "qint64", "qint64", arguments=["id", "sent", "total"])
     galleryReady = Signal("QVariantList", arguments=["paths"])
+    pairReceived = Signal(str, str, str, arguments=["kind", "a", "b"])
+    pairEnded = Signal(str, arguments=["reason"])
 
     def __init__(self, log, base):
         super().__init__()
@@ -141,6 +143,16 @@ class Native(QObject):
     @Slot(int, result=str)
     def randomHex(self, n):
         return os.urandom(max(0, min(64, n))).hex()
+
+    # ---- direct mode pairing (native/pair.cpp): the page is served on the phone's Wi-Fi address
+    @Slot(str, str, result=str)
+    def pairStart(self, team, ssoUrl):
+        self.log.append(f"PAIR start {team!r} sso={'yes' if ssoUrl else 'no'}")
+        return "http://192.168.1.20:50123/K7Q2XD"
+
+    @Slot()
+    def pairStop(self):
+        self.log.append("PAIR stop")
 
     @Slot(str, result=bool)
     def openUrl(self, url):
@@ -430,6 +442,27 @@ class Harness:
             step(400, lambda: self.shot("08-direct-sso-paste"))
             step(100, lambda: self.pjs(f"st = {dteam}; method = 'token'; error = ''"))
             step(400, lambda: self.shot("09-direct-token"))
+            # A workspace that requires SSO has no email sign-in: no Email tab, opens on SSO.
+            step(100, lambda: self.pjs("st = {}; method = 'email'; error = ''"))
+            step(100, lambda: self.pjs("st = {step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true,"
+                                       " sso_required: true, email: '', direct: true}"))
+            step(400, lambda: self.shot("10-sso-required"))
+            step(0, lambda: self.check(self.pjs("methods.join(',')") == "sso,token" and self.pjs("method") == "sso",
+                                       "SSO-required workspace: tabs are sso,token and it opens on sso (got %s / %s)"
+                                       % (self.pjs("methods.join(',')"), self.pjs("method"))))
+            step(0, lambda: self.check(not self.pjs("emailField.visible"), "SSO-required workspace: no email field"))
+            # Direct mode: the phone serves a page and waits for a computer.
+            step(100, lambda: self.pjs("method = 'token'; startPair()"))
+            step(400, lambda: self.shot("11-pair"))
+            step(0, lambda: self.check(self.pjs("view") == "pair" and any(ln.startswith("PAIR start") for ln in self.log),
+                                       "pair view shows after startPair()"))
+            step(100, lambda: self.pjs("stopPair()"))
+            step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
+                                         "stopPair() closes the page and goes back to the tabs"))
+            step(100, lambda: self.pjs("method = 'token'; startPair()"))
+            step(100, lambda: self.native.pairEnded.emit("attempts"))
+            step(300, lambda: self.check(self.pjs("view") == "method" and "Too many" in str(self.pjs("error")),
+                                         "the page closing on its own returns to the tabs with a message"))
         elif s == "chat":
             step(1800, lambda: self.js("app.openChat('C0GENERAL', '')"))
             step(1600, lambda: self.shot("01-general"))
