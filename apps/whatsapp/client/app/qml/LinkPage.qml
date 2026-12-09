@@ -54,6 +54,8 @@ Page {
     function begin() {
         error = "";
         app.request("POST", "/link/start", {}, function (status, data) {
+            if (!page)
+                return;  // left the link screen before the answer came
             if (status === 200 && data) {
                 if (data.state === "ready")
                     page.finish();
@@ -71,6 +73,8 @@ Page {
         error = "";
         codeBusy = true;
         app.request("POST", "/link/code", { phone: phone.text }, function (status, data) {
+            if (!page)
+                return;
             codeBusy = false;
             if (status === 200 && data && data.code) {
                 code = data.code;
@@ -90,9 +94,13 @@ Page {
         repeat: true
         onTriggered: {
             app.refreshMe(function (state) {
+                if (!page)
+                    return;
                 if (state === "ready")
                     page.finish();
             });
+            if (page.error !== "" && app.accountState !== "linking")
+                page.begin();  // the server was out of reach: ask again by itself
             if (app.accountState === "linking" && !qrCard.shown)
                 page.qrTick++;  // first QR not there yet: try again
         }

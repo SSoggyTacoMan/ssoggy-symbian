@@ -593,6 +593,13 @@ class Harness:
         })
         self.view.setResizeMode(QQuickView.SizeRootObjectToView)
         self.view.resize(360, 640)
+        if scenario == "main":  # a phone that is already linked: it starts on the chats, not the link screen
+            # Seeded before the app loads: starting it twice stalls this harness's network.
+            seed = main.with_name("_seed.qml")
+            marker = f"linked:{self.config.relayUrl}#{self.config.accountTag}"  # as main.qml's linkedKey()
+            seed.write_text('import QtQuick 2.15\nimport "js/Store.js" as Store\n'
+                            f'Item {{ Component.onCompleted: Store.set({json.dumps(marker)}, "1") }}\n')
+            self.view.setSource(QUrl.fromLocalFile(str(seed)))
         self.view.setSource(QUrl.fromLocalFile(str(main)))
         self.view.show()
         self.steps: list[tuple[int, callable]] = []

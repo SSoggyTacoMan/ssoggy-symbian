@@ -16,14 +16,14 @@ from tools.uiharness.run import CREW, Harness, MILA, QTest, QUrl, Qt
 
 @pytest.mark.parametrize("case", [
     "empty", "jump", "link", "welcome", "composer-actions", "reaction-preview",
-    "message-tone-setting", "message-tone-eligibility", "native-links", "outbox",
+    "message-tone-setting", "message-tone-eligibility", "native-links", "outbox", "link-gate", "reconnect",
 ])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
     # network loader are not reliably reusable across multiple QQuickViews.
     result = subprocess.run([sys.executable, "-m", "tools.uiharness.test_pr_ui", case],
                             cwd=Path(__file__).resolve().parents[2],
-                            capture_output=True, text=True, timeout=40 if case == "outbox" else 25)
+                            capture_output=True, text=True, timeout=40 if case in ("outbox", "link-gate") else 25)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -62,11 +62,6 @@ def check_empty_chat_list_states(ui):
     ui.pjs("filter = 'all'; app.accountState = 'starting'")
     assert ui.pjs(f"({state}).title") == "Getting your chats..."
     assert ui.pjs(f"({state}).icon") == "wait"
-    for account_state in ("unlinked", "linking"):
-        ui.pjs("app.accountState = " + json.dumps(account_state))
-        assert ui.pjs(f"({state}).title") == "Link your WhatsApp account"
-        assert ui.pjs(f"({state}).icon") == "chat"
-        assert ui.pjs(f"({state}).hint") == "Open Settings and tap Link account."
     ui.pjs("query = 'zebra'; searchingServer = false")
     assert ui.pjs(f"({state}).title") == "Nothing found"
     assert ui.pjs(f"({state}).icon") == "search"
@@ -292,6 +287,55 @@ def check_reaction_preview(ui):
     assert json.loads(ui.pjs("msgs.get(indexOf('picked')).reactions")) == [{"e": "❤️", "n": 2, "me": True}]
 
 
+def check_link_gate(ui):
+    """No chat screen without a linked WhatsApp, and no link screen once there is one."""
+    def current():
+        return ui.js("app.pageStack.currentPage.objectName")
+
+    def wait_for_page(name):
+        deadline = time.monotonic() + 6
+        while current() != name:
+            assert time.monotonic() < deadline, f"still on {current()}, wanted {name}"
+            QTest.qWait(25)
+
+    assert current() == "chatListPage"
+    assert ui.js("app.gated") is False
+
+    # A server-side reconnect keeps the chats; only a real "not linked" takes them away.
+    ui.js("app.accountState = 'connecting'")
+    assert current() == "chatListPage"
+    ui.js("app.stopPolling()")
+    ui.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))")
+    assert ui.pjs("signOutButton.visible") is True
+    ui.js("app.accountState = 'unlinked'")
+    QTest.qWait(100)
+    assert ui.js("app.pageStack.depth") == 1
+    assert current() == "linkPage"
+
+    # The server still has the session, so the link page leads straight back.
+    wait_for_page("chatListPage")
+    assert ui.js("app.gated") is False
+
+    ui.js("app.signOut()")
+    wait_for_page("linkPage")
+    assert ui.js("app.pageStack.depth") == 1
+    assert ui.js("app.chats.count") == 0
+    assert ui.js("app.everLinked()") is False
+    ui.js("app.stopPolling()")
+    ui.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))")
+    assert ui.pjs("signOutButton.visible") is False
+
+
+def check_reconnect(ui):
+    """One dropped long-poll is quiet, and a server that answers again ends the banner at once."""
+    ui.js("app.stopPolling()")
+    ui.js("app.pollFailures = 1; app.online = false")
+    ui.js("app.refreshMe(function () { platform.mark('me') })")
+    wait_for_mark(ui, "me")
+    assert ui.js("app.online") is True
+    assert ui.js("app.pollFailures") == 0
+
+
 def deliver_message(ui, message_id, **overrides):
     message = {"id": message_id, "chat": MILA, "type": "text", "body": message_id,
                "ts": 1, "new": True, "me": False}
@@ -499,7 +543,9 @@ if __name__ == "__main__":
              "message-tone-setting": ("main", check_message_tone_setting),
              "message-tone-eligibility": ("main", check_message_tone_eligibility),
              "native-links": ("main", check_native_links_and_calls),
-             "outbox": ("main", check_outbox)}
+             "outbox": ("main", check_outbox),
+             "link-gate": ("main", check_link_gate),
+             "reconnect": ("main", check_reconnect)}
     scenario, check = cases[sys.argv[1]]
     os.environ["HARNESS_LIVE"] = "1"
     with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:

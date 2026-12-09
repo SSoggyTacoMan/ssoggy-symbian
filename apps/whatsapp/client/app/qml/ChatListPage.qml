@@ -11,7 +11,6 @@ Page {
     property bool menuMuted: false
     property string menuNumber: ""         // the long-pressed chat's phone number, "" for groups
     property bool refreshing: false
-    property bool needsLink: app.accountState === "unlinked" || app.accountState === "linking"
 
     // Search and filters. With neither, the list shows app.chats itself (live, no copying);
     // otherwise `view` holds the matching rows and is rebuilt when the chats change.
@@ -53,7 +52,7 @@ Page {
         refreshing = true;
         app.refreshMe(null);
         app.loadChats(function () { page.refreshing = false; });
-        app.startPolling();
+        app.reconnect();
     }
 
     function openChat(chatId, row) {
@@ -267,12 +266,6 @@ Page {
             text: "The WhatsApp gateway on the server isn't answering."
         }
         Banner {
-            visible: app.online && !app.gatewayDown && page.needsLink
-            kind: "error"
-            text: "Your WhatsApp account isn't linked. Tap to link it."
-            onClicked: app.showLink()
-        }
-        Banner {
             visible: app.online && !app.gatewayDown && app.accountState === "connecting"
             kind: "info"
             text: "Connecting to WhatsApp..."
@@ -314,16 +307,14 @@ Page {
         visible: list.count === 0 && !page.searchingServer
         icon: page.query !== "" ? "search"
             : page.filter === "unread" ? "done"
-            : page.needsLink || app.accountState === "ready" ? "chat" : "wait"
+            : app.accountState === "ready" ? "chat" : "wait"
         title: page.query !== "" ? "Nothing found"
              : page.filter === "unread" ? "All caught up"
              : page.filter === "groups" ? "No groups yet"
-             : page.needsLink ? "Link your WhatsApp account"
              : app.accountState === "ready" ? "No chats yet" : "Getting your chats..."
         hint: page.query !== "" ? "No chat names or messages match \"" + page.query + "\". Messages are searched in chats you've opened on this phone or that have received new messages."
             : page.filter === "unread" ? "You've read everything."
             : page.filter === "groups" ? "Group chats you're in show up here."
-            : page.needsLink ? "Open Settings and tap Link account."
             : app.accountState === "ready" ? "New messages will show up here." : "This can take a moment the first time."
     }
 
@@ -378,7 +369,6 @@ Page {
         MenuLayout {
             MenuItem { text: "Search"; onClicked: page.openSearch() }
             MenuItem { text: "Settings"; onClicked: pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) }
-            MenuItem { text: "Link account"; onClicked: app.showLink() }
             MenuItem { text: "Exit"; onClicked: Qt.quit() }
         }
     }
