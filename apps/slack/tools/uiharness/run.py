@@ -482,6 +482,15 @@ class Harness:
                 [ln for ln in self.log if ln.startswith("PAIR sso-url")]
                 == ["PAIR sso-url 'https://sso.example/1'", "PAIR sso-url 'https://sso.example/2'"],
                 "each sign-in click gets a fresh SSO address"))
+            # An address that arrives after its page was closed and another opened is dropped.
+            step(100, lambda: self.pjs("client = {real: client.real, was: client.was, direct: true,"
+                                       " loginStep: function (path, body, done) { this.late = done; }}"))
+            step(100, lambda: self.native.pairSsoRequested.emit())
+            step(100, lambda: self.pjs("stopPair(); startPair()"))
+            step(100, lambda: self.pjs("client.late(200, {login: {step: 'sso', team: 'T', direct: true,"
+                                       " sso_url: 'https://sso.example/late'}})"))
+            step(300, lambda: self.check(not any("late" in ln for ln in self.log),
+                                         "a late SSO address from a closed page is dropped"))
             step(100, lambda: self.pjs("st = client.was; client = client.real"))
             step(100, lambda: self.pjs("stopPair()"))
             step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
@@ -526,7 +535,9 @@ class Harness:
             # This harness client is in relay mode: a session posted to the pairing page is dropped.
             step(100, lambda: self.pjs("method = 'token'; startPair()"))
             step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-0000000000000000", "xoxd-FAKE-0000000000000000"))
-            step(300, lambda: self.check(not self.pjs("busy"), "relay mode: a pairing submission is discarded, not sent"))
+            step(300, lambda: self.check(
+                self.pjs("!busy && !pairAsking && pairHeld === undefined"),
+                "relay mode: a pairing submission is discarded, neither sent nor held"))
             # Menu > Start over closes the served page too.
             step(100, lambda: self.pjs("startOver()"))
             step(300, lambda: self.check(not self.pjs("pairing") and self.pjs("view") != "pair",

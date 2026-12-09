@@ -582,7 +582,9 @@ async def auth_sso(request: web.Request) -> web.Response:
     try:
         url = await acc.login.fresh_sso_url()
     except AuthFailed as e:
-        return _page(_handoff_html(acc, e.message), 502)
+        # Not the hand-off page itself: its relative link and form don't work from this deeper address.
+        return _page('<!DOCTYPE html><meta charset="utf-8"><p>%s</p><p><a href="../%s">Back to the sign-in page</a></p>'
+                     % (html.escape(e.message), html.escape(acc.login.state.handoff)), 502)
     raise web.HTTPFound(url, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 

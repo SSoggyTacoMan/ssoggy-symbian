@@ -320,6 +320,11 @@ async def test_handoff_sso_link_asks_slack_on_every_click(signed_out):
         assert r.status == 302 and r.headers["Location"].endswith(n)
     assert (await client.get("/auth/" + code)).status == 200   # a click doesn't use up the page
     assert (await client.get("/auth/WRONG1/sso", allow_redirects=False)).status == 404
+    # A refusal answers with a link back, not a copy of the page whose form would post to .../sso.
+    fake.responses["auth.sso"] = {"ok": False, "error": "ratelimited"}
+    r = await client.get(f"/auth/{code}/sso", allow_redirects=False)
+    text = await r.text()
+    assert r.status == 502 and f'href="../{code}"' in text and "<form" not in text
 
 
 async def test_handoff_page_bad_paste_stays(signed_out):
