@@ -18,6 +18,7 @@ class Config : public QObject
     Q_PROPERTY(QString address READ address NOTIFY changed)
     Q_PROPERTY(bool configured READ configured NOTIFY changed)
     Q_PROPERTY(QString keyHint READ keyHint NOTIFY changed)
+    Q_PROPERTY(QString accountTag READ accountTag NOTIFY changed)
     Q_PROPERTY(bool notifications READ notifications WRITE setNotifications NOTIFY changed)
     Q_PROPERTY(bool vibrate READ vibrate WRITE setVibrate NOTIFY changed)
     Q_PROPERTY(bool tone READ tone WRITE setTone NOTIFY changed)
@@ -32,6 +33,7 @@ public:
     QString address() const;
     bool configured() const;
     QString keyHint() const;
+    QString accountTag() const;
     bool notifications() const;
     void setNotifications(bool on);
     bool vibrate() const;

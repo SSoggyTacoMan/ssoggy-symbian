@@ -171,7 +171,7 @@ Page {
             app.request("POST", "/link/reset", {}, function (status) {
                 app.chats.clear();
                 Store.setJson("chats:" + config.relayUrl, []);
-                Store.set("linked:" + config.relayUrl, "");  // a new link may be another number
+                app.forgetLinked();  // a new link may be another number; drops replies sent before
                 app.accountState = "unlinked";
                 app.showLink();
             });

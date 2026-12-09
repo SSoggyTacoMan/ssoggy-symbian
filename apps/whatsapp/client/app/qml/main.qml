@@ -54,6 +54,9 @@ PageStackWindow {
     property bool keyRejected: false
     property string openChat: ""
     property int seq: 0
+    // Bumped when the account changes (start(), unlink): replies to requests sent before
+    // then belong to the old connection and must not mark the new one as linked.
+    property int linkEpoch: 0
     property bool polling: false
     property int retryDelay: 2000
     property real lastNotify: 0
@@ -142,6 +145,7 @@ PageStackWindow {
 
     // ---------------------------------------------------------------- start-up
     function start() {
+        linkEpoch++;
         keyRejected = false;
         seq = parseInt(Store.get("seq:" + config.relayUrl, "0"), 10) || 0;
         var cached = Store.getJson("chats:" + config.relayUrl, []);
@@ -164,7 +168,10 @@ PageStackWindow {
     }
 
     function refreshMe(done) {
+        var epoch = linkEpoch;
         request("GET", "/me", null, function (status, data) {
+            if (epoch !== linkEpoch)
+                return;  // asked before an unlink or an account switch
             if (status === 200 && data) {
                 gatewayDown = data.gateway === "down";
                 accountState = data.state;
@@ -209,13 +216,30 @@ PageStackWindow {
         Store.setJson("chats:" + config.relayUrl, list);
     }
 
+    // "This account was linked on this phone before", per relay and personal key: another
+    // account on the same relay starts with the QR page.
+    function linkedKey() {
+        return "linked:" + config.relayUrl + "#" + config.accountTag;
+    }
+
     function everLinked() {
-        return Store.get("linked:" + config.relayUrl, "") === "1";
+        // Older builds kept one marker per relay; it belongs to the account set up then.
+        var old = "linked:" + config.relayUrl;
+        if (Store.get(old, "") === "1") {
+            Store.set(old, "");
+            Store.set(linkedKey(), "1");
+        }
+        return Store.get(linkedKey(), "") === "1";
     }
 
     function markEverLinked() {
         if (!everLinked())
-            Store.set("linked:" + config.relayUrl, "1");
+            Store.set(linkedKey(), "1");
+    }
+
+    function forgetLinked() {
+        linkEpoch++;
+        Store.set(linkedKey(), "");
     }
 
     function showLink() {
@@ -330,10 +354,15 @@ PageStackWindow {
         if (!polling)
             return;
         pollWatchdog.restart();
+        var epoch = linkEpoch;
         Live.setXhr(request("GET", "/events?since=" + seq, null, function (status, data) {
             pollWatchdog.stop();
             if (!polling)
                 return;
+            if (epoch !== linkEpoch && status === 200) {
+                poll();  // events from before an unlink or account switch: ask the new one
+                return;
+            }
             if (status === 0 && Live.wasStale()) {
                 poll();  // our own watchdog cut a hung request: just ask again
                 return;
