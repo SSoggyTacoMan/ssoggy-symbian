@@ -64,6 +64,8 @@ public:
     static bool isDiscordHost(const QString &host);
     static bool isDiscordCdn(const QString &host);
     static bool isRelayHost(const QString &host, int port);
+    // The relay answered with a certificate other than the pinned one (pinning.h).
+    static void notePinMismatch(const QString &host, int port);
     static QString qrText();
 
     // ---- QML ----
@@ -71,6 +73,14 @@ public:
     Q_INVOKABLE void setDiscordHeaders(const QVariantMap &headers);
     // The relay's https URL; its certificate may be pinned on first use. "" = none.
     Q_INVOKABLE void setRelayUrl(const QString &url);
+    // Whether the configured relay last answered with a different certificate than the one
+    // pinned on first use: either the relay was set up again or someone is in between.
+    Q_INVOKABLE bool relayCertChanged() const;
+    // Drop the pin for this relay address, so the next connection trusts (and pins) the
+    // certificate it gets. Only on the user's say-so, after relayCertChanged().
+    Q_INVOKABLE void forgetRelayCert(const QString &url);
+    // Whether this phone's Qt can do TLS at all (no: direct mode can't work).
+    Q_INVOKABLE bool sslSupported() const;
     Q_INVOKABLE void setRelayUploadTarget(const QString &url, const QString &key);
     Q_INVOKABLE QString randomHex(int bytes);
 

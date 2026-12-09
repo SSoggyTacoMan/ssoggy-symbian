@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file>qml/main.qml</file>
+        <file>qml/LoadError.qml</file>
         <file>qml/Client.qml</file>
         <file>qml/SetupPage.qml</file>
         <file>qml/HomePage.qml</file>

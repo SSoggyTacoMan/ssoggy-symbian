@@ -438,7 +438,9 @@ Item {
         nativeApi.setRelayUrl(url);        // its certificate is remembered on this first contact
         request("GET", "/health", null, function (status, d) {
             var ok = false, msg;
-            if (status === 0) msg = "Can't reach " + url + ". Same WLAN? Is the relay running?";
+            var certChanged = status === 0 && nativeApi.relayCertChanged();
+            if (certChanged) msg = "The relay's certificate changed since this phone first connected. If you set the relay up again, tap Forget relay certificate. If not, someone may be in between: don't continue.";
+            else if (status === 0) msg = "Can't reach " + url + ". Same WLAN? Is the relay running?";
             else if (!d || d.app !== "symrelay") msg = "Something answered, but it isn't the relay.";
             else if (!d.authed) msg = "Wrong relay key.";
             else if (d.me && !d.me.id) { ok = true; msg = "Connected. Next: sign in to Discord."; }
@@ -447,7 +449,7 @@ Item {
             // Restore the saved host either way: the setup page calls saveRelay() on
             // success, and an abandoned test must not leave the pin on an unsaved host.
             nativeApi.setRelayUrl(previous);
-            cb(ok, msg);
+            cb(ok, msg, certChanged);
         }, 8000, url, key);
     }
 
@@ -915,7 +917,9 @@ Item {
             return;
         }
         connState = everOnline ? "connecting" : "offline";
-        connDetail = status === 0 ? "Relay unreachable" : "Relay error " + status;
+        connDetail = status !== 0 ? "Relay error " + status
+                   : nativeApi.relayCertChanged() ? "Relay certificate changed: see Connection settings"
+                   : "Relay unreachable";
         var delays = [1000, 2000, 4000, 8000, 15000];
         reconnectTimer.interval = delays[Math.min(backoffStep, delays.length - 1)];
         backoffStep++;
