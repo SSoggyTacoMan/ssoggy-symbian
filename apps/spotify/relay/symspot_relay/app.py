@@ -215,16 +215,19 @@ async def log_phone_trouble(request: web.Request, handler):
         route = request.match_info.route.resource
         pattern = route.canonical if route is not None else "(no route)"
         if status >= 400 and status != 404:
-            log.info("%s %s -> %s", request.method, pattern, status)
+            method = request.method if request.method in _METHODS else "?"
+            log.info("%s %s -> %s", method, pattern, status)
         elif pattern == "/v1/health" and token_of(request):
             now = time.monotonic()
             last = request.app[HELLO_KEY]
             if now - last.get("t", -1e9) > 600:
                 last["t"] = now
-                log.info("phone connected (%s)", request.headers.get("User-Agent", "?")[:60])
+                agent = "".join(c for c in request.headers.get("User-Agent", "?")[:60] if c.isprintable())
+                log.info("phone connected (%s)", agent)
     return resp
 
 
+_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})  # what logs may echo
 HELLO_KEY = web.AppKey("hello", dict)  # when a paired phone last said hello (the log's "phone connected")
 
 
