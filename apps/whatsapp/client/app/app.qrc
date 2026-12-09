@@ -160,6 +160,7 @@
     <file>qml/MessageDelegate.qml</file>
     <file>qml/PhotoPickerPage.qml</file>
     <file>qml/SettingsPage.qml</file>
+    <file>qml/DeviceCheckPage.qml</file>
     <file>qml/Ticks.qml</file>
     <file>qml/TypingDots.qml</file>
     <file>qml/VoiceNote.qml</file>

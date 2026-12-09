@@ -174,6 +174,7 @@ PageStackWindow {
         gated = !everLinked();
         pageStack.clear();
         pageStack.push(Qt.resolvedUrl(gated ? "LinkPage.qml" : "ChatListPage.qml"));
+        checkHealth();
         refreshMe(function (state) {
             if (state === "ready")
                 loadChats();
@@ -213,6 +214,19 @@ PageStackWindow {
             forgetLinked(data.seq);  // a new link may be another number; drops older replies and events
             accountState = "unlinked";
             showLink();
+        });
+    }
+
+    // The relay's protocol level (plain http + level 2: requests are signed, the key stays on the phone)
+    // and its clock (signed requests carry the relay's time, whatever this phone's clock says).
+    function checkHealth(done) {
+        request("GET", "/health", null, function (status, data) {
+            if (status === 200 && data && data.ok) {
+                config.setRelayProto(data.proto || 1);
+                if (data.time)
+                    config.setClockOffset(data.time - Math.floor(new Date().getTime() / 1000));
+            }
+            if (done) done(status, data);
         });
     }
 
@@ -709,6 +723,41 @@ PageStackWindow {
         target: audioCache
         onReady: if (messageId === app.voiceLoadingId) { app.voiceLoadingId = ""; app.playFile(messageId, url); }
         onFailed: if (messageId === app.voiceLoadingId) { app.voiceLoadingId = ""; app.statusMessage(reason); }
+    }
+
+    // The relay showed a certificate this phone has not pinned: ask (new), or warn (changed).
+    Connections {
+        target: config
+        onCertificateEvent: {
+            if (config.certProblem === "new")
+                trustDialog.open();
+            else if (config.certProblem === "changed")
+                changedDialog.open();
+        }
+    }
+
+    QueryDialog {
+        id: trustDialog
+        titleText: "Trust this server?"
+        message: "First connection to " + config.address + ". Its certificate's SHA-256 fingerprint is:\n\n"
+                 + config.seenCertText + "\n\nIf the server's owner can read you the same, tap Trust. "
+                 + "This phone will then accept only this certificate."
+        acceptButtonText: "Trust"
+        rejectButtonText: "Not now"
+        onAccepted: {
+            config.trustSeen();
+            if (config.configured)
+                app.start();
+        }
+    }
+
+    QueryDialog {
+        id: changedDialog
+        titleText: "Server certificate changed"
+        message: "The server presented a different certificate from the one this phone trusts. "
+                 + "Nothing was sent to it. If its owner did not change it, someone may be listening in.\n\nNew fingerprint:\n"
+                 + config.seenCertText + "\n\nTo trust the new one, use Settings > Certificate > Forget."
+        acceptButtonText: "OK"
     }
 
     InfoBanner {

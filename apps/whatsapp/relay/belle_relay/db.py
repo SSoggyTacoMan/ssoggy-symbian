@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+
+from . import signing
 import secrets
 import sqlite3
 import threading
@@ -89,6 +91,8 @@ MIGRATIONS = [
     ("users", "phone", "TEXT NOT NULL DEFAULT ''"),            # the linked number, digits only
     ("users", "last_hook", "INTEGER NOT NULL DEFAULT 0"),      # when OpenWA last posted a webhook for this user
     ("users", "slow", "INTEGER NOT NULL DEFAULT 0"),           # slow mode: stricter send limits (admin slow)
+    ("users", "sign_id", "TEXT"),                              # signing.sign_id(key): names the key in signed requests
+    ("users", "sign_key", "TEXT NOT NULL DEFAULT ''"),         # hex signing.sign_secret(key); empty until the key is seen
 ]
 
 INVITE_TTL = 7 * 86400
@@ -113,6 +117,7 @@ class DB:
                 if col not in have:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {definition}")
             self.conn.execute("UPDATE users SET ever_ready=1 WHERE state='ready' AND ever_ready=0")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS users_sign ON users (sign_id)")
 
     # -- low level -------------------------------------------------------
     def q(self, sql: str, args: Iterable[Any] = ()) -> list[sqlite3.Row]:
@@ -137,10 +142,22 @@ class DB:
     def issue(self, name: str, open_signup: bool = False, signup_ip: str | None = None) -> str:
         key = "bc_" + secrets.token_urlsafe(24)
         self.x(
-            "INSERT INTO users (name, key_hash, hook_secret, created, open_signup, signup_ip) VALUES (?,?,?,?,?,?)",
-            (name, hash_key(key), secrets.token_hex(32), int(time.time()), 1 if open_signup else 0, signup_ip),
+            "INSERT INTO users (name, key_hash, hook_secret, created, open_signup, signup_ip, sign_id, sign_key) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (name, hash_key(key), secrets.token_hex(32), int(time.time()), 1 if open_signup else 0, signup_ip,
+             signing.sign_id(key), signing.sign_secret(key).hex()),
         )
         return key
+
+    def new_key(self, uid: int) -> str:
+        """A fresh key for an existing user (lost phone, invite or pairing again): the old key stops working."""
+        key = "bc_" + secrets.token_urlsafe(24)
+        self.x("UPDATE users SET key_hash=?, sign_id=?, sign_key=? WHERE id=?",
+               (hash_key(key), signing.sign_id(key), signing.sign_secret(key).hex(), uid))
+        return key
+
+    def user_by_sign_id(self, sid: str) -> sqlite3.Row | None:
+        return self.one("SELECT * FROM users WHERE sign_id=? AND revoked=0", (sid,))
 
     def signup(self, ip: str) -> tuple[str, str]:
         """A phone joining an open server: a generated name ('phone-3fa9c2') and a fresh key."""
@@ -190,14 +207,18 @@ class DB:
                 return inv["name"], self.issue(inv["name"])
             if u["revoked"]:
                 return None
-            key = "bc_" + secrets.token_urlsafe(24)
-            self.x("UPDATE users SET key_hash=? WHERE id=?", (hash_key(key), u["id"]))
-            return u["name"], key
+            return u["name"], self.new_key(u["id"])
 
     def user_by_key(self, key: str) -> sqlite3.Row | None:
         if not key:
             return None
-        return self.one("SELECT * FROM users WHERE key_hash=? AND revoked=0", (hash_key(key),))
+        u = self.one("SELECT * FROM users WHERE key_hash=? AND revoked=0", (hash_key(key),))
+        if u is not None and not u["sign_key"]:
+            # A key from before signed requests: learn its signing secret the first time it is used.
+            self.x("UPDATE users SET sign_id=?, sign_key=? WHERE id=?",
+                   (signing.sign_id(key), signing.sign_secret(key).hex(), u["id"]))
+            u = self.user(u["id"])
+        return u
 
     def user(self, uid: int) -> sqlite3.Row | None:
         return self.one("SELECT * FROM users WHERE id=?", (uid,))

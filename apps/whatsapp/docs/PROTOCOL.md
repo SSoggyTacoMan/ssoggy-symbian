@@ -7,7 +7,7 @@ Rules every change follows:
 
 - **New fields are optional.** An old phone ignores what it does not know; a new phone treats a missing field as "not there".
 - `/health` reports `version` (relay version) and `proto` (protocol level, an integer). Bump `proto` when a route or field is added.
-- All routes except `/health`, `/dl*`, `/invite`, `/signup` and `/hook/*` need the `X-Api-Key` header. The key is **never** in a URL.
+- All routes except `/health`, `/dl*`, `/invite`, `/signup`, `/pair*` and `/hook/*` need the `X-Api-Key` header, or (proto 2) a signed request: see [Signed requests](#signed-requests-proto-2). The key is **never** in a URL.
 - Every query is filtered by key → user. Someone else's chat, message or media answers **404, never 403** (`tests/test_isolation.py`).
 - Compact JSON, timestamps in epoch seconds. Errors are `{"error": "...", ...extra}`; a 429 carries `retry_after` (s) and `reason`.
 
@@ -19,22 +19,61 @@ None of it is verified with a real WhatsApp account yet (see [VERIFY-LIVE.md](VE
 | proto | Relay version | What it added |
 |---|---|---|
 | 1 | 1.1.0 | Everything below the "Added later" headings (the routes the phone used before the quality plan). `/health` had no `proto` field before W2: a phone that sees none assumes 1. W2 added `proto` to `/health` and the 429 reason `paused`; neither needs a level of its own (an older phone shows a paused send as "Slow down"). |
+| 2 | 1.1.0 (W3) | Signed requests over plain http (`X-Belle-*` headers); `/pair` and `/pair/poll`; `time` in `/health`; `ffmpeg` in `/me`. A phone signs only when the relay says 2 or more, so an old relay keeps getting `X-Api-Key`. |
 
 ## Public routes
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/health` | `{ok, version, proto, tls, signup: "open"\|"invite"}` |
+| GET | `/health` | `{ok, version, proto, tls, signup: "open"\|"invite", time}`; `time` (proto 2) is the relay's clock, epoch s |
 | GET | `/dl` | HTML install page |
 | GET | `/dl/app.sis` | the uploaded `Symchat.sis`, or 404 |
 | POST | `/invite` `{code}` | `{name, key}`. Wrong code 403; brute force capped (5 per IP per 10 min, 30 per hour in total) → 429 |
 | POST | `/signup` | Open servers only: `{name, key}`. Invite-only 403 `{signup: "invite"}`; full 403 `{signup: "full"}`; capped 429 |
+| POST | `/pair` | proto 2. `{code: "ABCD-EFGH", token, expires_in: 900, poll: 5}`. 5 per IP per hour, 30 per hour in total → 429 |
+| POST | `/pair/poll` | proto 2. Token in `X-Pair-Token` or the JSON body `{token}`, never the URL. 202 `{state: "waiting"}`; 200 `{name, key}` once, after the owner ran `admin approve CODE`; 404 when expired, unknown or already collected |
+
+## Signed requests (proto 2)
+
+Over plain http (a home server on port 8080) `X-Api-Key` crosses the network in clear. From proto 2 the phone signs
+each request instead and the key stays on the phone. Over https the phone keeps sending `X-Api-Key`.
+
+```
+secret = SHA-256("symchat-sign\n" + key)                 # 32 raw bytes; the relay stores it (users.sign_key)
+id     = hex(SHA-256("symchat-id\n" + key))[:32]          # X-Belle-Id
+string = METHOD "\n" target "\n" time "\n" nonce "\n" hex(SHA-256(body))
+sig    = hex(HMAC-SHA-256(secret, string))                # X-Belle-Sig
+```
+
+- `target` is the path and query exactly as sent (`/messages?chat=31600000001%40c.us`), no scheme or host.
+- `time` (`X-Belle-Time`) is epoch seconds by the relay's clock: the phone keeps the offset from `/health` `time`. More than 300 s off → 401.
+- `nonce` (`X-Belle-Nonce`): 16-64 letters and digits, used once per user within 10 minutes. A replay → 401.
+- Any wrong part answers 401 `invalid signature`, the same for an unknown id, so a guess learns nothing. The reason goes to the log; the signature does not.
+- A signed body is read whole to hash it (at most 8 MB, else 413).
+- `RELAY_HTTP_AUTH=signed` makes a relay without TLS refuse `X-Api-Key` (401 `signed requests only`). Default: both work.
+- The phone remembers the highest level a relay address reported and never goes down for it, so a forged `/health` saying 1 on plain http cannot make it send the key again. Changing the server address resets it. The welcome *Test connection* still sends the typed key once, like an invite redemption.
+- Old keys get `sign_key` filled on their first `X-Api-Key` request; `invite`, `approve` and a re-key change it with the key.
+- The DB holds `sign_key`, so a copy of the DB can sign requests like the phone: keep backups as private as the keys.
+
+Tested against the fake gateway (`relay/tests/test_signing.py`). The phone's code (`client/app/src/relay.cpp`,
+`sha256.cpp`) is compile-checked with Qt 4.8 and its headers pass the relay's check (`tools/signcheck/`). Not verified on N8.
+
+## Pairing (proto 2)
+
+For a phone with no invite code. The phone shows an 8-letter code (no 0/O/1/I), the owner approves it on the server,
+the phone collects its key:
+
+1. Phone: `POST /pair` → code and token. It shows the code and polls `/pair/poll` every `poll` seconds.
+2. Owner: `python -m belle_relay.admin approve ABCD-EFGH [name]` (`admin pairs` lists open requests). An existing name gets a fresh key, like `invite`; a revoked name is refused.
+3. Phone: the next poll answers `{name, key}` once. Codes last 15 minutes; only hashes of code and token are stored.
+
+Like `/invite`, the key travels once in clear on plain http.
 
 ## Account and linking
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/me` | `{name, state: ready\|linking\|connecting\|unlinked, gateway: up\|down, last_seq}` |
+| GET | `/me` | `{name, state: ready\|linking\|connecting\|unlinked, gateway: up\|down, last_seq, ffmpeg}`; `ffmpeg` (proto 2, bool): the server can convert voice notes |
 | POST | `/link/start` | `{state}`; starts the gateway session in the background |
 | POST | `/link/code` `{phone}` | `{code: "ABCD-EFGH"}` or `{state: "ready"}`. One request per 30 s (429) |
 | GET | `/link/qr.png` | PNG, `Cache-Control: no-store`; 404 while there is none |

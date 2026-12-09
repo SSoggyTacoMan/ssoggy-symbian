@@ -36,6 +36,8 @@ docker compose exec relay python -m belle_relay.admin invite anna
 
 This prints a 9-digit code that works once and expires after 7 days. Give it to Anna in person. She enters it in **Settings → Server and key** along with the home server address; the app swaps it for her personal key, which never leaves the phone. Running `invite` again for someone who already exists sets up a new phone for them, and their old key stops working. Invite codes also work on an open server (Settings > Server and key), for example to move an existing account to a new phone.
 
+**No code at hand?** On the Welcome screen the phone offers *Pair this phone instead* and shows a code like `ABCD-EFGH`. Run `docker compose exec relay python -m belle_relay.admin approve ABCD-EFGH anna` (or leave out the name for a new one); the phone joins within a few seconds. `admin pairs` lists open requests. Codes last 15 minutes, 5 per address per hour.
+
 Wrong codes are capped at 5 per IP per 10 minutes and 30 per hour in total, so guessing one is hopeless.
 
 `issue anna` still prints a long key (`bc_...`) for entering under **Settings → Server and key**. Other admin commands:
@@ -73,11 +75,13 @@ The phones then reach the relay over the internet, so put it behind HTTPS. Qt 4.
    sudo mkdir -p /etc/nginx/belle-chat && cd /etc/nginx/belle-chat
    sudo openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=belle-chat-relay" -keyout relay.key -out relay.crt
    sudo openssl dhparam -out dhparam.pem 2048
-   sudo openssl x509 -in relay.crt -noout -fingerprint -sha1    # compare with what the phone shows
+   sudo openssl x509 -in relay.crt -noout -fingerprint -sha256  # compare with what the phone shows
    ```
 3. Open TCP 9445 in the server's firewall and in the cloud provider's (on Oracle: the subnet's security list).
 
-Phones use `https://<server>:9445`. The app trusts the certificate it sees on *Test connection* and from then on accepts only that one; the first six bytes of its fingerprint are shown there and in Settings.
+Phones use `https://<server>:9445`. The app trusts the certificate it sees on *Test connection* and from then on accepts only that one; the start of its SHA-256 fingerprint is shown there and in Settings → Certificate. A phone that meets an unpinned certificate elsewhere asks first ("Trust this server?", full fingerprint); a different certificate from the pinned one is refused with a warning until the user taps Forget. Phones that pinned the older SHA-1 fingerprint move to SHA-256 by themselves on the next connection.
+
+**Plain http (port 8080):** phones on proto 2 sign every request, so the key itself never crosses the network after joining. To refuse the plain key header altogether set `RELAY_HTTP_AUTH=signed` in `.env` (older app builds then stop working on http).
 
 ## Send limits
 

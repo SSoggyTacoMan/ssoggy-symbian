@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
-from . import __version__, convert, emoji, limits, media, openwa, redact
+from . import __version__, convert, emoji, limits, media, openwa, pairing, redact, signing
 from .config import Settings
 from .db import DB
 from .openwa import OpenWA, OpenWAError
@@ -33,6 +33,8 @@ PHONE_RE = re.compile(r"^[0-9]{6,15}$")
 MAX_TEXT = 4096
 MAX_VOICE_UPLOAD = 2_000_000   # ~5 min of AMR, ~2 min of AAC from the phone recorder
 MAX_PHOTO_UPLOAD = 8_000_000
+FFMPEG = shutil.which("ffmpeg") is not None
+MAX_SIGNED_BODY = MAX_PHOTO_UPLOAD  # a signed body is read whole to check its hash
 MAX_CAPTION = 1024
 AVATAR_TTL = 24 * 3600
 EDIT_WINDOW = 15 * 60          # WhatsApp lets you edit a message for 15 minutes
@@ -85,7 +87,7 @@ class Hub:
 
 
 # Protocol level reported by /health (docs/PROTOCOL.md). Bump when a route or field is added.
-PROTO = 1
+PROTO = 2  # 2: signed requests, /pair, /health time
 # How long a phone waits before trying again while sending is paused (admin sends off / RELAY_SENDS=off).
 PAUSED_RETRY = 300
 
@@ -484,11 +486,31 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         return raw
 
     # -- auth ------------------------------------------------------------
-    def user(x_api_key: str = Header(default="")):
-        u = db.user_by_key(x_api_key)
-        if not u:
+    nonces = signing.Nonces()
+    pairing.ensure(db)
+
+    async def user(request: Request, x_api_key: str = Header(default="")):
+        """X-Api-Key (over TLS), or a signed request (plain http; signing.py). 401 either way when wrong."""
+        if x_api_key:
+            if settings.http_auth == "signed" and not settings.tls:
+                raise err(401, "signed requests only")
+            u = db.user_by_key(x_api_key)
+            if not u:
+                raise err(401, "invalid key")
+            return u
+        if "x-belle-sig" not in request.headers:
             raise err(401, "invalid key")
-        return u
+        if int(request.headers.get("content-length") or 0) > MAX_SIGNED_BODY:
+            raise err(413, "too large")
+        body = await request.body()  # kept by Starlette: the route reads the same bytes again
+        target = request.scope.get("raw_path") or request.url.path.encode()
+        if request.scope.get("query_string"):
+            target += b"?" + request.scope["query_string"]
+        try:
+            return signing.check(request.headers, request.method, target, body, db.user_by_sign_id, nonces)
+        except signing.Refused as e:
+            log.info("signed request refused: %s", e)
+            raise err(401, "invalid signature")
 
     # -- invites ---------------------------------------------------------
     redeem_fails: list[tuple[float, str]] = []
@@ -535,7 +557,35 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     # -- public ----------------------------------------------------------
     @app.get("/health")
     async def health():
-        return {"ok": True, "version": __version__, "proto": PROTO, "tls": settings.tls, "signup": settings.signup}
+        # time: the phone signs with the relay's clock (signing.SKEW), whatever its own says
+        return {"ok": True, "version": __version__, "proto": PROTO, "tls": settings.tls, "signup": settings.signup,
+                "time": int(time.time())}
+
+    # -- pairing (pairing.py): show a code, the owner approves it, collect the key --------------
+    @app.post("/pair")
+    async def pair_start(request: Request):
+        got = pairing.start(db, client_ip(request))
+        if got is None:
+            raise err(429, "Too many pairing requests, try again later.", retry_after=3600)
+        log.info("pairing requested from %s", client_ip(request))
+        return got
+
+    @app.post("/pair/poll")
+    async def pair_poll(request: Request, x_pair_token: str = Header(default="")):
+        token = x_pair_token
+        if not token:
+            try:
+                body = await request.json()
+            except ValueError:
+                body = None
+            token = str(body.get("token", "")) if isinstance(body, dict) else ""
+        state, got = pairing.collect(db, token)
+        if state == "waiting":
+            return JSONResponse({"state": "waiting"}, status_code=202)
+        if state == "gone":
+            raise err(404, "expired")
+        log.info("pairing collected for %s", got["name"])
+        return got
 
     @app.get("/dl", response_class=HTMLResponse)
     async def dl_page():
@@ -576,8 +626,9 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             hooks_pending.add(uid)
             spawn(check_hook(), "webhook check")
         number = number_tag(uid) if state == "ready" and gateway == "up" else ""
+        # ffmpeg: voice notes and stickers need it on the server (Device Check shows it)
         return {"name": u["name"], "state": state, "gateway": gateway, "number": number,
-                "last_seq": db.last_seq(uid)}
+                "last_seq": db.last_seq(uid), "ffmpeg": FFMPEG}
 
     @app.post("/link/start")
     async def link_start(u=Depends(user)):

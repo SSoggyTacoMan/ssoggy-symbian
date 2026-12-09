@@ -28,6 +28,9 @@ class Settings:
     # RELAY_SENDS=off: nothing is sent to WhatsApp for anyone (the global kill switch). `admin sends off`
     # does the same without a restart; either one is enough to pause.
     sends: bool = True
+    # RELAY_HTTP_AUTH=signed: on a relay without TLS, refuse X-Api-Key and take signed requests only
+    # (signing.py). Default "any": older phones still send the key.
+    http_auth: str = "any"
 
     @property
     def db_path(self) -> Path:
@@ -61,4 +64,5 @@ def load() -> Settings:
         max_users=int(os.environ.get("RELAY_MAX_USERS", "25")),
         record_dir=Path(os.environ["RELAY_RECORD_DIR"]) if os.environ.get("RELAY_RECORD_DIR") else None,
         sends=(os.environ.get("RELAY_SENDS") or "on").strip().lower() not in ("off", "0", "no", "false"),
+        http_auth="signed" if (os.environ.get("RELAY_HTTP_AUTH") or "").strip().lower() == "signed" else "any",
     )

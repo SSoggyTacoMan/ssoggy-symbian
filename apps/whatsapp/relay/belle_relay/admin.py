@@ -8,6 +8,9 @@
   strikes [name]   recent rate-limit refusals
   unlink <name>    log the user's WhatsApp out of the gateway and drop their cache
   reset-cooldown <name>
+  approve <CODE> [name]   let a phone in that shows a pairing code (Symchat: "Pair this phone instead");
+                   an existing name gets a fresh key, like invite
+  pairs            open pairing requests: age, address, approved or waiting
   status           relay and gateway health: versions, ffmpeg, uptime, disk, sessions, last webhook
   watch [name]     signs of ban risk per user: logouts, disconnects, refused sends, sends today
   sends on|off     the global kill switch: off stops every send to WhatsApp at once (no restart)
@@ -27,7 +30,7 @@ import tarfile
 import time
 from pathlib import Path
 
-from . import __version__, config, limits
+from . import __version__, config, limits, pairing
 from .db import DB
 from .openwa import OpenWA, OpenWAError
 
@@ -245,6 +248,25 @@ def main(argv: list[str]) -> int:
             raise SystemExit("usage: backup <file> [--slim] [--media]")
         for f in backup(settings, db, Path(files[0]), slim="--slim" in args, media="--media" in args):
             print(f"wrote {f} ({human(f.stat().st_size)})")
+    elif cmd == "approve":
+        if not args:
+            raise SystemExit("usage: approve <CODE> [name]")
+        pairing.ensure(db)
+        try:
+            name = pairing.approve(db, args[0], args[1] if len(args) > 1 else None)
+        except ValueError as e:
+            raise SystemExit(str(e))
+        if name is None:
+            print("no such pairing code (wrong, or older than 15 minutes); `pairs` lists the open ones")
+            return 1
+        print(f"approved as {name}: the phone picks up its key within a few seconds")
+    elif cmd == "pairs":
+        pairing.ensure(db)
+        rows = pairing.pending(db)
+        if not rows:
+            print("no open pairing requests")
+        for r in rows:
+            print(f"{ago(now - r['age'], now):10} from {r['ip'] or '?':15} {('approved as ' + r['approved']) if r['approved'] else 'waiting'}")
     elif cmd == "reset-cooldown":
         u = need_user()
         db.x("UPDATE users SET cooldown_until=0 WHERE id=?", (u["id"],))

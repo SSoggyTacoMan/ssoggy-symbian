@@ -228,7 +228,7 @@ async def test_shutdown_flushes_the_database(env):
 
 async def test_health_reports_the_protocol_level(env):
     body = (await env.http.get("/health")).json()
-    assert body["proto"] == 1 and "sends" not in body
+    assert body["proto"] >= 1 and "sends" not in body  # paused is told per send, not to the world
 
 
 def test_admin_cli_switches(tmp_path, monkeypatch, capsys):

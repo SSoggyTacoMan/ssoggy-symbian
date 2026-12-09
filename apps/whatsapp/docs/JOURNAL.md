@@ -90,3 +90,40 @@ Decision points: D-W2a status is CLI only (`admin status`), no `/admin/status` r
 on the network; D-W2b log rotation is documented (daemon.json or a `logging:` block), not applied, because
 `docker-compose.yml` is server config; D-W2c risk thresholds (any logout, 5 disconnects/day, 20 refused/day, 80% of the
 daily cap) are conservative guesses, constants at the top of `admin.py`; D-W2d the wuzapi spike (optional in 4.2) is not done.
+
+## 2026-12-09 — W3 security and setup
+
+- Certificate pin is now SHA-256 (`relay/pin256`). A phone with an old SHA-1 pin moves to SHA-256 by itself when the
+  same certificate is seen again. Outside *Test connection* an unpinned certificate is refused and the phone asks:
+  "Trust this server?" with the full fingerprint in four lines. A certificate different from the pinned one is refused
+  with "Server certificate changed"; Settings → Certificate → Forget clears the pin. SHA-256 is our own FIPS 180-4 code
+  (`client/app/src/sha256.cpp`, MIT like the rest), checked against Python's hashlib/hmac on the host (`test_native.py`).
+- Signed requests (proto 2) on plain http: the key stays on the phone; HMAC over method, target, relay time, nonce and
+  body hash. The phone signs only when `/health` says proto ≥ 2 and the URL is http; it uses the relay's clock offset.
+  `RELAY_HTTP_AUTH=signed` refuses the plain key header on a relay without TLS. Old keys learn their signing secret on
+  first use. `tools/signcheck/` builds `relay.cpp` with desktop Qt 4.8 (qml4check image) and the relay verifies its
+  headers for 6 requests (GET with query, POST JSON, binary photo, DELETE): all pass.
+- Security review fix: the phone's protocol level is sticky per relay address (only goes up; reset when the address
+  changes). Otherwise a forged `/health` saying proto 1 on plain http would make the phone send `X-Api-Key` again.
+  Cost: if an owner rolls a relay back to a pre-W3 build, phones keep signing and get 401 until the address is saved
+  again in Settings.
+- Pairing: Welcome → "No code? Pair this phone instead" shows `ABCD-EFGH`; the owner runs `admin approve CODE [name]`
+  (`admin pairs` lists them); the phone polls and collects its key once. Code and token stored only as hashes; 15 min;
+  5 per address per hour, 30 per hour overall.
+- Device check (Settings → Device check): TLS support, connection kind, free space on E:, server version/level/latency,
+  clock difference, account, gateway, server ffmpeg (`/me` gained `ffmpeg`), vibration and notification tests, and a
+  copyable report without key or number (harness checks that). `Platform::freeSpaceMb` uses `RFs::Volume` on Symbian.
+- Harness: new scenarios `check` (settings, device check, trust dialog, certificate changed, pinned settings) and `pair`.
+- C++ (relay.cpp, sha256.cpp, platform.cpp) compile-checked with Qt 4.8 (`g++ -fsyntax-only -Wall -Wextra`, 0 warnings).
+  The Symbian branch of `freeSpaceMb` is not compile-checked (no S60 SDK here). Not verified on N8: H37-H45.
+- Totals: relay 220 passed, 4 skipped; Util.js + native 122; harness behaviour 10; harness 54 screenshots, exit 0
+  (one run hung in `main` while the harness stand-in still emitted `changed` on every `/health`; with the sticky
+  level it ran clean twice); qml4check 0 compile errors; signcheck 6/6.
+- Not done from 4.4: free heap, image decode peak, audio record/play test, TLS version and cipher rows on the Device
+  check (each needs native code that cannot be checked here). Listed in the README status table.
+
+Decision points: D-W3a the welcome *Test connection* still pins silently (the user sees the fingerprint there); the
+dialog is for a certificate met anywhere else. D-W3b signing is opt-in by the relay's level, and `X-Api-Key` stays
+accepted by default so older builds keep working; strict mode is `RELAY_HTTP_AUTH=signed`. D-W3c the relay stores the
+signing secret (not the key), so a DB copy can sign requests: documented with backups. D-W3d pairing hands the key over
+once in clear on http, like invites; a key exchange (e.g. DH) was judged not worth the code on a 2011 phone.

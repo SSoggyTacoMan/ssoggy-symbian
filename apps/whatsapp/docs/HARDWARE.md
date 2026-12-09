@@ -78,3 +78,17 @@ Result values: `pass`, `fail (note)`, `untested`. Every row starts as `untested`
 |---|---|---|---|---|---|---|
 | H35 | Font size | Settings → Text size Large | Bubbles and list text grow; nothing overlaps | untested | | |
 | H36 | Theme | Switch the Belle theme dark ↔ light | Text stays readable on both | untested | | |
+
+## Security and setup (W3)
+
+| # | Test | Steps | Expected | N8 result | Date | Firmware |
+|---|---|---|---|---|---|---|
+| H37 | Trust dialog | Settings → Certificate → Forget, then open a chat on an https server | "Trust this server?" with the SHA-256 fingerprint in 4 lines; compare with `openssl x509 -fingerprint -sha256` on the server; Trust → chats load | untested | | |
+| H38 | Changed certificate | Make a new certificate on the server, reload nginx, open the app | "Server certificate changed"; nothing loads until Forget | untested | | |
+| H39 | Pin upgrade | Install over a build that pinned SHA-1 | Connects without asking; Settings shows "SHA-256 …" | untested | | |
+| H40 | Signed requests | Home server on http `:8080` with `RELAY_HTTP_AUTH=signed` | Chats, send, photo, voice all work; Settings shows "Plain connection, requests signed" | untested | | |
+| H41 | Clock off | Set the phone's clock 1 hour wrong, restart the app on the H40 server | Still works (the offset from `/health` is used) | untested | | |
+| H42 | Pairing | Fresh install, Welcome → "No code? Pair this phone instead"; on the server `admin approve CODE` | Phone goes on to the QR code within ~5 s | untested | | |
+| H43 | Device check | Settings → Device check → Copy report, paste into Notes | Every row filled; TLS "available"; free space matches File manager; no key or number in the text | untested | | |
+| H44 | Device check tests | Tap Test vibration, Test notification | Phone vibrates; a discreet popup shows | untested | | |
+| H45 | SNI | Put the relay behind an nginx with two `server_name`s on 9445, each with its own certificate; connect | Note which certificate the phone gets (the trust dialog shows its fingerprint): the right one means Qt 4.7 on Belle sends SNI | untested | | |

@@ -47,6 +47,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from belle_relay.app import create_app  # noqa: E402
 from belle_relay.config import Settings  # noqa: E402
+from belle_relay import pairing  # noqa: E402
 from belle_relay.db import DB  # noqa: E402
 from belle_relay.openwa import OpenWA  # noqa: E402
 from tests import fake_openwa  # noqa: E402
@@ -97,6 +98,7 @@ def prepare_qml(dst: Path) -> Path:
 
 class Config(QObject):
     changed = Signal()
+    certificateEvent = Signal()
 
     def __init__(self, configured: bool):
         super().__init__()
@@ -106,6 +108,11 @@ class Config(QObject):
         self._vibrate = True
         self._tone = True
         self.moved_url = self.moved_tag = ""  # set by a test of the server rename
+        self._pin = ""
+        self._problem = ""
+        self._seen = ""
+        self._proto = 1
+        self._clock = 0
 
     movedFromUrl = Property(str, lambda s: s.moved_url, notify=changed)
     movedFromTag = Property(str, lambda s: s.moved_tag, notify=changed)
@@ -124,7 +131,50 @@ class Config(QObject):
     accountTag = Property(str, lambda s: ("acct-" + s._key) if s._key else "", notify=changed)
     version = Property(str, lambda s: "1.1.0-harness", constant=True)
     defaultServer = Property(str, lambda s: f"127.0.0.1:{PORT}", constant=True)
-    certHint = Property(str, lambda s: "", notify=changed)
+    certHint = Property(str, lambda s: s._pin[:17] if s._pin else "", notify=changed)
+    sslSupported = Property(bool, lambda s: True, constant=True)
+    certProblem = Property(str, lambda s: s._problem, notify=certificateEvent)
+    seenCertText = Property(str, lambda s: s._seen, notify=certificateEvent)
+    signsRequests = Property(bool, lambda s: False, notify=changed)
+
+    def _gp(self):
+        return self._proto
+
+    def _sp(self, v):
+        self._proto = v
+        self.changed.emit()
+
+    relayProto = Property(int, _gp, _sp, notify=changed)
+
+    @Slot(int)
+    def setRelayProto(self, v):
+        if v > self._proto:  # same rule as relay.cpp: never down for the same relay
+            self._sp(v)
+
+    @Slot(int)
+    def setClockOffset(self, s):
+        self._clock = s
+
+    def show_certificate(self, problem):
+        """What relay.cpp does when the relay presents an unpinned (new) or different (changed) certificate."""
+        self._problem = problem
+        self._seen = "\n".join(":".join(["AB", "CD", "EF", "01", "23", "45", "67", "89"]) for _ in range(4))
+        self.certificateEvent.emit()
+
+    @Slot()
+    def trustSeen(self):
+        if self._problem == "new":
+            self._pin = "AB:CD:EF:01:23:45"
+        self._problem = ""
+        self.certificateEvent.emit()
+        self.changed.emit()
+
+    @Slot()
+    def forgetCertificate(self):
+        self._pin = ""
+        self._problem = ""
+        self.certificateEvent.emit()
+        self.changed.emit()
 
     @Slot(result=str)
     def pendingCertHint(self):
@@ -240,6 +290,10 @@ class Platform(QObject):
     @Slot(str)
     def copy(self, t):
         self.log.append(f"COPY {t}")
+
+    @Slot(str, result=float)
+    def freeSpaceMb(self, drive):
+        return 1234.0
 
     @Slot(str, result=bool)
     def openUrl(self, url):  # mirrors Platform::openUrl's scheme allow-list
@@ -569,7 +623,7 @@ class Harness:
         self.scenario = scenario
         self.log: list[str] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="belle-ui-"))
-        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main",), signup="open" if scenario == "open" else "invite")
+        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main", "check"), signup="open" if scenario == "open" else "invite")
         self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
         # Qt's own stderr goes to a file. A Python message handler would be called from Qt's loader threads
         # while the main thread holds the GIL inside QQmlExpression.evaluate(): a deadlock.
@@ -583,7 +637,7 @@ class Harness:
         eng = self.view.engine()
         eng.addImportPath(str(Path(__file__).parent / "mock"))
         eng.setOfflineStoragePath(str(self.tmp / "storage"))
-        self.config = Config(configured=scenario not in ("welcome", "open"))
+        self.config = Config(configured=scenario not in ("welcome", "open", "pair"))
         self.platform = Platform(self.log)
         self.view.installEventFilter(self.platform)
         self.audio = AudioCache()
@@ -875,6 +929,39 @@ class Harness:
             self.at(11000, lambda: self.check(self.js("app.pageStack.currentPage.objectName === 'chatListPage' && app.chats.count > 0") is True,
                                              "did not move on to the chats after returning from settings"))
             end = 11200
+        elif s == "check":  # Settings > Device check, then the certificate dialogs
+            self.at(1800, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            self.at(2600, lambda: self.shot("01-settings"))
+            self.at(2700, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('DeviceCheckPage.qml'))"))
+            self.at(4200, lambda: self.shot("02-device-check"))
+            self.at(4300, lambda: self.check(self.pjs("rows.count") >= 8 and not self.pjs("running"),
+                                             "device check should list every row and finish"))
+            self.at(4400, lambda: self.pjs("platform.copy(report())"))
+            self.at(4500, lambda: self.check(any(l.startswith("COPY Symchat device check") and self.relay.key not in l
+                                                 and "316" not in l for l in self.log),
+                                             "the copied report should hold no key and no number"))
+            self.at(4700, lambda: self.config.show_certificate("new"))
+            self.at(5600, lambda: self.shot("03-trust-dialog"))
+            self.at(5700, lambda: self.js("trustDialog.accept()"))
+            self.at(6000, lambda: self.check(self.config._pin != "" and self.config._problem == "",
+                                             "Trust should pin the certificate"))
+            self.at(6200, lambda: self.config.show_certificate("changed"))
+            self.at(7100, lambda: self.shot("04-certificate-changed"))
+            self.at(7200, lambda: self.js("changedDialog.accept()"))
+            self.at(7400, lambda: self.js("app.pageStack.pop()"))
+            self.at(8200, lambda: self.shot("05-settings-pinned"))
+            end = 8400
+        elif s == "pair":  # no invite code: pair, the owner approves, the phone joins
+            self.at(1200, lambda: self.pjs("startPairing()"))
+            self.at(2200, lambda: self.shot("01-pair-code"))
+            def approve():
+                code = self.pjs("pairCode")
+                self.check(bool(re.match(r"^[A-Z2-9]{4}-[A-Z2-9]{4}$", code or "")), "no pairing code on screen")
+                self.check(pairing.approve(self.relay.db, code, "harness-pair") == "harness-pair", "approve failed")
+            self.at(2400, approve)
+            self.at(9000, lambda: self.check(self.config._key.startswith("bc_"), "the paired phone never got its key"))
+            self.at(9100, lambda: self.shot("02-paired"))
+            end = 9300
         else:  # welcome: type the invite code, Join, straight on to the QR code
             code = self.relay.db.invite("harness")
             self.at(1200, lambda: self.shot("01-welcome"))
@@ -914,7 +1001,7 @@ def main():
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    scenarios = ["welcome", "open", "link", "main"] if a.scenario == "all" else [a.scenario]
+    scenarios = ["welcome", "open", "link", "pair", "main", "check"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:

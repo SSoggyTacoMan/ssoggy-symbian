@@ -47,6 +47,26 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("WelcomePage.qml"), { fromSettings: true })
             }
 
+            ListItem {
+                // Forget the pinned certificate: the next connection asks again (the trust dialog).
+                subItemIndicator: config.certHint !== ""
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Certificate" }
+                ListItemText {
+                    anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"
+                    text: config.certHint !== "" ? "SHA-256 " + config.certHint + "..."
+                          : config.relayUrl.indexOf("https://") === 0 ? "Not pinned"
+                          : config.signsRequests ? "Plain connection, requests signed" : "Plain connection"
+                }
+                onClicked: if (config.certHint !== "") forgetDialog.open()
+            }
+
+            ListItem {
+                subItemIndicator: true
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Device check" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: "What this phone and the server can do" }
+                onClicked: pageStack.push(Qt.resolvedUrl("DeviceCheckPage.qml"))
+            }
+
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Notifications" } }
 
             Item {
@@ -160,6 +180,15 @@ Page {
     }
 
     ScrollDecorator { flickableItem: flick }
+
+    QueryDialog {
+        id: forgetDialog
+        titleText: "Forget certificate?"
+        message: "This phone stops trusting the server's certificate. On the next connection it shows the fingerprint and asks again."
+        acceptButtonText: "Forget"
+        rejectButtonText: "Cancel"
+        onAccepted: config.forgetCertificate()
+    }
 
     QueryDialog {
         id: signOutDialog
