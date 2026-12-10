@@ -34,6 +34,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+METHODS_JS = "methods.join(',')"
+PAIR_YES = "pairAnswer(true)"
+PAIR_TOKEN = "method = 'token'; startPair()"
 POP_PAGE = "app.pageStack.pop()"  # QML: back one page
 ROOT = Path(__file__).resolve().parents[2]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -380,6 +383,335 @@ class Harness:
     def at(self, ms, fn):
         self.steps.append((ms, fn))
 
+    def _scenario_setup(self, step):
+        step(1200, lambda: self.shot("01-setup"))
+        # This relay is locked with RELAY_KEY: the key field appears once the relay asks.
+        step(0, lambda: self.check(not self.pjs("keyField.visible"), "no key field until a relay asks"))
+        step(100, lambda: self.pjs(f"pick('relay'); urlField.text = '{self.base}'; test()"))
+        step(1200, lambda: self.check(self.pjs("needKey && keyField.visible"), "key field shown when asked"))
+        step(0, lambda: self.shot("01b-setup-needs-key"))
+        step(100, lambda: self.pjs(f"keyField.text = '{KEY}'; test()"))
+        step(1500, lambda: self.shot("02-setup-connected"))
+
+    def _scenario_keyless(self, step):
+        # No RELAY_KEY: only the address is typed, then sign-in finishes on "a computer".
+        step(1200, lambda: self.pjs(f"pick('relay'); urlField.text = '{self.base}'"))
+        step(300, lambda: self.shot("00-setup"))
+        step(100, lambda: self.pjs("test()"))
+        step(2500, lambda: self.check(
+            self.js("client.relayKey.length >= 40 && client.mediaKey !== '' && !client.signedIn"),
+            "the relay gave this phone its secret"))
+        step(0, lambda: self.shot("01-signin"))
+        step(100, lambda: self.pjs("run('team', {domain: 'acme'})"))
+        step(1500, lambda: self.pjs("run('handoff', {})"))
+        step(1200, lambda: self.check(self.pjs("view") == "handoff", "one-time code shown"))
+        step(0, lambda: self.shot("02-handoff"))
+        step(100, self.paste_session)
+        step(5000, lambda: self.check(self.pjs("view") == "confirm", "phone asks for the computer's code"))
+        step(0, lambda: self.shot("02b-confirm"))
+        step(100, lambda: self.pjs("run('confirm', {code: '%s'})" % self.number))
+        step(5000, lambda: self.check(self.js("client.signedIn && client.bootstrapped"), "signed in"))
+        step(0, lambda: self.shot("03-home"))
+
+    def _scenario_main(self, step):
+        step(2200, lambda: self.shot("01-home"))
+        step(100, lambda: self.open_tab('dms'))
+        step(700, lambda: self.shot("02-dms"))
+        step(100, lambda: self.pjs("dmList.unreadOnly = true"))
+        step(400, lambda: self.shot("02b-dms-unread"))
+        step(100, lambda: self.pjs("dmList.unreadOnly = false"))
+        step(100, lambda: self.pjs("openRowMenu('C0MPDM')"))
+        step(500, lambda: self.shot("02c-dm-row-menu"))
+        step(100, lambda: self.pjs("rowMenu.close()"))
+        step(100, lambda: self.open_tab('activity'))
+        step(1300, lambda: self.shot("03-activity"))
+        step(100, lambda: self.open_tab('you'))
+        step(700, lambda: self.shot("04-you"))
+        step(100, lambda: self.pjs("youTab.contentY = youTab.contentY + 520"))
+        step(500, lambda: self.shot("04a-you-appearance"))   # Theme chips, Emoji in messages
+        step(100, lambda: self.pjs("youTab.contentY = 0"))
+        step(100, lambda: self.open_tab('home'))
+        step(200, lambda: self.pjs("homePull.busy = true"))
+        step(900, lambda: self.shot("04b-home-refreshing"))
+        step(100, lambda: self.pjs("homePull.busy = false"))
+        step(300, lambda: self.pjs("menu.open()"))
+        step(500, lambda: self.shot("05-home-menu"))
+        step(100, lambda: self.pjs("menu.close()"))
+        step(200, lambda: self.js("app.openThreads()"))
+        step(1300, lambda: self.shot("06-threads"))
+        step(100, lambda: self.js(POP_PAGE))
+        step(200, lambda: self.js("app.openSearch()"))
+        step(500, lambda: self.pjs("field.text = 'nokia'; submit()"))
+        step(1300, lambda: self.shot("07-search"))
+        step(100, lambda: self.js(POP_PAGE))
+        # Connection states, set by hand: the live long-poll puts them back at once.
+        # The pill's mode is pinned (the long-poll would reset connState before the shot).
+        step(300, lambda: self.pjs("client.everOnline = true; pill.mode = 'connecting'"))
+        step(1500, lambda: self.shot("08-reconnecting"))   # the pill fades in (late when the desktop is busy)
+        step(0, lambda: self.check(self.pjs("pill.visible"), "reconnecting pill shown"))
+        step(100, lambda: self.js("client.bootstrapped = false; client.connState = 'offline'"))
+        step(300, lambda: self.shot("09-relay-unreachable"))
+        step(100, lambda: self.check(self.pjs("failed"), "unreachable relay screen shown"))
+        # Last, as the rebuild is slow: You > Theme rebuilds every page in the other look
+        # (theme.js values are read once, so a page left standing would keep the old colours).
+        flip = "dark" if self.theme == "light" else "light"
+        want = "#000000" if flip == "dark" else "#ffffff"
+        step(100, lambda: self.js(f"client.bootstrapped = true; client.connState = 'online'; app.setTheme('{flip}')"))
+        step(1500, lambda: self.shot("10-you-" + flip))
+        step(0, lambda: self.check(self.pjs("tab") == "you" and str(self.pjs("String(pageBg.color)")).lower() == want,
+                                   f"after setTheme('{flip}') the rebuilt home page is on You with a {want} background"))
+        step(0, lambda: self.check(bool(self.js("app.platformInverted")) == (flip == "light"),
+                                   "setTheme sets platformInverted for the Belle components"))
+
+    def _scenario_login(self, step):
+        # The demo relay has no sign-in (GET /login is 404), so the steps are rendered from
+        # the relay's login states directly; error is cleared after each poll lands.
+        team = "{step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true, email: ''}"
+        step(1500, lambda: self.js("client.signedIn = false; app.openLogin()"))
+        step(900, lambda: self.pjs("error = ''"))
+        step(300, lambda: self.shot("01-workspace"))
+        step(100, lambda: self.pjs(f"st = {team}; error = ''"))
+        step(400, lambda: self.shot("02-email"))
+        step(100, lambda: self.pjs("method = 'sso'"))
+        step(400, lambda: self.shot("03-sso"))
+        step(0, lambda: self.check(self.pjs(METHODS_JS) == "email,sso,token",
+                                   "optional SSO keeps all three sign-in methods"))
+        step(100, lambda: self.pjs("st = {step: 'team', team: 'No SSO', sso: false}"))
+        step(100, lambda: self.check(self.pjs(METHODS_JS) == "email,token" and self.pjs("method") == "email",
+                                   "a workspace without SSO removes that tab and falls back to email"))
+        step(100, lambda: self.pjs(f"st = {team}"))
+        step(100, lambda: self.pjs("method = 'token'"))
+        step(400, lambda: self.shot("04-token"))
+        step(100, lambda: self.pjs("st = {step: 'email_sent', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia',"
+                                   " email: 'you@example.com'}"))
+        step(400, lambda: self.shot("05-code"))
+        step(100, lambda: self.pjs("st = {step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia',"
+                                   " handoff: 'K7Q2XD'}; error = ''"))
+        step(400, lambda: self.shot("06-handoff"))
+        # Direct mode signs in on the phone: SSO in the phone's browser, a pasted token.
+        dteam = "{step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true, email: '', direct: true}"
+        step(100, lambda: self.pjs(f"st = {dteam}; method = 'sso'; error = ''"))
+        step(400, lambda: self.shot("07-direct-sso"))
+        step(100, lambda: self.pjs("st = {step: 'sso', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', direct: true,"
+                                   " sso_url: 'https://nokia-nostalgia.slack.com/sso/saml/start'}; error = ''"))
+        step(400, lambda: self.shot("08-direct-sso-paste"))
+        step(100, lambda: self.pjs(f"st = {dteam}; method = 'token'; error = ''"))
+        step(400, lambda: self.shot("09-direct-token"))
+        # A workspace that requires SSO has no email sign-in: no Email tab, opens on SSO.
+        step(100, lambda: self.pjs("st = {}; method = 'email'; error = ''"))
+        step(100, lambda: self.pjs("st = {step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true,"
+                                   " sso_required: true, email: '', direct: true}"))
+        step(400, lambda: self.shot("10-sso-required"))
+        step(0, lambda: self.check(self.pjs(METHODS_JS) == "sso,token" and self.pjs("method") == "sso",
+                                   "SSO-required workspace: tabs are sso,token and it opens on sso (got %s / %s)"
+                                   % (self.pjs(METHODS_JS), self.pjs("method"))))
+        step(0, lambda: self.check(not self.pjs("emailField.visible"), "SSO-required workspace: no email field"))
+        # Direct mode: the phone serves a page and waits for a computer.
+        step(100, lambda: self.pjs(PAIR_TOKEN))
+        step(400, lambda: self.shot("11-pair"))
+        step(0, lambda: self.check(self.pjs("view") == "pair" and any(ln.startswith("PAIR start") for ln in self.log),
+                                   "pair view shows after startPair()"))
+        # Each click on the served page's sign-in link must fetch a new address (a SAML request
+        # works once). A stand-in client hands out numbered ones.
+        step(100, lambda: self.pjs("client = {real: client, was: st, n: 0, direct: true,"
+                                   " loginStep: function (path, body, done) { this.n += 1;"
+                                   " if (this.n === 4) { done(502, {detail: 'No SSO link'}); return; }"
+                                   " done(200, {login: {step: 'sso', team: 'T', direct: true,"
+                                   " sso_url: 'https://sso.example/' + this.n}}); }}"))
+        step(100, lambda: self.native.pairSsoRequested.emit())
+        step(100, lambda: self.native.pairSsoRequested.emit())
+        step(300, lambda: self.check(
+            [ln for ln in self.log if ln.startswith("PAIR sso-url")]
+            == ["PAIR sso-url 'https://sso.example/1'", "PAIR sso-url 'https://sso.example/2'"],
+            "each sign-in click gets a fresh SSO address"))
+        step(100, lambda: self.pjs("stopPair(); openSso()"))
+        step(100, lambda: self.pjs("openSso()"))
+        step(100, lambda: self.check(
+            [ln for ln in self.log if ln.startswith("OPEN https://sso.example/")] == ["OPEN https://sso.example/3 ok"]
+            and self.pjs("!busy && error === 'No SSO link'"),
+            "opening from the phone fetches a fresh link and never reopens it after a failed refresh"))
+        step(100, lambda: self.pjs("error = ''; startPair()"))
+        # An address that arrives after its page was closed and another opened is dropped.
+        step(100, lambda: self.pjs("client = {real: client.real, was: client.was, direct: true,"
+                                   " loginStep: function (path, body, done) { this.late = done; }}"))
+        step(100, lambda: self.native.pairSsoRequested.emit())
+        step(100, lambda: self.pjs("stopPair(); startPair()"))
+        step(100, lambda: self.pjs("client.late(200, {login: {step: 'sso', team: 'T', direct: true,"
+                                   " sso_url: 'https://sso.example/late'}})"))
+        step(300, lambda: self.check(not any("late" in ln for ln in self.log),
+                                     "a late SSO address from a closed page is dropped"))
+        step(100, lambda: self.pjs("stopPair()"))
+        step(100, lambda: self.pjs("st = client.was; client = client.real"))
+        step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
+                                     "stopPair() closes the page and goes back to the tabs"))
+        step(100, lambda: self.pjs(PAIR_TOKEN))
+        step(100, lambda: self.native.pairEnded.emit("expired"))
+        step(300, lambda: self.check(self.pjs("view") == "method" and "timed out" in str(self.pjs("error")),
+                                     "the page closing on its own returns to the tabs with a message"))
+        # What the computer sends lands in the right login step fields.
+        step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('token', 'T1', 'D2'))")
+                                   == '{"path":"token","body":{"token":"T1","d":"D2"}}',
+                                   "a pasted token and d cookie map to the token step's fields"))
+        step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('sso', 'ul-slack://x', ''))")
+                                   == '{"path":"sso_finish","body":{"redirect":"ul-slack://x"}}',
+                                   "a pasted SSO address maps to the sso_finish step's redirect"))
+        # Direct mode: what the computer sends is run as that login step. A stand-in client
+        # records it; nothing is sent anywhere.
+        step(100, lambda: self.pjs(PAIR_TOKEN))
+        step(100, lambda: self.pjs("(function () { var sent = []; client = {direct: true, real: client, sent: sent,"
+                                   " loginStep: function (path, body, done) {"
+                                   " sent.push([path, body]); done(200, {login: st}); }}; })()"))
+        step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
+        step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
+        # Nothing is used until the owner confirms on the phone.
+        step(200, lambda: self.check(self.pjs("pairAsking") and self.pjs("client.sent.length") == 0,
+                                     "a received sign-in waits for a yes on the phone"))
+        step(100, lambda: self.shot("12-pair-confirm"))
+        step(100, lambda: self.pjs("pairAnswer(false)"))
+        step(100, lambda: self.check(not self.pjs("pairAsking") and self.pjs("client.sent.length") == 0,
+                                     "saying no throws it away"))
+        step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
+        step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-later", ""))
+        step(100, lambda: self.pjs(PAIR_YES))
+        step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
+        step(100, lambda: self.pjs(PAIR_YES))
+        step(300, lambda: self.check(
+            self.pjs("JSON.stringify(client.sent)")
+            == '[["token",{"token":"xoxc-FAKE-token","d":"xoxd-FAKE-cookie"}],'
+               '["sso_finish",{"redirect":"ul-slack://FAKE-redirect"}]]',
+            "only the first pending submission is approved, and each kind reaches its own login step (got %s)"
+            % self.pjs("JSON.stringify(client.sent)")))
+        step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-expired", ""))
+        step(100, lambda: self.check(self.pjs("pairAsking && client.sent.length === 2"),
+                                   "a submission is pending when the page expires"))
+        step(100, lambda: self.native.pairEnded.emit("expired"))
+        step(100, lambda: self.pjs(PAIR_YES))
+        step(100, lambda: self.check(self.pjs("!pairing && !pairAsking && pairUrl === ''"
+                                            " && pairHeld === undefined && client.sent.length === 2"),
+                                   "expiry clears the pending submission and prevents approval"))
+        step(100, lambda: self.pjs("client = client.real"))
+        # This harness client is in relay mode: a session posted to the pairing page is dropped.
+        step(100, lambda: self.pjs(PAIR_TOKEN))
+        step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-0000000000000000", "xoxd-FAKE-0000000000000000"))
+        step(300, lambda: self.check(
+            self.pjs("!busy && !pairAsking && pairHeld === undefined"),
+            "relay mode: a pairing submission is discarded, neither sent nor held"))
+        # Menu > Start over closes the served page too.
+        step(100, lambda: self.pjs("startOver()"))
+        step(300, lambda: self.check(not self.pjs("pairing") and self.pjs("view") != "pair",
+                                     "Start over stops pairing"))
+
+    def _scenario_chat(self, step):
+        step(1800, lambda: self.js("app.openChat('C0GENERAL', '')"))
+        step(1600, lambda: self.shot("01-general"))
+        step(100, lambda: self.pjs("list.positionViewAtIndex(list.count - 14, ListView.Beginning)"))
+        step(500, lambda: self.shot("02-general-threads"))
+        step(100, lambda: self.pjs("jumpToEnd()"))
+        step(300, lambda: self.pjs("composer.text = 'shipping the Slack port tonight :rocket:'; sendNow()"))
+        step(250, lambda: self.shot("03-sending"))
+        step(4500, lambda: self.shot("04-sent-and-reply"))
+        # You > Emoji in messages: bundled emoji become pictures in the text (RichText rows).
+        step(100, lambda: self.js("client.emojiInText = true"))
+        step(600, lambda: self.shot("04b-emoji-in-text"))
+        step(0, lambda: self.check(
+            "<img" in str(self.js("client.inlineEmoji('hi <font color=\\\"#abadb0\\\">:rocket:</font>', 20)"))
+            and self.js("client.inlineEmoji('<font color=\\\"#abadb0\\\">:partyparrot:</font>', 20)") == ""
+            and "/emoji?name=partyparrot" in str(self.js(
+                "client.inlineEmoji('<font color=\\\"#abadb0\\\">:partyparrot:</font>', 20, ' partyparrot ')")),
+            "bundled and workspace emoji become pictures; unknown names stay text"))
+        step(100, lambda: self.js("client.emojiInText = false"))
+        step(100, lambda: self.pjs("openMenu(client.messageModel.count - 3)"))
+        step(1200, lambda: self.shot("05-message-menu"))  # the first open builds the emoji pictures
+        step(100, lambda: self.pjs("msgMenu.close(); openReactionsFor(client.messageModel.count - 3)"))
+        step(800, lambda: self.check(self.pjs("picker.shown && !msgMenu.shown"), "reaction picker open, menu closed"))
+        step(700, lambda: self.shot("06-reaction-picker"))
+        step(100, lambda: self.pjs("picker.tab = 'food'"))
+        step(900, lambda: self.shot("06a-picker-food"))
+        step(100, lambda: self.pjs("picker.filter = 'th'"))
+        step(500, lambda: self.check(self.pjs("picker.names.length > 0"), "emoji filter finds 'th'"))
+        step(100, lambda: self.shot("06b-picker-filter"))
+        step(100, lambda: self.pjs("picker.close()"))
+        step(700, lambda: self.check(self.pjs("!picker.shown"), "reaction picker closed"))
+        # Composer suggestions: @ people, then : emoji; picking one rewrites the word.
+        step(200, lambda: self.pjs("composer.text = 'thanks @ai'; composer.cursorPosition = composer.text.length"))
+        step(400, lambda: self.check(self.pjs("composerBar.suggestions.length > 0"), "@ suggestions shown"))
+        step(300, lambda: self.shot("06c-mention-suggest"))
+        step(100, lambda: self.pjs("composerBar.complete(0)"))
+        step(200, lambda: self.check(self.pjs("composer.text.indexOf('@Aino') === 7 && composerBar.suggestions.length === 0"),
+                                     "picking a person inserts '@Name '"))
+        step(100, lambda: self.pjs("composer.text = composer.text + 'and #ge'; composer.cursorPosition = composer.text.length"))
+        step(400, lambda: self.shot("06d-channel-suggest"))
+        step(100, lambda: self.pjs("composer.text = 'ship it :ro'; composer.cursorPosition = composer.text.length"))
+        step(1500, lambda: self.shot("06e-emoji-suggest"))
+        step(100, lambda: self.pjs("composer.text = 'line one\\nline two\\nline three\\nline four\\nline five'"))
+        step(400, lambda: self.check(self.pjs("composerBar.height < 260"), "composer stops growing at four lines"))
+        step(100, lambda: self.shot("06f-multiline"))
+        step(100, lambda: self.pjs("composer.text = ''"))
+        step(200, lambda: self.pjs("msgMenu.index = client.messageModel.count - 3; openQuickReply()"))
+        step(500, lambda: self.check(self.pjs("quick.shown && quick.rootTs !== ''"), "quick reply sheet open"))
+        step(100, lambda: self.pjs("quickBar.text = 'on it'"))
+        step(300, lambda: self.shot("06g-quick-reply"))
+        step(100, lambda: self.pjs("sendQuickReply()"))
+        step(1200, lambda: self.check(self.pjs("!quick.shown && quick.error === '' && quickBar.text === ''"), "quick reply sent and sheet closed"))
+        step(0, lambda: self.check(self.js("banner.visible"), "quick reply confirmed with a banner"))
+        step(100, lambda: self.js("banner.close(); app.openInfo()"))   # the banner would cover the header
+        step(1500, lambda: self.shot("06h-channel-info"))
+        step(0, lambda: self.check(self.pjs("list.contentY <= list.originY + 1"), "channel details open at the top"))
+        step(100, lambda: self.pjs("act('mute')"))
+        step(1000, lambda: self.check(self.pjs("muted"), "muted from channel details"))
+        step(0, lambda: self.shot("06i-channel-muted"))
+        step(100, lambda: self.pjs("act('mute')"))
+        step(1000, lambda: self.check(self.pjs("!muted"), "unmuted again"))
+        step(100, lambda: self.pjs("act('search')"))
+        step(800, lambda: self.check(self.pjs("field.text === 'in:#general '"), "search scoped to the channel"))
+        step(0, lambda: self.shot("06j-channel-search"))
+        step(100, lambda: self.js(POP_PAGE))
+        step(300, lambda: self.js(POP_PAGE))
+        step(200, lambda: self.pjs("openThreadAt(firstThreadIndex())"))
+        step(1500, lambda: self.shot("07-thread"))
+        mine = "(function(){for(var i=client.threadModel.count-1;i>0;i--)if(client.threadModel.get(i).mine)return i;return -1})()"
+        step(100, lambda: self.pjs("openMenu(%s)" % mine))
+        step(1200, lambda: self.shot("07b-thread-menu"))
+        step(100, lambda: self.check(self.pjs("msgMenu.shown && msgMenu.mine"), "thread menu opened on your reply"))
+        step(100, lambda: self.pjs("msgMenu.close(); startEdit(msgMenu.mid, msgMenu.raw)"))
+        step(600, lambda: self.shot("07c-thread-edit"))
+        step(100, lambda: self.check(self.pjs("editMid !== '' && composer.text !== ''"), "editing a thread reply"))
+        step(100, lambda: self.pjs("endEdit()"))
+        step(100, lambda: self.js(POP_PAGE))
+        step(300, lambda: self.js(POP_PAGE))
+        step(300, lambda: self.js("app.openChat('D0AINO', '')"))
+        step(1500, lambda: self.shot("08-dm"))
+        step(100, lambda: self.js("app.openInfo()"))
+        step(1500, lambda: self.shot("08b-dm-info"))
+        step(100, lambda: self.js(POP_PAGE))
+        step(100, lambda: self.js(POP_PAGE))
+        step(300, lambda: self.js("app.openChat('C0SYMBDEV', '')"))
+        step(1500, lambda: self.shot("09-app-message"))
+        step(100, lambda: self.js(POP_PAGE))
+        step(300, lambda: self.js("app.openChat('C0QUIET', '')"))
+        step(1200, lambda: self.shot("10-empty"))
+        step(100, lambda: self.js("app.openImage('/avatar?s=360&id=U0AINO&name=Aino%20Virtanen', 'Aino Virtanen', 360, 360)"))
+        step(1200, lambda: self.shot("11-image-viewer"))
+        step(100, lambda: self.pjs("zoomTo(2, 180, 300)"))
+        step(400, lambda: self.shot("12-image-zoomed"))
+
+    def _scenario_direct(self, step):
+        # The app in direct mode: js/direct.js boots against the fake slack.com.
+        step(3000, lambda: self.check(self.js("client.direct && client.backend !== null"), "direct backend running"))
+        step(100, lambda: self.shot("01-home"))
+        step(100, lambda: self.open_tab('dms'))
+        step(700, lambda: self.shot("02-dms"))
+        step(100, lambda: self.open_tab('home'))
+        step(200, lambda: self.js("app.openChat('C0GENERAL', '')"))
+        step(2000, lambda: self.shot("03-chat"))
+        step(100, lambda: self.pjs("composer.text = 'sent without a relay'; sendNow()"))
+        step(2500, lambda: self.shot("04-sent"))
+        step(100, lambda: self.check(self.js("client.messageModel.count >= 5"),
+                                     "history loaded and message sent (rows: %s)" % self.js("client.messageModel.count")))
+        step(100, lambda: self.js(POP_PAGE))
+        step(300, lambda: self.js("app.openSetup(false)"))
+        step(1500, lambda: self.shot("05-setup-direct"))
+
     def run(self):
         s = self.scenario
         t = [0]
@@ -388,329 +720,7 @@ class Harness:
             t[0] += dt
             self.at(t[0], fn)
 
-        if s == "setup":
-            step(1200, lambda: self.shot("01-setup"))
-            # This relay is locked with RELAY_KEY: the key field appears once the relay asks.
-            step(0, lambda: self.check(not self.pjs("keyField.visible"), "no key field until a relay asks"))
-            step(100, lambda: self.pjs(f"pick('relay'); urlField.text = '{self.base}'; test()"))
-            step(1200, lambda: self.check(self.pjs("needKey && keyField.visible"), "key field shown when asked"))
-            step(0, lambda: self.shot("01b-setup-needs-key"))
-            step(100, lambda: self.pjs(f"keyField.text = '{KEY}'; test()"))
-            step(1500, lambda: self.shot("02-setup-connected"))
-        elif s == "keyless":
-            # No RELAY_KEY: only the address is typed, then sign-in finishes on "a computer".
-            step(1200, lambda: self.pjs(f"pick('relay'); urlField.text = '{self.base}'"))
-            step(300, lambda: self.shot("00-setup"))
-            step(100, lambda: self.pjs("test()"))
-            step(2500, lambda: self.check(
-                self.js("client.relayKey.length >= 40 && client.mediaKey !== '' && !client.signedIn"),
-                "the relay gave this phone its secret"))
-            step(0, lambda: self.shot("01-signin"))
-            step(100, lambda: self.pjs("run('team', {domain: 'acme'})"))
-            step(1500, lambda: self.pjs("run('handoff', {})"))
-            step(1200, lambda: self.check(self.pjs("view") == "handoff", "one-time code shown"))
-            step(0, lambda: self.shot("02-handoff"))
-            step(100, self.paste_session)
-            step(5000, lambda: self.check(self.pjs("view") == "confirm", "phone asks for the computer's code"))
-            step(0, lambda: self.shot("02b-confirm"))
-            step(100, lambda: self.pjs("run('confirm', {code: '%s'})" % self.number))
-            step(5000, lambda: self.check(self.js("client.signedIn && client.bootstrapped"), "signed in"))
-            step(0, lambda: self.shot("03-home"))
-        elif s == "main":
-            step(2200, lambda: self.shot("01-home"))
-            step(100, lambda: self.open_tab('dms'))
-            step(700, lambda: self.shot("02-dms"))
-            step(100, lambda: self.pjs("dmList.unreadOnly = true"))
-            step(400, lambda: self.shot("02b-dms-unread"))
-            step(100, lambda: self.pjs("dmList.unreadOnly = false"))
-            step(100, lambda: self.pjs("openRowMenu('C0MPDM')"))
-            step(500, lambda: self.shot("02c-dm-row-menu"))
-            step(100, lambda: self.pjs("rowMenu.close()"))
-            step(100, lambda: self.open_tab('activity'))
-            step(1300, lambda: self.shot("03-activity"))
-            step(100, lambda: self.open_tab('you'))
-            step(700, lambda: self.shot("04-you"))
-            step(100, lambda: self.pjs("youTab.contentY = youTab.contentY + 520"))
-            step(500, lambda: self.shot("04a-you-appearance"))   # Theme chips, Emoji in messages
-            step(100, lambda: self.pjs("youTab.contentY = 0"))
-            step(100, lambda: self.open_tab('home'))
-            step(200, lambda: self.pjs("homePull.busy = true"))
-            step(900, lambda: self.shot("04b-home-refreshing"))
-            step(100, lambda: self.pjs("homePull.busy = false"))
-            step(300, lambda: self.pjs("menu.open()"))
-            step(500, lambda: self.shot("05-home-menu"))
-            step(100, lambda: self.pjs("menu.close()"))
-            step(200, lambda: self.js("app.openThreads()"))
-            step(1300, lambda: self.shot("06-threads"))
-            step(100, lambda: self.js(POP_PAGE))
-            step(200, lambda: self.js("app.openSearch()"))
-            step(500, lambda: self.pjs("field.text = 'nokia'; submit()"))
-            step(1300, lambda: self.shot("07-search"))
-            step(100, lambda: self.js(POP_PAGE))
-            # Connection states, set by hand: the live long-poll puts them back at once.
-            # The pill's mode is pinned (the long-poll would reset connState before the shot).
-            step(300, lambda: self.pjs("client.everOnline = true; pill.mode = 'connecting'"))
-            step(1500, lambda: self.shot("08-reconnecting"))   # the pill fades in (late when the desktop is busy)
-            step(0, lambda: self.check(self.pjs("pill.visible"), "reconnecting pill shown"))
-            step(100, lambda: self.js("client.bootstrapped = false; client.connState = 'offline'"))
-            step(300, lambda: self.shot("09-relay-unreachable"))
-            step(100, lambda: self.check(self.pjs("failed"), "unreachable relay screen shown"))
-            # Last, as the rebuild is slow: You > Theme rebuilds every page in the other look
-            # (theme.js values are read once, so a page left standing would keep the old colours).
-            flip = "dark" if self.theme == "light" else "light"
-            want = "#000000" if flip == "dark" else "#ffffff"
-            step(100, lambda: self.js(f"client.bootstrapped = true; client.connState = 'online'; app.setTheme('{flip}')"))
-            step(1500, lambda: self.shot("10-you-" + flip))
-            step(0, lambda: self.check(self.pjs("tab") == "you" and str(self.pjs("String(pageBg.color)")).lower() == want,
-                                       f"after setTheme('{flip}') the rebuilt home page is on You with a {want} background"))
-            step(0, lambda: self.check(bool(self.js("app.platformInverted")) == (flip == "light"),
-                                       "setTheme sets platformInverted for the Belle components"))
-        elif s == "login":
-            # The demo relay has no sign-in (GET /login is 404), so the steps are rendered from
-            # the relay's login states directly; error is cleared after each poll lands.
-            team = "{step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true, email: ''}"
-            step(1500, lambda: self.js("client.signedIn = false; app.openLogin()"))
-            step(900, lambda: self.pjs("error = ''"))
-            step(300, lambda: self.shot("01-workspace"))
-            step(100, lambda: self.pjs(f"st = {team}; error = ''"))
-            step(400, lambda: self.shot("02-email"))
-            step(100, lambda: self.pjs("method = 'sso'"))
-            step(400, lambda: self.shot("03-sso"))
-            step(0, lambda: self.check(self.pjs("methods.join(',')") == "email,sso,token",
-                                       "optional SSO keeps all three sign-in methods"))
-            step(100, lambda: self.pjs("st = {step: 'team', team: 'No SSO', sso: false}"))
-            step(100, lambda: self.check(self.pjs("methods.join(',')") == "email,token" and self.pjs("method") == "email",
-                                       "a workspace without SSO removes that tab and falls back to email"))
-            step(100, lambda: self.pjs(f"st = {team}"))
-            step(100, lambda: self.pjs("method = 'token'"))
-            step(400, lambda: self.shot("04-token"))
-            step(100, lambda: self.pjs("st = {step: 'email_sent', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia',"
-                                       " email: 'you@example.com'}"))
-            step(400, lambda: self.shot("05-code"))
-            step(100, lambda: self.pjs("st = {step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia',"
-                                       " handoff: 'K7Q2XD'}; error = ''"))
-            step(400, lambda: self.shot("06-handoff"))
-            # Direct mode signs in on the phone: SSO in the phone's browser, a pasted token.
-            dteam = "{step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true, email: '', direct: true}"
-            step(100, lambda: self.pjs(f"st = {dteam}; method = 'sso'; error = ''"))
-            step(400, lambda: self.shot("07-direct-sso"))
-            step(100, lambda: self.pjs("st = {step: 'sso', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', direct: true,"
-                                       " sso_url: 'https://nokia-nostalgia.slack.com/sso/saml/start'}; error = ''"))
-            step(400, lambda: self.shot("08-direct-sso-paste"))
-            step(100, lambda: self.pjs(f"st = {dteam}; method = 'token'; error = ''"))
-            step(400, lambda: self.shot("09-direct-token"))
-            # A workspace that requires SSO has no email sign-in: no Email tab, opens on SSO.
-            step(100, lambda: self.pjs("st = {}; method = 'email'; error = ''"))
-            step(100, lambda: self.pjs("st = {step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true,"
-                                       " sso_required: true, email: '', direct: true}"))
-            step(400, lambda: self.shot("10-sso-required"))
-            step(0, lambda: self.check(self.pjs("methods.join(',')") == "sso,token" and self.pjs("method") == "sso",
-                                       "SSO-required workspace: tabs are sso,token and it opens on sso (got %s / %s)"
-                                       % (self.pjs("methods.join(',')"), self.pjs("method"))))
-            step(0, lambda: self.check(not self.pjs("emailField.visible"), "SSO-required workspace: no email field"))
-            # Direct mode: the phone serves a page and waits for a computer.
-            step(100, lambda: self.pjs("method = 'token'; startPair()"))
-            step(400, lambda: self.shot("11-pair"))
-            step(0, lambda: self.check(self.pjs("view") == "pair" and any(ln.startswith("PAIR start") for ln in self.log),
-                                       "pair view shows after startPair()"))
-            # Each click on the served page's sign-in link must fetch a new address (a SAML request
-            # works once). A stand-in client hands out numbered ones.
-            step(100, lambda: self.pjs("client = {real: client, was: st, n: 0, direct: true,"
-                                       " loginStep: function (path, body, done) { this.n += 1;"
-                                       " if (this.n === 4) { done(502, {detail: 'No SSO link'}); return; }"
-                                       " done(200, {login: {step: 'sso', team: 'T', direct: true,"
-                                       " sso_url: 'https://sso.example/' + this.n}}); }}"))
-            step(100, lambda: self.native.pairSsoRequested.emit())
-            step(100, lambda: self.native.pairSsoRequested.emit())
-            step(300, lambda: self.check(
-                [ln for ln in self.log if ln.startswith("PAIR sso-url")]
-                == ["PAIR sso-url 'https://sso.example/1'", "PAIR sso-url 'https://sso.example/2'"],
-                "each sign-in click gets a fresh SSO address"))
-            step(100, lambda: self.pjs("stopPair(); openSso()"))
-            step(100, lambda: self.pjs("openSso()"))
-            step(100, lambda: self.check(
-                [ln for ln in self.log if ln.startswith("OPEN https://sso.example/")] == ["OPEN https://sso.example/3 ok"]
-                and self.pjs("!busy && error === 'No SSO link'"),
-                "opening from the phone fetches a fresh link and never reopens it after a failed refresh"))
-            step(100, lambda: self.pjs("error = ''; startPair()"))
-            # An address that arrives after its page was closed and another opened is dropped.
-            step(100, lambda: self.pjs("client = {real: client.real, was: client.was, direct: true,"
-                                       " loginStep: function (path, body, done) { this.late = done; }}"))
-            step(100, lambda: self.native.pairSsoRequested.emit())
-            step(100, lambda: self.pjs("stopPair(); startPair()"))
-            step(100, lambda: self.pjs("client.late(200, {login: {step: 'sso', team: 'T', direct: true,"
-                                       " sso_url: 'https://sso.example/late'}})"))
-            step(300, lambda: self.check(not any("late" in ln for ln in self.log),
-                                         "a late SSO address from a closed page is dropped"))
-            step(100, lambda: self.pjs("stopPair()"))
-            step(100, lambda: self.pjs("st = client.was; client = client.real"))
-            step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
-                                         "stopPair() closes the page and goes back to the tabs"))
-            step(100, lambda: self.pjs("method = 'token'; startPair()"))
-            step(100, lambda: self.native.pairEnded.emit("expired"))
-            step(300, lambda: self.check(self.pjs("view") == "method" and "timed out" in str(self.pjs("error")),
-                                         "the page closing on its own returns to the tabs with a message"))
-            # What the computer sends lands in the right login step fields.
-            step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('token', 'T1', 'D2'))")
-                                       == '{"path":"token","body":{"token":"T1","d":"D2"}}',
-                                       "a pasted token and d cookie map to the token step's fields"))
-            step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('sso', 'ul-slack://x', ''))")
-                                       == '{"path":"sso_finish","body":{"redirect":"ul-slack://x"}}',
-                                       "a pasted SSO address maps to the sso_finish step's redirect"))
-            # Direct mode: what the computer sends is run as that login step. A stand-in client
-            # records it; nothing is sent anywhere.
-            step(100, lambda: self.pjs("method = 'token'; startPair()"))
-            step(100, lambda: self.pjs("(function () { var sent = []; client = {direct: true, real: client, sent: sent,"
-                                       " loginStep: function (path, body, done) {"
-                                       " sent.push([path, body]); done(200, {login: st}); }}; })()"))
-            step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
-            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
-            # Nothing is used until the owner confirms on the phone.
-            step(200, lambda: self.check(self.pjs("pairAsking") and self.pjs("client.sent.length") == 0,
-                                         "a received sign-in waits for a yes on the phone"))
-            step(100, lambda: self.shot("12-pair-confirm"))
-            step(100, lambda: self.pjs("pairAnswer(false)"))
-            step(100, lambda: self.check(not self.pjs("pairAsking") and self.pjs("client.sent.length") == 0,
-                                         "saying no throws it away"))
-            step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
-            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-later", ""))
-            step(100, lambda: self.pjs("pairAnswer(true)"))
-            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
-            step(100, lambda: self.pjs("pairAnswer(true)"))
-            step(300, lambda: self.check(
-                self.pjs("JSON.stringify(client.sent)")
-                == '[["token",{"token":"xoxc-FAKE-token","d":"xoxd-FAKE-cookie"}],'
-                   '["sso_finish",{"redirect":"ul-slack://FAKE-redirect"}]]',
-                "only the first pending submission is approved, and each kind reaches its own login step (got %s)"
-                % self.pjs("JSON.stringify(client.sent)")))
-            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-expired", ""))
-            step(100, lambda: self.check(self.pjs("pairAsking && client.sent.length === 2"),
-                                       "a submission is pending when the page expires"))
-            step(100, lambda: self.native.pairEnded.emit("expired"))
-            step(100, lambda: self.pjs("pairAnswer(true)"))
-            step(100, lambda: self.check(self.pjs("!pairing && !pairAsking && pairUrl === ''"
-                                                " && pairHeld === undefined && client.sent.length === 2"),
-                                       "expiry clears the pending submission and prevents approval"))
-            step(100, lambda: self.pjs("client = client.real"))
-            # This harness client is in relay mode: a session posted to the pairing page is dropped.
-            step(100, lambda: self.pjs("method = 'token'; startPair()"))
-            step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-0000000000000000", "xoxd-FAKE-0000000000000000"))
-            step(300, lambda: self.check(
-                self.pjs("!busy && !pairAsking && pairHeld === undefined"),
-                "relay mode: a pairing submission is discarded, neither sent nor held"))
-            # Menu > Start over closes the served page too.
-            step(100, lambda: self.pjs("startOver()"))
-            step(300, lambda: self.check(not self.pjs("pairing") and self.pjs("view") != "pair",
-                                         "Start over stops pairing"))
-        elif s == "chat":
-            step(1800, lambda: self.js("app.openChat('C0GENERAL', '')"))
-            step(1600, lambda: self.shot("01-general"))
-            step(100, lambda: self.pjs("list.positionViewAtIndex(list.count - 14, ListView.Beginning)"))
-            step(500, lambda: self.shot("02-general-threads"))
-            step(100, lambda: self.pjs("jumpToEnd()"))
-            step(300, lambda: self.pjs("composer.text = 'shipping the Slack port tonight :rocket:'; sendNow()"))
-            step(250, lambda: self.shot("03-sending"))
-            step(4500, lambda: self.shot("04-sent-and-reply"))
-            # You > Emoji in messages: bundled emoji become pictures in the text (RichText rows).
-            step(100, lambda: self.js("client.emojiInText = true"))
-            step(600, lambda: self.shot("04b-emoji-in-text"))
-            step(0, lambda: self.check(
-                "<img" in str(self.js("client.inlineEmoji('hi <font color=\\\"#abadb0\\\">:rocket:</font>', 20)"))
-                and self.js("client.inlineEmoji('<font color=\\\"#abadb0\\\">:partyparrot:</font>', 20)") == ""
-                and "/emoji?name=partyparrot" in str(self.js(
-                    "client.inlineEmoji('<font color=\\\"#abadb0\\\">:partyparrot:</font>', 20, ' partyparrot ')")),
-                "bundled and workspace emoji become pictures; unknown names stay text"))
-            step(100, lambda: self.js("client.emojiInText = false"))
-            step(100, lambda: self.pjs("openMenu(client.messageModel.count - 3)"))
-            step(1200, lambda: self.shot("05-message-menu"))  # the first open builds the emoji pictures
-            step(100, lambda: self.pjs("msgMenu.close(); openReactionsFor(client.messageModel.count - 3)"))
-            step(800, lambda: self.check(self.pjs("picker.shown && !msgMenu.shown"), "reaction picker open, menu closed"))
-            step(700, lambda: self.shot("06-reaction-picker"))
-            step(100, lambda: self.pjs("picker.tab = 'food'"))
-            step(900, lambda: self.shot("06a-picker-food"))
-            step(100, lambda: self.pjs("picker.filter = 'th'"))
-            step(500, lambda: self.check(self.pjs("picker.names.length > 0"), "emoji filter finds 'th'"))
-            step(100, lambda: self.shot("06b-picker-filter"))
-            step(100, lambda: self.pjs("picker.close()"))
-            step(700, lambda: self.check(self.pjs("!picker.shown"), "reaction picker closed"))
-            # Composer suggestions: @ people, then : emoji; picking one rewrites the word.
-            step(200, lambda: self.pjs("composer.text = 'thanks @ai'; composer.cursorPosition = composer.text.length"))
-            step(400, lambda: self.check(self.pjs("composerBar.suggestions.length > 0"), "@ suggestions shown"))
-            step(300, lambda: self.shot("06c-mention-suggest"))
-            step(100, lambda: self.pjs("composerBar.complete(0)"))
-            step(200, lambda: self.check(self.pjs("composer.text.indexOf('@Aino') === 7 && composerBar.suggestions.length === 0"),
-                                         "picking a person inserts '@Name '"))
-            step(100, lambda: self.pjs("composer.text = composer.text + 'and #ge'; composer.cursorPosition = composer.text.length"))
-            step(400, lambda: self.shot("06d-channel-suggest"))
-            step(100, lambda: self.pjs("composer.text = 'ship it :ro'; composer.cursorPosition = composer.text.length"))
-            step(1500, lambda: self.shot("06e-emoji-suggest"))
-            step(100, lambda: self.pjs("composer.text = 'line one\\nline two\\nline three\\nline four\\nline five'"))
-            step(400, lambda: self.check(self.pjs("composerBar.height < 260"), "composer stops growing at four lines"))
-            step(100, lambda: self.shot("06f-multiline"))
-            step(100, lambda: self.pjs("composer.text = ''"))
-            step(200, lambda: self.pjs("msgMenu.index = client.messageModel.count - 3; openQuickReply()"))
-            step(500, lambda: self.check(self.pjs("quick.shown && quick.rootTs !== ''"), "quick reply sheet open"))
-            step(100, lambda: self.pjs("quickBar.text = 'on it'"))
-            step(300, lambda: self.shot("06g-quick-reply"))
-            step(100, lambda: self.pjs("sendQuickReply()"))
-            step(1200, lambda: self.check(self.pjs("!quick.shown && quick.error === '' && quickBar.text === ''"), "quick reply sent and sheet closed"))
-            step(0, lambda: self.check(self.js("banner.visible"), "quick reply confirmed with a banner"))
-            step(100, lambda: self.js("banner.close(); app.openInfo()"))   # the banner would cover the header
-            step(1500, lambda: self.shot("06h-channel-info"))
-            step(0, lambda: self.check(self.pjs("list.contentY <= list.originY + 1"), "channel details open at the top"))
-            step(100, lambda: self.pjs("act('mute')"))
-            step(1000, lambda: self.check(self.pjs("muted"), "muted from channel details"))
-            step(0, lambda: self.shot("06i-channel-muted"))
-            step(100, lambda: self.pjs("act('mute')"))
-            step(1000, lambda: self.check(self.pjs("!muted"), "unmuted again"))
-            step(100, lambda: self.pjs("act('search')"))
-            step(800, lambda: self.check(self.pjs("field.text === 'in:#general '"), "search scoped to the channel"))
-            step(0, lambda: self.shot("06j-channel-search"))
-            step(100, lambda: self.js(POP_PAGE))
-            step(300, lambda: self.js(POP_PAGE))
-            step(200, lambda: self.pjs("openThreadAt(firstThreadIndex())"))
-            step(1500, lambda: self.shot("07-thread"))
-            mine = "(function(){for(var i=client.threadModel.count-1;i>0;i--)if(client.threadModel.get(i).mine)return i;return -1})()"
-            step(100, lambda: self.pjs("openMenu(%s)" % mine))
-            step(1200, lambda: self.shot("07b-thread-menu"))
-            step(100, lambda: self.check(self.pjs("msgMenu.shown && msgMenu.mine"), "thread menu opened on your reply"))
-            step(100, lambda: self.pjs("msgMenu.close(); startEdit(msgMenu.mid, msgMenu.raw)"))
-            step(600, lambda: self.shot("07c-thread-edit"))
-            step(100, lambda: self.check(self.pjs("editMid !== '' && composer.text !== ''"), "editing a thread reply"))
-            step(100, lambda: self.pjs("endEdit()"))
-            step(100, lambda: self.js(POP_PAGE))
-            step(300, lambda: self.js(POP_PAGE))
-            step(300, lambda: self.js("app.openChat('D0AINO', '')"))
-            step(1500, lambda: self.shot("08-dm"))
-            step(100, lambda: self.js("app.openInfo()"))
-            step(1500, lambda: self.shot("08b-dm-info"))
-            step(100, lambda: self.js(POP_PAGE))
-            step(100, lambda: self.js(POP_PAGE))
-            step(300, lambda: self.js("app.openChat('C0SYMBDEV', '')"))
-            step(1500, lambda: self.shot("09-app-message"))
-            step(100, lambda: self.js(POP_PAGE))
-            step(300, lambda: self.js("app.openChat('C0QUIET', '')"))
-            step(1200, lambda: self.shot("10-empty"))
-            step(100, lambda: self.js("app.openImage('/avatar?s=360&id=U0AINO&name=Aino%20Virtanen', 'Aino Virtanen', 360, 360)"))
-            step(1200, lambda: self.shot("11-image-viewer"))
-            step(100, lambda: self.pjs("zoomTo(2, 180, 300)"))
-            step(400, lambda: self.shot("12-image-zoomed"))
-        elif s == "direct":
-            # The app in direct mode: js/direct.js boots against the fake slack.com.
-            step(3000, lambda: self.check(self.js("client.direct && client.backend !== null"), "direct backend running"))
-            step(100, lambda: self.shot("01-home"))
-            step(100, lambda: self.open_tab('dms'))
-            step(700, lambda: self.shot("02-dms"))
-            step(100, lambda: self.open_tab('home'))
-            step(200, lambda: self.js("app.openChat('C0GENERAL', '')"))
-            step(2000, lambda: self.shot("03-chat"))
-            step(100, lambda: self.pjs("composer.text = 'sent without a relay'; sendNow()"))
-            step(2500, lambda: self.shot("04-sent"))
-            step(100, lambda: self.check(self.js("client.messageModel.count >= 5"),
-                                         "history loaded and message sent (rows: %s)" % self.js("client.messageModel.count")))
-            step(100, lambda: self.js(POP_PAGE))
-            step(300, lambda: self.js("app.openSetup(false)"))
-            step(1500, lambda: self.shot("05-setup-direct"))
+        getattr(self, "_scenario_" + s)(step)
         end = t[0] + 400
         for ms, fn in self.steps:
             QTimer.singleShot(ms, self._safe(fn))

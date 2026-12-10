@@ -149,19 +149,9 @@ def _bind(request: web.Request, tenant) -> None:
 
 @web.middleware
 async def middleware(request: web.Request, handler):
-    open_path = request.path in OPEN_PATHS or request.path.startswith(OPEN_PREFIXES)
     try:
-        if USERS in request.app:
-            if not open_path:
-                tenant = await _tenant(request)
-                if tenant is None:
-                    return err(401, "bad_key", "this phone isn't known here any more")
-                _bind(request, tenant)
-        else:
-            if not open_path and not _authed(request):
-                return err(401, "bad_key", "missing or wrong X-Relay-Key")
-            request["relay"], request["media"] = request.app[RELAY], request.app[MEDIA]
-        return await handler(request)
+        refused = await _admit(request)
+        return refused if refused is not None else await handler(request)
     except web.HTTPException:
         raise
     except RateLimited as e:
@@ -176,6 +166,23 @@ async def middleware(request: web.Request, handler):
     except Exception:
         log.exception("unhandled error on %s", request.path)
         return err(500, "internal")
+
+
+async def _admit(request: web.Request) -> web.Response | None:
+    """Whose request this is: binds the relay it is for, or answers 401."""
+    open_path = request.path in OPEN_PATHS or request.path.startswith(OPEN_PREFIXES)
+    if USERS in request.app:
+        if open_path:
+            return None
+        tenant = await _tenant(request)
+        if tenant is None:
+            return err(401, "bad_key", "this phone isn't known here any more")
+        _bind(request, tenant)
+        return None
+    if not open_path and not _authed(request):
+        return err(401, "bad_key", "missing or wrong X-Relay-Key")
+    request["relay"], request["media"] = request.app[RELAY], request.app[MEDIA]
+    return None
 
 
 # ---------------------------------------------------------------------- state
@@ -569,10 +576,13 @@ def _email_budget(request: web.Request, team: str, email: str) -> None:
     three at once per caller and per address, then one every two minutes."""
     buckets = request.app[EMAILS]
     if len(buckets) > 1000:                       # forget the ones that have refilled
-        for key, bucket in list(buckets.items()):
+        refilled = []
+        for key, bucket in buckets.items():
             bucket._refill()
             if bucket.tokens >= bucket.capacity:
-                del buckets[key]
+                refilled.append(key)
+        for key in refilled:
+            del buckets[key]
     for key in (("from", _source(request)), ("to", team, email.strip().lower())):
         wait = buckets.setdefault(key, TokenBucket(3, 120.0)).take()
         if wait:
@@ -707,7 +717,7 @@ async def auth_page(request: web.Request) -> web.Response:
 
 
 async def auth_sso(request: web.Request) -> web.Response:
-    acc, code = _handoff_account(request)
+    acc, _ = _handoff_account(request)
     if acc is None:
         return _page("<!DOCTYPE html><p>This sign-in page has expired. Ask the phone for a new code.</p>", 404)
     try:
