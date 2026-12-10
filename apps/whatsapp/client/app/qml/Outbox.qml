@@ -59,6 +59,7 @@ Item {
 
     function add(item) {
         item.tries = 0;
+        item.number = app.numberTag;  // the relay refuses it if another number is linked by then
         if (!item.kind) item.kind = "";
         items = items.concat([item]);  // variant arrays are copies: reassign
         save();
@@ -126,7 +127,7 @@ Item {
         app.lastSendAt = now();
         watchdog.restart();
         if (it.kind === "voice" || it.kind === "photo") {
-            var whyNot = uploader.send(it.kind, it.path, it.chat, it.cid, it.text || "");
+            var whyNot = uploader.send(it.kind, it.path, it.chat, it.cid, it.text || "", it.number || "");
             if (whyNot !== "")
                 finish(it.cid, -1, { error: whyNot });
             return;
@@ -134,6 +135,8 @@ Item {
         var body = { chat: it.chat, text: it.text, client_id: it.cid };
         if (it.replyTo)
             body.reply_to = it.replyTo;
+        if (it.number)
+            body.number = it.number;
         var cid = it.cid, mine = ++serial;
         OutboxLive.set(app.request("POST", "/messages", body, function (status, data) {
             if (box.inflight === cid && box.serial === mine)

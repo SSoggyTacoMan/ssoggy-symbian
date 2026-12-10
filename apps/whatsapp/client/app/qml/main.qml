@@ -56,6 +56,9 @@ PageStackWindow {
     // True while the link screen is the whole app: there are no chat pages until WhatsApp is linked.
     property bool gated: false
     property int pollFailures: 0  // in a row; one dropped long-poll is normal on a phone and stays quiet
+    // Names the linked WhatsApp number (from /me). Queued messages carry it, and the relay sends
+    // them only while that same number is linked.
+    property string numberTag: ""
     property string openChat: ""
     property int seq: 0
     // Bumped when the account changes (start(), unlink): replies to requests sent before
@@ -164,6 +167,7 @@ PageStackWindow {
         chatModel.clear();
         for (var i = 0; i < cached.length; i++)
             upsertChat(cached[i]);
+        numberTag = Store.get(numberKey(), "");  // known while offline too
         outboxQueue.open("outbox:" + config.relayUrl + "#" + config.accountTag);
         gated = !everLinked();
         pageStack.clear();
@@ -176,7 +180,12 @@ PageStackWindow {
     }
 
     // "connecting" is not a reason to leave the chats: the server reconnects by itself.
-    onAccountStateChanged: if (accountState === "unlinked" || accountState === "linking") showLink()
+    onAccountStateChanged: {
+        if (accountState === "unlinked" || accountState === "linking")
+            showLink();
+        else if (accountState === "ready")
+            refreshMe(null);  // a new link may be another number: learn it before anything is queued
+    }
 
     // The server says WhatsApp is no longer linked: the chats go away until it is again. If that was
     // a false alarm, the link page's /link/start answers "ready" and leads straight back.
@@ -185,6 +194,8 @@ PageStackWindow {
             return;
         gated = true;
         Store.set(linkedKey(), "");
+        numberTag = "";  // queued messages keep their own stamp; new ones get the next number's
+        Store.set(numberKey(), "");
         pageStack.clear();
         pageStack.push(Qt.resolvedUrl("LinkPage.qml"));
     }
@@ -211,6 +222,10 @@ PageStackWindow {
             if (status === 200 && data) {
                 online = true;  // not the long-poll's failure count: /events can fail while /me works
                 gatewayDown = data.gateway === "down";
+                if (data.number && data.number !== numberTag) {
+                    numberTag = data.number;
+                    Store.set(numberKey(), numberTag);
+                }
                 accountState = data.state;
                 if (data.state === "ready")
                     markEverLinked();
@@ -255,6 +270,10 @@ PageStackWindow {
 
     // "This account was linked on this phone before", per relay and personal key: another
     // account on the same relay starts with the QR page.
+    function numberKey() {
+        return "number:" + config.relayUrl + "#" + config.accountTag;
+    }
+
     function linkedKey() {
         return "linked:" + config.relayUrl + "#" + config.accountTag;
     }
@@ -285,6 +304,7 @@ PageStackWindow {
         moveStored("chats:" + from, "chats:" + config.relayUrl);
         moveStored("linked:" + from, "linked:" + config.relayUrl);  // older builds' marker
         moveStored("linked:" + from + tag, linkedKey());
+        moveStored("number:" + from + tag, numberKey());
         moveStored("outbox:" + from + tag, "outbox:" + config.relayUrl + "#" + config.accountTag);
     }
 
@@ -312,6 +332,8 @@ PageStackWindow {
         linkEpoch++;
         outboxQueue.clear();  // a new link may be another number: never send the old queue there
         Store.set(linkedKey(), "");
+        numberTag = "";
+        Store.set(numberKey(), "");
         if (boundarySeq !== undefined && boundarySeq !== null && boundarySeq >= 0) {
             seq = boundarySeq;
             Store.set("seq:" + config.relayUrl, seq);

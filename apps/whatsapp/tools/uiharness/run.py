@@ -342,13 +342,15 @@ class Uploader(QObject):
         super().__init__()
         self.gallery = gallery
 
-    @Slot(str, str, str, str, str, result=str)
-    def send(self, kind, path, chat, cid, caption):
+    @Slot(str, str, str, str, str, str, result=str)
+    def send(self, kind, path, chat, cid, caption, number):
         local = QUrl(path).toLocalFile() if path.startswith("file:") else path
         data = Path(local).read_bytes()
         params = {"chat": chat, "client_id": cid}
         if kind == "photo" and caption:
             params["caption"] = caption
+        if number:
+            params["number"] = number
 
         def go():
             self.progress.emit(cid, len(data) // 2, len(data))
