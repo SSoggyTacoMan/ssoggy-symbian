@@ -160,9 +160,11 @@
     <file>qml/ChatPage.qml</file>
     <file>qml/ChatHeader.qml</file>
     <file>qml/Composer.qml</file>
+    <file>qml/GroupInfoPage.qml</file>
     <file>qml/KindCard.qml</file>
     <file>qml/LinkCard.qml</file>
     <file>qml/JumpButton.qml</file>
+    <file>qml/QuickReply.qml</file>
     <file>qml/ReplyBar.qml</file>
     <file>qml/MessageMenu.qml</file>
     <file>qml/ReactionPicker.qml</file>
@@ -176,6 +178,7 @@
     <file>qml/PhotoPickerPage.qml</file>
     <file>qml/SettingsPage.qml</file>
     <file>qml/DeviceCheckPage.qml</file>
+    <file>qml/StarredPage.qml</file>
     <file>qml/Ticks.qml</file>
     <file>qml/TypingDots.qml</file>
     <file>qml/VoiceNote.qml</file>
