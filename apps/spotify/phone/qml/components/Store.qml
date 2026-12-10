@@ -10,6 +10,7 @@ import "../js/pending.js" as Pending
 import "../js/haptic.js" as Haptic
 import "../js/localqueue.js" as LocalQueue
 import "../js/quality.js" as Quality
+import "../js/motion.js" as Motion
 
 Item {
     id: store
@@ -67,6 +68,16 @@ Item {
     property int durationMs: localMode ? localDurationMs : (track ? track.ms : 0)
 
     // Audio on this phone
+    // Lite mode (quality plan S4): less motion until the N8's frame numbers
+    // say the full effects keep up. On by default; Settings → Lite mode.
+    property bool lite: Motion.parseFlag(settings.value("ui/lite", ""), true)
+    onLiteChanged: Motion.setLite(lite)
+
+    function setLite(on) {
+        lite = !!on;
+        settings.setValue("ui/lite", lite ? "true" : "false");
+    }
+
     // Streaming quality (js/quality.js): auto | high | low. The older
     // audio/format setting (pcm | mp3) seeds it once.
     property string quality: Quality.fromOldFormat(settings.value("audio/quality", ""),
@@ -884,6 +895,7 @@ Item {
     }
 
     Component.onCompleted: {
+        Motion.setLite(lite);
         Relay.attach(store);
         relayReady = true;
         if (paired) {

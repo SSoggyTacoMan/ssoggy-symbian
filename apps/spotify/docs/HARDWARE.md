@@ -96,7 +96,7 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 
 | # | Test | Steps | Expected | N8 result | Date | Firmware |
 |---|---|---|---|---|---|---|
-| M1 | Frame meter baseline | Phone test → Frame meter → "Slide a page" | Note average fps and worst frame (D2 asks: 30 fps?) | | | |
+| M1 | Frame meter baseline | Phone test → 4 · Motion → "Measure motion", Lite on then off | Note average fps, worst frame and frames under 20 fps (D2 asks: 30 fps?) | | | |
 | M2 | Backdrop crossfade (B2) | Skip on Now Playing, Lite off | Smooth fade, no audio stutter; fps | | | |
 | M3 | Cover breathing (B5) | Pause/play, Lite off | Smooth; fps | | | |
 | M4 | Title slide with swipe (B6) | Swipe the cover | Title follows and settles | | | |

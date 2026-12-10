@@ -493,6 +493,20 @@ class Harness(HarnessBase):
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("Settings", {}))
             step(1200, lambda: self.shot("11-settings"))
+            step(0, lambda: self.check(self.js("appStore.lite") is True, "Lite mode is on by default"))
+            # The harness seeds the old audio/format = mp3: it must come back as quality Low.
+            step(0, lambda: self.check(self.js("appStore.quality") == "low", "old MP3 setting becomes quality Low"))
+            step(100, lambda: self.js("appStore.setQuality('auto')"))
+            step(200, lambda: self.check(self.js("appStore.playFormat") == "pcm",
+                                         f"quality Auto plays PCM on the LAN (got {self.js('appStore.playFormat')})"))
+            step(100, lambda: self.pjs("liteSwitch.checked = false"))
+            step(300, lambda: self.check(self.js("appStore.lite") is False, "Lite switch turns full motion on"))
+            step(100, lambda: self.js("appStore.setQuality('low')"))
+            step(300, lambda: self.shot("11b-settings-low-full-motion"))
+            step(0, lambda: self.check(self.js("appStore.playFormat") == "mp3" and "br=128" in self.js("appStore.streamUrl('mp3')"),
+                                       "quality Low asks for MP3 128"))
+            step(100, lambda: self.js("appStore.setQuality('low')"))
+            step(100, lambda: self.pjs("liteSwitch.checked = true"))
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("Replay", {}))
             step(1800, lambda: self.shot("12-replay"))
@@ -506,6 +520,11 @@ class Harness(HarnessBase):
             step(200, lambda: self.js("window.pageStack.push(Qt.resolvedUrl('pages/PhoneTestPage.qml'), {store: appStore})"))
             step(1200, lambda: self.shot("15-phone-test"))
             step(0, lambda: self.check("Sound: not tested" in str(self.pjs("summary.text")), "phone test summary shown"))
+            step(100, lambda: self.pjs("frameMeter.start()"))
+            step(3800, lambda: self.check(self.pjs("framesJson") != "null", "frame meter finished and reported"))
+            step(0, lambda: self.check("Frames: " in str(self.pjs("summary.text")) and "not measured" not in str(self.pjs("summary.text")),
+                                       "summary carries the frame line"))
+            step(100, lambda: self.shot("16-phone-test-motion"))
             step(100, lambda: self.js(POP_PAGE))
         elif s == "offline":
             # The relay goes away after the first state: reconnecting, then the failure screen.

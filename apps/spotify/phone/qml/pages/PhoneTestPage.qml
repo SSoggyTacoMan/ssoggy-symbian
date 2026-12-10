@@ -8,6 +8,7 @@ import com.nokia.symbian 1.1
 import "../components"
 import "../js/util.js" as Util
 import "../js/phonetest.js" as PhoneTest
+import "../js/framestats.js" as FrameStats
 
 Page {
     id: page
@@ -530,7 +531,46 @@ Page {
 
             ListHeading {
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "4 · Send" }
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "4 · Motion" }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "Slides a full-width panel across, as a page change would, and times each frame. "
+                      + "Run it once with Lite mode on and once off (Settings). Only the N8's numbers count."
+            }
+
+            FrameMeter {
+                id: frameMeter
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                height: 120
+                lite: page.store.lite
+                onFinished: page.framesJson = JSON.stringify(stats)
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                enabled: !frameMeter.measuring
+                text: frameMeter.measuring ? "Measuring…" : "Measure motion (3 s)"
+                onClicked: frameMeter.start()
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: FrameStats.verdictText(JSON.parse(page.framesJson))
+            }
+
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "5 · Send" }
             }
 
             TextField {
