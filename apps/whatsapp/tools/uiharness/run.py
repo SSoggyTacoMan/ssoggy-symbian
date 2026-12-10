@@ -1107,31 +1107,33 @@ class Harness:
                                                 "a paused server should say so in the chat"))
                 after(23200, lambda: self.relay.db.set_meta("sends", "on"))
 
+                # archived chats, last: they leave the conversation
+                after(23600, lambda: self.js("app.pageStack.pop(null)"))
+                after(24400, lambda: self.check(self.js("app.archived.count === 1 && app.chatById('%s') !== null" % OLD) is True,
+                                                  "the archived chat should be in the archived list"))
+                after(24500, lambda: self.pjs("closeSearch(); filter = 'all'"))
+                after(24700, lambda: self.pjs("openArchived()"))
+                after(25600, lambda: self.shot("35-archived"))
+                after(25700, lambda: self.log.append("BEFORE-ARCHIVED-MESSAGE"))
+                after(25800, lambda: self.relay.incoming(OLD, "anyone?"))
+                after(27100, lambda: self.check(
+                    not any("Old flatmates" in l for l in self.log if l.startswith("NOTIFY")), "archived chats must not notify"))
+                after(27200, lambda: self.check(self.js("app.archived.count === 1") is True, "a new message must not unarchive"))
+                after(27300, lambda: self.shot("36-archived-new-message"))
+                after(27500, lambda: self.js("app.pageStack.pop()"))
+                after(28100, lambda: self.pjs("openSearch(); query = 'flatmates'"))
+                after(29100, lambda: self.shot("37-search-finds-archived"))
+                after(29200, lambda: self.pjs("filter = 'unread'"))
+                after(29800, lambda: self.check(self.pjs("view.count") == 0, "Unread must leave archived chats out"))
+                after(29900, lambda: self.pjs("filter = 'all'; closeSearch()"))
+                after(30100, lambda: self.js("app.archived.clear()"))
+                after(30200, lambda: self.relay.incoming(OLD, "still there?"))
+                after(31500, lambda: self.check(
+                    not any("still there?" in l for l in self.log if l.startswith("NOTIFY")),
+                    "an archived chat the phone has not listed must not notify"))
+
             self.swipe_from(43800, last_in, 110, shot="25-swiping", then=after_swipe)
-            self.at(67000, lambda: self.js("app.pageStack.pop(null)"))
-            self.at(67800, lambda: self.check(self.js("app.archived.count === 1 && app.chatById('%s') !== null" % OLD) is True,
-                                              "the archived chat should be in the archived list"))
-            self.at(67900, lambda: self.pjs("closeSearch(); filter = 'all'"))
-            self.at(68100, lambda: self.pjs("openArchived()"))
-            self.at(69000, lambda: self.shot("35-archived"))
-            self.at(69100, lambda: self.log.append("BEFORE-ARCHIVED-MESSAGE"))
-            self.at(69200, lambda: self.relay.incoming(OLD, "anyone?"))
-            self.at(70500, lambda: self.check(
-                not any("Old flatmates" in l for l in self.log if l.startswith("NOTIFY")), "archived chats must not notify"))
-            self.at(70600, lambda: self.check(self.js("app.archived.count === 1") is True, "a new message must not unarchive"))
-            self.at(70700, lambda: self.shot("36-archived-new-message"))
-            self.at(70900, lambda: self.js("app.pageStack.pop()"))
-            self.at(71500, lambda: self.pjs("openSearch(); query = 'flatmates'"))
-            self.at(72500, lambda: self.shot("37-search-finds-archived"))
-            self.at(72600, lambda: self.pjs("filter = 'unread'"))
-            self.at(73200, lambda: self.check(self.pjs("view.count") == 0, "Unread must leave archived chats out"))
-            self.at(73300, lambda: self.pjs("filter = 'all'; closeSearch()"))
-            self.at(73500, lambda: self.js("app.archived.clear()"))
-            self.at(73600, lambda: self.relay.incoming(OLD, "still there?"))
-            self.at(74900, lambda: self.check(
-                not any("still there?" in l for l in self.log if l.startswith("NOTIFY")),
-                "an archived chat the phone has not listed must not notify"))
-            end = 75200
+            end = 80000
         elif s == "media":  # W5: video, GIF, document, location, contact, poll, view-once, mention, link preview
             row_of = lambda mid: f"(function(){{for(var i=0;i<msgs.count;i++) if(msgs.get(i).msgId==='{mid}') return msgs.get(i); return null}})()"
             self.at(1800, lambda: self.pjs(f"openChat('{SAM}', null)"))
