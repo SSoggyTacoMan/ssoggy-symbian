@@ -41,7 +41,7 @@ Page {
         anchors.bottom: parent.bottom
         width: parent.width
         clip: true
-        cacheBuffer: 600
+        cacheBuffer: 300
         model: page.client ? page.client.threadsModel : null
         header: Item { width: list.width; height: 6 }
         delegate: Item {

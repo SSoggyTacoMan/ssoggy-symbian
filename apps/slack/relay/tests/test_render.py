@@ -13,7 +13,7 @@ VECTORS = [
     # (source, text, html)
     ("plain", "plain", "plain"),
     ("*bold* _it_ ~gone~ `code`", "bold it gone code",
-     '<b>bold</b> <i>it</i> <font color="#75777a">~gone~</font> <font color="#e01e5a">code</font>'),
+     '<b>bold</b> <i>it</i> <font color="#8e9093">~gone~</font> <font color="#f2658b">code</font>'),
     ("snake_case_word stays", "snake_case_word stays", "snake_case_word stays"),
     ("hi <@U0AINO> and <@U0ME>", "hi @Aino and @Me",
      'hi <font color="#1d9bd1">@Aino</font> and <font color="#e8912d"><b>@Me</b></font>'),
@@ -25,10 +25,10 @@ VECTORS = [
      '<font color="#1d9bd1"><u>site</u></font> <font color="#1d9bd1"><u>a@b.c</u></font>'),
     ("a &lt;b&gt; &amp; c", "a <b> & c", "a &lt;b&gt; &amp; c"),
     ("> quoted *line*\nnext", "> quoted line\nnext",
-     '<font color="#75777a">| </font><font color="#9a9c9e">quoted <b>line</b></font><br>next'),
+     '<font color="#8e9093">| </font><font color="#abadb0">quoted <b>line</b></font><br>next'),
     ("```\n*not bold* <@U0AINO>\n```", "*not bold* @Aino",
-     '<font color="#e01e5a">*not bold* <font color="#1d9bd1">@Aino</font></font>'),
-    (":thumbsup::skin-tone-3:", ":thumbsup:", '<font color="#9a9c9e">:thumbsup:</font>'),
+     '<font color="#f2658b">*not bold* <font color="#1d9bd1">@Aino</font></font>'),
+    (":thumbsup::skin-tone-3:", ":thumbsup:", '<font color="#abadb0">:thumbsup:</font>'),
 ]
 
 
@@ -131,6 +131,17 @@ def test_jumbo_only_for_short_emoji_only_messages():
     assert render.jumbo(":a::b::c::d:") == []
     assert render.jumbo("nice :tada:") == []
     assert render.jumbo("") == []
+
+
+def test_messages_list_the_workspace_emoji_they_use():
+    names = render.Names(emoji=lambda n: n in {"partyparrot", "hackclub"})
+    ctx = render.MessageContext(channel="C1", guild="T1", me="U0", names=names, users=lambda _u: None, words=[])
+    msg = render.build_message({"ts": "1.0", "user": "U1",
+                                "text": "go :partyparrot: :fire: :partyparrot::skin-tone-2: :hackclub:"}, ctx)
+    assert msg["emoji"] == ["partyparrot", "hackclub"]
+    assert render.build_message({"ts": "2.0", "user": "U1", "text": "no emoji"}, ctx)["emoji"] == []
+    many = " ".join(":partyparrot:" if i % 2 else ":hackclub:" for i in range(50))
+    assert len(render.custom_in(many, names)) == 2
 
 
 def test_unlabelled_links_are_shortened_labels_kept():

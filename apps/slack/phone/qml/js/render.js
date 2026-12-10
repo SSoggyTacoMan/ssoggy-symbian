@@ -9,14 +9,15 @@
 
 var MENTION_COLOR = "#1d9bd1";
 var MENTION_ME_COLOR = "#e8912d";
-var CODE_COLOR = "#e01e5a";
+var CODE_COLOR = "#f2658b";
 var LINK_COLOR = "#1d9bd1";
-var DIM_COLOR = "#75777a";
-var EMOJI_COLOR = "#9a9c9e";
-var QUOTE_COLOR = "#9a9c9e";
+var DIM_COLOR = "#8e9093";
+var EMOJI_COLOR = "#abadb0";
+var QUOTE_COLOR = "#abadb0";
 
 var JUMBO_MAX = 3;
 var JUMBO_SIZE = 40;
+var CUSTOM_MAX = 20;          // render.CUSTOM_MAX
 var LINK_LABEL_MAX = 38;
 var PH_BASE = 0xE000;
 
@@ -184,6 +185,18 @@ function jumbo(text) {
     var names = [];
     for (i = 0; i < ms.length; i++) names.push(ms[i].name);
     return names.length > 0 && names.length <= JUMBO_MAX ? names : [];
+}
+
+// render.custom_in: the workspace emoji named in text (no skin tones, each once, at most CUSTOM_MAX).
+function customIn(text, names) {
+    var out = [];
+    if (!names || !names.emoji) return out;
+    var ms = shortcodeMatches(text || "");
+    for (var i = 0; i < ms.length && out.length < CUSTOM_MAX; i++) {
+        var n = ms[i].name.split("::")[0];
+        if (out.indexOf(n) < 0 && names.emoji(n)) out.push(n);
+    }
+    return out;
 }
 
 function unescape(s) {
@@ -618,6 +631,7 @@ function buildMessage(raw, ctx) {
         reactions: reactions(raw.reactions, ctx.me),
         links: r.links.slice(0, 5),
         jumbo: jumboPaths,
+        emoji: system ? [] : customIn(text, ctx.names),
         permalinks: permalinks
     };
     if (mine) msg.raw = editable(raw.text || "", ctx.names);

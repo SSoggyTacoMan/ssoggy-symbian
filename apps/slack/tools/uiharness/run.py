@@ -615,9 +615,11 @@ class Harness:
             step(100, lambda: self.js("client.emojiInText = true"))
             step(600, lambda: self.shot("04b-emoji-in-text"))
             step(0, lambda: self.check(
-                "<img" in str(self.js("client.inlineEmoji('hi <font color=\\\"#9a9c9e\\\">:rocket:</font>', 20)"))
-                and self.js("client.inlineEmoji('<font color=\\\"#9a9c9e\\\">:partyparrot:</font>', 20)") == "",
-                "bundled emoji become pictures; others stay text"))
+                "<img" in str(self.js("client.inlineEmoji('hi <font color=\\\"#abadb0\\\">:rocket:</font>', 20)"))
+                and self.js("client.inlineEmoji('<font color=\\\"#abadb0\\\">:partyparrot:</font>', 20)") == ""
+                and "/emoji?name=partyparrot" in str(self.js(
+                    "client.inlineEmoji('<font color=\\\"#abadb0\\\">:partyparrot:</font>', 20, ' partyparrot ')")),
+                "bundled and workspace emoji become pictures; unknown names stay text"))
             step(100, lambda: self.js("client.emojiInText = false"))
             step(100, lambda: self.pjs("openMenu(client.messageModel.count - 3)"))
             step(1200, lambda: self.shot("05-message-menu"))  # the first open builds the emoji pictures

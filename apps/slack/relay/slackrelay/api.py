@@ -476,8 +476,21 @@ async def emoji(request: web.Request) -> web.Response:
     return _image(await media_cache.emoji_fallback(name, size), PNG_TYPE)
 
 
+EMOJI_LIST_MAX = 400   # what the phone's picker keeps; a big workspace has tens of thousands
+
+
 async def emoji_list(request: web.Request) -> web.Response:
-    return zresp({"emoji": await request["relay"].backend.emoji_list()})
+    """The picker's custom emoji. Aliases are left out and the list is capped: a phone that
+    parsed every emoji of a big workspace (Hack Club has tens of thousands) ran out of memory."""
+    limit = max(1, min(EMOJI_LIST_MAX, _qint(request, "limit", EMOJI_LIST_MAX)))
+    out = []
+    for e in await request["relay"].backend.emoji_list():
+        if e.get("alias_for"):
+            continue
+        out.append(e)
+        if len(out) >= limit:
+            break
+    return zresp({"emoji": out})
 
 
 async def emoji_top(request: web.Request) -> web.Response:

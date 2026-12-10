@@ -196,6 +196,8 @@ function toItem(m) {
         link: m.links && m.links.length ? String(m.links[0]) : "",
         // emoji-only message: up to 3 emoji image paths, newline-joined (roles must be flat)
         jumbo: m.jumbo && m.jumbo.length ? m.jumbo.slice(0, 3).join("\n") : "",
+        // workspace emoji named in the text, space-joined: drawn inline from the relay
+        customEmoji: m.emoji && m.emoji.length ? " " + m.emoji.join(" ") + " " : "",
         // ListModel roles must be flat: reactions travel as JSON, parsed by the chip row.
         reactions: m.reactions && m.reactions.length ? JSON.stringify(m.reactions) : "",
         grouped: false,

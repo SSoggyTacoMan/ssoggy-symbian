@@ -227,6 +227,7 @@ async def test_emoji_and_avatars_are_images(env):
     assert (await client.get("/emoji?name=../etc&key=" + KEY)).status == 400
     assert (await get(client, "/emoji/top"))["emoji"][0] == "+1"
     assert [e["name"] for e in (await get(client, "/emoji/list"))["emoji"]] == ["nokia", "partyparrot", "shipit"]
+    assert [e["name"] for e in (await get(client, "/emoji/list?limit=1"))["emoji"]] == ["nokia"]
 
 
 async def test_media_proxy_allows_slack_hosts_only(env):
