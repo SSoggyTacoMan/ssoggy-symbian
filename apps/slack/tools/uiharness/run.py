@@ -777,7 +777,6 @@ def main():
             bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s,  # NOSONAR
                                    "--size", "%dx%d" % size, "--theme", a.theme]).returncode
         sys.exit(bad)
-    port = free_port()
     tmp = Path(tempfile.mkdtemp(prefix="symbslack-relay-"))
     slack_port = free_port()
     slack = subprocess.Popen([sys.executable, str(Path(__file__).parent / "fake_slack_server.py"), str(slack_port)],
@@ -788,11 +787,14 @@ def main():
             break
         except OSError:
             time.sleep(0.1)
-    relay = start_relay(port, tmp, f"http://127.0.0.1:{slack_port}" if scenarios[0] == "keyless" else "")
+    relay = None
     try:
+        port = free_port()   # only now: the fake Slack holds its own, so they can't collide
+        relay = start_relay(port, tmp, f"http://127.0.0.1:{slack_port}" if scenarios[0] == "keyless" else "")
         log, shots = Harness(out, scenarios[0], port, f"http://127.0.0.1:{slack_port}", size, a.theme).run()
     finally:
-        relay.terminate()
+        if relay is not None:
+            relay.terminate()
         slack.terminate()
     # Phone-only modules (QtMultimediaKit sound, QtMobility haptics) load through Loaders
     # that tolerate their absence; Qt 6 has neither.

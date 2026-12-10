@@ -22,6 +22,7 @@ from aiohttp import BodyPartReader, web
 from . import __version__
 from .core import BackendError, RateLimited, Relay, check_channel, check_ts
 from .media import MediaCache, allowed_url, clamp_size, describe_failure
+from .ratelimit import TokenBucket
 from .render import EMOJI_NAME_RE
 from .slack_auth import CODE_PAGE, CONFIRM_PAGE, DONE_PAGE, HANDOFF_PAGE, SHARED_WARNING, SSO_BLOCK, AuthFailed
 from .users import Users
@@ -31,6 +32,7 @@ log = logging.getLogger("slackrelay.api")
 RELAY = web.AppKey("relay", Relay)
 MEDIA = web.AppKey("media", MediaCache)
 USERS = web.AppKey("users", Users)
+EMAILS = web.AppKey("emails", dict)   # who has asked for sign-in emails lately
 JSON_TYPE = "application/json"
 PNG_TYPE = "image/png"
 OPEN_PATHS = {"/health", "/session", "/", "/auth"}   # the last two: the code box
@@ -549,11 +551,28 @@ async def login_team(request: web.Request) -> web.Response:
     return jresp(acc.status())
 
 
+def _email_budget(request: web.Request, team: str, email: str) -> None:
+    """Each request makes Slack send an email, so they are counted here, across all phones:
+    three at once per caller and per address, then one every two minutes."""
+    buckets = request.app[EMAILS]
+    if len(buckets) > 1000:                       # forget the ones that have refilled
+        for key, bucket in list(buckets.items()):
+            bucket._refill()
+            if bucket.tokens >= bucket.capacity:
+                del buckets[key]
+    for key in (("from", _source(request)), ("to", team, email.strip().lower())):
+        wait = buckets.setdefault(key, TokenBucket(3, 120.0)).take()
+        if wait:
+            raise RateLimited(wait)
+
+
 async def login_email(request: web.Request) -> web.Response:
     acc = _account(request)
     _not_signed_in(acc)
     data = await _body(request)
-    await acc.login.send_email(str(data.get("email", ""))[:200])
+    email = str(data.get("email", ""))[:200]
+    _email_budget(request, acc.login.state.team_id, email)
+    await acc.login.send_email(email)
     return jresp(acc.status())
 
 
@@ -706,6 +725,7 @@ def make_app(relay: Relay | None = None, media_cache: MediaCache | None = None,
         app[RELAY] = relay
         app[MEDIA] = media_cache
         media_cache.session_headers = lambda: getattr(relay.backend, "session_headers", dict)()
+    app[EMAILS] = {}
     r = app.router
     # v1 (symbian-discord) paths
     r.add_get("/health", health)

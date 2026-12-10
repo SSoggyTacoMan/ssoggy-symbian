@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from slackrelay import slack_auth
 from slackrelay import users as users_mod
 from slackrelay.api import make_app
 from slackrelay.config import Config
@@ -336,3 +337,84 @@ async def test_the_code_can_be_typed_instead_of_the_link(relay_for, fake):
     assert r.status == 404 and 'name="code"' in await r.text()
     r = await client.get("/auth/WRONGONE")                            # a stale link offers the box too
     assert r.status == 404 and 'action="../auth"' in await r.text()
+
+
+async def test_signing_out_cancels_a_sign_in_that_is_still_running(relay_for, fake):
+    workspace(fake)
+    client, users = await relay_for()
+    secret, headers = await new_phone(client)
+    code, r = await paste(client, headers)
+    account = users._tenants[user_id(secret)].relay.account
+    vet = account.vet
+
+    async def sign_out_meanwhile(creds):
+        creds = await vet(creds)
+        await account.sign_out(revoke=False)
+        return creds
+
+    account.vet = sign_out_meanwhile
+    r = await client.post("/login/confirm", json={"code": number_on(await r.text())}, headers=headers)
+    assert r.status == 400 and not await signed_in(client, headers)
+    assert not account.session.path.exists()
+
+
+async def test_an_unconfirmed_session_is_forgotten_at_its_deadline(relay_for, fake, monkeypatch):
+    monkeypatch.setattr(slack_auth, "CONFIRM_TTL", 0.05)
+    workspace(fake)
+    client, users = await relay_for()
+    secret, headers = await new_phone(client)
+    await paste(client, headers)
+    state = users._tenants[user_id(secret)].relay.account.login.state
+    assert state.held is not None
+    await asyncio.sleep(0.2)
+    assert state.held is None and state.step != "confirm"
+
+
+async def test_a_phone_that_keeps_asking_keeps_its_session_fresh(relay_for, fake):
+    workspace(fake)
+    client, users = await relay_for()
+    secret, headers = await new_phone(client)
+    await sign_in(client, headers)
+    path = users._tenants[user_id(secret)].session.path
+    old = time.time() - users_mod.TOUCH_EVERY - 60
+    os.utime(path, (old, old))
+    await signed_in(client, headers)                  # seen a moment ago, file an hour old
+    assert path.stat().st_mtime > old + 60
+
+
+async def test_a_loaded_session_nobody_uses_is_deleted(relay_for, fake):
+    workspace(fake)
+    client, users = await relay_for()
+    secret, headers = await new_phone(client)
+    await sign_in(client, headers)
+    users._tenants[user_id(secret)].seen = time.time() - users_mod.IDLE_TTL - 60
+    users.expire_idle()
+    assert not (users.root / user_id(secret)).exists() and user_id(secret) not in users._tenants
+
+
+async def test_one_address_cannot_drop_its_own_sign_in(relay_for, fake, monkeypatch):
+    monkeypatch.setattr(users_mod, "PENDING_PER_SOURCE", 1)
+    workspace(fake)
+    client, _ = await relay_for()
+    _, one = await phone_from(client, "198.51.100.1")
+    await client.post("/login/team", json={"domain": "acme"}, headers=one)
+    status, _ = await phone_from(client, "198.51.100.1")
+    assert status == 503 and (await client.get("/login", headers=one)).status == 200
+
+
+async def test_sign_in_emails_are_limited(relay_for, fake):
+    workspace(fake)
+    client, _ = await relay_for()
+    _, headers = await new_phone(client)
+    await client.post("/login/team", json={"domain": "acme"}, headers=headers)
+    codes = [(await client.post("/login/email", json={"email": "me@acme.org"}, headers=headers)).status
+             for _ in range(4)]
+    assert codes == [200, 200, 200, 429]
+
+
+async def test_an_enterprise_on_the_list_lets_its_workspaces_try(relay_for, fake):
+    workspace(fake, enterprise_id="E0GRID")
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "acme"}
+    client, _ = await relay_for(workspaces=["e0grid"])
+    _, headers = await new_phone(client)
+    assert (await client.post("/login/team", json={"domain": "acme"}, headers=headers)).status == 200

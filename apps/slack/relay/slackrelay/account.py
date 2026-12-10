@@ -129,6 +129,7 @@ class Account:
         self.login = SignIn(api_base, self.sign_in, relay.config.workspaces, shared=not relay.config.relay_key,
                             vet=self.vet)
         self.last_error = ""
+        self._sign_outs = 0   # a sign-in that was already running when one happened is void
         self.before_save: Callable[[], None] = lambda: None
         self.after_sign_out: Callable[[], None] = lambda: None
 
@@ -139,9 +140,14 @@ class Account:
     async def start(self) -> None:
         creds = self.session.read()
         if creds and not workspace_ok(self.relay.config.workspaces, creds):
-            # SLACK_WORKSPACES got narrower since this session was saved.
-            log.warning("a saved session is for a workspace that isn't allowed any more; not using it")
-        elif creds:
+            # SLACK_WORKSPACES got narrower since this session was saved, or the file lacks the
+            # detail it now names (an enterprise id): Slack has the last word.
+            try:
+                creds = await self._check_workspace(creds)
+            except AuthFailed:
+                log.warning("a saved session is for a workspace that isn't allowed any more; not using it")
+                return
+        if creds:
             await self._switch(creds)
         else:
             log.info("not signed in: sign in from the phone, or run `slackrelay --set-token`")
@@ -172,12 +178,17 @@ class Account:
         return creds
 
     async def sign_in(self, creds: dict) -> None:
+        sign_outs = self._sign_outs
         creds = await self.vet(creds)
+        if sign_outs != self._sign_outs:
+            raise AuthFailed("cancelled", "Signed out while signing in. Start again.")
         self.session.write(creds)
         self.last_error = ""
         await self._switch(creds)
 
     async def sign_out(self, revoke: bool = True) -> None:
+        self._sign_outs += 1
+        self.login.reset()               # drops a session still waiting for its number
         creds = self.session.read()
         self.session.forget()
         await self._swap(LoggedOut())

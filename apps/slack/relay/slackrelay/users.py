@@ -115,6 +115,7 @@ class Users:
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._tenants: dict[str, Tenant] = {}
         self._lock = asyncio.Lock()
+        self._closing: set[asyncio.Task] = set()
         for folder in self.root.iterdir():          # left behind by a crash
             self._tidy(folder)
         self.expire_idle()
@@ -186,11 +187,21 @@ class Users:
 
     def _touch(self, tenant: Tenant) -> None:
         now = time.time()
-        if now - tenant.seen > TOUCH_EVERY and tenant.session.path.is_file():
-            os.utime(tenant.session.path)
+        path = tenant.session.path
+        # Against the file's own time: a phone that polls all day is never "an hour since last seen".
+        if path.is_file() and now - path.stat().st_mtime > TOUCH_EVERY:
+            os.utime(path)
         tenant.seen = now
 
     def expire_idle(self) -> None:
+        old = time.time() - IDLE_TTL
+        for tenant in [t for t in self._tenants.values() if t.seen < old]:
+            # Loaded, but no phone has asked for it in all that time: unload it and delete it.
+            self._tenants.pop(tenant.uid)
+            shutil.rmtree(self.root / tenant.uid, ignore_errors=True)
+            task = asyncio.get_running_loop().create_task(self._close(tenant))
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
         for path in self.root.glob("*/" + SESSION_FILE):
             tenant = self._tenants.get(path.parent.name)
             used = max(path.stat().st_mtime, tenant.seen if tenant else 0)
@@ -206,15 +217,21 @@ class Users:
         pending = sorted((t for t in self._tenants.values() if not t.signed_in), key=lambda t: t.seen)
         mine = [t for t in pending if t.source == source]
         if len(mine) >= PENDING_PER_SOURCE:         # this address replaces its own
-            await self._drop(mine[0])
+            await self._drop_idle(mine)
         elif len(pending) >= PENDING_MAX:
-            idle = next((t for t in pending if t.idle), None)
-            if idle is None:
-                raise BackendError(503, "busy", "Too many people are signing in. Try again in a few minutes.")
-            await self._drop(idle)
+            await self._drop_idle(pending)
+
+    async def _drop_idle(self, tenants: list[Tenant]) -> None:
+        idle = next((t for t in tenants if t.idle), None)
+        if idle is None:
+            raise BackendError(503, "busy", "Too many people are signing in. Try again in a few minutes.")
+        await self._drop(idle)
 
     async def _drop(self, tenant: Tenant) -> None:
         self._tenants.pop(tenant.uid, None)
+        await self._close(tenant)
+
+    async def _close(self, tenant: Tenant) -> None:
         if tenant.task:
             tenant.task.cancel()
             await asyncio.gather(tenant.task, return_exceptions=True)
@@ -233,3 +250,4 @@ class Users:
     async def close(self) -> None:
         for tenant in list(self._tenants.values()):
             await self._drop(tenant)
+        await asyncio.gather(*self._closing, return_exceptions=True)
