@@ -105,6 +105,10 @@ class Config(QObject):
         self._notify = True
         self._vibrate = True
         self._tone = True
+        self.moved_url = self.moved_tag = ""  # set by a test of the server rename
+
+    movedFromUrl = Property(str, lambda s: s.moved_url, notify=changed)
+    movedFromTag = Property(str, lambda s: s.moved_tag, notify=changed)
 
     def _relay(self):
         return self.normalize(self._address)
@@ -338,13 +342,15 @@ class Uploader(QObject):
         super().__init__()
         self.gallery = gallery
 
-    @Slot(str, str, str, str, str, result=str)
-    def send(self, kind, path, chat, cid, caption):
+    @Slot(str, str, str, str, str, str, result=str)
+    def send(self, kind, path, chat, cid, caption, number):
         local = QUrl(path).toLocalFile() if path.startswith("file:") else path
         data = Path(local).read_bytes()
         params = {"chat": chat, "client_id": cid}
         if kind == "photo" and caption:
             params["caption"] = caption
+        if number:
+            params["number"] = number
 
         def go():
             self.progress.emit(cid, len(data) // 2, len(data))
@@ -597,6 +603,13 @@ class Harness:
         })
         self.view.setResizeMode(QQuickView.SizeRootObjectToView)
         self.view.resize(360, 640)
+        if scenario == "main":  # a phone that is already linked: it starts on the chats, not the link screen
+            # Seeded before the app loads: starting it twice stalls this harness's network.
+            seed = main.with_name("_seed.qml")
+            marker = f"linked:{self.config.relayUrl}#{self.config.accountTag}"  # as main.qml's linkedKey()
+            seed.write_text('import QtQuick 2.15\nimport "js/Store.js" as Store\n'
+                            f'Item {{ Component.onCompleted: Store.set({json.dumps(marker)}, "1") }}\n')
+            self.view.setSource(QUrl.fromLocalFile(str(seed)))
         self.view.setSource(QUrl.fromLocalFile(str(main)))
         self.view.show()
         self.steps: list[tuple[int, callable]] = []

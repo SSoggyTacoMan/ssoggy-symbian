@@ -53,6 +53,12 @@ PageStackWindow {
     property bool gatewayDown: false
     property bool online: true
     property bool keyRejected: false
+    // True while the link screen is the whole app: there are no chat pages until WhatsApp is linked.
+    property bool gated: false
+    property int pollFailures: 0  // in a row; one dropped long-poll is normal on a phone and stays quiet
+    // Names the linked WhatsApp number (from /me). Queued messages carry it, and the relay sends
+    // them only while that same number is linked.
+    property string numberTag: ""
     property string openChat: ""
     property int seq: 0
     // Bumped when the account changes (start(), unlink): replies to requests sent before
@@ -157,26 +163,59 @@ PageStackWindow {
     function start() {
         linkEpoch++;
         keyRejected = false;
+        accountState = "unknown";  // never gate the new account on the old one's state
         seq = parseInt(Store.get("seq:" + config.relayUrl, "0"), 10) || 0;
         var cached = Store.getJson("chats:" + config.relayUrl, []);
         chatModel.clear();
         archivedModel.clear();
         for (var i = 0; i < cached.length; i++)
             upsertChat(cached[i]);
+        numberTag = Store.get(numberKey(), "");  // known while offline too
         outboxQueue.open("outbox:" + config.relayUrl + "#" + config.accountTag);
+        gated = !everLinked();
         pageStack.clear();
-        pageStack.push(Qt.resolvedUrl("ChatListPage.qml"));
+        pageStack.push(Qt.resolvedUrl(gated ? "LinkPage.qml" : "ChatListPage.qml"));
         refreshMe(function (state) {
-            if (state === "ready") {
+            if (state === "ready")
                 loadChats();
-            } else if ((state === "linking" || state === "unlinked") && !everLinked()) {
-                // Only a first link opens the QR page by itself. An account that was linked here
-                // before keeps its chats on screen; the banner offers to link again. (A reconnect
-                // right after linking used to bounce the phone from "Linked!" back to the QR.)
-                showLink();
-            }
         });
         startPolling();
+    }
+
+    // "connecting" is not a reason to leave the chats: the server reconnects by itself.
+    onAccountStateChanged: {
+        if (accountState === "unlinked" || accountState === "linking")
+            showLink();
+        else if (accountState === "ready")
+            refreshMe(null);  // a new link may be another number: learn it before anything is queued
+    }
+
+    // The server says WhatsApp is no longer linked: the chats go away until it is again. If that was
+    // a false alarm, the link page's /link/start answers "ready" and leads straight back.
+    function showLink() {
+        if (gated || !config.configured)
+            return;
+        gated = true;
+        Store.set(linkedKey(), "");
+        numberTag = "";  // queued messages keep their own stamp; new ones get the next number's
+        Store.set(numberKey(), "");
+        pageStack.clear();
+        pageStack.push(Qt.resolvedUrl("LinkPage.qml"));
+    }
+
+    function signOut() {
+        request("POST", "/link/reset", {}, function (status, data) {
+            if (status !== 200 || !data) {  // still linked on the server: keep everything, say why
+                statusMessage(actionError("Couldn't sign out", status, data));
+                return;
+            }
+            chatModel.clear();
+            archivedModel.clear();
+            Store.setJson("chats:" + config.relayUrl, []);
+            forgetLinked(data.seq);  // a new link may be another number; drops older replies and events
+            accountState = "unlinked";
+            showLink();
+        });
     }
 
     function refreshMe(done) {
@@ -185,7 +224,12 @@ PageStackWindow {
             if (epoch !== linkEpoch)
                 return;  // asked before an unlink or an account switch
             if (status === 200 && data) {
+                online = true;  // not the long-poll's failure count: /events can fail while /me works
                 gatewayDown = data.gateway === "down";
+                if (data.number && data.number !== numberTag) {
+                    numberTag = data.number;
+                    Store.set(numberKey(), numberTag);
+                }
                 accountState = data.state;
                 if (data.state === "ready")
                     markEverLinked();
@@ -237,6 +281,10 @@ PageStackWindow {
 
     // "This account was linked on this phone before", per relay and personal key: another
     // account on the same relay starts with the QR page.
+    function numberKey() {
+        return "number:" + config.relayUrl + "#" + config.accountTag;
+    }
+
     function linkedKey() {
         return "linked:" + config.relayUrl + "#" + config.accountTag;
     }
@@ -256,6 +304,29 @@ PageStackWindow {
         Store.set(linkedKey(), "1");
     }
 
+    // The server was renamed and Config switched to the new address: what is kept per address
+    // moves along, so the phone stays linked and unsent messages still go out.
+    function moveServer() {
+        var from = config.movedFromUrl;
+        if (!from)
+            return;
+        var tag = "#" + config.movedFromTag;
+        moveStored("seq:" + from, "seq:" + config.relayUrl);
+        moveStored("chats:" + from, "chats:" + config.relayUrl);
+        moveStored("linked:" + from, "linked:" + config.relayUrl);  // older builds' marker
+        moveStored("linked:" + from + tag, linkedKey());
+        moveStored("number:" + from + tag, numberKey());
+        moveStored("outbox:" + from + tag, "outbox:" + config.relayUrl + "#" + config.accountTag);
+    }
+
+    function moveStored(from, to) {
+        var value = Store.get(from, "");
+        if (value === "")
+            return;
+        Store.set(to, value);
+        Store.set(from, "");
+    }
+
     // The configured account changed: replies to anything asked before are stale.
     function accountChanged() {
         linkEpoch++;
@@ -272,16 +343,12 @@ PageStackWindow {
         linkEpoch++;
         outboxQueue.clear();  // a new link may be another number: never send the old queue there
         Store.set(linkedKey(), "");
+        numberTag = "";
+        Store.set(numberKey(), "");
         if (boundarySeq !== undefined && boundarySeq !== null && boundarySeq >= 0) {
             seq = boundarySeq;
             Store.set("seq:" + config.relayUrl, seq);
         }
-    }
-
-    function showLink() {
-        if (pageStack.currentPage && pageStack.currentPage.objectName === "linkPage")
-            return;
-        pageStack.push(Qt.resolvedUrl("LinkPage.qml"));
     }
 
     function linked() {
@@ -393,6 +460,20 @@ PageStackWindow {
         poll();
     }
 
+    // Tapping "Reconnecting..." or coming back to the app: try now, not when the back-off runs out.
+    function reconnect() {
+        if (!polling) {
+            startPolling();
+        } else if (retryTimer.running) {
+            retryTimer.stop();
+            retryDelay = 2000;
+            refreshMe(null);
+            poll();
+        } else {
+            Live.abortStale();  // the poll in flight may be hung: its callback starts a fresh one
+        }
+    }
+
     function stopPolling() {
         polling = false;
         pollWatchdog.stop();
@@ -418,6 +499,7 @@ PageStackWindow {
             }
             if (status === 200 && data) {
                 online = true;
+                pollFailures = 0;
                 retryDelay = 2000;
                 if (data.reset) {
                     seq = data.seq;
@@ -430,11 +512,14 @@ PageStackWindow {
                 Store.set("seq:" + config.relayUrl, seq);
                 poll();
             } else {
-                online = status === 401 ? online : false;
-                if (status === 401)
+                if (status === 401) {
                     polling = false;
-                else
+                } else {
+                    pollFailures++;
+                    if (pollFailures >= 2)
+                        online = false;
                     retryTimer.start();
+                }
             }
         }));
     }
@@ -565,7 +650,7 @@ PageStackWindow {
         target: platform
         onActiveChanged: {
             if (platform.active) {
-                if (!app.polling) app.startPolling();
+                app.reconnect();
                 if (app.openChat !== "") app.markRead(app.openChat);
             } else if (!config.notifications) {
                 app.stopPolling();  // user switched background checking off
@@ -655,8 +740,10 @@ PageStackWindow {
 
     // ---------------------------------------------------------------- boot
     Component.onCompleted: {
-        if (config.configured)
+        if (config.configured) {
+            moveServer();
             migrateLegacyLinked();
+        }
         if (config.configured)
             start();
         else

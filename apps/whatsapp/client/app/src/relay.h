@@ -25,6 +25,8 @@ class Config : public QObject
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString certHint READ certHint NOTIFY changed)
     Q_PROPERTY(QString defaultServer READ defaultServer CONSTANT)
+    Q_PROPERTY(QString movedFromUrl READ movedFromUrl CONSTANT)
+    Q_PROPERTY(QString movedFromTag READ movedFromTag CONSTANT)
 
 public:
     explicit Config(QObject *parent = 0);
@@ -42,12 +44,15 @@ public:
     void setTone(bool on);
     QString version() const;
     QString defaultServer() const;
+    // Set only in the run that moved off the old server name: the address and account tag it had.
+    QString movedFromUrl() const;
+    QString movedFromTag() const;
     // Short form of the pinned server certificate ("" for plain http or not yet seen).
     QString certHint() const;
     // The certificate seen during the last test of a candidate address (setPending).
     Q_INVOKABLE QString pendingCertHint() const;
 
-    // "192.168.1.10:8080" -> "http://192.168.1.10:8080"; "belle.ssoggy.com" -> "https://belle.ssoggy.com:9445"
+    // "192.168.1.10:8080" -> "http://192.168.1.10:8080"; "symchat.ssoggy.com" -> "https://symchat.ssoggy.com:9445"
     // (no port: the TLS proxy port; port 443/9445: https); empty when unusable.
     Q_INVOKABLE QString normalize(const QString &address) const;
     // Empty key keeps the stored one.
@@ -69,6 +74,8 @@ private:
     void publish();
     QString m_address;
     QString m_key;
+    QString m_movedFromUrl;
+    QString m_movedFromTag;
     bool m_notifications;
     bool m_vibrate;
     bool m_tone;

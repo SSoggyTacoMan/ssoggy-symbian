@@ -49,7 +49,7 @@ Uploader::~Uploader()
 }
 
 QString Uploader::send(const QString &kind, const QString &path, const QString &chatId,
-                       const QString &clientId, const QString &caption)
+                       const QString &clientId, const QString &caption, const QString &number)
 {
     if (busy(clientId))
         return QString();
@@ -75,6 +75,8 @@ QString Uploader::send(const QString &kind, const QString &path, const QString &
     url.addEncodedQueryItem("client_id", QUrl::toPercentEncoding(clientId));
     if (!voice && !caption.isEmpty())
         url.addEncodedQueryItem("caption", QUrl::toPercentEncoding(caption));
+    if (!number.isEmpty())
+        url.addEncodedQueryItem("number", QUrl::toPercentEncoding(number));
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QByteArray("application/octet-stream"));
