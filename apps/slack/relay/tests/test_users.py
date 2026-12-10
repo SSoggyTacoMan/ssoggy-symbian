@@ -420,6 +420,91 @@ async def test_an_enterprise_on_the_list_lets_its_workspaces_try(relay_for, fake
     assert (await client.post("/login/team", json={"domain": "acme"}, headers=headers)).status == 200
 
 
+@pytest.mark.parametrize("change", ["different_secret", "different_directory", "damaged_file"])
+def test_sealed_session_refuses_mismatched_or_damaged_data(tmp_path, change):
+    secret = "a" * 43
+    path = tmp_path / user_id(secret) / SESSION_FILE
+    session = SealedSession(path, secret)
+    creds = {"token": FAKE_TOKEN, "d": FAKE_D, "team_id": "T0TEAM", "user_id": "U0ME",
+             "domain": "acme", "enterprise_id": "E0GRID"}
+    session.write({**creds, "extra": "discard"})
+    assert session.read() == creds
+
+    if change == "different_secret":
+        secret = "b" * 43
+    elif change == "different_directory":
+        other = tmp_path / "other"
+        other.mkdir()
+        path = path.rename(other / SESSION_FILE)
+    else:
+        path.write_bytes(path.read_bytes()[:-1])
+
+    assert SealedSession(path, secret).read() == {}
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_phone_email_sign_in_checks_authenticated_workspace(relay_for, fake, allowed):
+    workspace(fake)
+    if not allowed:
+        fake.responses["auth.test"] = {"url": "https://other.slack.com/", "team_id": "T0OTHER"}
+    fake.responses["auth.loginMagic"] = {"token": FAKE_TOKEN, "user": "U0ME", "team": "T0TEAM"}
+    fake.cookies["auth.loginMagic"] = "d=" + FAKE_D
+    client, users = await relay_for(workspaces=["acme"])
+    secret, headers = await new_phone(client)
+    assert (await client.post("/login/team", json={"domain": "acme"}, headers=headers)).status == 200
+    assert (await client.post("/login/email", json={"email": "me@acme.example"}, headers=headers)).status == 200
+
+    r = await client.post("/login/code", json={"link": "test-magic-token"}, headers=headers)
+
+    session = users.root / user_id(secret) / SESSION_FILE
+    if allowed:
+        assert r.status == 200
+        status = await r.json()
+        assert status["signed_in"] and status["login"]["step"] == "done"
+        assert session.is_file()
+    else:
+        assert r.status == 400 and (await r.json())["error"] == "workspace_not_allowed"
+        assert not await signed_in(client, headers)
+        assert not session.exists()
+
+
+async def test_confirmation_rechecks_capacity_before_saving(relay_for, fake):
+    workspace(fake)
+    client, users = await relay_for(max_users=1)
+    first_secret, first = await new_phone(client)
+    second_secret, second = await new_phone(client)
+    _, first_page = await paste(client, first)
+    _, second_page = await paste(client, second)
+    assert first_page.status == second_page.status == 200
+    first_code = number_on(await first_page.text())
+    second_code = number_on(await second_page.text())
+
+    r = await client.post("/login/confirm", json={"code": first_code}, headers=first)
+    assert r.status == 200
+    r = await client.post("/login/confirm", json={"code": second_code}, headers=second)
+
+    assert r.status == 400 and (await r.json())["error"] == "relay_full"
+    assert await signed_in(client, first) and not await signed_in(client, second)
+    assert (users.root / user_id(first_secret) / SESSION_FILE).is_file()
+    assert not (users.root / user_id(second_secret) / SESSION_FILE).exists()
+
+
+async def test_confirmation_rechecks_slack_workspace_before_saving(relay_for, fake):
+    workspace(fake, enterprise_id="E0GRID")
+    client, users = await relay_for(workspaces=["e0grid"])
+    secret, headers = await new_phone(client)
+    _, page = await paste(client, headers)
+    assert page.status == 200
+    code = number_on(await page.text())
+    workspace(fake, enterprise_id="E0OTHER")
+
+    r = await client.post("/login/confirm", json={"code": code}, headers=headers)
+
+    assert r.status == 400 and (await r.json())["error"] == "workspace_not_allowed"
+    assert not await signed_in(client, headers)
+    assert not (users.root / user_id(secret) / SESSION_FILE).exists()
+
+
 async def test_resetting_a_sign_in_drops_the_credentials_it_held(relay_for, fake):
     workspace(fake)
     client, users = await relay_for()

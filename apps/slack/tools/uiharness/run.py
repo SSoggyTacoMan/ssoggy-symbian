@@ -402,6 +402,14 @@ class Harness:
             self.js("client.relayKey.length >= 40 && client.mediaKey !== '' && !client.signedIn"),
             "the relay gave this phone its secret"))
         step(0, lambda: self.shot("01-signin"))
+        # Simulate a phone holding a pending secret that the relay no longer knows.
+        step(0, lambda: self.js(
+            "client.saveRelay(client.relayUrl, '%s', client.mediaKey); "
+            "client.bootstrapped = false; client.start()" % ("z" * 43)))
+        step(2500, lambda: self.check(self.js(
+            "client.relayKey.length >= 40 && client.relayKey !== '%s' && "
+            "client.mediaKey !== '' && client.bootstrapped && !client.signedIn" % ("z" * 43)),
+            "an unknown phone secret is renewed and returns to sign-in"))
         step(100, lambda: self.pjs("run('team', {domain: 'acme'})"))
         step(1500, lambda: self.pjs("run('handoff', {})"))
         step(1200, lambda: self.check(self.pjs("view") == "handoff", "one-time code shown"))
