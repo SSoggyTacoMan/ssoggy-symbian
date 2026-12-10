@@ -281,8 +281,10 @@ PageStackWindow {
     }
 
     function loadChats(done) {
+        var epoch = linkEpoch;
         request("GET", "/chats", null, function (status, data) {
-            if (status === 200 && data) {
+            // Asked before an unlink or an account switch: those chats must not come back.
+            if (status === 200 && data && epoch === linkEpoch) {
                 chatModel.clear();
                 archivedModel.clear();
                 var all = data.chats.concat(data.archived || []);  // an older relay sends no "archived"
