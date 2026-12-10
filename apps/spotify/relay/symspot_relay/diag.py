@@ -148,10 +148,11 @@ def hardware_excerpt(report: dict[str, Any], stamp: str) -> str:
         rows.append(("K keys counted", got if keys.get("available") else "media keys not available"))
     frames = report.get("frames")
     if isinstance(frames, dict) and frames.get("samples"):
-        rows.append(("M frame meter", f"{frames.get('avg_fps')} fps avg, worst {frames.get('worst_ms')} ms, "
-                                      f"lite {frames.get('lite')}"))
-    head = (f"<!-- phone report {stamp}: app {_cell(report.get('app'))}, Qt {_cell(report.get('qt'))}. "
-            "Measured by the phone; mark pass/fail yourself. -->\n| Test | Measured | Date |\n|---|---|---|\n")
+        got = f"{frames.get('avg_fps')} fps avg, worst {frames.get('worst_ms')} ms, lite {frames.get('lite')}"
+        rows.append(("M frame meter", got))
+    comment = (f"<!-- phone report {stamp}: app {_cell(report.get('app'))}, Qt {_cell(report.get('qt'))}. "
+               "Measured by the phone; mark pass/fail yourself. -->\n")
+    head = comment + "| Test | Measured | Date |\n|---|---|---|\n"
     day = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}"
     return head + "".join(f"| {_cell(name)} | {_cell(got)} | {day} |\n" for name, got in rows)
 
