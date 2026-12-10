@@ -326,6 +326,11 @@ async def test_handoff_sso_link_asks_slack_on_every_click(signed_out):
     assert (await client.get("/auth/" + code)).status == 200   # a click doesn't use up the page
     assert (await client.get("/auth/WRONG1/sso", allow_redirects=False)).status == 404
     assert len(fake.of("auth.sso")) == 3
+    # A refusal answers with a link back, not a copy of the page whose form would post to .../sso.
+    fake.responses["auth.sso"] = {"ok": False, "error": "ratelimited"}
+    r = await client.get(f"/auth/{code}/sso", allow_redirects=False)
+    text = await r.text()
+    assert r.status == 502 and f'href="../{code}"' in text and "<form" not in text
 
 
 async def test_handoff_sso_failure_renders_retry_page_without_redirecting_to_stale_url(signed_out):
@@ -344,7 +349,7 @@ async def test_handoff_sso_failure_renders_retry_page_without_redirecting_to_sta
     body = await r.text()
     assert "Slack did not return an SSO address." in body
     assert stale not in body
-    assert f'href="{code}/sso"' in body
+    assert f'href="../{code}"' in body and "<form" not in body
 
     r = await client.get(path, allow_redirects=False)
     assert r.status == 302 and r.headers["Location"] == fresh

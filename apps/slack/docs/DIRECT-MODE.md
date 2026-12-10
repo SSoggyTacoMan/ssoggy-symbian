@@ -68,7 +68,7 @@ phone and ends the session at Slack. The Setup page says this before you switch.
 
 A Nokia keyboard is a poor place for a 100-character token. In direct mode the Token and SSO tabs
 offer **Type it on a computer** / **Sign in on a computer**: the phone shows an address such as
-`http://192.168.1.20:50123/K7Q2XD`; open it on a computer or another phone on the same Wi-Fi,
+`http://192.168.1.20:50123`; open it on a computer or another phone on the same Wi-Fi,
 paste the token and `d` cookie (or finish SSO and paste the address it ends on), and the phone
 carries on by itself.
 

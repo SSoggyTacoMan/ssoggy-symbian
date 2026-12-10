@@ -495,6 +495,17 @@ class Harness:
                 [ln for ln in self.log if ln.startswith("OPEN https://sso.example/")] == ["OPEN https://sso.example/3 ok"]
                 and self.pjs("!busy && error === 'No SSO link'"),
                 "opening from the phone fetches a fresh link and never reopens it after a failed refresh"))
+            step(100, lambda: self.pjs("error = ''; startPair()"))
+            # An address that arrives after its page was closed and another opened is dropped.
+            step(100, lambda: self.pjs("client = {real: client.real, was: client.was, direct: true,"
+                                       " loginStep: function (path, body, done) { this.late = done; }}"))
+            step(100, lambda: self.native.pairSsoRequested.emit())
+            step(100, lambda: self.pjs("stopPair(); startPair()"))
+            step(100, lambda: self.pjs("client.late(200, {login: {step: 'sso', team: 'T', direct: true,"
+                                       " sso_url: 'https://sso.example/late'}})"))
+            step(300, lambda: self.check(not any("late" in ln for ln in self.log),
+                                         "a late SSO address from a closed page is dropped"))
+            step(100, lambda: self.pjs("stopPair()"))
             step(100, lambda: self.pjs("st = client.was; client = client.real"))
             step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
                                          "stopPair() closes the page and goes back to the tabs"))
@@ -547,8 +558,9 @@ class Harness:
             # This harness client is in relay mode: a session posted to the pairing page is dropped.
             step(100, lambda: self.pjs("method = 'token'; startPair()"))
             step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-0000000000000000", "xoxd-FAKE-0000000000000000"))
-            step(300, lambda: self.check(self.pjs("!busy && !pairAsking && pairHeld === undefined"),
-                                         "relay mode: a pairing submission is discarded, not held for approval"))
+            step(300, lambda: self.check(
+                self.pjs("!busy && !pairAsking && pairHeld === undefined"),
+                "relay mode: a pairing submission is discarded, neither sent nor held"))
             # Menu > Start over closes the served page too.
             step(100, lambda: self.pjs("startOver()"))
             step(300, lambda: self.check(not self.pjs("pairing") and self.pjs("view") != "pair",

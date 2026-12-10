@@ -32,6 +32,7 @@ Page {
     property string pairUrl: ""
     property bool pairAsking: false            // the computer sent a sign-in: waiting for a yes
     property variant pairHeld                  // that sign-in's login step, until answered
+    property int pairGen: 0                    // which served page: a late answer for another is dropped
     Component.onDestruction: { gone = true; if (pairing) nativeApi.pairStop(); }
 
     property bool direct: st.direct === true
@@ -105,9 +106,10 @@ Page {
     }
     function offersSso() { return !!(st.sso || st.sso_required || st.sso_url); }
     // A SAML request works once, so every attempt asks Slack for a new sign-in address.
-    function freshSso(cb) {
+    // `gen`, when given, is the served page the address is for.
+    function freshSso(cb, gen) {
         client.loginStep("sso", {}, function (status, d) {
-            if (page.gone) return;
+            if (page.gone || (gen !== undefined && gen !== page.pairGen)) return;
             page.apply(status, d);
             cb(status === 200 && page.st.sso_url ? String(page.st.sso_url) : "");
         });
@@ -123,7 +125,7 @@ Page {
     // The sign-in link on the served page was clicked.
     function pairSso() {
         if (!pairing || !client || !client.direct) { nativeApi.pairSsoUrl(""); return; }
-        freshSso(function (url) { nativeApi.pairSsoUrl(url); });
+        freshSso(function (url) { nativeApi.pairSsoUrl(url); }, pairGen);
     }
     // ---- direct mode: type it on a computer
     function startPair() {
@@ -131,12 +133,14 @@ Page {
         if (u === "") { error = "Couldn't open a page on this phone. Is Wi-Fi on?"; return; }
         error = "";
         pairUrl = u;
+        pairGen += 1;
         pairDrop();
         pairing = true;
         nativeApi.pairSetBusy(busy);
     }
     function stopPair() {
         nativeApi.pairStop();
+        pairGen += 1;
         pairDrop();
         pairing = false;
         pairUrl = "";
@@ -171,6 +175,7 @@ Page {
         if (!busy) nativeApi.pairSetBusy(false);
     }
     function pairEnd(reason) {
+        pairGen += 1;
         pairDrop();
         pairing = false;
         pairUrl = "";
