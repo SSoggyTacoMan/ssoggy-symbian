@@ -6,7 +6,9 @@ One table per area. **Only the owner fills in *N8 result*** (pass / fail / note)
 
 How to run the long parts (relay, tone, report) is in [phone/TESTING.md](../phone/TESTING.md); Back/Exit
 details are in [phone/TESTING_BACK.md](../phone/TESTING_BACK.md). The **Phone test** page (Settings → Phone test)
-sends its numbers to the relay (`~/.config/symspot/diag/`); quote the file name in the result column.
+sends its numbers to the relay (`~/.config/symspot/diag/`); quote the file name in the result column. Each
+report also gets a `.md` file beside it with ready-made rows (numbers only, no verdict), and the page's
+**Summary** block is one screen to photograph.
 
 Phone facts for this run: firmware ____ · Reborn ____ · SSL patch ____ · Qt (Settings → About) ____ · build ____
 

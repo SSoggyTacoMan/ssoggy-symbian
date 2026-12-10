@@ -116,6 +116,10 @@ Type your notes (firmware, Reborn version, SSL patch, battery bars, anything you
 
 - The relay's window prints `Phone test report saved: …`, and the file is in `~/.config/symspot/diag/`.
 - If sending fails, the page shows the report as text instead. Take a photo of it.
+- The top of the page has a **Summary** (one line per test, numbers only): a photo of it is enough.
+- Next to each saved report the relay writes a `.md` file with table rows for
+  [docs/HARDWARE.md](../docs/HARDWARE.md). They quote what was measured; you decide pass or fail and copy them
+  into the matching rows (SNI, ciphers, interruptions, battery and frame rows are filled by hand).
 
 ## Optional: music files on the phone
 
