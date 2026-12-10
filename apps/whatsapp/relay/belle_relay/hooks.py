@@ -124,13 +124,14 @@ def register(app, c) -> None:
             if new or event == "message.sent":  # own texts sent from this phone exist before their hook
                 queue_preview(uid, row)
             touch_chat(uid, row["chat_id"], data.get("kind", "individual"), row, new and not row["from_me"])
-            c = db.one("SELECT name FROM chats WHERE user_id=? AND id=?", (uid, row["chat_id"]))
+            c = db.one("SELECT name, archived FROM chats WHERE user_id=? AND id=?", (uid, row["chat_id"]))
             if c and not c["name"] and not data.get("isGroup") and row["author_name"] and not row["from_me"]:
                 db.x("UPDATE chats SET name=? WHERE user_id=? AND id=?", (row["author_name"], uid, row["chat_id"]))
             m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, row["id"]))
             if not m["deleted"]:
                 out = convert.message_out(m)
                 out["new"] = new
+                out["archived"] = bool(c and c["archived"])
                 emit(uid, "msg", out)
             chat_event(uid, row["chat_id"])
         elif event in ("message.ack", "message.failed"):

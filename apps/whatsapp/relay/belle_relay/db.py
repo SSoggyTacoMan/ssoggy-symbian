@@ -96,6 +96,7 @@ MIGRATIONS = [
     ("users", "slow", "INTEGER NOT NULL DEFAULT 0"),           # slow mode: stricter send limits (admin slow)
     ("users", "sign_id", "TEXT"),                              # signing.sign_id(key): names the key in signed requests
     ("users", "sign_key", "TEXT NOT NULL DEFAULT ''"),         # hex signing.sign_secret(key); empty until the key is seen
+    ("chats", "archived", "INTEGER NOT NULL DEFAULT 0"),      # archived in WhatsApp: listed apart
 ]
 
 INVITE_TTL = 7 * 86400

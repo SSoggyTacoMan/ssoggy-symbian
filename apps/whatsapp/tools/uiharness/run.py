@@ -625,6 +625,7 @@ def voice_bytes() -> bytes:
 
 
 MILA, CREW, DAD, SAM = "31611111111@c.us", "120363041234@g.us", "31622222222@c.us", "31633333333@c.us"
+OLD = "31677777777@c.us"  # archived in WhatsApp
 
 
 def video_bytes() -> bytes | None:
@@ -729,6 +730,9 @@ class Relay:
              "lastMessage": "Call me when you can", "lastMessageType": "text", "archived": False, "pinned": False, "muted": True},
             {"id": "31644444444@c.us", "name": "", "isGroup": False, "kind": "individual", "unreadCount": 0, "timestamp": now - 900000,
              "lastMessage": "Thanks!", "lastMessageType": "text", "archived": False, "pinned": False, "muted": False},
+            {"id": OLD, "name": "Old flatmates", "isGroup": False, "kind": "individual", "unreadCount": 3,
+             "timestamp": now - 400000, "lastMessage": "Who still has the spare key?", "lastMessageType": "text",
+             "archived": True, "pinned": False, "muted": False},
         ]
         y = now - 86400
         self.fake.history[(sid, MILA)] = [
@@ -1103,8 +1107,33 @@ class Harness:
                                                 "a paused server should say so in the chat"))
                 after(23200, lambda: self.relay.db.set_meta("sends", "on"))
 
+                # archived chats, last: they leave the conversation
+                after(23600, lambda: self.js("app.pageStack.pop(null)"))
+                after(24400, lambda: self.check(self.js("app.archived.count === 1 && app.chatById('%s') !== null" % OLD) is True,
+                                                  "the archived chat should be in the archived list"))
+                after(24500, lambda: self.pjs("closeSearch(); filter = 'all'"))
+                after(24700, lambda: self.pjs("openArchived()"))
+                after(25600, lambda: self.shot("35-archived"))
+                after(25700, lambda: self.log.append("BEFORE-ARCHIVED-MESSAGE"))
+                after(25800, lambda: self.relay.incoming(OLD, "anyone?"))
+                after(27100, lambda: self.check(
+                    not any("Old flatmates" in l for l in self.log if l.startswith("NOTIFY")), "archived chats must not notify"))
+                after(27200, lambda: self.check(self.js("app.archived.count === 1") is True, "a new message must not unarchive"))
+                after(27300, lambda: self.shot("36-archived-new-message"))
+                after(27500, lambda: self.js("app.pageStack.pop()"))
+                after(28100, lambda: self.pjs("openSearch(); query = 'flatmates'"))
+                after(29100, lambda: self.shot("37-search-finds-archived"))
+                after(29200, lambda: self.pjs("filter = 'unread'"))
+                after(29800, lambda: self.check(self.pjs("view.count") == 0, "Unread must leave archived chats out"))
+                after(29900, lambda: self.pjs("filter = 'all'; closeSearch()"))
+                after(30100, lambda: self.js("app.archived.clear()"))
+                after(30200, lambda: self.relay.incoming(OLD, "still there?"))
+                after(31500, lambda: self.check(
+                    not any("still there?" in l for l in self.log if l.startswith("NOTIFY")),
+                    "an archived chat the phone has not listed must not notify"))
+
             self.swipe_from(43800, last_in, 110, shot="25-swiping", then=after_swipe)
-            end = 73000  # allow the swipe to retry finding the bubble before the action sequence
+            end = 80000
         elif s == "media":  # W5: video, GIF, document, location, contact, poll, view-once, mention, link preview
             row_of = lambda mid: f"(function(){{for(var i=0;i<msgs.count;i++) if(msgs.get(i).msgId==='{mid}') return msgs.get(i); return null}})()"
             self.at(1800, lambda: self.pjs(f"openChat('{SAM}', null)"))

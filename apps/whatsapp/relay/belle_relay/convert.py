@@ -295,6 +295,7 @@ def chat_out(r: Any) -> dict[str, Any]:
         "ts": r["ts"],
         "unread": max(r["unread"], r["marked_unread"] if "marked_unread" in r.keys() else 0, 0),
         "muted": bool(r["muted"]),
+        "archived": bool(r["archived"]),
     }
 
 

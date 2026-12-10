@@ -129,6 +129,8 @@ PageStackWindow {
 
     ListModel { id: chatModel }
     property alias chats: chatModel
+    ListModel { id: archivedModel }   // chats archived in WhatsApp, on their own page
+    property alias archived: archivedModel
 
     // What the phone still has to send, across all chats; kept on the phone (Outbox.qml).
     Outbox { id: outboxQueue }
@@ -187,6 +189,7 @@ PageStackWindow {
         seq = parseInt(Store.get("seq:" + config.relayUrl, "0"), 10) || 0;
         var cached = Store.getJson("chats:" + config.relayUrl, []);
         chatModel.clear();
+        archivedModel.clear();
         for (var i = 0; i < cached.length; i++)
             upsertChat(cached[i]);
         numberTag = Store.get(numberKey(), "");  // known while offline too
@@ -231,6 +234,7 @@ PageStackWindow {
                 return;
             }
             chatModel.clear();
+            archivedModel.clear();
             Store.setJson("chats:" + config.relayUrl, []);
             forgetLinked(data.seq);  // a new link may be another number; drops older replies and events
             accountState = "unlinked";
@@ -280,8 +284,10 @@ PageStackWindow {
         request("GET", "/chats", null, function (status, data) {
             if (status === 200 && data) {
                 chatModel.clear();
-                for (var i = 0; i < data.chats.length; i++)
-                    upsertChat(data.chats[i]);
+                archivedModel.clear();
+                var all = data.chats.concat(data.archived || []);  // an older relay sends no "archived"
+                for (var i = 0; i < all.length; i++)
+                    upsertChat(all[i]);
                 saveChats();
                 chatsUpdated();
             }
@@ -298,11 +304,16 @@ PageStackWindow {
 
     function saveChats() {
         var list = [];
-        for (var i = 0; i < chatModel.count && i < 60; i++) {
-            var c = chatModel.get(i);
-            list.push({ id: c.chatId, name: c.name, initials: c.initials, group: c.group, snippet: c.snippet,
-                        snippet_me: c.snippetMe, snippet_type: c.snippetType, ts: c.ts, unread: c.unread, muted: c.muted });
+        function keep(model, max, archived) {
+            for (var i = 0; i < model.count && i < max; i++) {
+                var c = model.get(i);
+                list.push({ id: c.chatId, name: c.name, initials: c.initials, group: c.group, snippet: c.snippet,
+                            snippet_me: c.snippetMe, snippet_type: c.snippetType, ts: c.ts, unread: c.unread,
+                            muted: c.muted, archived: archived });
+            }
         }
+        keep(chatModel, 60, false);
+        keep(archivedModel, 40, true);
         Store.setJson("chats:" + config.relayUrl, list);
     }
 
@@ -403,56 +414,69 @@ PageStackWindow {
     }
 
     // ---------------------------------------------------------------- chat list
-    function chatIndex(id) {
-        for (var i = 0; i < chatModel.count; i++)
-            if (chatModel.get(i).chatId === id)
+    function indexIn(model, id) {
+        for (var i = 0; i < model.count; i++)
+            if (model.get(i).chatId === id)
                 return i;
         return -1;
     }
 
+    // The list holding this chat (main or archived), or null when neither does.
+    function modelOf(id) {
+        return indexIn(chatModel, id) >= 0 ? chatModel : indexIn(archivedModel, id) >= 0 ? archivedModel : null;
+    }
+
+    function chatById(id) {
+        var model = modelOf(id);
+        return model ? model.get(indexIn(model, id)) : null;
+    }
+
     function chatName(id) {
-        var i = chatIndex(id);
-        return i >= 0 ? chatModel.get(i).name : "";
+        var c = chatById(id);
+        return c ? c.name : "";
     }
 
     function upsertChat(c) {
         var row = { chatId: c.id, name: c.name, initials: c.initials || "#", group: !!c.group,
                     snippet: c.snippet || "", snippetMe: !!c.snippet_me, snippetType: c.snippet_type || "text",
                     ts: c.ts || 0, unread: c.unread || 0, muted: !!c.muted, typing: "", typingUntil: 0 };
-        var at = chatIndex(c.id);
-        if (at >= 0) {
-            var old = chatModel.get(at);
+        var target = c.archived ? archivedModel : chatModel;
+        var source = modelOf(c.id);
+        var at = -1;
+        if (source) {
+            at = indexIn(source, c.id);
+            var old = source.get(at);
             if (old.typingUntil > new Date().getTime() && !(c.snippet_me === false && row.ts > old.ts)) {
                 row.typing = old.typing;  // still typing (a message from them ends it)
                 row.typingUntil = old.typingUntil;
             }
-            if ((at === 0 || chatModel.get(at - 1).ts >= row.ts)
-                    && (at + 1 >= chatModel.count || chatModel.get(at + 1).ts <= row.ts)) {
-                chatModel.set(at, row);  // same place: update in place, no remove/insert flicker
+            if (source === target && (at === 0 || target.get(at - 1).ts >= row.ts)
+                    && (at + 1 >= target.count || target.get(at + 1).ts <= row.ts)) {
+                target.set(at, row);  // same place: update in place, no remove/insert flicker
                 chatsUpdated();
                 return;
             }
-            chatModel.remove(at);
+            source.remove(at);
         }
         var pos = 0;
-        while (pos < chatModel.count && chatModel.get(pos).ts > row.ts)
+        while (pos < target.count && target.get(pos).ts > row.ts)
             pos++;
-        chatModel.insert(pos, row);
+        target.insert(pos, row);
         chatsUpdated();
     }
 
     function setChatField(id, field, value) {
-        var i = chatIndex(id);
-        if (i >= 0) {
-            chatModel.setProperty(i, field, value);
+        var model = modelOf(id);
+        if (model) {
+            model.setProperty(indexIn(model, id), field, value);
             chatsUpdated();
         }
     }
 
     function removeChat(id) {
-        var i = chatIndex(id);
-        if (i >= 0) {
-            chatModel.remove(i);
+        var model = modelOf(id);
+        if (model) {
+            model.remove(indexIn(model, id));
             chatsUpdated();
         }
     }
@@ -464,8 +488,8 @@ PageStackWindow {
     }
 
     function markUnread(id) {
-        var i = chatIndex(id);
-        if (i >= 0 && chatModel.get(i).unread === 0)
+        var c = chatById(id);
+        if (c && c.unread === 0)
             setChatField(id, "unread", 1);
         request("POST", "/chats/" + encodeURIComponent(id) + "/unread", {}, null);
     }
@@ -574,15 +598,18 @@ PageStackWindow {
         running: app.typingActive > 0
         onTriggered: {
             var now = new Date().getTime(), left = 0, expired = false;
-            for (var i = 0; i < chatModel.count; i++) {
-                var c = chatModel.get(i);
-                if (c.typing === "")
-                    continue;
-                if (c.typingUntil <= now) {
-                    chatModel.setProperty(i, "typing", "");
-                    expired = true;
-                } else {
-                    left++;
+            var models = [chatModel, archivedModel];
+            for (var k = 0; k < models.length; k++) {
+                for (var i = 0; i < models[k].count; i++) {
+                    var c = models[k].get(i);
+                    if (c.typing === "")
+                        continue;
+                    if (c.typingUntil <= now) {
+                        models[k].setProperty(i, "typing", "");
+                        expired = true;
+                    } else {
+                        left++;
+                    }
                 }
             }
             app.typingActive = left;
@@ -630,14 +657,13 @@ PageStackWindow {
             removeChat(d.id);
             saveChats();
         } else if (e.kind === "typing") {
-            var at = chatIndex(d.chat);
-            if (at >= 0) {
-                var text = typingText(d, chatModel.get(at).group);
-                chatModel.setProperty(at, "typing", text);
-                chatModel.setProperty(at, "typingUntil", text === "" ? 0 : new Date().getTime() + 6000);
+            var chat = chatById(d.chat);
+            if (chat) {
+                var text = typingText(d, chat.group);
+                setChatField(d.chat, "typing", text);
+                setChatField(d.chat, "typingUntil", text === "" ? 0 : new Date().getTime() + 6000);
                 if (text !== "")
                     typingActive++;
-                chatsUpdated();
             }
             typingEvent(d);
         } else if (e.kind === "session") {
@@ -657,8 +683,10 @@ PageStackWindow {
     }
 
     function maybeNotify(m) {
-        var i = chatIndex(m.chat);
-        if (i >= 0 && chatModel.get(i).muted)
+        var c = chatById(m.chat);
+        if (c && c.muted)
+            return;
+        if (m.archived && !notifyArchived(m))  // from the relay: the chat may not be in either list
             return;
         if (platform.active && openChat === m.chat)
             return;
@@ -685,6 +713,13 @@ PageStackWindow {
             platform.playTone();
         if (config.vibrate)
             platform.vibrate(250);
+    }
+
+    // Whether a new message in an archived chat gets a popup. Archived chats are the ones put out of
+    // sight, so by default they stay silent, as in WhatsApp. `m` is the message: m.chat, m.author, m.body.
+    function notifyArchived(m) {
+        // TODO(maaren): return true here for the archived messages that should still interrupt.
+        return false;
     }
 
     // ---------------------------------------------------------------- quick reply and reminders (W7)
@@ -746,8 +781,7 @@ PageStackWindow {
     }
 
     function openChatFromAnywhere(chatId) {
-        var i = chatIndex(chatId);
-        if (i < 0)
+        if (!chatById(chatId))
             return;
         while (pageStack.depth > 1)
             pageStack.pop(null, true);

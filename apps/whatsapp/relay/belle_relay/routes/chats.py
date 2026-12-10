@@ -17,6 +17,7 @@ TYPING_MIN_GAP = 1.0            # per-user gap for typing and recording; paused 
 MAX_SEARCH = 64
 GROUP_TTL = 600
 MAX_STARRED = 200
+CHAT_SYNC_LIMIT = 500          # the gateway counts archived chats here too, and they can be many
 
 
 def register(app, c) -> None:
@@ -42,28 +43,36 @@ def register(app, c) -> None:
         uid = u["id"]
         if u["session_id"] and u["state"] == "ready":
             try:
-                for c in await wa.chats(u["session_id"], 100):  # VERIFY-LIVE: chat fields kind/archived/lastMessage*/unreadCount/muted
-                    if c.get("kind") not in convert.SHOWN_KINDS or c.get("archived"):
+                for c in await wa.chats(u["session_id"], CHAT_SYNC_LIMIT):
+                    # VERIFY-LIVE: chat fields kind/archived/lastMessage*/unreadCount/muted
+                    if c.get("kind") not in convert.SHOWN_KINDS:
                         continue
                     lt = c.get("lastMessageType") or "text"
                     snippet = convert.label(lt, c.get("lastMessage") or "") if c.get("lastMessage") or lt != "text" else ""
                     db.x(
-                        """INSERT INTO chats (user_id, id, name, kind, ts, snippet, snippet_type, unread, muted)
-                           VALUES (?,?,?,?,?,?,?,?,?)
+                        """INSERT INTO chats (user_id, id, name, kind, ts, snippet, snippet_type, unread, muted, archived)
+                           VALUES (?,?,?,?,?,?,?,?,?,?)
                            ON CONFLICT(user_id, id) DO UPDATE SET name=excluded.name, kind=excluded.kind,
                              ts=MAX(ts, excluded.ts),
                              snippet=CASE WHEN excluded.ts>=ts AND excluded.snippet!='' THEN excluded.snippet ELSE snippet END,
                              snippet_type=CASE WHEN excluded.ts>=ts THEN excluded.snippet_type ELSE snippet_type END,
-                             unread=MAX(excluded.unread, 0),
+                             unread=MAX(excluded.unread, 0), archived=excluded.archived,
                              hidden=CASE WHEN excluded.ts>hidden AND hidden>0 THEN 0 ELSE hidden END""",
                         (uid, c["id"], c.get("name") or "", c.get("kind"), int(c.get("timestamp") or 0),
                          snippet[:200], convert.phone_type(lt), int(c.get("unreadCount") or 0),
-                         1 if c.get("muted") else 0),
+                         1 if c.get("muted") else 0, 1 if c.get("archived") else 0),
                     )
             except OpenWAError as e:
                 log.warning("chat refresh failed: %s", e)
-        rows = db.q("SELECT * FROM chats WHERE user_id=? AND hidden=0 ORDER BY ts DESC LIMIT 150", (uid,))
-        return {"chats": [convert.chat_out(r) for r in rows]}
+
+        def listed(archived: int, limit: int) -> list[dict]:
+            rows = db.q("SELECT * FROM chats WHERE user_id=? AND hidden=0 AND archived=? ORDER BY ts DESC LIMIT ?",
+                        (uid, archived, limit))
+            return [convert.chat_out(r) for r in rows]
+
+        # Two lists, so a pile of archived chats can't push live ones out of the first 150. A phone app
+        # from before archived chats reads only "chats", which still leaves them out.
+        return {"chats": listed(0, 150), "archived": listed(1, 100)}
 
     @app.post("/chats/{chat}/read")
     async def chat_read(chat: str, u=Depends(user)):
@@ -269,7 +278,8 @@ def register(app, c) -> None:
                ORDER BY ts DESC LIMIT 20""", (uid, like, like))
         rows = db.q(
             """SELECT m.*, c.name AS chat_name, c.kind AS chat_kind,
-                      MAX(c.unread, c.marked_unread, 0) AS chat_unread FROM messages m
+                      MAX(c.unread, c.marked_unread, 0) AS chat_unread,
+                      c.archived AS chat_archived FROM messages m
                  JOIN chats c ON c.user_id=m.user_id AND c.id=m.chat_id
                WHERE m.user_id=? AND m.deleted=0 AND m.body LIKE ? ESCAPE '\\'
                  AND (m.type IN ('text', 'image') OR (m.type='other' AND m.extra!='' AND json_extract(m.extra, '$.kind') IN ('file', 'location', 'contact', 'poll')))
@@ -281,5 +291,6 @@ def register(app, c) -> None:
             out["chat_initials"] = convert.initials(out["chat_name"])
             out["group"] = r["chat_kind"] == "group"
             out["unread"] = r["chat_unread"]
+            out["archived"] = bool(r["chat_archived"])
             hits.append(out)
         return {"chats": [convert.chat_out(c) for c in chats_], "messages": hits}
