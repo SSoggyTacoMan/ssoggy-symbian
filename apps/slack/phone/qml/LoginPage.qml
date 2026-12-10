@@ -42,10 +42,17 @@ Page {
                         : !haveTeam ? "workspace"
                         : step === "email_sent" ? "code"
                         : step === "two_factor" ? "pin"
+                        : step === "confirm" ? "confirm"
                         : direct && step === "sso" ? "ssoDirect"
                         : (step === "sso" || (st.handoff && st.handoff !== "")) ? "handoff"
                         : "method"
-    property string handoffUrl: client && st.handoff ? client.relayUrl + "/auth/" + st.handoff : ""
+    // The relay may name a nicer address for the computer (RELAY_PUBLIC_URL).
+    property string handoffUrl: !client || !st.handoff ? ""
+                                : st.page_url ? st.page_url : client.relayUrl + "/auth/" + st.handoff
+    // What a person types: the address without the code, and the code in two halves.
+    property string handoffSite: handoffUrl.replace(/\/auth\/[^\/]*$/, "/auth").replace(/^https:\/\//, "")
+    property string handoffCode: handoffUrl === "" ? "" : st.handoff.substr(0, st.handoff.length / 2)
+                                 + " " + st.handoff.substr(st.handoff.length / 2)
 
     // The tabs on the "method" view. SSO-required workspaces have no email sign-in; a
     // workspace that lists no SSO has no SSO tab. Token is always there.
@@ -85,6 +92,7 @@ Page {
 
     function apply(status, d) {
         if (gone) return;
+        if (status === 401 && client && client.renewSession(function () { if (!page.gone) page.poll(); })) return;
         if (status !== 200 || !d) {
             error = status === 0 ? (client && client.direct ? "Can't reach Slack. Check the phone's connection." : "Can't reach the relay.")
                   : status === 401 ? "The relay rejected the key."
@@ -507,17 +515,30 @@ Page {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: page.handoffUrl !== "" ? page.handoffUrl : "Getting a code…"
+                        text: page.handoffSite !== "" ? page.handoffSite : "Getting a code…"
                         wrapMode: Text.WrapAnywhere
                         color: T.textBright
                         font.pixelSize: T.fontSmall + 1
                         font.bold: true
                     }
+                    Text { textFormat: Text.PlainText; text: "and type this code"; color: T.text2; font.pixelSize: T.fontTiny }
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: page.step === "sso" ? "Sign in with your company there. This phone carries on by itself."
-                                                  : "Paste your Slack session there. This phone carries on by itself."
+                        text: page.handoffCode
+                        horizontalAlignment: Text.AlignHCenter
+                        color: T.textBright
+                        font.pixelSize: 40
+                        font.bold: true
+                        font.letterSpacing: 3
+                    }
+                    Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        // A shared relay (the phone has its own picture key) ends with a code.
+                        text: (page.step === "sso" ? "Sign in with your company there. " : "Paste your Slack session there. ")
+                              + (page.client && page.client.mediaKey !== "" ? "Then type the code it shows you here."
+                                                                            : "This phone carries on by itself.")
                         wrapMode: Text.Wrap
                         color: T.text2
                         font.pixelSize: T.fontTiny
@@ -535,6 +556,32 @@ Page {
                 subtle: true
                 text: "New code"
                 onClicked: page.run("handoff", {})
+            }
+
+            // ---- shared relay: the computer got the session, and shows a number to prove
+            // that the person at it is the one holding this phone
+            Text {
+                visible: page.view === "confirm"
+                width: parent.width
+                textFormat: Text.PlainText
+                text: "Almost there. The computer now shows a 6-digit code. Type it here."
+                wrapMode: Text.Wrap
+                color: T.text
+                font.pixelSize: T.fontSmall
+            }
+            Field {
+                id: confirmField
+                visible: page.view === "confirm"
+                label: "Code from the computer"
+                placeholder: "6 digits"
+                hints: Qt.ImhDigitsOnly
+                onAccepted: if (U.trim(text) !== "") page.run("confirm", { code: U.trim(text) })
+            }
+            PrimaryButton {
+                visible: page.view === "confirm"
+                text: page.busy ? "Checking…" : "Finish sign-in"
+                enabled: U.trim(confirmField.text).length >= 6 && !page.busy
+                onClicked: page.run("confirm", { code: U.trim(confirmField.text) })
             }
 
             // ---- pair: the phone serves a one-time page; a computer on the same Wi-Fi opens it

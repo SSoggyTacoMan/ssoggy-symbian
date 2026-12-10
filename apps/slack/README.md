@@ -30,8 +30,8 @@ WebSocket work off the N8's 680 MHz CPU. On a Reborn CFW phone with TLS 1.2 ther
 2. **See the UI on a computer:** add `PySide6-Essentials` to `relay/.venv`, then
    `relay/.venv/bin/python tools/uiharness/run.py --scenario all` and open `dist/ui/`.
 3. **On the N8:** build the `.sis` (the manual **Build .sis** workflow, or Qt SDK 1.2.1), install,
-   enter the relay's address and key (or pick **Directly** on a Reborn CFW phone), sign in with
-   Email code, SSO or a token.
+   enter the relay's address (or pick **Directly** on a Reborn CFW phone), sign in with
+   Email code, SSO or a token. No key to type, unless the relay is locked with `RELAY_KEY`.
 4. **Real Slack:** run the relay as a service ([relay/README.md](relay/README.md),
    `relay/symbslack.service`). Keep it on your LAN.
 
@@ -95,12 +95,15 @@ session signs the phone out too.
   slacklet does. Slack's terms don't allow unofficial clients; your workspace admins can see the
   sessions, and the account may be signed out or flagged. The relay sends at human pace only and
   never automates anything.
-- In relay mode the session (`xoxc-` token and `d` cookie) lives only in the relay's owner-only
-  token file. It is never on the phone, in git or in logs (log output is redacted and tested for it).
+- In relay mode the session (`xoxc-` token and `d` cookie) lives only on the relay: encrypted
+  with a secret your phone holds, or (with `RELAY_KEY`) in an owner-only token file. It is never
+  on the phone, in git or in logs (log output is redacted and tested for it). Whoever runs a relay
+  can still read what passes through it, so use one you trust or run your own.
 - In **direct mode** the session is stored on the phone, in the app's private settings database.
   On a custom firmware anyone who can read the phone's files can copy it. Signing out deletes it.
 - The relay listens on your home network. **Do not forward its port on your router**; reach it
-  over a VPN if you need it away from home. The relay key guards your whole account.
+  over a VPN if you need it away from home. Without `RELAY_KEY` anyone who can reach the relay
+  can sign in to their own Slack on it; `SLACK_WORKSPACES` limits which workspaces.
 - If Slack ends the session (password change, admin sign-out), the relay deletes it and the phone
   goes back to the sign-in page.
 

@@ -264,3 +264,27 @@ def test_handoff_claim_rejects_wrong_code_and_expires_at_deadline(signin, monkey
     signin.release_handoff()
     clock.now += 1
     assert not signin.claim_handoff(code)
+
+
+async def test_saved_session_check_retries_temporary_failures_but_not_refusals(fake, tmp_path, monkeypatch):
+    from slackrelay import account as account_mod
+    from slackrelay.slack_auth import AuthFailed
+    monkeypatch.setattr(account_mod, "RECHECK_PAUSES", (0, 0, 0))
+    cfg = Config(token_file=tmp_path / "s.json", api_base=fake.base)
+    relay = Relay(cfg, Store(":memory:"), LoggedOut())
+    acc = relay.account = Account(relay, cfg.token_file, FakeBackend, fake.base)
+    creds = {"token": FAKE_TOKEN, "d": FAKE_D}
+    answers = [AuthFailed("ratelimited"), AuthFailed("network_error"), creds]
+
+    async def check(_creds):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    acc._check_workspace = check
+    assert await acc._recheck_saved(creds) == creds and not answers
+    answers[:] = [AuthFailed("workspace_not_allowed"), creds]
+    assert await acc._recheck_saved(creds) is None and len(answers) == 1      # refused: no second try
+    answers[:] = [AuthFailed("ratelimited")] * 3
+    assert await acc._recheck_saved(creds) is None and not answers           # gave up, session untouched
