@@ -33,6 +33,8 @@ PageStackWindow {
         if (status === 429) {
             var seconds = (data && data.retry_after) || 5;
             blockSends(seconds);
+            if (data && data.reason === "paused")
+                return what + ": sending is paused on the server for now.";
             return what + ": too much at once. Try again in " + seconds + " s.";
         }
         return what + ": " + Util.friendlyError(status, data);
@@ -71,6 +73,9 @@ PageStackWindow {
     // voice note playback (one at a time)
     property string voiceId: ""
     property string voiceLoadingId: ""
+    property string downloadId: ""        // the video or document coming down now (W5)
+    property real downloadFraction: 0
+    property string saveId: ""            // the photo being saved to the phone (W7)
     property bool voicePlaying: false
     property int voicePosition: 0
     property int voiceDuration: 0
@@ -85,6 +90,16 @@ PageStackWindow {
     // phone-only preferences (Store.js), read once and kept here so pages can bind to them
     property bool sendTypingPref: Store.flag("typing", true)
     property bool enterSendsPref: Store.flag("enterSends", false)
+    property bool voicePreviewPref: Store.flag("voicePreview", false)   // play a voice note back before it goes (W7)
+    // W7 notifications: quiet hours (no tone or vibration from quietFrom up to quietTo, -1 = off) and
+    // reminders about unread messages every remindEvery minutes, at most 3 times (0 = off, plan D7).
+    property int quietFrom: Store.num("quietFrom", -1)
+    property int quietTo: Store.num("quietTo", -1)
+    property int remindEvery: Store.num("remindEvery", 0)
+    // W8 text size: extra pixels for bubble and chat-list text (0 normal, 2 large, 4 larger)
+    property int textBoost: Store.num("textSize", 0)
+    property real firstNotifyAt: 0
+    property int remindersSent: 0
     property int typingActive: 0
 
     Binding {
@@ -114,6 +129,8 @@ PageStackWindow {
 
     ListModel { id: chatModel }
     property alias chats: chatModel
+    ListModel { id: archivedModel }   // chats archived in WhatsApp, on their own page
+    property alias archived: archivedModel
 
     // What the phone still has to send, across all chats; kept on the phone (Outbox.qml).
     Outbox { id: outboxQueue }
@@ -157,6 +174,13 @@ PageStackWindow {
         return config.relayUrl + "/media/" + encodeURIComponent(msgId) + "?w=" + w;
     }
 
+    // For ExpiredNote.qml: the text to show for a picture that would not load, "" when it isn't expired.
+    function whyNoPicture(msgId, w, cb) {
+        request("GET", "/media/" + encodeURIComponent(msgId) + "?w=" + w, null, function (status, data) {
+            cb(status === 410 ? Util.friendlyError(status, data) : "");
+        });
+    }
+
     // ---------------------------------------------------------------- start-up
     function start() {
         linkEpoch++;
@@ -165,6 +189,7 @@ PageStackWindow {
         seq = parseInt(Store.get("seq:" + config.relayUrl, "0"), 10) || 0;
         var cached = Store.getJson("chats:" + config.relayUrl, []);
         chatModel.clear();
+        archivedModel.clear();
         for (var i = 0; i < cached.length; i++)
             upsertChat(cached[i]);
         numberTag = Store.get(numberKey(), "");  // known while offline too
@@ -172,6 +197,7 @@ PageStackWindow {
         gated = !everLinked();
         pageStack.clear();
         pageStack.push(Qt.resolvedUrl(gated ? "LinkPage.qml" : "ChatListPage.qml"));
+        checkHealth();
         refreshMe(function (state) {
             if (state === "ready")
                 loadChats();
@@ -196,6 +222,7 @@ PageStackWindow {
         Store.set(linkedKey(), "");
         numberTag = "";  // queued messages keep their own stamp; new ones get the next number's
         Store.set(numberKey(), "");
+        dropInbox();
         pageStack.clear();
         pageStack.push(Qt.resolvedUrl("LinkPage.qml"));
     }
@@ -207,10 +234,25 @@ PageStackWindow {
                 return;
             }
             chatModel.clear();
+            archivedModel.clear();
             Store.setJson("chats:" + config.relayUrl, []);
             forgetLinked(data.seq);  // a new link may be another number; drops older replies and events
             accountState = "unlinked";
             showLink();
+        });
+    }
+
+    // The relay's protocol level (plain http + level 2: requests are signed, the key stays on the phone)
+    // and its clock (signed requests carry the relay's time, whatever this phone's clock says).
+    // The time counts only with time_sig, the relay's proof over our nonce (Config::acceptRelayTime).
+    function checkHealth(done) {
+        request("GET", "/health?n=" + config.healthNonce(), null, function (status, data) {
+            if (status === 200 && data && data.ok) {
+                config.setRelayProto(data.proto || 1);
+                if (data.time)
+                    config.acceptRelayTime(data.time, data.time_sig || "");
+            }
+            if (done) done(status, data);
         });
     }
 
@@ -244,8 +286,10 @@ PageStackWindow {
             // Asked before an unlink or an account switch: those chats must not come back.
             if (status === 200 && data && epoch === linkEpoch) {
                 chatModel.clear();
-                for (var i = 0; i < data.chats.length; i++)
-                    upsertChat(data.chats[i]);
+                archivedModel.clear();
+                var all = data.chats.concat(data.archived || []);  // an older relay sends no "archived"
+                for (var i = 0; i < all.length; i++)
+                    upsertChat(all[i]);
                 saveChats();
                 chatsUpdated();
             }
@@ -262,11 +306,16 @@ PageStackWindow {
 
     function saveChats() {
         var list = [];
-        for (var i = 0; i < chatModel.count && i < 60; i++) {
-            var c = chatModel.get(i);
-            list.push({ id: c.chatId, name: c.name, initials: c.initials, group: c.group, snippet: c.snippet,
-                        snippet_me: c.snippetMe, snippet_type: c.snippetType, ts: c.ts, unread: c.unread, muted: c.muted });
+        function keep(model, max, archived) {
+            for (var i = 0; i < model.count && i < max; i++) {
+                var c = model.get(i);
+                list.push({ id: c.chatId, name: c.name, initials: c.initials, group: c.group, snippet: c.snippet,
+                            snippet_me: c.snippetMe, snippet_type: c.snippetType, ts: c.ts, unread: c.unread,
+                            muted: c.muted, archived: archived });
+            }
         }
+        keep(chatModel, 60, false);
+        keep(archivedModel, 40, true);
         Store.setJson("chats:" + config.relayUrl, list);
     }
 
@@ -336,6 +385,7 @@ PageStackWindow {
     // The configured account changed: replies to anything asked before are stale.
     function accountChanged() {
         linkEpoch++;
+        dropInbox();
     }
 
     function markEverLinked() {
@@ -366,68 +416,82 @@ PageStackWindow {
     }
 
     // ---------------------------------------------------------------- chat list
-    function chatIndex(id) {
-        for (var i = 0; i < chatModel.count; i++)
-            if (chatModel.get(i).chatId === id)
+    function indexIn(model, id) {
+        for (var i = 0; i < model.count; i++)
+            if (model.get(i).chatId === id)
                 return i;
         return -1;
     }
 
+    // The list holding this chat (main or archived), or null when neither does.
+    function modelOf(id) {
+        return indexIn(chatModel, id) >= 0 ? chatModel : indexIn(archivedModel, id) >= 0 ? archivedModel : null;
+    }
+
+    function chatById(id) {
+        var model = modelOf(id);
+        return model ? model.get(indexIn(model, id)) : null;
+    }
+
     function chatName(id) {
-        var i = chatIndex(id);
-        return i >= 0 ? chatModel.get(i).name : "";
+        var c = chatById(id);
+        return c ? c.name : "";
     }
 
     function upsertChat(c) {
         var row = { chatId: c.id, name: c.name, initials: c.initials || "#", group: !!c.group,
                     snippet: c.snippet || "", snippetMe: !!c.snippet_me, snippetType: c.snippet_type || "text",
                     ts: c.ts || 0, unread: c.unread || 0, muted: !!c.muted, typing: "", typingUntil: 0 };
-        var at = chatIndex(c.id);
-        if (at >= 0) {
-            var old = chatModel.get(at);
+        var target = c.archived ? archivedModel : chatModel;
+        var source = modelOf(c.id);
+        var at = -1;
+        if (source) {
+            at = indexIn(source, c.id);
+            var old = source.get(at);
             if (old.typingUntil > new Date().getTime() && !(c.snippet_me === false && row.ts > old.ts)) {
                 row.typing = old.typing;  // still typing (a message from them ends it)
                 row.typingUntil = old.typingUntil;
             }
-            if ((at === 0 || chatModel.get(at - 1).ts >= row.ts)
-                    && (at + 1 >= chatModel.count || chatModel.get(at + 1).ts <= row.ts)) {
-                chatModel.set(at, row);  // same place: update in place, no remove/insert flicker
+            if (source === target && (at === 0 || target.get(at - 1).ts >= row.ts)
+                    && (at + 1 >= target.count || target.get(at + 1).ts <= row.ts)) {
+                target.set(at, row);  // same place: update in place, no remove/insert flicker
                 chatsUpdated();
                 return;
             }
-            chatModel.remove(at);
+            source.remove(at);
         }
         var pos = 0;
-        while (pos < chatModel.count && chatModel.get(pos).ts > row.ts)
+        while (pos < target.count && target.get(pos).ts > row.ts)
             pos++;
-        chatModel.insert(pos, row);
+        target.insert(pos, row);
         chatsUpdated();
     }
 
     function setChatField(id, field, value) {
-        var i = chatIndex(id);
-        if (i >= 0) {
-            chatModel.setProperty(i, field, value);
+        var model = modelOf(id);
+        if (model) {
+            model.setProperty(indexIn(model, id), field, value);
             chatsUpdated();
         }
     }
 
     function removeChat(id) {
-        var i = chatIndex(id);
-        if (i >= 0) {
-            chatModel.remove(i);
+        var model = modelOf(id);
+        if (model) {
+            model.remove(indexIn(model, id));
             chatsUpdated();
         }
     }
 
     function markRead(id) {
         setChatField(id, "unread", 0);
+        dropFromInbox(id);
         request("POST", "/chats/" + encodeURIComponent(id) + "/read", {}, null);
     }
 
     function markUnread(id) {
-        var i = chatIndex(id);
-        if (i >= 0 && chatModel.get(i).unread === 0)
+        var c = chatById(id);
+        if (c && c.unread === 0)
             setChatField(id, "unread", 1);
         request("POST", "/chats/" + encodeURIComponent(id) + "/unread", {}, null);
     }
@@ -443,6 +507,19 @@ PageStackWindow {
         Store.setFlag(name, on);
         if (name === "typing") sendTypingPref = on;
         if (name === "enterSends") enterSendsPref = on;
+        if (name === "voicePreview") voicePreviewPref = on;
+    }
+
+    function setNumPref(name, value) {
+        Store.setNum(name, value);
+        if (name === "quietFrom") quietFrom = value;
+        if (name === "quietTo") quietTo = value;
+        if (name === "remindEvery") remindEvery = value;
+        if (name === "textSize") textBoost = value;
+    }
+
+    function quietNow() {
+        return Util.inQuietHours(new Date().getHours(), quietFrom, quietTo);
     }
 
     // ---------------------------------------------------------------- live events (long-poll)
@@ -523,15 +600,18 @@ PageStackWindow {
         running: app.typingActive > 0
         onTriggered: {
             var now = new Date().getTime(), left = 0, expired = false;
-            for (var i = 0; i < chatModel.count; i++) {
-                var c = chatModel.get(i);
-                if (c.typing === "")
-                    continue;
-                if (c.typingUntil <= now) {
-                    chatModel.setProperty(i, "typing", "");
-                    expired = true;
-                } else {
-                    left++;
+            var models = [chatModel, archivedModel];
+            for (var k = 0; k < models.length; k++) {
+                for (var i = 0; i < models[k].count; i++) {
+                    var c = models[k].get(i);
+                    if (c.typing === "")
+                        continue;
+                    if (c.typingUntil <= now) {
+                        models[k].setProperty(i, "typing", "");
+                        expired = true;
+                    } else {
+                        left++;
+                    }
                 }
             }
             app.typingActive = left;
@@ -571,20 +651,21 @@ PageStackWindow {
         } else if (e.kind === "chat") {
             if (d.id === openChat && platform.active)
                 d.unread = 0;
+            if (d.unread === 0)
+                dropFromInbox(d.id);  // read on the main phone: nothing to quick-reply to
             upsertChat(d);
             saveChats();
         } else if (e.kind === "chat_hidden") {
             removeChat(d.id);
             saveChats();
         } else if (e.kind === "typing") {
-            var at = chatIndex(d.chat);
-            if (at >= 0) {
-                var text = typingText(d, chatModel.get(at).group);
-                chatModel.setProperty(at, "typing", text);
-                chatModel.setProperty(at, "typingUntil", text === "" ? 0 : new Date().getTime() + 6000);
+            var chat = chatById(d.chat);
+            if (chat) {
+                var text = typingText(d, chat.group);
+                setChatField(d.chat, "typing", text);
+                setChatField(d.chat, "typingUntil", text === "" ? 0 : new Date().getTime() + 6000);
                 if (text !== "")
                     typingActive++;
-                chatsUpdated();
             }
             typingEvent(d);
         } else if (e.kind === "session") {
@@ -597,14 +678,24 @@ PageStackWindow {
         }
     }
 
+    function notifyText(m) {
+        return m.type === "text" || m.type === "other" ? m.body
+             : (m.type === "image" ? (m.body !== "" ? "Photo: " + m.body : "Photo")
+             : (m.type === "audio" ? "Voice message" : "Sticker"));
+    }
+
     function maybeNotify(m) {
-        var i = chatIndex(m.chat);
-        if (i >= 0 && chatModel.get(i).muted)
+        var c = chatById(m.chat);
+        if (c && c.muted)
+            return;
+        if (m.archived && !notifyArchived(m))  // from the relay: the chat may not be in either list
             return;
         if (platform.active && openChat === m.chat)
             return;
         if (!platform.active && !config.notifications)
             return;
+        if (!platform.active)
+            addToInbox(m);  // shown in the quick-reply popup when the app comes back
         var now = new Date().getTime();
         if (now - lastNotify < 3000)
             return;  // a burst of messages gives one popup, not ten
@@ -612,20 +703,93 @@ PageStackWindow {
         var title = chatName(m.chat) || "New message";
         if (m.author)
             title = m.author + " @ " + title;
-        var text = m.type === "text" || m.type === "other" ? m.body
-                 : (m.type === "image" ? "Photo" : (m.type === "audio" ? "Voice message" : "Sticker"));
-        platform.notify(title, text);
-        if (config.tone && toneWanted(m))
+        platform.notify(title, notifyText(m));
+        alert();
+    }
+
+    // Tone and vibration for a popup, per Settings; quiet hours keep the popup but silence both.
+    function alert() {
+        if (quietNow())
+            return;
+        if (config.tone)
             platform.playTone();
         if (config.vibrate)
             platform.vibrate(250);
     }
 
-    // Whether a message that already gets a popup should also sound the profile's message tone.
-    // Muted chats, the open chat and bursts never reach here (see maybeNotify).
-    function toneWanted(m) {
-        // TODO(maaren): foreground policy -- see the request in the chat. Default: always sound.
-        return true;
+    // Whether a new message in an archived chat gets a popup. Archived chats are the ones put out of
+    // sight, so by default they stay silent, as in WhatsApp. `m` is the message: m.chat, m.author, m.body.
+    function notifyArchived(m) {
+        // TODO(maaren): return true here for the archived messages that should still interrupt.
+        return false;
+    }
+
+    // ---------------------------------------------------------------- quick reply and reminders (W7)
+    ListModel { id: inboxModel }
+    property alias inbox: inboxModel
+
+    function addToInbox(m) {
+        for (var i = 0; i < inboxModel.count; i++)
+            if (inboxModel.get(i).msgId === m.id)
+                return;
+        if (inboxModel.count === 0) {
+            firstNotifyAt = new Date().getTime();
+            remindersSent = 0;
+        }
+        inboxModel.append({ msgId: m.id, chat: m.chat, name: chatName(m.chat) || "New message",
+                            author: m.author || "", text: notifyText(m), ts: m.ts });
+        while (inboxModel.count > 20)
+            inboxModel.remove(0);
+    }
+
+    function dropFromInbox(chatId) {
+        for (var i = inboxModel.count - 1; i >= 0; i--)
+            if (inboxModel.get(i).chat === chatId)
+                inboxModel.remove(i);
+        if (inboxModel.count === 0)
+            firstNotifyAt = 0;
+    }
+
+    // The chats these came from are gone (not linked, or another account): no quick reply or
+    // reminder may point at them.
+    function dropInbox() {
+        quickReply.close();
+        inboxModel.clear();
+        firstNotifyAt = 0;
+    }
+
+    Timer {  // reminders about unread messages while in the background (off unless set in Settings)
+        interval: 30000
+        repeat: true
+        running: app.remindEvery > 0 && inboxModel.count > 0 && !platform.active
+        onTriggered: {
+            if (!Util.reminderDue(new Date().getTime(), app.firstNotifyAt, app.remindersSent, app.remindEvery, 3))
+                return;
+            app.remindersSent++;
+            var n = inboxModel.count;
+            platform.notify(n === 1 ? "1 unread message" : n + " unread messages", inboxModel.get(n - 1).name);
+            app.alert();
+        }
+    }
+
+    QuickReply {
+        id: quickReply
+        objectName: "quickReply"
+        items: inboxModel
+        onOpenChat: {
+            app.dropFromInbox(chatId);
+            app.openChatFromAnywhere(chatId);
+        }
+    }
+
+    function openChatFromAnywhere(chatId) {
+        if (!chatById(chatId))
+            return;
+        while (pageStack.depth > 1)
+            pageStack.pop(null, true);
+        var list = pageStack.currentPage;
+        if (list && list.objectName === "chatListPage")
+            list.openChat(chatId, null);
     }
 
     Connections {
@@ -634,6 +798,8 @@ PageStackWindow {
             if (platform.active) {
                 app.reconnect();
                 if (app.openChat !== "") app.markRead(app.openChat);
+                if (inboxModel.count > 0)
+                    quickReply.show();
             } else if (!config.notifications) {
                 app.stopPolling();  // user switched background checking off
             }
@@ -658,6 +824,8 @@ PageStackWindow {
             return;
         }
         stopVoice();
+        if (id === "preview")
+            return;  // the composer's own recording: ChatPage.playPreview plays it from the file
         var url = audioCache.cached(id);
         if (url === "") {
             voiceLoadingId = id;
@@ -705,10 +873,106 @@ PageStackWindow {
         }
     }
 
+    // Videos and documents: saved to the memory card by `downloads`, then opened in the phone's own player
+    // or viewer. One at a time; tapping the same card again while it loads cancels it.
+    function openMedia(id, kind, name) {
+        var have = downloads.saved(id);
+        if (have !== "") {
+            if (!downloads.open(have))
+                statusMessage("No app on this phone opens that file");
+            return;
+        }
+        if (downloadId === id) {
+            downloads.cancel(id);
+            return;
+        }
+        if (downloadId !== "")
+            downloads.cancel(downloadId);
+        downloadId = id;
+        downloadFraction = 0;
+        downloads.fetch(id, kind, name);
+    }
+
+    // A received photo, full size (1280 px, without EXIF), into E:\Images\Symchat where the Gallery finds it.
+    function saveImage(id) {
+        if (saveId !== "")
+            return;
+        saveId = id;
+        downloads.fetch(id, "image", "");
+    }
+
+    Connections {
+        target: downloads
+        onProgress: if (messageId === app.downloadId) app.downloadFraction = fraction
+        onReady: {
+            if (messageId === app.saveId) {
+                app.saveId = "";
+                app.statusMessage("Saved in " + downloads.folder("image").replace(/\//g, "\\"));
+                return;
+            }
+            if (messageId !== app.downloadId)
+                return;
+            app.downloadId = "";
+            if (!downloads.canOpen(url))
+                app.statusMessage("Saved in " + downloads.folder("file").replace(/\//g, "\\")
+                                  + ". Not opened here: files of this kind can install software.");
+            else if (!downloads.open(url))
+                app.statusMessage("Saved. No app on this phone opens that file.");
+        }
+        onFailed: {
+            if (messageId === app.saveId) {
+                app.saveId = "";
+                if (reason !== "")
+                    app.statusMessage("Not saved: " + reason);
+                return;
+            }
+            if (messageId !== app.downloadId)
+                return;
+            app.downloadId = "";
+            if (reason !== "")
+                app.statusMessage(reason);
+        }
+    }
+
     Connections {
         target: audioCache
         onReady: if (messageId === app.voiceLoadingId) { app.voiceLoadingId = ""; app.playFile(messageId, url); }
         onFailed: if (messageId === app.voiceLoadingId) { app.voiceLoadingId = ""; app.statusMessage(reason); }
+    }
+
+    // The relay showed a certificate this phone has not pinned: ask (new), or warn (changed).
+    Connections {
+        target: config
+        onCertificateEvent: {
+            if (config.certProblem === "new")
+                trustDialog.open();
+            else if (config.certProblem === "changed")
+                changedDialog.open();
+        }
+    }
+
+    QueryDialog {
+        id: trustDialog
+        titleText: "Trust this server?"
+        message: "First connection to " + config.address + ". Its certificate's SHA-256 fingerprint is:\n\n"
+                 + config.seenCertText + "\n\nIf the server's owner can read you the same, tap Trust. "
+                 + "This phone will then accept only this certificate."
+        acceptButtonText: "Trust"
+        rejectButtonText: "Not now"
+        onAccepted: {
+            config.trustSeen();
+            if (config.configured)
+                app.start();
+        }
+    }
+
+    QueryDialog {
+        id: changedDialog
+        titleText: "Server certificate changed"
+        message: "The server presented a different certificate from the one this phone trusts. "
+                 + "Nothing was sent to it. If its owner did not change it, someone may be listening in.\n\nNew fingerprint:\n"
+                 + config.seenCertText + "\n\nTo trust the new one, use Settings > Certificate > Forget."
+        acceptButtonText: "OK"
     }
 
     InfoBanner {

@@ -25,14 +25,43 @@ Everything WhatsApp-related runs on a server you own. The phone only talks to th
 
 ## Status
 
-All parts are written and tested off-device; the first test on a real phone is next.
+All parts are written and checked off-device. **Nothing has run on an N8 or against a real WhatsApp account yet.**
+Four words, never mixed: *tested against the fake gateway* (relay pytest with `relay/tests/fake_openwa.py`), *rendered* (desktop UI harness screenshot),
+*compile-checked* (CI `.sis` build and `tools/qml4check` on Qt 4.8), *not verified on N8* (the owner's [HARDWARE.md](docs/HARDWARE.md) and
+[VERIFY-LIVE.md](docs/VERIFY-LIVE.md) checklists decide that).
 
 | Part | State |
 |---|---|
-| Gateway + relay (Docker) | done, 70+ automated tests; not yet run against a real WhatsApp account |
-| Phone app (`Symchat.sis`) | builds in CI; UI checked on the desktop harness; device test pending |
+| Gateway + relay (Docker) | tested against the fake gateway; not verified with a real account |
+| Phone app (`Symchat.sis`) | compile-checked in CI; rendered in the harness; not verified on N8 |
 
-The phone app does: chats and groups with profile pictures, search (chat names and cached messages), All / Unread / Groups filters, mark as unread, "typing..." and "recording audio..." both ways, text, photos both ways (viewer with zoom), stickers, voice notes both ways (recorded on the phone, converted on the server), delivery and read ticks, unread counts, notifications and vibration while in the background, drafts, web addresses, phone numbers and e-mail addresses in messages that open in the phone's own browser, dialler and mail, a Call option (and the green Call key) in one-to-one chats for an ordinary phone call, linking by QR code or phone number. A fresh install needs no code: it opens on the QR code (servers can opt into invite codes with `RELAY_SIGNUP=invite`). It does not make WhatsApp calls or show statuses.
+Quality plan W0-W8 (branch `quality/whatsapp`; [docs/QUALITY-REPORT.md](docs/QUALITY-REPORT.md) is the summary,
+[docs/JOURNAL.md](docs/JOURNAL.md) has the detail and every decision):
+
+| Milestone | Relay | Phone | Owner checks |
+|---|---|---|---|
+| W0 baseline, [PROTOCOL](docs/PROTOCOL.md), [HARDWARE](docs/HARDWARE.md) | — | — | — |
+| W1 real-account recording, redaction | tested against the fake gateway | — | not verified with a real account ([VERIFY-LIVE](docs/VERIFY-LIVE.md)) |
+| W2 kill switch, ban-risk watch, backup | tested against the fake gateway | rendered (paused banner) | not verified with a real account |
+| W3 SHA-256 pinning, trust dialog, signed http, pairing code, device check | tested against the fake gateway | rendered; C++ compile-checked | not verified on N8 (H37-H39) |
+| W4 relay split, golden JSON, harness, [PERFORMANCE](docs/PERFORMANCE.md) | tested against the fake gateway | rendered | not verified on N8 (H46) |
+| W5 video, GIF, document, location, contact, poll, view once, mentions, link previews | tested against the fake gateway | rendered; C++ compile-checked | not verified on N8 (H17, H18, H47); field names not verified with a real account (L28-L29) |
+| W6 group info, starred messages, search excerpts | tested against the fake gateway | rendered | not verified with a real account (L33-L34) |
+| W7 hold to record, voice preview, quick reply, quiet hours, reminders, save photo | tested against the fake gateway (1280 px save) | rendered; C++ compile-checked (recorder against QtMobility stand-ins) | not verified on N8 (H24-H31, H51-H54) |
+| W8 text size, storage settings, theme contrast | — | rendered; contrast tested; C++ compile-checked | not verified on N8 (H35, H36) |
+
+Not done (each is a follow-up, none is stubbed to look finished): messages kept in memory are not capped at 100 per chat
+(D-W4c); no local Archive and no unread-first sort in the chat list; no voice playback speed (QtMultimediaKit 1.1 on
+Belle may not support `playbackRate`; needs an N8 audit); no recording level meter (no input level on Belle); relay
+media cache has no age limit.
+
+Test counts (local run, 2026-12-09): before the quality plan relay 160 passed, 4 skipped; `Util.js` 92; harness
+behaviour 10; harness screenshots 46; qml4check 0 compile errors. After W8: relay 293 passed, 4 skipped (3 need the
+Noto Color Emoji font, 1 needs an ffmpeg with AMR); `Util.js` 134; native helpers 59; theme contrast 8; harness
+behaviour 10; harness screenshots 73 across 9 scenarios; qml4check 0 compile errors (26 run-time messages,
+all from the stand-in stubs).
+
+The phone app does: chats and groups with profile pictures, search (chat names and cached messages), All / Unread / Groups filters, archived chats on their own page (opened from a row under the chat list or from the menu; they stay silent, and archiving is still done on your main phone), mark as unread, "typing..." and "recording audio..." both ways, text, photos both ways (viewer with zoom), stickers, voice notes both ways (recorded on the phone, converted on the server), delivery and read ticks, unread counts, notifications and vibration while in the background, drafts, web addresses, phone numbers and e-mail addresses in messages that open in the phone's own browser, dialler and mail, a Call option (and the green Call key) in one-to-one chats for an ordinary phone call, linking by QR code or phone number, videos and documents handed to the phone's own player and viewer, location, contact, poll and link-preview cards, group info, starred messages, hold-to-record voice notes with an optional preview, a quick-reply card for messages that arrived in the background, quiet hours and reminders, saving received photos, a text size setting and Settings → Storage. A fresh install needs no code: it opens on the QR code (servers can opt into invite codes with `RELAY_SIGNUP=invite`). It does not make WhatsApp calls or show statuses.
 
 Server setup, keys and installing the app: [gateway/README.md](gateway/README.md). Design and milestones: [docs/PLAN.md](docs/PLAN.md).
 

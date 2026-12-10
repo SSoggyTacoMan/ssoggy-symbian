@@ -2,11 +2,15 @@
 
 import asyncio
 import dataclasses
+import io
 import time
+from pathlib import Path
 
 import httpx
 import pytest
+from PIL import Image
 
+from belle_relay import media
 from belle_relay.app import create_app
 from belle_relay.db import DB
 from belle_relay.openwa import HOOK_EVENTS, OpenWAError
@@ -362,3 +366,87 @@ async def test_download_page_matches_the_signup_mode(env):
     reopen(env, signup="open")
     page = (await env.http.get("/dl")).text
     assert "scan the code" in page and "invite" not in page
+
+
+# -- archived chats ----------------------------------------------------------------------------
+
+async def test_archived_chats_are_listed_apart(env):
+    a = env.user("ann")
+    await a.link()
+    got = (await a.get("/chats")).json()
+    assert [c["name"] for c in got["archived"]] == ["Archived"]
+    assert got["archived"][0]["archived"] is True
+    assert "Archived" not in [c["name"] for c in got["chats"]]
+
+
+async def test_archiving_later_moves_a_chat_and_a_new_message_keeps_it_there(env):
+    a = env.user("ann")
+    await a.link()
+    alice = env.fake.chats[a.sid][0]
+    alice["archived"] = True
+    got = (await a.get("/chats")).json()
+    assert ALICE in [c["id"] for c in got["archived"]]
+    assert ALICE not in [c["id"] for c in got["chats"]]
+
+    await a.hook("message.received", wa_msg("late1", ALICE, "still archived", 1_700_000_900))
+    got = (await a.get("/chats")).json()
+    assert ALICE in [c["id"] for c in got["archived"]]
+    events = (await a.get("/events?since=0")).json()["events"]
+    assert [e["data"]["archived"] for e in events if e["kind"] == "chat" and e["data"]["id"] == ALICE][-1] is True
+
+    alice["archived"] = False
+    got = (await a.get("/chats")).json()
+    assert ALICE in [c["id"] for c in got["chats"]]
+
+
+async def test_a_message_after_unarchiving_is_not_marked_archived_before_the_phone_asks(env):
+    a = env.user("ann")
+    await a.link()
+    alice = env.fake.chats[a.sid][0]
+    alice["archived"] = True
+    await a.get("/chats")
+    alice["archived"] = False  # on the main phone; no /chats since
+
+    await a.hook("message.received", wa_msg("back1", ALICE, "hello again", 1_700_000_900))
+    events = (await a.get("/events?since=0")).json()["events"]
+    assert [e["data"]["archived"] for e in events if e["kind"] == "msg"] == [False]
+    assert [e["data"]["archived"] for e in events if e["kind"] == "chat" and e["data"]["id"] == ALICE][-1] is False
+
+
+async def test_a_cached_picture_swept_while_being_read_is_fetched_again(env, monkeypatch):
+    a = env.user("ann")
+    await a.link()
+    jpeg = io.BytesIO()
+    Image.new("RGB", (800, 600), (200, 30, 30)).save(jpeg, "JPEG")
+    env.fake.media["pic1"] = (jpeg.getvalue(), "image/jpeg")
+    await a.hook("message.received", wa_msg("pic1", ALICE, "", int(time.time()), type_="image"))
+    first = await a.get("/media/pic1?w=320")
+    assert first.status_code == 200
+    raw = media.cache_path(env.settings.media_dir, a.id, "pic1", ".raw")
+    for cached in raw.parent.glob("*.jpg"):  # drop the resized copy, so the original is read again
+        cached.unlink()
+    read = Path.read_bytes
+
+    def swept(self):
+        if self == raw:
+            monkeypatch.setattr(Path, "read_bytes", read)
+            self.unlink()
+        return read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", swept)
+    again = await a.get("/media/pic1?w=320")
+    assert (again.status_code, again.content) == (200, first.content)
+    assert raw.exists()  # refetched and cached again
+
+
+async def test_messages_and_search_hits_say_when_their_chat_is_archived(env):
+    a = env.user("ann")
+    await a.link()
+    archived = "31600000009@c.us"
+    await a.hook("message.received", wa_msg("a1", archived, "spare key", 1_700_000_900))
+    await a.hook("message.received", wa_msg("m1", ALICE, "spare room", 1_700_000_901))
+    events = (await a.get("/events?since=0")).json()["events"]
+    assert {e["data"]["chat"]: e["data"]["archived"] for e in events if e["kind"] == "msg"} == {
+        archived: True, ALICE: False}
+    hits = (await a.get("/search?q=spare")).json()["messages"]
+    assert {h["chat"]: h["archived"] for h in hits} == {archived: True, ALICE: False}

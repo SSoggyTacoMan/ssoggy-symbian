@@ -26,6 +26,8 @@ class FakeState:
         self.fail_send = False
         self.live_history = True   # False: behave like the Baileys engine (no on-demand history, 501)
         self.pictures: dict[str, str] = {}   # chat id -> picture URL
+        self.groups: dict[str, dict] = {}    # group id -> GroupInfo (OpenWA SDK shape)
+        self.group_reads = 0
         self.presence_subs: list[tuple[str, str]] = []
         self.chat_states: list[tuple[str, str, str]] = []
         self.unread: list[tuple[str, str]] = []
@@ -46,6 +48,10 @@ def build(state: FakeState) -> FastAPI:
         if sid not in state.sessions:
             raise HTTPException(404, "no session")
         return state.sessions[sid]
+
+    @app.get("/api/health")
+    async def health():
+        return {"status": "ok", "version": "0.0.0-fake", "engine": "baileys"}
 
     @app.post("/api/sessions")
     async def create(request: Request, x_api_key: str = Header("")):
@@ -180,6 +186,15 @@ def build(state: FakeState) -> FastAPI:
             "direction": "outgoing" if m.get("fromMe") else "incoming",
             **({"mediaMimetype": m["media"]["mimetype"]} if m.get("media") else {}),
         } for m in items], "total": len(state.history.get((sid, chatId), []))}
+
+    @app.get("/api/sessions/{sid}/groups/{cid}")
+    async def group(sid: str, cid: str, x_api_key: str = Header("")):
+        auth(x_api_key)
+        sess(sid)
+        state.group_reads += 1
+        if cid not in state.groups:
+            raise HTTPException(404, "not a group")
+        return state.groups[cid]
 
     @app.get("/api/sessions/{sid}/contacts/{cid}/profile-picture")
     @app.get("/api/sessions/{sid}/groups/{cid}/picture")

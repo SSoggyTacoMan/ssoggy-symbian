@@ -1,6 +1,6 @@
 import asyncio
 
-from .conftest import wa_msg
+from .conftest import fake_clock, wa_msg
 
 ALICE = "31600000001@c.us"
 GROUP = "1203630@g.us"
@@ -111,13 +111,10 @@ async def test_rate_limit_and_cooldown(env):
 async def test_a_phone_that_waits_as_told_is_never_cooled_down(env, monkeypatch):
     """The phone can't see the token bucket, so it hits it now and then; if it waits each time as
     told, every message goes out and no cool-down ever starts."""
-    import time as _time
-    from types import SimpleNamespace
 
-    from belle_relay import app as app_module
 
     clock = [1_800_000_000.0]
-    monkeypatch.setattr(app_module, "time", SimpleNamespace(time=lambda: clock[0], monotonic=_time.monotonic))
+    fake_clock(monkeypatch, lambda: clock[0])
     a = env.user("ann")
     await a.link()
     sent, refusals = 0, 0

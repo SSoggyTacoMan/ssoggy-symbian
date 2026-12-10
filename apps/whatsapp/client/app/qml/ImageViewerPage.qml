@@ -63,7 +63,15 @@ Page {
     }
     Label {
         anchors.centerIn: parent
-        visible: img.status === Image.Error
+        visible: img.status === Image.Error && !expired.visible
         text: "Couldn't load the photo"
+    }
+    ExpiredNote {
+        id: expired
+        anchors.centerIn: parent
+        width: parent.width - 32
+        msgId: page.msgId
+        w: 640
+        failed: img.status === Image.Error && page.localPath === ""
     }
 }

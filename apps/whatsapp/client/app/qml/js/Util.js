@@ -87,6 +87,15 @@ function duration(ms) {
     return Math.floor(s / 60) + ":" + pad(s % 60);
 }
 
+// A wait the relay asked for, as the banner says it: seconds under a minute, then whole minutes.
+function waitText(seconds) {
+    if (!seconds || seconds < 0)
+        return "0 s";
+    if (seconds < 60)
+        return Math.ceil(seconds) + " s";
+    return Math.ceil(seconds / 60) + " min";
+}
+
 function friendlyError(status, data) {
     if (data && data.error)
         return data.error.charAt(0).toUpperCase() + data.error.substring(1);
@@ -124,6 +133,41 @@ function withMyReaction(list, from, to) {
         out.push({ e: to, n: 1, me: true });
     }
     return out;
+}
+
+// Bytes as the phone's File manager says them: "820 B", "14 kB", "3.2 MB". 0 or unknown: "".
+function sizeLabel(bytes) {
+    if (!bytes || bytes <= 0)
+        return "";
+    if (bytes < 1000)
+        return bytes + " B";
+    if (bytes < 1000 * 1000)
+        return Math.round(bytes / 1000) + " kB";
+    var mb = bytes / (1000 * 1000);
+    return (mb < 10 ? Math.round(mb * 10) / 10 : Math.round(mb)) + " MB";
+}
+
+// Under a video still: "1:05 · 3.2 MB", either part when only one is known.
+function videoLabel(secs, bytes) {
+    var parts = [];
+    if (secs > 0)
+        parts.push(duration(secs * 1000));
+    var size = sizeLabel(bytes);
+    if (size !== "")
+        parts.push(size);
+    return parts.join(" \u00b7 ");
+}
+
+// Under a document's name: "PDF · 240 kB", from the name's extension.
+function fileLabel(bytes, name) {
+    var m = /\.([A-Za-z0-9]{1,8})$/.exec(name || "");
+    var parts = [];
+    if (m)
+        parts.push(m[1].toUpperCase());
+    var size = sizeLabel(bytes);
+    if (size !== "")
+        parts.push(size);
+    return parts.length ? parts.join(" \u00b7 ") : "Document";
 }
 
 // One line for a message in the reply bar: "Photo", "Voice message", or the text.
@@ -263,4 +307,81 @@ function ackAdvances(current, next) {
     if (current === "failed")
         return next !== "" && next !== "pending";
     return (ACK_RANK[next] || 0) > (ACK_RANK[current] || 0);
+}
+
+// ------------------------------------------------------------ search hits
+// A message search hit shown on one line: when the match sits far into a long message, start the line a
+// few words before it ("…bring the cables tonight") so the elided row still shows why it matched.
+function hitExcerpt(text, query, lead) {
+    text = (text || "").replace(/\s+/g, " ");
+    lead = lead || 12;
+    var q = (query || "").toLowerCase();
+    var at = q === "" ? -1 : text.toLowerCase().indexOf(q);
+    if (at <= lead)
+        return text;
+    var from = at - lead;
+    var space = text.indexOf(" ", from);
+    if (space >= 0 && space < at)
+        from = space + 1;  // start on a word
+    return "…" + text.substring(from);
+}
+
+// ------------------------------------------------------------ voice notes (W7)
+// Hold-to-record, as in WhatsApp: while the mic is held, sliding left far enough cancels the note and
+// sliding up far enough locks the recording on (the finger may then let go). dx and dy are how far the
+// finger moved from where it went down; left and up are negative.
+function holdGesture(dx, dy, cancelAt, lockAt) {
+    cancelAt = cancelAt || 110;
+    lockAt = lockAt || 80;
+    if (-dx >= cancelAt && -dx >= -dy)
+        return "cancel";
+    if (-dy >= lockAt)
+        return "lock";
+    return "";
+}
+
+// ------------------------------------------------------------ notifications (W7)
+// Quiet hours from `fromHour` up to (not including) `toHour`, both 0-23; a range that passes midnight
+// (22 -> 7) wraps. Equal hours mean no quiet hours at all.
+function inQuietHours(hour, fromHour, toHour) {
+    if (fromHour === toHour || fromHour < 0 || toHour < 0)
+        return false;
+    if (fromHour < toHour)
+        return hour >= fromHour && hour < toHour;
+    return hour >= fromHour || hour < toHour;
+}
+
+// Whether to remind about unread messages again: every `everyMin` minutes after the first popup at
+// `firstAt` (ms), at most `max` times. everyMin 0 means reminders are off.
+function reminderDue(now, firstAt, sent, everyMin, max) {
+    if (!(everyMin > 0) || firstAt <= 0 || sent >= max)
+        return false;
+    return now >= firstAt + (sent + 1) * everyMin * 60000;
+}
+
+// "2 of 3" under the quick-reply popup; nothing for a single message.
+// Settings subtitles for quiet hours and reminders (W7).
+function quietLabel(fromHour, toHour) {
+    if (fromHour < 0 || toHour < 0 || fromHour === toHour)
+        return "Off";
+    return pad(fromHour) + ":00 to " + pad(toHour) + ":00, no tone or vibration";
+}
+
+function remindLabel(everyMin) {
+    return everyMin > 0 ? "Every " + everyMin + " minutes, at most 3 times" : "Off";
+}
+
+function textSizeLabel(boost) {
+    return boost >= 4 ? "Larger" : (boost >= 2 ? "Large" : "Normal");
+}
+
+function countLabel(i, n) {
+    return n > 1 ? (i + 1) + " of " + n : "";
+}
+
+// A local file path as a URL the audio player takes ("C:/Data/x.amr" or "/home/x.amr").
+function fileUrl(path) {
+    if (path.indexOf("file:") === 0)
+        return path;
+    return path.charAt(0) === "/" ? "file://" + path : "file:///" + path;
 }

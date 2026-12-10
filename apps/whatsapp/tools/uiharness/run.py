@@ -7,7 +7,7 @@ take screenshots and every QML warning or error is collected; the run fails if Q
 It is not the phone: look and Qt 4.7 quirks differ. It catches binding/JS errors and layout mistakes early.
 
   pip install -r relay/requirements.txt PySide6-Essentials
-  python tools/uiharness/run.py [--out DIR] [--scenario main|link|welcome|open|all]
+  python tools/uiharness/run.py [--out DIR] [--scenario main|link|welcome|open|pair|check|media|groups|notify|all]
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from belle_relay.app import create_app  # noqa: E402
 from belle_relay.config import Settings  # noqa: E402
+from belle_relay import pairing, preview  # noqa: E402
 from belle_relay.db import DB  # noqa: E402
 from belle_relay.openwa import OpenWA  # noqa: E402
 from tests import fake_openwa  # noqa: E402
@@ -97,6 +98,7 @@ def prepare_qml(dst: Path) -> Path:
 
 class Config(QObject):
     changed = Signal()
+    certificateEvent = Signal()
 
     def __init__(self, configured: bool):
         super().__init__()
@@ -106,6 +108,11 @@ class Config(QObject):
         self._vibrate = True
         self._tone = True
         self.moved_url = self.moved_tag = ""  # set by a test of the server rename
+        self._pin = ""
+        self._problem = ""
+        self._seen = ""
+        self._proto = 1
+        self._clock = 0
 
     movedFromUrl = Property(str, lambda s: s.moved_url, notify=changed)
     movedFromTag = Property(str, lambda s: s.moved_tag, notify=changed)
@@ -124,7 +131,57 @@ class Config(QObject):
     accountTag = Property(str, lambda s: ("acct-" + s._key) if s._key else "", notify=changed)
     version = Property(str, lambda s: "1.1.0-harness", constant=True)
     defaultServer = Property(str, lambda s: f"127.0.0.1:{PORT}", constant=True)
-    certHint = Property(str, lambda s: "", notify=changed)
+    certHint = Property(str, lambda s: s._pin[:17] if s._pin else "", notify=changed)
+    sslSupported = Property(bool, lambda s: True, constant=True)
+    certProblem = Property(str, lambda s: s._problem, notify=certificateEvent)
+    seenCertText = Property(str, lambda s: s._seen, notify=certificateEvent)
+    signsRequests = Property(bool, lambda s: False, notify=changed)
+
+    def _gp(self):
+        return self._proto
+
+    def _sp(self, v):
+        self._proto = v
+        self.changed.emit()
+
+    relayProto = Property(int, _gp, _sp, notify=changed)
+
+    @Slot(int)
+    def setRelayProto(self, v):
+        if v > self._proto:  # same rule as relay.cpp: never down for the same relay
+            self._sp(v)
+
+    @Slot(result=str)
+    def healthNonce(self):
+        self._nonce = "0123456789abcdef0123456789abcdef"
+        return self._nonce
+
+    @Slot(float, str, result=bool)
+    def acceptRelayTime(self, t, sig):
+        # The harness relay runs on https-less http without signing (signsRequests is False): taken as is.
+        self._clock = int(t) - int(time.time())
+        return True
+
+    def show_certificate(self, problem):
+        """What relay.cpp does when the relay presents an unpinned (new) or different (changed) certificate."""
+        self._problem = problem
+        self._seen = "\n".join(":".join(["AB", "CD", "EF", "01", "23", "45", "67", "89"]) for _ in range(4))
+        self.certificateEvent.emit()
+
+    @Slot()
+    def trustSeen(self):
+        if self._problem == "new":
+            self._pin = "AB:CD:EF:01:23:45"
+        self._problem = ""
+        self.certificateEvent.emit()
+        self.changed.emit()
+
+    @Slot()
+    def forgetCertificate(self):
+        self._pin = ""
+        self._problem = ""
+        self.certificateEvent.emit()
+        self.changed.emit()
 
     @Slot(result=str)
     def pendingCertHint(self):
@@ -219,7 +276,13 @@ class Platform(QObject):
     callKeyEnabled = Property(bool, lambda self: self._call_key_enabled,
                               lambda self, enabled: setattr(self, "_call_key_enabled", enabled))
 
-    active = Property(bool, lambda s: True, notify=activeChanged)
+    _active = True
+    active = Property(bool, lambda s: s._active, notify=activeChanged)
+
+    def set_active(self, on):
+        """The app going to the background (False) or coming back to the foreground (True)."""
+        self._active = on
+        self.activeChanged.emit()
 
     @Slot(str, str)
     def notify(self, title, text):
@@ -241,6 +304,10 @@ class Platform(QObject):
     def copy(self, t):
         self.log.append(f"COPY {t}")
 
+    @Slot(str, result=float)
+    def freeSpaceMb(self, drive):
+        return 1234.0
+
     @Slot(str, result=bool)
     def openUrl(self, url):  # mirrors Platform::openUrl's scheme allow-list
         ok = url.split(":", 1)[0].lower() in ("http", "https", "mailto", "tel")
@@ -253,9 +320,119 @@ class Platform(QObject):
         self.log.append(f"MARK {name}")
 
 
+# client/app/src/filepolicy.cpp's allow-list (test_native.py checks the C++ against this copy)
+OPENABLE = {"pdf", "txt", "csv", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+            "jpg", "jpeg", "png", "gif", "bmp", "mp3", "m4a", "aac", "amr", "wav", "mp4", "m4v", "3gp"}
+
+
+def openable(name: str) -> bool:
+    dot = name.rfind(".")
+    return dot > 0 and name[dot + 1:].lower() in OPENABLE
+
+
+def sniff_ok(path: Path) -> bool:
+    """A cut-down filepolicy.cpp contentMatches for the types the harness sends (test_native.py has the rest)."""
+    head = path.read_bytes()[:4096]
+    ext = path.suffix.lower().lstrip(".")
+    if ext == "pdf":
+        return head.startswith(b"%PDF-")
+    if ext in ("mp4", "m4v", "m4a", "3gp"):
+        return head[4:8] == b"ftyp"
+    return True
+
+
+class Downloads(QObject):
+    """Stands in for src/downloads.cpp: fetches the relay's video or document into a temp folder."""
+    ready = Signal(str, str, arguments=["messageId", "url"])
+    progress = Signal(str, float, arguments=["messageId", "fraction"])
+    failed = Signal(str, str, arguments=["messageId", "reason"])
+
+    def __init__(self, log):
+        super().__init__()
+        self.log = log
+        self.dir = Path(tempfile.mkdtemp(prefix="belle-dl-"))
+        self.done: dict[str, str] = {}
+
+    @Slot(str, str, str)
+    def fetch(self, mid, kind, name):
+        path = "video" if kind == "video" else "file"
+        url = f"{BASE}/media/{mid}?w=1280" if kind == "image" else f"{BASE}/media/{mid}/{path}"
+        r = httpx.get(url, headers={"X-Api-Key": STATE["key"]}, timeout=120)
+        if r.status_code != 200:
+            reasons = {413: "Too big for this phone. Open it on your main phone.", 415: "This phone can't play that video",
+                       404: "Not available any more", 410: "Expired: open it on your main phone"}
+            QTimer.singleShot(100, lambda: self.failed.emit(mid, reasons.get(r.status_code, "Download failed")))
+            return
+        fname = f"{mid}.mp4" if kind == "video" else (f"Symchat-{mid}.jpg" if kind == "image" else (name or "file"))
+        if kind == "image":
+            self.log.append(f"SAVED-IMAGE {fname} {len(r.content)}")
+        if not openable(fname):
+            fname += ".download"  # as Downloads::fetch: never an installer's or a script's extension
+        target = self.dir / fname
+        target.write_bytes(r.content)
+        self.done[mid] = QUrl.fromLocalFile(str(target)).toString()
+        QTimer.singleShot(150, lambda: self.progress.emit(mid, 0.5))
+        QTimer.singleShot(400, lambda: self.ready.emit(mid, self.done[mid]))
+
+    @Slot(str, result=str)
+    def saved(self, mid):
+        return self.done.get(mid, "")
+
+    @Slot(str, result=bool)
+    def busy(self, mid):
+        return False
+
+    @Slot(str)
+    def cancel(self, mid):
+        self.log.append(f"DOWNLOAD-CANCEL {mid}")
+
+    @Slot(str, result=bool)
+    def canOpen(self, url):
+        path = Path(QUrl(url).toLocalFile())
+        return (QUrl(url).scheme() == "file" and path.exists() and openable(path.name) and url in self.done.values()
+                and sniff_ok(path))
+
+    @Slot(str, result=bool)
+    def open(self, url):
+        if not self.canOpen(url):
+            self.log.append(f"OPEN-REFUSED {Path(QUrl(url).toLocalFile()).name}")
+            return False
+        self.log.append(f"OPEN-FILE {Path(QUrl(url).toLocalFile()).name}")
+        return True
+
+    @Slot(str, result=str)
+    def folder(self, kind):  # the phone's folders, for text on screen (files really go to self.dir)
+        return {"image": "E:/Images/Symchat", "video": "E:/Videos/Symchat"}.get(kind, "E:/Downloads/Symchat")
+
+
+class Storage(QObject):
+    """Settings > Storage: sizes of the app's own caches (fixed numbers here), and clearing them."""
+    def __init__(self, log):
+        super().__init__()
+        self.log = log
+        self.pictures = 2_400_000.0
+
+    @Slot(result=float)
+    def voiceBytes(self):
+        return 0.0 if "CLEAR-VOICE" in self.log else 1_300_000.0
+
+    @Slot(result=float)
+    def pictureBytes(self):
+        return self.pictures
+
+    @Slot()
+    def clearPictures(self):
+        self.pictures = 0.0
+        self.log.append("CLEAR-PICTURES")
+
+
 class AudioCache(QObject):
     ready = Signal(str, str, arguments=["messageId", "url"])
     failed = Signal(str, str, arguments=["messageId", "reason"])
+
+    def __init__(self, log=None):
+        super().__init__()
+        self.log = log if log is not None else []
 
     @Slot(str, result=str)
     def cached(self, mid):
@@ -269,7 +446,8 @@ class AudioCache(QObject):
             p.write_bytes(r.content)
             QTimer.singleShot(300, lambda: self.ready.emit(mid, QUrl.fromLocalFile(str(p)).toString()))
         else:
-            QTimer.singleShot(100, lambda: self.failed.emit(mid, f"Download failed {r.status_code}"))
+            reason = "Expired: open it on your main phone" if r.status_code == 410 else f"Download failed {r.status_code}"
+            QTimer.singleShot(100, lambda: self.failed.emit(mid, reason))
 
     @Slot(str, result=bool)
     def busy(self, mid):
@@ -277,7 +455,7 @@ class AudioCache(QObject):
 
     @Slot()
     def clear(self):
-        pass
+        self.log.append("CLEAR-VOICE")
 
 
 class Recorder(QObject):
@@ -285,10 +463,12 @@ class Recorder(QObject):
     recordingChanged = Signal()
     durationChanged = Signal()
     failed = Signal(str, arguments=["reason"])
+    limitReached = Signal(str, arguments=["path"])
 
     def __init__(self):
         super().__init__()
         self._rec, self._ms = False, 0
+        self.discarded: list[str] = []
         self._tick = QTimer(self)
         self._tick.setInterval(100)
         self._tick.timeout.connect(self._step)
@@ -333,7 +513,12 @@ class Recorder(QObject):
 
     @Slot(str)
     def discard(self, path):
-        pass
+        self.discarded.append(path)
+
+    def hit_limit(self):
+        """As Recorder::onDuration at 5 minutes: stops by itself and hands over the file."""
+        self._ms = 300_000
+        self.limitReached.emit(self.stop())
 
 
 class Uploader(QObject):
@@ -440,6 +625,35 @@ def voice_bytes() -> bytes:
 
 
 MILA, CREW, DAD, SAM = "31611111111@c.us", "120363041234@g.us", "31622222222@c.us", "31633333333@c.us"
+OLD = "31677777777@c.us"  # archived in WhatsApp
+
+
+def video_bytes() -> bytes | None:
+    """A 2-second test clip, or None when this ffmpeg cannot make one (the card then shows its placeholder)."""
+    out = Path(tempfile.mkdtemp(prefix="belle-vid-")) / "clip.mp4"
+    try:
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25",
+                        "-f", "lavfi", "-i", "sine=frequency=330", "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-shortest", str(out)], check=True, timeout=60)
+        return out.read_bytes()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def preview_net() -> preview.Fetcher:
+    """Link previews without the internet: one fake site with a page and a picture."""
+    page = (b"<html><head><meta property='og:title' content='Pizzeria Napoli: menu and opening hours'>"
+            b"<meta property='og:description' content='Wood-fired pizza in the old town since 1987.'>"
+            b"<meta property='og:image' content='/pic.jpg'></head></html>")
+
+    async def resolve(host, port):
+        return ["93.184.216.34"]
+
+    def site(request):
+        if request.url.path == "/pic.jpg":
+            return httpx.Response(200, content=photo_bytes(), headers={"content-type": "image/jpeg"})
+        return httpx.Response(200, content=page, headers={"content-type": "text/html"})
+    return preview.Fetcher(resolve=resolve, transport=httpx.MockTransport(site))
 
 
 def m(mid, chat, body, ts, me=False, type_="text", **kw):
@@ -461,6 +675,7 @@ def add_key(app, key):
 class Relay:
     def __init__(self, tmp: Path, linked: bool, signup: str = "invite"):
         self.fake = fake_openwa.FakeState()
+        self.has_clip = False
         self.fake.qr_png = qr_like_png()
         self.fake.pictures = {MILA: "https://pps.whatsapp.net/mila.jpg", CREW: "https://pps.whatsapp.net/crew.jpg"}
 
@@ -470,7 +685,7 @@ class Relay:
                          picture_transport=httpx.MockTransport(cdn))
         self.db = DB(tmp / "relay.db")
         self.settings = Settings("http://openwa/api", fake_openwa.KEY, "http://relay:8080", tmp, False, 25.0, signup=signup)
-        self.app = create_app(self.settings, wa=self.wa, db=self.db)
+        self.app = create_app(self.settings, wa=self.wa, db=self.db, previewer=preview_net())
         self.key = self.db.issue("harness")
         self.uid = self.db.user_by_name("harness")["id"]
         STATE["key"] = self.key
@@ -515,6 +730,9 @@ class Relay:
              "lastMessage": "Call me when you can", "lastMessageType": "text", "archived": False, "pinned": False, "muted": True},
             {"id": "31644444444@c.us", "name": "", "isGroup": False, "kind": "individual", "unreadCount": 0, "timestamp": now - 900000,
              "lastMessage": "Thanks!", "lastMessageType": "text", "archived": False, "pinned": False, "muted": False},
+            {"id": OLD, "name": "Old flatmates", "isGroup": False, "kind": "individual", "unreadCount": 3,
+             "timestamp": now - 400000, "lastMessage": "Who still has the spare key?", "lastMessageType": "text",
+             "archived": True, "pinned": False, "muted": False},
         ]
         y = now - 86400
         self.fake.history[(sid, MILA)] = [
@@ -533,7 +751,45 @@ class Relay:
             m("g2", CREW, "Me", now - 7100, True),
             m("g3", CREW, "", now - 3600, False, "sticker", author="31666666666@c.us", contact={"pushName": "Priya"},
               media={"mimetype": "image/webp"}),
+            m("g4", CREW, "@31600000000 can you bring the cables? @31666666666 has the speaker", now - 3500, False,
+              author="31655555555@c.us", contact={"pushName": "Jonas"},
+              mentionedIds=["31600000000@c.us", "31666666666@c.us"]),
         ]
+        self.db.x("UPDATE users SET phone=? WHERE id=?", ("31600000000", self.uid))  # this account, for mentions
+        self.fake.groups[CREW] = {  # W6 group info, in OpenWA's GroupInfo shape
+            "id": CREW, "name": "Weekend crew", "description": "Saturday plans, lifts and who brings what.",
+            "createdAt": now - 400 * 86400, "isAnnounce": False,
+            "participants": [
+                {"id": "31655555555@c.us", "number": "31655555555", "name": "Jonas", "isAdmin": True, "isSuperAdmin": True},
+                {"id": "31666666666@c.us", "number": "31666666666", "name": "Priya", "isAdmin": True, "isSuperAdmin": False},
+                {"id": "31600000000@c.us", "number": "31600000000", "isAdmin": False, "isSuperAdmin": False},
+                {"id": MILA, "number": MILA.split("@")[0], "name": "Mila", "isAdmin": False, "isSuperAdmin": False},
+                {"id": "31677777777@c.us", "number": "31677777777", "isAdmin": False, "isSuperAdmin": False},
+            ]}
+        # W5 kinds, in Sam's chat (the chat list does not change)
+        self.fake.history[(sid, SAM)] = [
+            m("mv1", SAM, "", y, False, "video", media={"mimetype": "video/mp4", "sizeBytes": 812_000, "seconds": 2}),
+            m("mg1", SAM, "", y + 30, True, "video", gifPlayback=True, media={"mimetype": "video/mp4", "sizeBytes": 90_000}),
+            m("md1", SAM, "", y + 60, False, "document",
+              media={"mimetype": "application/pdf", "filename": "Tickets Saturday.pdf", "sizeBytes": 241_000}),
+            m("md2", SAM, "", y + 75, False, "document",
+              media={"mimetype": "application/vnd.symbian.install", "filename": "Free WiFi.sisx", "sizeBytes": 9_000}),
+            m("ml1", SAM, "", y + 90, False, "location",
+              location={"latitude": 52.3731, "longitude": 4.8926, "description": "Dam Square", "address": "Amsterdam"}),
+            m("mc1", SAM, "BEGIN:VCARD\nVERSION:3.0\nFN:Noor Bakker\nTEL;type=CELL:+31 6 1234 5678\nEND:VCARD", y + 120,
+              True, "vcard"),
+            m("mp1", SAM, "", y + 150, False, "poll",
+              poll={"name": "Dinner Friday?", "options": ["Pizza", "Sushi", "Cook at home"], "allowMultipleAnswers": False}),
+            m("mo1", SAM, "", y + 180, False, "image", isViewOnce=True, media={"mimetype": "image/jpeg"}),
+            m("me1", SAM, "This chat has disappearing messages on", y + 210, False, ephemeralDuration=604800),
+        ]
+        clip = video_bytes()
+        self.has_clip = bool(clip)
+        if clip:
+            self.fake.media["mv1"] = (clip, "video/mp4")
+            self.fake.media["mg1"] = (clip, "video/mp4")
+        self.fake.media["md1"] = (b"%PDF-1.4 harness ticket", "application/pdf")
+        self.fake.media["md2"] = (b"not really an installer", "application/vnd.symbian.install")
         self.fake.media["h3"] = (photo_bytes(), "image/jpeg")
         self.fake.media["h5"] = (voice_bytes(), "audio/ogg")
         st = io.BytesIO()
@@ -569,7 +825,7 @@ class Harness:
         self.scenario = scenario
         self.log: list[str] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="belle-ui-"))
-        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main",), signup="open" if scenario == "open" else "invite")
+        self.relay = Relay(self.tmp / "relay", linked=scenario in ("main", "check", "media", "groups", "notify"), signup="open" if scenario == "open" else "invite")
         self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
         # Qt's own stderr goes to a file. A Python message handler would be called from Qt's loader threads
         # while the main thread holds the GIL inside QQmlExpression.evaluate(): a deadlock.
@@ -583,18 +839,22 @@ class Harness:
         eng = self.view.engine()
         eng.addImportPath(str(Path(__file__).parent / "mock"))
         eng.setOfflineStoragePath(str(self.tmp / "storage"))
-        self.config = Config(configured=scenario not in ("welcome", "open"))
+        self.config = Config(configured=scenario not in ("welcome", "open", "pair"))
         self.platform = Platform(self.log)
         self.view.installEventFilter(self.platform)
-        self.audio = AudioCache()
+        self.audio = AudioCache(self.log)
+        self.downloads = Downloads(self.log)
         self.recorder = Recorder()
         self.uploader = Uploader(self.tmp / "gallery")
         ctx = eng.rootContext()
         ctx.setContextProperty("config", self.config)
         ctx.setContextProperty("platform", self.platform)
         ctx.setContextProperty("audioCache", self.audio)
+        ctx.setContextProperty("downloads", self.downloads)
         ctx.setContextProperty("recorder", self.recorder)
         ctx.setContextProperty("uploader", self.uploader)
+        self.storage = Storage(self.log)
+        ctx.setContextProperty("storage", self.storage)
         ctx.setContextProperty("platformStyle", {
             "fontFamilyRegular": "Helvetica", "fontSizeLarge": 22, "fontSizeMedium": 20, "fontSizeSmall": 16,
             "paddingSmall": 4, "paddingMedium": 8, "paddingLarge": 12, "borderSizeMedium": 20, "graphicSizeSmall": 32,
@@ -603,7 +863,7 @@ class Harness:
         })
         self.view.setResizeMode(QQuickView.SizeRootObjectToView)
         self.view.resize(360, 640)
-        if scenario == "main":  # a phone that is already linked: it starts on the chats, not the link screen
+        if scenario in ("main", "notify"):  # a phone that is already linked: it starts on the chats, not the link screen
             # Seeded before the app loads: starting it twice stalls this harness's network.
             seed = main.with_name("_seed.qml")
             marker = f"linked:{self.config.relayUrl}#{self.config.accountTag}"  # as main.qml's linkedKey()
@@ -838,9 +1098,192 @@ class Harness:
                 after(17500, lambda: self.pjs("deleteForEveryone(msgs.get(" + last_mine + ").msgId)"))
                 after(18300, lambda: self.shot("34-deleted-for-everyone"))
                 after(18400, lambda: self.check(self.relay.fake.actions[-1].get("forEveryone") is True, "unsend never reached WhatsApp"))
+                # the server's kill switch (admin sends off): the message waits, the banner says why
+                after(18600, lambda: self.relay.db.set_meta("sends", "off"))
+                after(18700, lambda: self.pjs(say("held for now")))
+                # the phone spaces its own sends; give the outbox time to try and hear "paused"
+                after(23000, lambda: self.shot("35-sending-paused"))
+                after(23100, lambda: self.check(self.pjs("slowDown") == "Sending paused by the server",
+                                                "a paused server should say so in the chat"))
+                after(23200, lambda: self.relay.db.set_meta("sends", "on"))
+
+                # archived chats, last: they leave the conversation
+                after(23600, lambda: self.js("app.pageStack.pop(null)"))
+                after(24400, lambda: self.check(self.js("app.archived.count === 1 && app.chatById('%s') !== null" % OLD) is True,
+                                                  "the archived chat should be in the archived list"))
+                after(24500, lambda: self.pjs("closeSearch(); filter = 'all'"))
+                after(24700, lambda: self.pjs("openArchived()"))
+                after(25600, lambda: self.shot("35-archived"))
+                after(25700, lambda: self.log.append("BEFORE-ARCHIVED-MESSAGE"))
+                after(25800, lambda: self.relay.incoming(OLD, "anyone?"))
+                after(27100, lambda: self.check(
+                    not any("Old flatmates" in l for l in self.log if l.startswith("NOTIFY")), "archived chats must not notify"))
+                after(27200, lambda: self.check(self.js("app.archived.count === 1") is True, "a new message must not unarchive"))
+                after(27300, lambda: self.shot("36-archived-new-message"))
+                after(27500, lambda: self.js("app.pageStack.pop()"))
+                after(28100, lambda: self.pjs("openSearch(); query = 'flatmates'"))
+                after(29100, lambda: self.shot("37-search-finds-archived"))
+                after(29200, lambda: self.pjs("filter = 'unread'"))
+                after(29800, lambda: self.check(self.pjs("view.count") == 0, "Unread must leave archived chats out"))
+                after(29900, lambda: self.pjs("filter = 'all'; closeSearch()"))
+                after(30100, lambda: self.js("app.archived.clear()"))
+                after(30200, lambda: self.relay.incoming(OLD, "still there?"))
+                after(31500, lambda: self.check(
+                    not any("still there?" in l for l in self.log if l.startswith("NOTIFY")),
+                    "an archived chat the phone has not listed must not notify"))
 
             self.swipe_from(43800, last_in, 110, shot="25-swiping", then=after_swipe)
-            end = 67000  # allow the swipe to retry finding the bubble before the action sequence
+            end = 80000
+        elif s == "media":  # W5: video, GIF, document, location, contact, poll, view-once, mention, link preview
+            row_of = lambda mid: f"(function(){{for(var i=0;i<msgs.count;i++) if(msgs.get(i).msgId==='{mid}') return msgs.get(i); return null}})()"
+            self.at(1800, lambda: self.pjs(f"openChat('{SAM}', null)"))
+            self.at(4200, lambda: self.pjs("list.positionViewAtBeginning()"))
+            self.at(4700, lambda: self.shot("01-video-gif-document"))
+            self.at(4800, lambda: self.check(self.pjs(row_of("mv1") + ".kind") == "video", "video kind reaches the phone"))
+            self.at(4900, lambda: self.check(self.pjs(row_of("mo1") + ".kind") == "viewonce", "view once stays a label"))
+            self.at(5000, lambda: self.pjs("list.positionViewAtEnd()"))
+            self.at(5600, lambda: self.shot("02-location-contact-poll"))
+            # a fresh link: the relay reads the page and the card follows
+            self.at(5800, lambda: self.relay.incoming(SAM, "Booked us a table https://napoli.example/menu"))
+            self.at(7800, lambda: self.pjs("list.positionViewAtEnd()"))
+            self.at(8200, lambda: self.shot("03-link-preview"))
+            self.at(8300, lambda: self.check(bool(self.pjs("msgs.get(msgs.count - 1).preview")), "link preview card arrived"))
+            # tap the video: downloaded, then handed to the phone's player
+            self.at(8500, lambda: self.js("app.openMedia('mv1', 'video', '')"))
+            self.at(8700, lambda: self.pjs("list.positionViewAtBeginning()"))
+            self.at(8800, lambda: self.shot("04-video-downloading"))
+            self.at(10500, lambda: self.check(any(l.startswith("OPEN-FILE mv1") for l in self.log) if self.relay.has_clip
+                                              else "Not available" in str(self.js("toast.text")), "video handed off"))
+            self.at(10600, lambda: self.js("app.openMedia('md1', 'file', 'Tickets Saturday.pdf')"))
+            self.at(12000, lambda: self.check(any(l == "OPEN-FILE Tickets Saturday.pdf" for l in self.log),
+                                              "document saved and opened"))
+            # a document the sender named like an installer: saved under a harmless name, never opened
+            self.at(12050, lambda: self.js("app.openMedia('md2', 'file', 'Free WiFi.sisx')"))
+            self.at(13000, lambda: self.check(not any("OPEN-FILE Free WiFi" in l for l in self.log)
+                                              and (self.downloads.dir / "Free WiFi.sisx.download").exists()
+                                              and "can install software" in str(self.js("toast.text")),
+                                              "an installer is saved as .download and not opened"))
+            self.at(13100, lambda: self.js("app.pageStack.pop()"))
+            self.at(13900, lambda: self.pjs(f"openChat('{CREW}', null)"))
+            self.at(16000, lambda: self.pjs("list.positionViewAtEnd()"))
+            self.at(16500, lambda: self.shot("05-mention"))
+            self.at(16600, lambda: self.check(self.pjs(row_of("g4") + ".mentionsMe") is True, "mention of me is flagged"))
+            end = 17500
+        elif s == "groups":  # W6: group info, starring, the starred list, a search hit deep in a long message
+            row_of = lambda mid: f"(function(){{for(var i=0;i<msgs.count;i++) if(msgs.get(i).msgId==='{mid}') return i; return -1}})()"
+            self.at(1800, lambda: self.pjs(f"openChat('{CREW}', null)"))
+            self.at(3600, lambda: self.pjs("openGroupInfo()"))
+            self.at(5200, lambda: self.shot("01-group-info"))
+            self.at(5300, lambda: self.check(self.pjs("members.count") == 5 and self.pjs("members.get(0).name") == "Jonas"
+                                             and self.pjs("members.get(members.count - 1).name") == "You",
+                                             "group info lists admins first and this account last"))
+            self.at(5400, lambda: self.check(self.relay.fake.actions == [] and self.relay.fake.sent == [],
+                                             "group info must not change the group"))
+            self.at(5500, lambda: self.js("app.pageStack.pop()"))
+            self.at(6000, lambda: self.pjs("toggleStar(" + row_of("g4") + ")"))
+            self.at(6300, lambda: self.pjs("list.positionViewAtEnd()"))
+            self.at(6900, lambda: self.shot("02-starred-bubble"))
+            self.at(7000, lambda: self.check(self.relay.db.one("SELECT starred FROM messages WHERE id='g4'")["starred"] > 0,
+                                             "the star reached the relay"))
+            self.at(7050, lambda: self.check(self.relay.fake.sent == [], "starring is not a send"))
+            self.at(7100, lambda: self.pjs("menuId = 'g4'; menuNow = new Date().getTime() / 1000; messageMenu.open()"))
+            self.at(7700, lambda: self.shot("03-menu-unstar"))
+            self.at(7800, lambda: self.pjs("messageMenu.close()"))
+            self.at(8000, lambda: self.js("app.pageStack.pop()"))
+            self.at(8600, lambda: self.pjs("openStarred()"))
+            self.at(9800, lambda: self.shot("04-starred-list"))
+            self.at(9900, lambda: self.check(self.pjs("stars.count") == 1 and self.pjs("stars.get(0).msgId") == "g4",
+                                             "the starred list shows the starred message"))
+            self.at(10000, lambda: self.pjs("openAt(stars.get(0).chatId, {chatId: stars.get(0).chatId, name: stars.get(0).name,"
+                                            " initials: stars.get(0).initials, group: true, unread: 0, muted: false, msgId: 'g4'})"))
+            self.at(11600, lambda: self.check(self.pjs("chatId") == CREW and self.pjs("selectedMessageId") == "g4",
+                                              "tapping a starred message opens its chat at that message"))
+            self.at(11700, lambda: self.js("app.pageStack.pop()"))
+            # Mila's chat was opened (cached); a word near the end of a long message still shows in the hit
+            self.at(12100, lambda: self.pjs(f"openChat('{MILA}', null)"))
+            self.at(13600, lambda: self.js("app.pageStack.pop()"))
+            self.at(14000, lambda: self.pjs("openSearch(); searchField.text = 'station'"))
+            self.at(15400, lambda: self.shot("05-search-excerpt"))
+            self.at(15500, lambda: self.check(any(self.pjs(f"view.get({i}).snippet").startswith("\u2026")
+                                                  and "station" in self.pjs(f"view.get({i}).snippet")
+                                                  for i in range(self.pjs("view.count") or 0)),
+                                              "a late match should start the hit's line near it"))
+            end = 15800
+        elif s == "notify":  # W7: background popups, quiet hours, quick reply through the outbox, voice preview
+            count = lambda prefix: sum(1 for l in self.log if l.startswith(prefix))
+            qr = lambda: self.root().findChild(QObject, "quickReply")
+            hour = time.localtime().tm_hour
+            self.at(1800, lambda: self.platform.set_active(False))
+            self.at(2000, lambda: self.relay.incoming(MILA, "Are you coming tonight?"))
+            self.at(3600, lambda: self.check(count("NOTIFY") == 1 and count("TONE") == 1 and count("VIBRATE") == 1
+                                             and self.js("app.inbox.count") == 1,
+                                             "a message in the background should pop up, ring and wait in the inbox"))
+            # quiet hours around now: the popup still comes, tone and vibration don't
+            self.at(3700, lambda: self.js(f"app.setNumPref('quietFrom', {hour}); app.setNumPref('quietTo', {(hour + 1) % 24})"))
+            self.at(5600, lambda: self.relay.incoming(SAM, "Ping, did you see the photos?"))
+            self.at(7200, lambda: self.check(count("NOTIFY") == 2 and count("TONE") == 1 and count("VIBRATE") == 1
+                                             and self.js("app.inbox.count") == 2,
+                                             "quiet hours should keep the popup and silence tone and vibration"))
+            self.at(7300, lambda: self.js("app.setNumPref('quietFrom', -1); app.setNumPref('quietTo', -1)"))
+            # the server pauses sends: a quick reply waits in the outbox like any other message
+            self.at(7400, lambda: self.relay.db.set_meta("sends", "off"))
+            self.at(7500, lambda: self.platform.set_active(True))
+            self.at(8400, lambda: self.shot("01-quick-reply"))
+            self.at(8500, lambda: self.check(self.js("quickReply.shown") is True, "coming back should show the quick reply"))
+            self.at(8600, lambda: self.js("text = 'On my way'", qr().findChild(QObject, "replyField")))
+            self.at(8700, lambda: self.js("reply()", qr()))
+            self.at(9500, lambda: self.shot("02-quick-reply-next"))
+            self.at(9600, lambda: self.check(self.js("app.inbox.count") == 1 and self.js("quickReply.shown") is True,
+                                             "after a reply the next message should be on the card"))
+            self.at(12000, lambda: self.check(self.relay.fake.sent == [] and self.js("app.outbox.items.length") == 1,
+                                              "a quick reply must wait while sends are paused (same budget as the chat)"))
+            self.at(12100, lambda: self.relay.db.set_meta("sends", "on"))
+            self.at(12200, lambda: self.js("app.sendBlockedUntil = 0; app.outbox.schedule(0)"))  # as if the paused wait ran out
+            self.at(16000, lambda: self.check(any(s.get("text") == "On my way" or s.get("body") == "On my way"
+                                                  for s in self.relay.fake.sent)
+                                              and self.js("app.outbox.items.length") == 0,
+                                              "the quick reply should go out through POST /messages once sends are back"))
+            self.at(16100, lambda: self.js("quickReply.close()"))
+            # voice notes: the 5-minute cap hands the note to the preview instead of losing it
+            self.at(16300, lambda: self.js("app.setPref('voicePreview', true)"))
+            # Sam's chat, not Mila's: in Qt 6 (harness only) Mila's chat right after the quick reply sends Qt's
+            # ListView into an endless relayout; adding any contentY handler hides it. HARDWARE H54 checks the N8.
+            self.at(16400, lambda: self.pjs(f"openChat('{SAM}', null)"))
+            self.at(18200, lambda: self.pjs("startRecording()"))
+            self.at(18800, lambda: self.pjs("composerBar.holding = true; composerBar.slide = -70"))
+            self.at(19200, lambda: self.shot("03-hold-slide-to-cancel"))
+            self.at(19300, lambda: self.pjs("composerBar.holding = false; composerBar.slide = 0"))
+            self.at(19400, self.recorder.hit_limit)
+            self.at(20400, lambda: self.shot("04-voice-preview"))
+            self.at(20500, lambda: self.check(self.pjs("pendingVoice") != "" and self.pjs("composerBar.previewing") is True
+                                              and not any(s.get("path") == "send-voice" for s in self.relay.fake.sent),
+                                              "a note that hits the cap should wait in the preview, not vanish or send"))
+            self.at(20600, lambda: self.pjs("discardPreview()"))
+            self.at(21000, lambda: self.check(len(self.recorder.discarded) == 1 and self.pjs("pendingVoice") == "",
+                                              "discarding the preview should delete the file"))
+            self.at(21100, lambda: self.js("app.setPref('voicePreview', false)"))
+            self.at(21200, lambda: self.js("app.pageStack.pop()"))
+            self.at(21800, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            self.at(22600, lambda: self.js("app.setNumPref('remindEvery', 5)"))
+            self.at(22700, lambda: self.pjs("flick.contentY = 250"))
+            self.at(22800, lambda: self.shot("05-settings-notifications"))
+            self.at(22900, lambda: self.pjs("quietMenu.open()"))
+            self.at(23400, lambda: self.shot("06-quiet-hours-presets"))
+            self.at(23500, lambda: self.pjs("quietMenu.close()"))
+            self.at(23600, lambda: self.js("app.setNumPref('remindEvery', 0)"))
+            # W8 storage and text size
+            self.at(23700, lambda: self.pjs("flick.contentY = %d" % (self.root().findChild(QObject, "textSizeRow").property("y") - 10)))
+            self.at(24300, lambda: self.shot("07-settings-storage"))
+            self.at(24400, lambda: self.js("clicked()", self.root().findChild(QObject, "pictureStorageRow")))
+            self.at(24700, lambda: self.check("CLEAR-PICTURES" in self.log and self.pjs("pictureBytes") == 0,
+                                              "tapping the pictures cache should clear it and show it empty"))
+            self.at(24800, lambda: self.js("app.setNumPref('textSize', 4)"))
+            self.at(24900, lambda: self.js("app.pageStack.pop()"))
+            self.at(25600, lambda: self.shot("08-chats-larger-text"))
+            self.at(25700, lambda: self.pjs(f"openChat('{SAM}', null)"))
+            self.at(27400, lambda: self.shot("09-chat-larger-text"))
+            self.at(27500, lambda: self.js("app.setNumPref('textSize', 0)"))
+            end = 27700
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
@@ -867,6 +1310,40 @@ class Harness:
             self.at(11000, lambda: self.check(self.js("app.pageStack.currentPage.objectName === 'chatListPage' && app.chats.count > 0") is True,
                                              "did not move on to the chats after returning from settings"))
             end = 11200
+        elif s == "check":  # Settings > Device check, then the certificate dialogs
+            self.at(1800, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+            self.at(2600, lambda: self.shot("01-settings"))
+            self.at(2700, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('DeviceCheckPage.qml'))"))
+            self.at(4200, lambda: self.shot("02-device-check"))
+            self.at(4300, lambda: self.check(self.pjs("rows.count") >= 8 and not self.pjs("running"),
+                                             "device check should list every row and finish"))
+            self.at(4400, lambda: self.pjs("platform.copy(report())"))
+            self.at(4500, lambda: self.check(any(l.startswith("COPY Symchat device check") and self.relay.key not in l
+                                                 and not re.search(r"\+?31\s?6\d{8}", l) for l in self.log),
+                                             "the copied report should hold no key and no number"))
+            self.at(4700, lambda: self.config.show_certificate("new"))
+            self.at(5600, lambda: self.shot("03-trust-dialog"))
+            self.at(5700, lambda: self.js("trustDialog.accept()"))
+            self.at(6000, lambda: self.check(self.config._pin != "" and self.config._problem == "",
+                                             "Trust should pin the certificate"))
+            self.at(6200, lambda: self.config.show_certificate("changed"))
+            self.at(7100, lambda: self.shot("04-certificate-changed"))
+            self.at(7200, lambda: self.js("changedDialog.accept()"))
+            self.at(7400, lambda: self.js("app.pageStack.pop()"))
+            self.at(8200, lambda: self.shot("05-settings-pinned"))
+            end = 8400
+        elif s == "pair":  # no invite code: pair, the owner approves, the phone joins
+            self.at(1200, lambda: self.pjs("startPairing()"))
+            self.at(2200, lambda: self.shot("01-pair-code"))
+            def approve():
+                code = self.pjs("pairCode")
+                self.check(bool(re.match(r"^[A-Z2-9]{4}-[A-Z2-9]{4}$", code or "")), "no pairing code on screen")
+                self.check(pairing.approve(self.relay.db, code, "harness-pair") == "harness-pair", "approve failed")
+            self.at(2400, approve)
+            # the phone polls every 5 s: leave time for a second poll, a slow runner can miss the first
+            self.at(12500, lambda: self.check(self.config._key.startswith("bc_"), "the paired phone never got its key"))
+            self.at(12600, lambda: self.shot("02-paired"))
+            end = 12800
         else:  # welcome: type the invite code, Join, straight on to the QR code
             code = self.relay.db.invite("harness")
             self.at(1200, lambda: self.shot("01-welcome"))
@@ -876,9 +1353,8 @@ class Harness:
             self.at(2700, lambda: self.shot("03-joined"))
             self.at(8800, lambda: self.shot("04-link-qr"))
             end = 9000
-        for ms, fn in self.steps:
-            QTimer.singleShot(ms, self._safe(fn))
-        QTimer.singleShot(end, self.app.quit)
+        end = int(os.environ.get("HARNESS_END", end))  # debugging: stop a scenario early
+        self._play(end)
         self.app.exec()
         self.view.setSource(QUrl())  # drop the QML before the C++ stand-ins go, or bindings see null
         self.relay.server.should_exit = True
@@ -887,6 +1363,21 @@ class Harness:
         if self.qtlog.exists():
             self.log = [l for l in self.qtlog.read_text(errors="replace").splitlines() if l.strip()] + self.log
         return self.log, self.shots
+
+    def _play(self, end):
+        """Run the steps in time order, each one its planned gap after the step before it has run.
+
+        A timer per step, all started at once, does not keep them apart: Qt's default timers may be 5% off,
+        so a step and a check 100 ms after it can fire together, and a slow machine closes longer gaps too."""
+        due = sorted((step for step in self.steps if step[0] < end), key=lambda step: step[0])
+        queue = iter([(ms, self._safe(fn)) for ms, fn in due] + [(end, self.app.quit)])
+
+        def schedule(after):
+            ms, fn = next(queue, (None, None))
+            if fn is not None:
+                QTimer.singleShot(ms - after, lambda: (fn(), schedule(ms)))
+
+        schedule(0)
 
     def _safe(self, fn):
         def go():
@@ -906,7 +1397,7 @@ def main():
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    scenarios = ["welcome", "open", "link", "main"] if a.scenario == "all" else [a.scenario]
+    scenarios = ["welcome", "open", "link", "pair", "main", "check", "media", "groups", "notify"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:

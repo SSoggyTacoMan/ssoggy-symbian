@@ -11,12 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from tools.uiharness.run import CREW, Harness, MILA, QTest, QUrl, Qt
+from tools.uiharness.run import CREW, Harness, MILA, QTest, QUrl, Qt, m
 
 
 @pytest.mark.parametrize("case", [
     "empty", "jump", "link", "welcome", "composer-actions", "reaction-preview",
-    "message-tone-setting", "message-tone-eligibility", "native-links", "outbox", "link-gate", "reconnect", "server-rename",
+    "message-tone-setting", "message-tone-eligibility", "native-links", "outbox", "expired-media",
+    "link-gate", "reconnect", "server-rename",
 ])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
@@ -127,14 +128,14 @@ def check_jump_button(ui):
     ui.pjs("upsert({id:'mine', me:true, type:'text', body:'mine', ts:101}, false)")
     assert ui.pjs("newBelow") == 1
     ui.pjs("newBelow = 99")
-    assert ui.pjs("newCount.text") == "99"
+    assert ui.pjs("jumpButton.countText") == "99"
     ui.pjs("upsert({id:'another', me:false, type:'text', body:'hi', ts:102}, false)")
-    assert ui.pjs("newCount.text") == "99+"
+    assert ui.pjs("jumpButton.countText") == "99+"
     ui.pjs("newerMissing = true")
     assert ui.pjs("jumpButton.shown") is False
     ui.pjs("newerMissing = false")
     assert ui.pjs("jumpButton.shown") is True
-    ui.pjs("jumpMouse.clicked(null)")
+    ui.pjs("jumpButton.click()")
     wait(300)
     assert ui.pjs("newBelow") == 0
     assert ui.pjs("atBottom") is True
@@ -334,11 +335,14 @@ def check_link_gate(ui):
     ui.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))")
     assert ui.pjs("signOutButton.visible") is True
     ui.js("app.numberTag = 'stale'")
+    ui.js("app.addToInbox({id: 'q1', chat: 'gone', ts: 1, body: 'hi', type: 'text'})")
+    assert ui.js("app.inbox.count") == 1
     ui.js("app.accountState = 'unlinked'")
     wait(100)
     assert ui.js("app.pageStack.depth") == 1
     assert current() == "linkPage"
     assert ui.js("app.numberTag") != "stale"  # the next link may be another number
+    assert ui.js("app.inbox.count") == 0  # nothing left to quick-reply to or be reminded of
 
     # The server still has the session, so the link page leads straight back.
     wait_for_page("chatListPage")
@@ -452,7 +456,7 @@ def check_message_tone_eligibility(ui):
 
     # Suppressed events must not consume the next popup and its tone.
     assert deliver_message(ui, "First incoming", type="image") == [
-        "NOTIFY Mila: Photo", "TONE", "VIBRATE 250",
+        "NOTIFY Mila: Photo: First incoming", "TONE", "VIBRATE 250",  # a caption shows, like a text's body
     ]
     assert deliver_message(ui, "Same burst") == []
 
@@ -598,6 +602,41 @@ def check_outbox(ui):
     wait(300)
 
 
+def check_expired_media(ui):
+    """A picture the relay swept and the gateway no longer has says so; other failures stay as before."""
+    expired = "Expired: open it on your main phone"
+    old = int(time.time()) - 40 * 86400
+    now = int(time.time())
+    # Nothing in the fake gateway has bytes for these: old ones answer 410, the recent one 404.
+    for mid, ts, kind in (("old-photo", old, "image"), ("old-sticker", old, "sticker"), ("new-photo", now, "image")):
+        ui.relay.hook("message.received", m(mid, MILA, "", ts, False, kind, media={"mimetype": "image/jpeg"}))
+    # Every ExpiredNote under an item, as "msgId=reason".
+    notes = """(function find(item, out) {
+        if (item.reason !== undefined && item.failed !== undefined && item.failed)
+            out.push(item.msgId + "=" + item.reason + "=" + item.visible);
+        for (var i = 0; i < item.children.length; i++) find(item.children[i], out);
+        return out;
+    })(page, []).sort().join("|")"""
+    ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
+          + "{chatId: " + json.dumps(MILA) + ", chatName: 'Mila', loaded: true})")
+    for mid, ts, kind in (("old-photo", old, "image"), ("old-sticker", old, "sticker"), ("new-photo", now, "image")):
+        ui.pjs("msgs.append(toRow(" + json.dumps({"id": mid, "me": False, "type": "other" if kind == "sticker" else kind,
+                                                  "body": "[Sticker]" if kind == "sticker" else "", "ts": ts}) + "))")
+    ui.pjs("msgs.setProperty(indexOf('old-sticker'), 'type', 'sticker')")
+    want = f"new-photo==false|old-photo={expired}=true|old-sticker={expired}=true"
+    wait_until(ui, f"({notes}) === {json.dumps(want)}", 8000)
+    wait(300)
+    assert ui.pjs(notes) == want
+    ui.shot("chat")
+    ui.js("app.pageStack.push(Qt.resolvedUrl('ImageViewerPage.qml'), {msgId: 'old-photo'})")
+    wait_until(ui, f"({notes}) === {json.dumps(f'old-photo={expired}=true')}", 8000)
+    ui.shot("viewer")
+    ui.js("app.pageStack.pop(); app.pageStack.push(Qt.resolvedUrl('ImageViewerPage.qml'), {msgId: 'new-photo'})")
+    wait_until(ui, f"({notes}) === 'new-photo==false'", 8000)
+    wait(300)
+    assert ui.pjs(notes) == "new-photo==false"
+
+
 if __name__ == "__main__":
     cases = {"empty": ("main", check_empty_chat_list_states),
              "jump": ("main", check_jump_button),
@@ -611,7 +650,8 @@ if __name__ == "__main__":
              "outbox": ("main", check_outbox),
              "link-gate": ("main", check_link_gate),
              "reconnect": ("main", check_reconnect),
-             "server-rename": ("main", check_server_rename)}
+             "server-rename": ("main", check_server_rename),
+             "expired-media": ("main", check_expired_media)}
     scenario, check = cases[sys.argv[1]]
     os.environ["HARNESS_LIVE"] = "1"
     if sys.argv[1] == "jump":

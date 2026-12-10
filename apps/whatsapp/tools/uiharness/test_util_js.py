@@ -9,6 +9,7 @@ differs between them (regular expressions, string methods).
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -251,3 +252,113 @@ def test_repeated_calls_do_not_share_regex_state(util):
 ])
 def test_ticks_only_move_forward(util, current, nxt, ok):
     assert util("ackAdvances", current, nxt) is ok
+
+
+def test_every_qml_file_is_packaged():
+    """The phone loads qrc:/qml/..., but the harness copies the folder, so only this catches a missing entry."""
+    app_dir = UTIL_JS.parents[2]
+    packaged = set(re.findall(r"<file>(qml/[^<]+)</file>", (app_dir / "app.qrc").read_text()))
+    present = {f.relative_to(app_dir).as_posix() for f in (app_dir / "qml").rglob("*") if f.suffix in (".qml", ".js")}
+    assert present - packaged == set()
+
+
+@pytest.mark.parametrize("seconds,text", [(0, "0 s"), (None, "0 s"), (-3, "0 s"), (5, "5 s"), (59, "59 s"),
+                                          (60, "1 min"), (61, "2 min"), (299, "5 min"), (300, "5 min")])
+def test_wait_text(util, seconds, text):
+    assert util("waitText", seconds) == text
+
+
+@pytest.mark.parametrize("n,text", [(0, ""), (None, ""), (820, "820 B"), (14_200, "14 kB"), (3_240_000, "3.2 MB"),
+                                    (25_000_000, "25 MB")])
+def test_size_label(util, n, text):
+    assert util("sizeLabel", n) == text
+
+
+def test_video_and_file_labels(util):
+    assert util("videoLabel", 65, 3_240_000) == "1:05 · 3.2 MB"
+    assert util("videoLabel", 0, 0) == ""
+    assert util("fileLabel", 240_000, "menu.final.pdf") == "PDF · 240 kB"
+    assert util("fileLabel", 0, "noext") == "Document"
+
+
+# ---------------------------------------------------------------- hitExcerpt (W6 search)
+
+def test_hit_excerpt_keeps_short_and_early_matches(util):
+    assert util("hitExcerpt", "bring snacks", "snack") == "bring snacks"
+    assert util("hitExcerpt", "Pizza after?", "pizza") == "Pizza after?"
+    assert util("hitExcerpt", "no match here at all, nothing", "zebra") == "no match here at all, nothing"
+    assert util("hitExcerpt", "", "x") == ""
+
+
+def test_hit_excerpt_starts_a_few_words_before_a_late_match(util):
+    text = "That's the view from the venue. Not bad right? It's a bit of a walk from the station, so leave early"
+    out = util("hitExcerpt", text, "STATION")
+    assert out.startswith("…") and "station" in out
+    assert out.index("station") <= 18          # visible at the start of a narrow row
+    assert not out[1].isspace() and out[1:].split(" ")[0] in text.split(" ")  # starts on a whole word
+
+
+def test_hit_excerpt_folds_newlines(util):
+    assert util("hitExcerpt", "one\ntwo", "two") == "one two"
+
+
+# ---------------------------------------------------------------- W7: hold-to-record, quiet hours, reminders
+
+@pytest.mark.parametrize("dx, dy, want", [
+    (0, 0, ""),
+    (-60, 0, ""),            # not far enough to cancel
+    (-110, 0, "cancel"),
+    (-150, -90, "cancel"),   # mostly left: cancel wins
+    (0, -80, "lock"),
+    (-40, -100, "lock"),
+    (30, -20, ""),           # right and down do nothing
+    (200, 200, ""),
+])
+def test_hold_gesture(util, dx, dy, want):
+    assert util("holdGesture", dx, dy) == want
+
+
+@pytest.mark.parametrize("hour, frm, to, quiet", [
+    (23, 22, 7, True), (3, 22, 7, True), (7, 22, 7, False), (12, 22, 7, False), (22, 22, 7, True),
+    (13, 13, 15, True), (15, 13, 15, False), (12, 13, 15, False),
+    (5, 0, 0, False),       # equal: off
+    (5, -1, 7, False),      # unset
+])
+def test_quiet_hours(util, hour, frm, to, quiet):
+    assert util("inQuietHours", hour, frm, to) is quiet
+
+
+def test_reminder_due(util):
+    first = 1_000_000
+    minute = 60_000
+    assert util("reminderDue", first + 2 * minute - 1, first, 0, 2, 3) is False
+    assert util("reminderDue", first + 2 * minute, first, 0, 2, 3) is True
+    assert util("reminderDue", first + 3 * minute, first, 1, 2, 3) is False   # second one at 4 min
+    assert util("reminderDue", first + 4 * minute, first, 1, 2, 3) is True
+    assert util("reminderDue", first + 99 * minute, first, 3, 2, 3) is False  # at most 3
+    assert util("reminderDue", first + 99 * minute, first, 0, 0, 3) is False  # off
+    assert util("reminderDue", first + 99 * minute, 0, 0, 5, 3) is False      # nothing notified
+
+
+def test_count_label(util):
+    assert util("countLabel", 0, 1) == ""
+    assert util("countLabel", 1, 3) == "2 of 3"
+
+
+def test_file_url(util):
+    assert util("fileUrl", "C:/Private/e0f1a2b3/rec/voice-1.amr") == "file:///C:/Private/e0f1a2b3/rec/voice-1.amr"
+    assert util("fileUrl", "/tmp/voice.m4a") == "file:///tmp/voice.m4a"
+    assert util("fileUrl", "file:///tmp/a.m4a") == "file:///tmp/a.m4a"
+
+
+def test_quiet_and_remind_labels(util):
+    assert util("quietLabel", -1, -1) == "Off"
+    assert util("quietLabel", 7, 7) == "Off"
+    assert util("quietLabel", 22, 7) == "22:00 to 07:00, no tone or vibration"
+    assert util("quietLabel", 0, 7).startswith("00:00 to 07:00")
+    assert util("remindLabel", 0) == "Off"
+    assert util("remindLabel", 5) == "Every 5 minutes, at most 3 times"
+
+
+def test_text_size_label(util):
+    assert [util("textSizeLabel", n) for n in (0, 2, 4)] == ["Normal", "Large", "Larger"]

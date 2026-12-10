@@ -5,9 +5,11 @@
 #include <QUrl>
 
 #include "audiocache.h"
+#include "downloads.h"
 #include "platform.h"
 #include "recorder.h"
 #include "relay.h"
+#include "storage.h"
 #include "uploader.h"
 
 int main(int argc, char *argv[])
@@ -24,8 +26,10 @@ int main(int argc, char *argv[])
     Config config;
     Platform platform;
     AudioCache audio(&config);
+    Downloads downloads(&config);
     Recorder recorder;
     Uploader uploader(&config);
+    Storage storage;
 
     QDeclarativeView view;
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);
@@ -41,8 +45,10 @@ int main(int argc, char *argv[])
     ctx->setContextProperty(QLatin1String("config"), &config);
     ctx->setContextProperty(QLatin1String("platform"), &platform);
     ctx->setContextProperty(QLatin1String("audioCache"), &audio);
+    ctx->setContextProperty(QLatin1String("downloads"), &downloads);
     ctx->setContextProperty(QLatin1String("recorder"), &recorder);
     ctx->setContextProperty(QLatin1String("uploader"), &uploader);
+    ctx->setContextProperty(QLatin1String("storage"), &storage);
     view.setSource(QUrl(QLatin1String("qrc:/qml/main.qml")));
 #ifdef Q_OS_SYMBIAN
     view.showFullScreen();
