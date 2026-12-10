@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import time
@@ -11,6 +12,10 @@ from hashlib import sha256
 
 from . import convert, media
 from .app import STATE_OF, err, log
+from .openwa import OpenWAError
+from .routes.chats import CHAT_SYNC_LIMIT
+
+ARCHIVE_CHECK_TIMEOUT = 5  # seconds; the gateway is waiting for the webhook to answer
 
 
 def register(app, c) -> None:
@@ -33,6 +38,7 @@ def register(app, c) -> None:
     settings = c.settings
     touch_chat = c.touch_chat
     upsert_message = c.upsert_message
+    wa = c.wa
 
     # -- OpenWA webhooks -----------------------------------------------------
     @app.post("/hook/{uid}")
@@ -70,8 +76,26 @@ def register(app, c) -> None:
         else:
             if event == "message.reaction" and data.get("messageId") and data.get("senderId"):
                 await learn_phone(u)
+            if event == "message.received":
+                await refresh_archived(u, data)
             handle_event(uid, event, data)
         return {"ok": True}
+
+    async def refresh_archived(u, data: dict) -> None:
+        """The phone stays quiet for archived chats, and chats.archived is only as new as its last /chats:
+        ask the gateway whether the chat is still archived. Without an answer it stays as it was."""
+        if data.get("kind", "individual") not in convert.SHOWN_KINDS or not data.get("id"):
+            return
+        chat = convert.message_row(data)["chat_id"]
+        if not db.one("SELECT 1 FROM chats WHERE user_id=? AND id=? AND archived=1", (u["id"], chat)):
+            return
+        try:
+            listed = await asyncio.wait_for(wa.chats(u["session_id"], CHAT_SYNC_LIMIT), ARCHIVE_CHECK_TIMEOUT)
+        except (OpenWAError, asyncio.TimeoutError) as e:
+            log.warning("archive check failed: %s", type(e).__name__)
+            return
+        if any(x.get("id") == chat and not x.get("archived") for x in listed):
+            db.x("UPDATE chats SET archived=0 WHERE user_id=? AND id=?", (u["id"], chat))
 
     def reconcile_forward(uid: int, row: dict) -> None:
         # OpenWA's echo identifies a forwarded copy but carries no request key. Only claim

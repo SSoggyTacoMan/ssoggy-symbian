@@ -2,11 +2,15 @@
 
 import asyncio
 import dataclasses
+import io
 import time
+from pathlib import Path
 
 import httpx
 import pytest
+from PIL import Image
 
+from belle_relay import media
 from belle_relay.app import create_app
 from belle_relay.db import DB
 from belle_relay.openwa import HOOK_EVENTS, OpenWAError
@@ -393,6 +397,46 @@ async def test_archiving_later_moves_a_chat_and_a_new_message_keeps_it_there(env
     alice["archived"] = False
     got = (await a.get("/chats")).json()
     assert ALICE in [c["id"] for c in got["chats"]]
+
+
+async def test_a_message_after_unarchiving_is_not_marked_archived_before_the_phone_asks(env):
+    a = env.user("ann")
+    await a.link()
+    alice = env.fake.chats[a.sid][0]
+    alice["archived"] = True
+    await a.get("/chats")
+    alice["archived"] = False  # on the main phone; no /chats since
+
+    await a.hook("message.received", wa_msg("back1", ALICE, "hello again", 1_700_000_900))
+    events = (await a.get("/events?since=0")).json()["events"]
+    assert [e["data"]["archived"] for e in events if e["kind"] == "msg"] == [False]
+    assert [e["data"]["archived"] for e in events if e["kind"] == "chat" and e["data"]["id"] == ALICE][-1] is False
+
+
+async def test_a_cached_picture_swept_while_being_read_is_fetched_again(env, monkeypatch):
+    a = env.user("ann")
+    await a.link()
+    jpeg = io.BytesIO()
+    Image.new("RGB", (800, 600), (200, 30, 30)).save(jpeg, "JPEG")
+    env.fake.media["pic1"] = (jpeg.getvalue(), "image/jpeg")
+    await a.hook("message.received", wa_msg("pic1", ALICE, "", int(time.time()), type_="image"))
+    first = await a.get("/media/pic1?w=320")
+    assert first.status_code == 200
+    raw = media.cache_path(env.settings.media_dir, a.id, "pic1", ".raw")
+    for cached in raw.parent.glob("*.jpg"):  # drop the resized copy, so the original is read again
+        cached.unlink()
+    read = Path.read_bytes
+
+    def swept(self):
+        if self == raw:
+            monkeypatch.setattr(Path, "read_bytes", read)
+            self.unlink()
+        return read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", swept)
+    again = await a.get("/media/pic1?w=320")
+    assert (again.status_code, again.content) == (200, first.content)
+    assert raw.exists()  # refetched and cached again
 
 
 async def test_messages_and_search_hits_say_when_their_chat_is_archived(env):

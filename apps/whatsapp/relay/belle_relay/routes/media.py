@@ -54,11 +54,13 @@ def register(app, c) -> None:
         """The original bytes, cached as .raw. With CAP, a bigger original is refused (413) without
         being kept: a cached copy over the cap is removed, a download stops as soon as it passes it."""
         p = media.cache_path(settings.media_dir, u["id"], m["id"], ".raw")
-        if p.exists():
+        try:
             if cap is not None and p.stat().st_size > cap:
                 p.unlink(missing_ok=True)
                 raise err(413, TOO_BIG)
             return p.read_bytes()
+        except FileNotFoundError:
+            pass  # not cached, or the age sweep just removed it from its own thread
         refuse_swept_forward(m, settings.media_days)
         require_gateway_id(m)
         try:

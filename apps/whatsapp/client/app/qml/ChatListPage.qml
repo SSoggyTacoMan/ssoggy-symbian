@@ -125,7 +125,9 @@ Page {
         var hits = messageHits;
         for (var j = 0; j < hits.length; j++) {
             var m = hits[j];
-            if (m.archived && filter !== "all")
+            // a listed chat may have moved since the search was answered; the hit speaks for unlisted ones
+            var model = app.modelOf(m.chat);
+            if (filter !== "all" && (model ? model === app.archived : m.archived))
                 continue;
             var hitChat = app.chatById(m.chat);
             if (!matches(hitChat || { group: !!m.group, unread: m.unread || 0 }, ""))
