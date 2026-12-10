@@ -84,7 +84,7 @@ function isPrivateHost(host) {
     if (!m)
         return false;
     var a = parseInt(m[1], 10), b = parseInt(m[2], 10);
-    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
 }
 
 function hostOf(url) {

@@ -272,6 +272,40 @@ Page {
                 ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "On the rest of the phone" }
             }
 
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Look and feel" }
+            }
+
+            Item {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                height: Math.max(liteLabel.height, liteSwitch.height)
+
+                Label {
+                    id: liteLabel
+                    anchors { left: parent.left; right: liteSwitch.left; rightMargin: platformStyle.paddingMedium
+                              verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Lite mode: less motion (no backdrop fade, scrolling titles or breathing cover)"
+                }
+                Switch {
+                    id: liteSwitch
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    checked: page.store.lite
+                    onCheckedChanged: if (checked !== page.store.lite) page.store.setLite(checked)
+                }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "On until a test on the N8 shows the full effects keep up (Phone test → Motion)."
+            }
+
             Item {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x

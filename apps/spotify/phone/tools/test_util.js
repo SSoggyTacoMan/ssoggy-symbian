@@ -36,6 +36,10 @@ check("thousands copes with junk", U.groupThousands(null) === "0" && U.groupThou
 check("replay line", U.replayLine(12, 40 * 60000) === "12 plays \u00b7 40 min");
 check("replay line, one play under a minute", U.replayLine(1, 20000) === "1 play");
 check("replay line, hours", U.replayLine(3, 125 * 60000) === "3 plays \u00b7 2 h 5 min");
+check("private host: home WLAN and loopback", U.isPrivateHost("192.168.1.5") && U.isPrivateHost("127.0.0.1")
+      && U.isPrivateHost("10.0.0.2") && U.isPrivateHost("172.20.1.1"));
+check("private host: public and names are not", !U.isPrivateHost("203.0.113.9") && !U.isPrivateHost("symspot.ssoggy.com")
+      && !U.isPrivateHost("172.32.0.1"));
 
 console.log(passed + " passed, " + failures + " failed");
 process.exit(failures ? 1 : 0);
