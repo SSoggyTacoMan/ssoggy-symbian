@@ -117,8 +117,12 @@ void Recorder::onDuration(qint64 ms)
 {
     m_duration = int(ms);
     emit durationChanged();
-    if (ms >= kMaxMs)
-        stop();  // QML sees recording go false with the file kept; it sends what it has
+    if (ms >= kMaxMs && m_recording) {
+        // The recording used to stop here with nobody told, and the note was left behind unsent.
+        const QString path = stop();
+        if (!path.isEmpty())
+            emit limitReached(path);
+    }
 }
 
 void Recorder::onError()

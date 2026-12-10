@@ -36,6 +36,8 @@ signals:
     void recordingChanged();
     void durationChanged();
     void failed(const QString &reason);
+    // Stopped by itself at the 5-minute cap: PATH is the finished note, for QML to send or preview.
+    void limitReached(const QString &path);
 
 private slots:
     void onDuration(qint64 ms);

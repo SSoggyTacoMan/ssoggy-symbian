@@ -24,6 +24,10 @@ HOOK_EVENTS = [
 CHAT_STATES = ("typing", "recording", "paused")
 
 
+class MediaTooBig(Exception):
+    """A media download passed the caller's byte limit and was abandoned."""
+
+
 class OpenWAError(Exception):
     def __init__(self, status: int, body: str):
         super().__init__(f"OpenWA {status}: {body[:200]}")
@@ -42,7 +46,7 @@ STORED_PAGE = 100
 
 def stored_to_message(s: dict) -> dict:
     """A row of OpenWA's message store -> the shape of a live history/webhook message."""
-    direction = s.get("direction") or ""
+    direction = s.get("direction") or ""  # VERIFY-LIVE: stored-message row shape (Baileys store)
     from_me = direction == "outgoing"
     out = {
         "id": s.get("waMessageId") or s.get("id"),
@@ -74,6 +78,7 @@ class OpenWA:
         # Profile pictures come from WhatsApp's CDN, not from OpenWA: a separate client with no key.
         self.pictures = httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), transport=picture_transport,
                                           follow_redirects=False)
+        self.recording = None   # record.Recording when RELAY_RECORD_DIR is set: every reply, redacted
 
     async def close(self) -> None:
         await self.http.aclose()
@@ -84,17 +89,35 @@ class OpenWA:
             r = await self.http.request(method, path, **kw)
         except httpx.HTTPError as e:  # gateway down or timed out
             raise OpenWAError(503, f"{type(e).__name__}: {e}") from e
+        if self.recording is not None:
+            self._record(method, path, r)
         if r.status_code >= 400:
             raise OpenWAError(r.status_code, r.text)
         return r
+
+    def _record(self, method: str, path: str, r: httpx.Response) -> None:
+        ctype = r.headers.get("content-type", "")
+        try:
+            body: Any = r.json() if ctype.startswith("application/json") and r.content else r.content
+        except ValueError:
+            body = r.text
+        try:
+            self.recording.rest(method, path, r.status_code, body, ctype)
+        except OSError:  # a full disk must not break a send
+            pass
 
     async def _json(self, method: str, path: str, **kw: Any) -> Any:
         r = await self._req(method, path, **kw)
         return r.json() if r.content else None
 
+    async def health(self) -> dict:
+        """The gateway's own health reply, for `admin status`. VERIFY-LIVE: OpenWA's fields (version, engine)."""
+        r = await self._json("GET", "/health")
+        return r if isinstance(r, dict) else {}
+
     # -- sessions --------------------------------------------------------
     async def create_session(self, name: str) -> str:
-        return (await self._json("POST", "/sessions", json={"name": name}))["id"]
+        return (await self._json("POST", "/sessions", json={"name": name}))["id"]  # VERIFY-LIVE: reply has "id"
 
     async def session(self, sid: str) -> dict:
         return await self._json("GET", f"/sessions/{_p(sid)}")
@@ -110,14 +133,14 @@ class OpenWA:
 
     async def qr_png(self, sid: str) -> bytes:
         data = await self._json("GET", f"/sessions/{_p(sid)}/qr")
-        url = data.get("qrCode") or ""
+        url = data.get("qrCode") or ""  # VERIFY-LIVE: data-URL PNG in "qrCode"
         if not url.startswith("data:image/png;base64,"):
             raise OpenWAError(404, "no QR available")
         return base64.b64decode(url.split(",", 1)[1])
 
     async def pairing_code(self, sid: str, phone: str) -> str:
         data = await self._json("POST", f"/sessions/{_p(sid)}/pairing-code", json={"phoneNumber": phone})
-        return data["pairingCode"]
+        return data["pairingCode"]  # VERIFY-LIVE: 8 characters, with or without "-"
 
     async def webhooks(self, sid: str) -> list[dict]:
         return await self._json("GET", f"/sessions/{_p(sid)}/webhooks") or []
@@ -161,12 +184,16 @@ class OpenWA:
                 break
         return [stored_to_message(s) for s in reversed(rows)]  # the store answers newest first
 
+    async def group(self, sid: str, chat: str) -> dict:
+        """Name, description and participants of a group (read only). VERIFY-LIVE: GroupInfo shape."""
+        return await self._json("GET", f"/sessions/{_p(sid)}/groups/{_p(chat)}") or {}
+
     async def picture(self, sid: str, chat: str) -> bytes | None:
         """The chat's profile picture, or None when it has none / hides it."""
         path = (f"/sessions/{_p(sid)}/groups/{_p(chat)}/picture" if chat.endswith("@g.us")
                 else f"/sessions/{_p(sid)}/contacts/{_p(chat)}/profile-picture")
         try:
-            url = ((await self._json("GET", path)) or {}).get("url") or ""
+            url = ((await self._json("GET", path)) or {}).get("url") or ""  # VERIFY-LIVE: CDN host list
         except OpenWAError as e:
             if e.status in (400, 403, 404, 409):
                 return None
@@ -242,6 +269,26 @@ class OpenWA:
             raise ValueError(state)
         await self._req("POST", f"/sessions/{_p(sid)}/chats/typing", json={"chatId": chat, "state": state})
 
-    async def media(self, sid: str, chat: str, msg: str) -> tuple[bytes, str]:
-        r = await self._req("GET", f"/sessions/{_p(sid)}/messages/{_p(chat)}/{_p(msg)}/media")
-        return r.content, r.headers.get("content-type", "application/octet-stream")
+    async def media(self, sid: str, chat: str, msg: str, limit: int | None = None) -> tuple[bytes, str]:  # VERIFY-LIVE: raw bytes + content-type
+        """The message's media. With LIMIT, streamed and given up (MediaTooBig) as soon as it passes LIMIT
+        bytes, so an oversized video never sits in memory or on disk."""
+        path = f"/sessions/{_p(sid)}/messages/{_p(chat)}/{_p(msg)}/media"
+        if limit is None:
+            r = await self._req("GET", path)
+            return r.content, r.headers.get("content-type", "application/octet-stream")
+        try:
+            async with self.http.stream("GET", path) as r:
+                if r.status_code >= 400:
+                    await r.aread()
+                    raise OpenWAError(r.status_code, r.text)
+                declared = r.headers.get("content-length", "")
+                if declared.isdigit() and int(declared) > limit:
+                    raise MediaTooBig()
+                body = bytearray()
+                async for chunk in r.aiter_bytes():
+                    body += chunk
+                    if len(body) > limit:
+                        raise MediaTooBig()
+                return bytes(body), r.headers.get("content-type", "application/octet-stream")
+        except httpx.HTTPError as e:
+            raise OpenWAError(503, f"{type(e).__name__}: {e}") from e

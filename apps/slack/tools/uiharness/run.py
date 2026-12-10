@@ -476,6 +476,12 @@ class Harness:
             step(400, lambda: self.shot("02-email"))
             step(100, lambda: self.pjs("method = 'sso'"))
             step(400, lambda: self.shot("03-sso"))
+            step(0, lambda: self.check(self.pjs("methods.join(',')") == "email,sso,token",
+                                       "optional SSO keeps all three sign-in methods"))
+            step(100, lambda: self.pjs("st = {step: 'team', team: 'No SSO', sso: false}"))
+            step(100, lambda: self.check(self.pjs("methods.join(',')") == "email,token" and self.pjs("method") == "email",
+                                       "a workspace without SSO removes that tab and falls back to email"))
+            step(100, lambda: self.pjs(f"st = {team}"))
             step(100, lambda: self.pjs("method = 'token'"))
             step(400, lambda: self.shot("04-token"))
             step(100, lambda: self.pjs("st = {step: 'email_sent', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia',"
@@ -511,6 +517,7 @@ class Harness:
             # works once). A stand-in client hands out numbered ones.
             step(100, lambda: self.pjs("client = {real: client, was: st, n: 0, direct: true,"
                                        " loginStep: function (path, body, done) { this.n += 1;"
+                                       " if (this.n === 4) { done(502, {detail: 'No SSO link'}); return; }"
                                        " done(200, {login: {step: 'sso', team: 'T', direct: true,"
                                        " sso_url: 'https://sso.example/' + this.n}}); }}"))
             step(100, lambda: self.native.pairSsoRequested.emit())
@@ -519,6 +526,13 @@ class Harness:
                 [ln for ln in self.log if ln.startswith("PAIR sso-url")]
                 == ["PAIR sso-url 'https://sso.example/1'", "PAIR sso-url 'https://sso.example/2'"],
                 "each sign-in click gets a fresh SSO address"))
+            step(100, lambda: self.pjs("stopPair(); openSso()"))
+            step(100, lambda: self.pjs("openSso()"))
+            step(100, lambda: self.check(
+                [ln for ln in self.log if ln.startswith("OPEN https://sso.example/")] == ["OPEN https://sso.example/3 ok"]
+                and self.pjs("!busy && error === 'No SSO link'"),
+                "opening from the phone fetches a fresh link and never reopens it after a failed refresh"))
+            step(100, lambda: self.pjs("error = ''; startPair()"))
             # An address that arrives after its page was closed and another opened is dropped.
             step(100, lambda: self.pjs("client = {real: client.real, was: client.was, direct: true,"
                                        " loginStep: function (path, body, done) { this.late = done; }}"))
@@ -528,8 +542,8 @@ class Harness:
                                        " sso_url: 'https://sso.example/late'}})"))
             step(300, lambda: self.check(not any("late" in ln for ln in self.log),
                                          "a late SSO address from a closed page is dropped"))
-            step(100, lambda: self.pjs("st = client.was; client = client.real"))
             step(100, lambda: self.pjs("stopPair()"))
+            step(100, lambda: self.pjs("st = client.was; client = client.real"))
             step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
                                          "stopPair() closes the page and goes back to the tabs"))
             step(100, lambda: self.pjs("method = 'token'; startPair()"))
@@ -559,6 +573,7 @@ class Harness:
             step(100, lambda: self.check(not self.pjs("pairAsking") and self.pjs("client.sent.length") == 0,
                                          "saying no throws it away"))
             step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
+            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-later", ""))
             step(100, lambda: self.pjs("pairAnswer(true)"))
             step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
             step(100, lambda: self.pjs("pairAnswer(true)"))
@@ -566,9 +581,17 @@ class Harness:
                 self.pjs("JSON.stringify(client.sent)")
                 == '[["token",{"token":"xoxc-FAKE-token","d":"xoxd-FAKE-cookie"}],'
                    '["sso_finish",{"redirect":"ul-slack://FAKE-redirect"}]]',
-                "direct mode: received values reach the login steps in their own fields (got %s)"
+                "only the first pending submission is approved, and each kind reaches its own login step (got %s)"
                 % self.pjs("JSON.stringify(client.sent)")))
-            step(100, lambda: self.pjs("client = client.real; stopPair()"))
+            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-expired", ""))
+            step(100, lambda: self.check(self.pjs("pairAsking && client.sent.length === 2"),
+                                       "a submission is pending when the page expires"))
+            step(100, lambda: self.native.pairEnded.emit("expired"))
+            step(100, lambda: self.pjs("pairAnswer(true)"))
+            step(100, lambda: self.check(self.pjs("!pairing && !pairAsking && pairUrl === ''"
+                                                " && pairHeld === undefined && client.sent.length === 2"),
+                                       "expiry clears the pending submission and prevents approval"))
+            step(100, lambda: self.pjs("client = client.real"))
             # This harness client is in relay mode: a session posted to the pairing page is dropped.
             step(100, lambda: self.pjs("method = 'token'; startPair()"))
             step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-0000000000000000", "xoxd-FAKE-0000000000000000"))

@@ -9,12 +9,13 @@ Rectangle {
     property string chatId: ""
     property string initials: "#"
     property int size: 48
+    property string colorKey: chatId   // members of a group have no chat: colour them by name
 
     width: size
     height: size
     radius: size / 2
     smooth: true
-    color: picture.status === Image.Ready ? "transparent" : Util.avatarColor(chatId)
+    color: picture.status === Image.Ready ? "transparent" : Util.avatarColor(colorKey)
 
     Text {
         anchors.centerIn: parent

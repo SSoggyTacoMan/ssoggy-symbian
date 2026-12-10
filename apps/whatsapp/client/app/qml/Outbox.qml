@@ -14,7 +14,7 @@ Item {
     property variant items: []
     property string inflight: ""          // client_id of the send in flight, "" when idle
     property int backoff: 0               // ms before the next try after a network error
-    property string why: ""               // "", "slow", "cooldown", "offline", "unlinked": what holds the queue
+    property string why: ""               // "", "slow", "cooldown", "paused", "offline", "unlinked": what holds the queue
     property int retryIn: 0               // seconds until the next try, for the "sending in" banner
     property real nextAt: 0
     property real lastProgressAt: 0
@@ -59,6 +59,7 @@ Item {
 
     function add(item) {
         item.tries = 0;
+        item.number = app.numberTag;  // the relay refuses it if another number is linked by then
         if (!item.kind) item.kind = "";
         items = items.concat([item]);  // variant arrays are copies: reassign
         save();
@@ -126,7 +127,7 @@ Item {
         app.lastSendAt = now();
         watchdog.restart();
         if (it.kind === "voice" || it.kind === "photo") {
-            var whyNot = uploader.send(it.kind, it.path, it.chat, it.cid, it.text || "");
+            var whyNot = uploader.send(it.kind, it.path, it.chat, it.cid, it.text || "", it.number || "");
             if (whyNot !== "")
                 finish(it.cid, -1, { error: whyNot });
             return;
@@ -134,6 +135,8 @@ Item {
         var body = { chat: it.chat, text: it.text, client_id: it.cid };
         if (it.replyTo)
             body.reply_to = it.replyTo;
+        if (it.number)
+            body.number = it.number;
         var cid = it.cid, mine = ++serial;
         OutboxLive.set(app.request("POST", "/messages", body, function (status, data) {
             if (box.inflight === cid && box.serial === mine)
@@ -176,7 +179,7 @@ Item {
         if (status === 429) {
             var seconds = (data && data.retry_after) || 5;
             app.blockSends(seconds);
-            why = data && data.reason === "cooldown" ? "cooldown" : "slow";
+            why = data && (data.reason === "cooldown" || data.reason === "paused") ? data.reason : "slow";
             schedule(seconds * 1000 + 300);  // a little past the wait: coming back early is a strike
             return;
         }

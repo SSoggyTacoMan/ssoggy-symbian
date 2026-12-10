@@ -1,6 +1,6 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
-import "js/Store.js" as Store
+import "js/Util.js" as Util
 
 Page {
     id: page
@@ -48,6 +48,26 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("WelcomePage.qml"), { fromSettings: true })
             }
 
+            ListItem {
+                // Forget the pinned certificate: the next connection asks again (the trust dialog).
+                subItemIndicator: config.certHint !== ""
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Certificate" }
+                ListItemText {
+                    anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"
+                    text: config.certHint !== "" ? "SHA-256 " + config.certHint + "..."
+                          : config.relayUrl.indexOf("https://") === 0 ? "Not pinned"
+                          : config.signsRequests ? "Plain connection, requests signed" : "Plain connection"
+                }
+                onClicked: if (config.certHint !== "") forgetDialog.open()
+            }
+
+            ListItem {
+                subItemIndicator: true
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Device check" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: "What this phone and the server can do" }
+                onClicked: pageStack.push(Qt.resolvedUrl("DeviceCheckPage.qml"))
+            }
+
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Notifications" } }
 
             Item {
@@ -93,6 +113,20 @@ Page {
                     onCheckedChanged: if (config.vibrate !== checked) config.vibrate = checked
                 }
             }
+            ListItem {
+                objectName: "quietRow"
+                subItemIndicator: true
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Quiet hours" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: Util.quietLabel(app.quietFrom, app.quietTo) }
+                onClicked: quietMenu.open()
+            }
+            ListItem {
+                objectName: "remindRow"
+                subItemIndicator: true
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Remind me of unread messages" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: Util.remindLabel(app.remindEvery) }
+                onClicked: remindMenu.open()
+            }
 
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Chats" } }
 
@@ -126,20 +160,71 @@ Page {
                     onCheckedChanged: if (app.enterSendsPref !== checked) app.setPref("enterSends", checked)
                 }
             }
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: previewSwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Listen to voice notes before sending"
+                }
+                Switch {
+                    id: previewSwitch
+                    objectName: "voicePreviewSwitch"
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    Component.onCompleted: checked = app.voicePreviewPref
+                    onCheckedChanged: if (app.voicePreviewPref !== checked) app.setPref("voicePreview", checked)
+                }
+            }
+
+            ListItem {
+                objectName: "textSizeRow"
+                subItemIndicator: true
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Text size" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: Util.textSizeLabel(app.textBoost) }
+                onClicked: textSizeMenu.open()
+            }
+
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Storage" } }
+
+            ListItem {
+                objectName: "voiceStorageRow"
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Played voice notes" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"
+                               text: (Util.sizeLabel(page.voiceBytes) || "Nothing kept") + (page.voiceBytes > 0 ? ", tap to clear" : "") }
+                onClicked: if (page.voiceBytes > 0) { audioCache.clear(); page.measure(); app.statusMessage("Voice notes cleared"); }
+            }
+            ListItem {
+                objectName: "pictureStorageRow"
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Pictures cache" }
+                ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"
+                               text: (Util.sizeLabel(page.pictureBytes) || "Empty") + (page.pictureBytes > 0 ? " of 12 MB, tap to clear" : "") }
+                onClicked: if (page.pictureBytes > 0) { storage.clearPictures(); page.measure(); app.statusMessage("Pictures cache cleared"); }
+            }
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * platformStyle.paddingLarge
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "Saved photos go to " + downloads.folder("image").replace(/\//g, "\\")
+                      + ", videos to " + downloads.folder("video").replace(/\//g, "\\")
+                      + ", files to " + downloads.folder("file").replace(/\//g, "\\")
+                      + ". Clearing here never touches them."
+                      + (page.freeMb >= 0 ? " Free on the memory card: " + Util.sizeLabel(page.freeMb * 1024 * 1024) + "." : "")
+            }
+            Item { width: 1; height: platformStyle.paddingMedium }
 
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Account" } }
 
-            ListItem {
-                ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Link account" }
-                onClicked: app.showLink()
-            }
-            ListItem {
-                ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Unlink and forget this account" }
-                onClicked: unlinkDialog.open()
-            }
-            ListItem {
-                ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Clear saved voice notes" }
-                onClicked: { audioCache.clear(); app.statusMessage("Voice notes cleared"); }
+            Item { width: 1; height: platformStyle.paddingLarge; visible: signOutButton.visible }
+            Button {
+                id: signOutButton
+                visible: !app.gated  // nothing to sign out of on the link screen
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * platformStyle.paddingLarge
+                text: "Sign out"
+                onClicked: signOutDialog.open()
             }
 
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "About" } }
@@ -161,20 +246,65 @@ Page {
 
     ScrollDecorator { flickableItem: flick }
 
-    QueryDialog {
-        id: unlinkDialog
-        titleText: "Unlink account?"
-        message: "WhatsApp on the server is logged out and this phone forgets your chats. You can link again afterwards."
-        acceptButtonText: "Unlink"
-        rejectButtonText: "Cancel"
-        onAccepted: {
-            app.request("POST", "/link/reset", {}, function (status, data) {
-                app.chats.clear();
-                Store.setJson("chats:" + config.relayUrl, []);
-                app.forgetLinked(data ? data.seq : -1);  // a new link may be another number; drops older replies and events
-                app.accountState = "unlinked";
-                app.showLink();
-            });
+    property double voiceBytes: 0
+    property double pictureBytes: 0
+    property double freeMb: -1
+    function measure() {
+        voiceBytes = storage.voiceBytes();
+        pictureBytes = storage.pictureBytes();
+        freeMb = platform.freeSpaceMb("E");
+    }
+    Component.onCompleted: measure()
+
+    ContextMenu {
+        id: textSizeMenu
+        MenuLayout {
+            MenuItem { text: "Normal"; onClicked: app.setNumPref("textSize", 0) }
+            MenuItem { text: "Large"; onClicked: app.setNumPref("textSize", 2) }
+            MenuItem { text: "Larger"; onClicked: app.setNumPref("textSize", 4) }
         }
+    }
+
+    // Presets, not an hour picker: three taps on a 3.5" screen beat two spinners (W7).
+    ContextMenu {
+        id: quietMenu
+        MenuLayout {
+            MenuItem { text: "Off"; onClicked: page.setQuiet(-1, -1) }
+            MenuItem { text: "22:00 to 07:00"; onClicked: page.setQuiet(22, 7) }
+            MenuItem { text: "23:00 to 08:00"; onClicked: page.setQuiet(23, 8) }
+            MenuItem { text: "00:00 to 07:00"; onClicked: page.setQuiet(0, 7) }
+        }
+    }
+    function setQuiet(fromHour, toHour) {
+        app.setNumPref("quietFrom", fromHour);
+        app.setNumPref("quietTo", toHour);
+    }
+
+    ContextMenu {
+        id: remindMenu
+        MenuLayout {
+            MenuItem { text: "Off"; onClicked: app.setNumPref("remindEvery", 0) }
+            MenuItem { text: "Every 2 minutes"; onClicked: app.setNumPref("remindEvery", 2) }
+            MenuItem { text: "Every 5 minutes"; onClicked: app.setNumPref("remindEvery", 5) }
+            MenuItem { text: "Every 15 minutes"; onClicked: app.setNumPref("remindEvery", 15) }
+        }
+    }
+
+    QueryDialog {
+        id: forgetDialog
+        titleText: "Forget certificate?"
+        message: "This phone stops trusting the server's certificate. On the next connection it shows the fingerprint and asks again."
+        acceptButtonText: "Forget"
+        rejectButtonText: "Cancel"
+        onAccepted: config.forgetCertificate()
+    }
+
+    QueryDialog {
+        id: signOutDialog
+        titleText: "Sign out?"
+        message: "WhatsApp on the server is logged out and this phone forgets your chats. You can link again afterwards."
+        acceptButtonText: "Sign out"
+        rejectButtonText: "Cancel"
+        onAccepted: app.signOut()
     }
 }

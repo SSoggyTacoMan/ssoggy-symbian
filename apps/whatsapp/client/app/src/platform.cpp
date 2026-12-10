@@ -22,6 +22,7 @@
 #include <mproengtonesettings.h>
 #include <proengfactory.h>
 #include <profile.hrh>
+#include <f32file.h>
 #include <w32std.h>
 
 // Tapping a discreet popup brings this app (UID3 in Symchat.pro) to the front.
@@ -218,6 +219,27 @@ void Platform::minimize()
     CCoeEnv::Static()->RootWin().SetOrdinalPosition(-1);
 #else
     qDebug() << "minimize";
+#endif
+}
+
+double Platform::freeSpaceMb(const QString &drive)
+{
+#ifdef Q_OS_SYMBIAN
+    if (drive.isEmpty())
+        return -1;
+    TInt number;
+    if (RFs::CharToDrive(TChar(drive.at(0).toUpper().unicode()), number) != KErrNone)
+        return -1;
+    RFs fs;
+    if (fs.Connect() != KErrNone)
+        return -1;
+    TVolumeInfo info;
+    const TInt err = fs.Volume(info, number);
+    fs.Close();
+    return err == KErrNone ? double(info.iFree) / (1024.0 * 1024.0) : -1;
+#else
+    Q_UNUSED(drive);
+    return -1;
 #endif
 }
 
