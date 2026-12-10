@@ -19,7 +19,7 @@ PageStackWindow {
     property bool miniAllowed: current !== null && current !== undefined && current.showMiniPlayer === true
 
     Store {
-        id: store
+        id: appStore
         barSpace: miniPlayer.visible ? miniPlayer.height : 0
         onToast: window.toast(text)
         onNotice: queueNotice.show(text)
@@ -71,7 +71,7 @@ PageStackWindow {
 
     // Leaving stops music that plays on this phone, so ask first then.
     function askExit() {
-        if (store.onPhone && store.playing)
+        if (appStore.onPhone && appStore.playing)
             exitDialog.open();
         else
             Qt.quit();
@@ -86,7 +86,7 @@ PageStackWindow {
     function backFromRoot() {
         // An older shell (developer mode) has no sendToBackground(): ask
         // to exit as before.
-        if (store.playing && typeof nowPlaying !== "undefined"
+        if (appStore.playing && typeof nowPlaying !== "undefined"
                 && typeof nowPlaying.sendToBackground === "function") {
             nowPlaying.sendToBackground();
             return;
@@ -95,7 +95,7 @@ PageStackWindow {
     }
 
     function exitNow() {
-        if (store.phoneIsPlayer && store.playing && !store.localMode) {
+        if (appStore.phoneIsPlayer && appStore.playing && !appStore.localMode) {
             Relay.command("pause", {}, function () { Qt.quit(); });
             quitTimer.start();   // don't wait forever for the relay
         } else {
@@ -131,9 +131,9 @@ PageStackWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         y: window.pagesBottom - height
-        store: store
-        visible: window.miniAllowed && store.track !== null
-        onClicked: store.navigate("NowPlaying", {})
+        store: appStore
+        visible: window.miniAllowed && appStore.track !== null
+        onClicked: appStore.navigate("NowPlaying", {})
     }
 
     // Lists fade out just above the floating mini player instead of ending
@@ -162,7 +162,7 @@ PageStackWindow {
         width: parent.width
         height: 30
         color: "#5c3d00"
-        visible: store.paired && store.reconnecting && (store.failures >= 2 || store.certChanged)
+        visible: appStore.paired && appStore.reconnecting && (appStore.failures >= 2 || appStore.certChanged)
 
         Text {
             anchors.centerIn: parent
@@ -172,7 +172,7 @@ PageStackWindow {
             color: "#ffffff"
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
-            text: store.certChanged ? "The relay's certificate changed. Not connecting."
+            text: appStore.certChanged ? "The relay's certificate changed. Not connecting."
                                     : "Can't reach the relay. Retrying…"
         }
     }
@@ -233,7 +233,7 @@ PageStackWindow {
 
     VolumeOverlay {
         anchors.centerIn: parent
-        store: store
+        store: appStore
     }
 
     // Belle touch feedback, if this phone has Qt Mobility's feedback module.
@@ -261,7 +261,7 @@ PageStackWindow {
         id: mainPage
         MainPage {
             objectName: "Main"
-            store: store
+            store: appStore
             onExitRequested: window.askExit()
             onBackRequested: window.backFromRoot()
         }
@@ -270,51 +270,51 @@ PageStackWindow {
         id: welcomePage
         WelcomePage {
             objectName: "Welcome"
-            store: store
+            store: appStore
             onPaired: window.showMain()
             onExitRequested: window.askExit()
         }
     }
     Component {
         id: collectionPage
-        CollectionPage { objectName: "Collection"; store: store }
+        CollectionPage { objectName: "Collection"; store: appStore }
     }
     Component {
         id: artistPage
-        ArtistPage { objectName: "Artist"; store: store }
+        ArtistPage { objectName: "Artist"; store: appStore }
     }
     Component {
         id: listPage
-        ListPage { objectName: "List"; store: store }
+        ListPage { objectName: "List"; store: appStore }
     }
     Component {
         id: replayPage
-        ReplayPage { objectName: "Replay"; store: store }
+        ReplayPage { objectName: "Replay"; store: appStore }
     }
     Component {
         id: nowPlayingPage
-        NowPlayingPage { objectName: "NowPlaying"; store: store }
+        NowPlayingPage { objectName: "NowPlaying"; store: appStore }
     }
     Component {
         id: queuePage
-        QueuePage { objectName: "Queue"; store: store }
+        QueuePage { objectName: "Queue"; store: appStore }
     }
     Component {
         id: localPage
-        LocalPage { objectName: "Local"; store: store }
+        LocalPage { objectName: "Local"; store: appStore }
     }
     Component {
         id: devicesPage
-        DevicesPage { objectName: "Devices"; store: store }
+        DevicesPage { objectName: "Devices"; store: appStore }
     }
     Component {
         id: settingsPage
         SettingsPage {
             objectName: "Settings"
-            store: store
+            store: appStore
             onUnpairRequested: {
                 window.unpairedByUser = true;
-                store.handleUnpaired();
+                appStore.handleUnpaired();
             }
             onExitRequested: window.askExit()
         }
@@ -322,7 +322,7 @@ PageStackWindow {
 
     Component.onCompleted: {
         relay.connectNetwork();
-        if (store.paired)
+        if (appStore.paired)
             pageStack.push(mainPage);
         else
             pageStack.push(welcomePage);

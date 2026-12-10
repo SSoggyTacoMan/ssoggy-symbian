@@ -5,7 +5,6 @@ import "../js/haptic.js" as Haptic
 Item {
     id: root
     property url source
-    property bool enabled: true
     property alias pressed: mouse.pressed
     // How far the icon shrinks while pressed (1: not at all, for a caller
     // that animates the whole button itself).

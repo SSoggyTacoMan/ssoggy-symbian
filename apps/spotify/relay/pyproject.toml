@@ -16,6 +16,10 @@ dev = [
     "pytest>=8",
     "pytest-aiohttp>=1.0.5",
 ]
+# The desktop UI harness (tools/uiharness): the phone's QML on Qt 6. Not needed by the relay.
+ui = [
+    "PySide6-Essentials==6.12.1",
+]
 
 [build-system]
 requires = ["setuptools>=69"]

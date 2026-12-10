@@ -139,3 +139,15 @@ Tell Claude the report is in. It can read `~/.config/symspot/diag/` itself. The 
 - **M4:** every failed step turns into a fix.
 
 <!-- /coderabbit-ai-generated:v1 -->
+
+## UI harness (desktop, no phone)
+
+`tools/uiharness/run.py` runs the real QML on Qt 6 (PySide6) against `symspot-relay --demo`, a
+made-up Spotify on loopback. It screenshots every main screen into `dist/ui/` and fails on any
+QML warning or error. CI runs it (`spotify / ui-tests`) and keeps the screenshots.
+
+    cd relay && uv run --extra dev --extra ui python ../tools/uiharness/run.py --scenario main
+
+Scenarios: `welcome` (unpaired: pairs with the demo relay), `main` (every page), `offline` (relay
+goes away). What it shows is "rendered (UI harness)": fonts, the Belle theme and Qt 4.7 differ, so
+it never stands in for the N8.
