@@ -130,7 +130,7 @@ Page {
                     text: page.firstRun ? "Welcome to Symbslack" : "Connection"
                     wrapMode: Text.Wrap
                     color: "white"
-                    font.pixelSize: page.firstRun ? 26 : T.fontLarge
+                    font.pixelSize: page.firstRun ? 23 : T.fontLarge
                     font.bold: true
                 }
                 Text {
