@@ -8,6 +8,7 @@ var unread = {};          // channelId -> {unread, mentions, has_unread}
 var order = {};           // guildId -> [channelId, ...]
 var sections = [];        // Slack's sidebar sections [{id, title, hidden, channels: [ids]}]
 var collapsed = {};       // sectionId -> true (persisted)
+var homeIndex = {};       // channel id -> its rows in homeModel (Unreads can list it twice)
 var homeOrder = [];       // channel ids in Home tab order (swipe / ‹ › between conversations)
 var userNames = {};       // userId -> display name (DMs, @ suggestions, thread avatars)
 var cache = {};           // channelId -> [message json, ...] newest last (recent channels only)

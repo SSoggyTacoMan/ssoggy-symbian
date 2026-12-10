@@ -264,7 +264,7 @@ Page {
         anchors.bottom: alsoSend.top
         width: parent.width
         clip: true
-        cacheBuffer: 800
+        cacheBuffer: 400
         model: page.client ? page.client.threadModel : null
         delegate: Column {
             width: list.width

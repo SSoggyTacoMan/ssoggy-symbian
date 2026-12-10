@@ -168,6 +168,7 @@ class SignIn:
             self._http = None
 
     def reset(self) -> dict:
+        self._drop_held()               # its expiry timer holds the old state, and the credentials in it
         self.state = LoginState()
         return self.state.public()
 

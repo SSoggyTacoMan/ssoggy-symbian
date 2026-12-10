@@ -193,7 +193,7 @@ Item {
     property bool alertTone: true
     property bool alertVibrate: true
     property bool unreadsSection: true
-    property bool emojiInText: false       // bundled emoji as pictures in message text (RichText)
+    property bool emojiInText: true        // emoji as pictures in message text (RichText rows)
     property int fontStep: 0                // -1 small, 0 normal, +1 large
 
     function loadSettings() {
@@ -213,7 +213,7 @@ Item {
         alertTone = setting("alertTone", "1") === "1";
         alertVibrate = setting("alertVibrate", "1") === "1";
         unreadsSection = setting("unreadsSection", "1") === "1";
-        emojiInText = setting("emojiInText", "0") === "1";
+        emojiInText = setting("emojiInText", "1") === "1";
         fontStep = parseInt(setting("fontStep", "0"), 10) || 0;
         if (direct) startBackend();
     }
@@ -378,19 +378,21 @@ Item {
         var code = EmojiPics.code(name);
         return code ? Qt.resolvedUrl("emoji/" + code + ".png") : "";
     }
-    // Message html with each greyed :shortcode: that ships in the app swapped for its picture,
-    // or "" when there is none (the row then stays StyledText, which is lighter than RichText).
-    // Only bundled pictures: RichText would fetch the rest one by one while the list scrolls.
-    function inlineEmoji(html, px) {
+    // Message html with each greyed :shortcode: swapped for its picture, or "" when there is
+    // none (the row then stays StyledText, which is lighter than RichText). Bundled pictures
+    // come from the app; the workspace's own emoji (`custom`: the message's customEmoji role,
+    // " a b ") from the relay, which RichText fetches once per row and Qt then caches.
+    function inlineEmoji(html, px, custom) {
         if (!emojiInText || !html || html.indexOf("</font>") < 0) return "";
         var n = 0;
         var out = html.replace(/<font color="#[0-9a-fA-F]{6}">:([a-z0-9_+'\-]{1,64})(?:::skin-tone-[2-6])?:<\/font>/g,
                                function (m, name) {
-            var code = EmojiPics.code(name);
-            if (!code) return m;
+            var code = EmojiPics.code(name), src;
+            if (code) src = Qt.resolvedUrl("emoji/" + code + ".png");
+            else if (custom && custom.indexOf(" " + name + " ") >= 0) src = emojiUrl(name, px).replace(/&/g, "&amp;");
+            else return m;
             n++;
-            return '<img src="' + Qt.resolvedUrl("emoji/" + code + ".png") + '" width="' + px +
-                   '" height="' + px + '" align="middle">';
+            return '<img src="' + src + '" width="' + px + '" height="' + px + '" align="middle">';
         });
         return n > 0 ? out : "";
     }
@@ -580,6 +582,7 @@ Item {
         S.lastTypingSent = 0;
         setSetting("drafts", "");
         outboxGen++;
+        S.homeIndex = {};
         homeModel.clear();
         dmModel.clear();
         messageModel.clear();
@@ -724,9 +727,16 @@ Item {
         return !!u && !!c && (u.mentions > 0 || (u.has_unread && !c.muted));
     }
 
+    // Adds a channel row and remembers where it is, so an unread event patches it by index
+    // instead of reading every row back (ListModel.get() builds an object per row).
+    function appendHomeRow(sid, cid) {
+        (S.homeIndex[cid] = S.homeIndex[cid] || []).push(homeModel.count);
+        homeModel.append(homeRow(sid, cid));
+    }
     function rebuildHomeModel() {
         homeModel.clear();
         S.homeOrder = [];
+        S.homeIndex = {};
         var seen = {}, i, j, cid;
         var unreads = [];
         if (unreadsSection) {
@@ -740,7 +750,7 @@ Item {
                 homeModel.append(headingRow("unreads", "Unreads", uc, unreads.length));
                 for (j = 0; j < unreads.length; j++) {
                     S.homeOrder.push(unreads[j]);
-                    if (!uc) homeModel.append(homeRow("unreads", unreads[j]));
+                    if (!uc) appendHomeRow("unreads", unreads[j]);
                 }
             }
         }
@@ -761,7 +771,7 @@ Item {
                 S.homeOrder.push(rows[j]);
                 // A collapsed section still shows what has mentions, like Slack.
                 if (!collapsed || (S.unread[rows[j]] && S.unread[rows[j]].mentions > 0))
-                    homeModel.append(homeRow(s.id, rows[j]));
+                    appendHomeRow(s.id, rows[j]);
             }
         }
         homeTotals();
@@ -821,16 +831,16 @@ Item {
         var c = S.channels[cid];
         if (!c) return;
         if (preview !== undefined) { c.preview = preview; c.previewTs = ts; }
-        for (var i = 0; i < dmModel.count; i++) {
-            if (dmModel.get(i).cid !== cid) continue;
+        // dmModel's rows are in S.order[dmGuild]'s order (rebuildDmModel, and the move below).
+        var ids = S.order[dmGuild] || [];
+        var i = ids.indexOf(cid);
+        if (i >= 0 && i < dmModel.count) {
             dmModel.set(i, dmRow(cid));
             if (i > 0 && preview !== undefined) {
                 dmModel.move(i, 0, 1);
-                var ids = S.order[dmGuild] || [];
-                var j = ids.indexOf(cid);
-                if (j > 0) { ids.splice(j, 1); ids.unshift(cid); }
+                ids.splice(i, 1);
+                ids.unshift(cid);
             }
-            break;
         }
         dmTotals();
     }
@@ -989,16 +999,18 @@ Item {
         S.unread[e.channel] = { unread: e.unread | 0, mentions: e.mentions | 0, has_unread: !!e.has_unread };
         var ch = S.channels[e.channel];
         // Unreads moves conversations between sections: rebuild. Else just patch the row.
-        var moved = unreadsSection && ch && ch.guild !== dmGuild && (!before || hasActivity(e.channel) !== (before.mentions > 0 || (before.has_unread && !ch.muted)));
-        if (moved || (ch && ch.guild === dmGuild && unreadsSection)) rebuildHomeModel();
+        // A busy workspace sends these all the time, so the common case touches one row.
+        var moved = unreadsSection && ch && (!before || hasActivity(e.channel) !== (before.mentions > 0 || (before.has_unread && !ch.muted)));
+        // A collapsed section shows only rows with mentions, so a row that gains or loses its first
+        // mention appears or goes (it has no entry to patch). Rare, so a rebuild is fine.
+        var mentionFlip = ch && ((before && before.mentions > 0) ? true : false) !== ((e.mentions | 0) > 0);
+        if (moved || mentionFlip) rebuildHomeModel();
         else {
-            for (var i = 0; i < homeModel.count; i++) {
-                var r = homeModel.get(i);
-                if (r.cid === e.channel) {
-                    homeModel.setProperty(i, "unread", e.unread | 0);
-                    homeModel.setProperty(i, "mentions", e.mentions | 0);
-                    homeModel.setProperty(i, "hasUnread", !!e.has_unread);
-                }
+            var at = S.homeIndex[e.channel] || [];
+            for (var i = 0; i < at.length; i++) {
+                homeModel.setProperty(at[i], "unread", e.unread | 0);
+                homeModel.setProperty(at[i], "mentions", e.mentions | 0);
+                homeModel.setProperty(at[i], "hasUnread", !!e.has_unread);
             }
             homeTotals();
         }
@@ -1052,7 +1064,7 @@ Item {
         var idx = S.cacheOrder.indexOf(cid);
         if (idx >= 0) S.cacheOrder.splice(idx, 1);
         S.cacheOrder.push(cid);
-        while (S.cacheOrder.length > 8) delete S.cache[S.cacheOrder.shift()];
+        while (S.cacheOrder.length > 4) delete S.cache[S.cacheOrder.shift()];
     }
     function updateCached(cid, m) {
         var arr = S.cache[cid];
@@ -1838,7 +1850,7 @@ Item {
         // Ties go to conversations with something unread, then DMs by recency.
         var first = [];
         for (var i = 0; i < items.length; i++) if (items[i].unread) first.push(items[i].id);
-        for (var j = 0; j < dmModel.count; j++) first.push(dmModel.get(j).cid);
+        first = first.concat(S.order[dmGuild] || []);     // dmModel's order, without reading rows back
         var ranked = U.rank(items, q, first);
         return ranked.slice(0, max || 8);
     }
