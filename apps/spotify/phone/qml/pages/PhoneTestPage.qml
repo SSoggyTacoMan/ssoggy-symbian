@@ -7,6 +7,7 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
 import "../js/util.js" as Util
+import "../js/phonetest.js" as PhoneTest
 
 Page {
     id: page
@@ -17,6 +18,7 @@ Page {
     property string tlsJson: "null"
     property string runsJson: "[]"
     property string eventsJson: "[]"
+    property string framesJson: "null"   // the frame meter's last result (Lite mode section)
     property int keyUp: 0
     property int keyDown: 0
     property int keyPlay: 0
@@ -308,6 +310,7 @@ Page {
             relay: store.base, paired: store.paired, secure: store.secure,
             tls: JSON.parse(tlsJson),
             audio: JSON.parse(runsJson),
+            frames: JSON.parse(framesJson),
             keys: {available: mediaKeys.available, volume_up: keyUp, volume_down: keyDown,
                    play_pause: keyPlay, next: keyNext, previous: keyPrev},
             notes: notes.text,
@@ -374,6 +377,21 @@ Page {
                 visible: page.message !== ""
                 color: "#1db954"
                 text: page.message
+            }
+
+            // One screen to photograph for docs/HARDWARE.md: what was measured, not pass/fail.
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Summary (photograph this)" }
+            }
+
+            Label {
+                id: summary
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: PhoneTest.summaryLines(page.report()).join("\n")
             }
 
             ListHeading {

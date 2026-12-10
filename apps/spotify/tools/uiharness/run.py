@@ -498,6 +498,10 @@ class Harness(HarnessBase):
             step(200, go("Local", {}))
             step(1200, lambda: self.shot("14-local"))
             step(100, lambda: self.js(POP_PAGE))
+            step(200, lambda: self.js("window.pageStack.push(Qt.resolvedUrl('pages/PhoneTestPage.qml'), {store: appStore})"))
+            step(1200, lambda: self.shot("15-phone-test"))
+            step(0, lambda: self.check("Sound: not tested" in str(self.pjs("summary.text")), "phone test summary shown"))
+            step(100, lambda: self.js(POP_PAGE))
         elif s == "offline":
             # The relay goes away after the first state: reconnecting, then the failure screen.
             step(2500, lambda: self.shot("01-online"))
