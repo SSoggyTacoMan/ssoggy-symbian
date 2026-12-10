@@ -159,7 +159,7 @@ Page {
         width: parent.width
         visible: page.tab === "home" && !page.failed
         clip: true
-        cacheBuffer: 480
+        cacheBuffer: 240
         model: page.client ? page.client.homeModel : null
 
         header: Column {
@@ -294,7 +294,7 @@ Page {
         width: parent.width
         visible: page.tab === "dms" && !page.failed
         clip: true
-        cacheBuffer: 480
+        cacheBuffer: 240
         model: page.client ? page.client.dmModel : null
 
         // All / Unread, as Slack's DM filter. Rows are hidden (height 0), not removed, so
@@ -437,7 +437,7 @@ Page {
             anchors.bottom: parent.bottom
             width: parent.width
             clip: true
-            cacheBuffer: 600
+            cacheBuffer: 240
             model: page.client ? page.client.activityModel : null
 
             delegate: Column {

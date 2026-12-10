@@ -85,7 +85,7 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
 | GET | `/media?u=<Slack file or avatar URL>&s=16..360[&shape=circle]` | Downscaled JPEG. Only Slack hosts are proxied (`400 bad_url`). |
 | GET | `/avatar?id=U&name=X&s=N` | Letter avatar (JPEG, round, corners baked black) |
 | GET | `/emoji?name=N&s=N` | PNG. Custom workspace emoji first, then the standard set (from `RELAY_EMOJI_DIR` PNGs, else drawn with `RELAY_EMOJI_FONT`), else a lettered tile. |
-| GET | `/emoji/list` | `{emoji:[{name, custom, alias_for, img}]}` (the workspace's custom emoji) |
+| GET | `/emoji/list?limit=` | `{emoji:[{name, custom, alias_for, img}]}` (the workspace's custom emoji, aliases left out, at most 400) |
 | GET | `/emoji/top` | `{emoji:[names]}` most used, for the picker and quick reactions |
 
 ### Sign-in (section 6 of the plan)
@@ -122,14 +122,15 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
   "attachments": [], "embeds": [{"title": "…", "text": "…", "color": "#5865f2"}],
   "reactions": [{"key": "+1", "n": 3, "me": true, "img": "/emoji?name=%2B1&s=20"}],
   "links": ["https://…"], "permalinks": [],
-  "jumbo": ["/emoji?name=tada&s=40"],
+  "jumbo": ["/emoji?name=tada&s=40"], "emoji": ["partyparrot"],
   "raw": "your own messages only: the text as typed, for the edit box"
 }
 ```
 
 `thread`, `quote` are `null` when absent. `jumbo` is non-empty only for a message of 1–3 emoji
 and nothing else: the phone draws those images big instead of the text. In `html`, `:shortcodes:`
-come greyed and unlabelled links are shortened to one line (`links` keeps the full URLs). Reaction changes arrive as `edit` events with the
+come greyed (`emoji` names the workspace's own emoji among them, at most 20, which the phone
+draws from `/emoji`) and unlabelled links are shortened to one line (`links` keeps the full URLs). Reaction changes arrive as `edit` events with the
 whole message; an `edit` event is not by itself an edit (`edited` says that).
 
 ## Events (long-poll)

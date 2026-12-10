@@ -453,7 +453,7 @@ class Bridge:
             c = self.convs.get(cid)
             return c["name"] if c else None
 
-        return Names(me=self._me["id"] or "", user=user, channel=channel)
+        return Names(me=self._me["id"] or "", user=user, channel=channel, emoji=lambda n: n in self.emoji)
 
     def _load_cached_user(self, uid: str) -> bool:
         """True when `uid` is already known, in memory or in the SQLite cache."""
