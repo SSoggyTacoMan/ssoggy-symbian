@@ -1,6 +1,7 @@
 // Settings: which computer, Spotify sign-in status, sound format, about.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "../js/quality.js" as Quality
 import "../components"
 import "../js/util.js" as Util
 import "../js/relay.js" as Relay
@@ -198,15 +199,20 @@ Page {
                 exclusive: true
 
                 Button {
-                    text: "Best (PCM)"
-                    checked: page.store.playFormat === "pcm"
-                    onClicked: page.store.setAudioFormat("pcm")
+                    text: "Auto"
+                    checked: page.store.quality === "auto"
+                    onClicked: page.store.setQuality("auto")
                 }
                 Button {
-                    text: "Data saver (MP3)"
+                    text: "High"
+                    checked: page.store.quality === "high"
+                    onClicked: page.store.setQuality("high")
+                }
+                Button {
+                    text: "Low"
                     enabled: page.store.mp3Allowed
-                    checked: page.store.playFormat === "mp3"
-                    onClicked: page.store.setAudioFormat("mp3")
+                    checked: page.store.quality === "low"
+                    onClicked: page.store.setQuality("low")
                 }
             }
 
@@ -216,11 +222,37 @@ Page {
                 wrapMode: Text.WordWrap
                 color: platformStyle.colorNormalMid
                 font.pixelSize: platformStyle.fontSizeSmall
-                text: (page.store.playFormat === "pcm"
-                       ? "CD-quality sound with no decoding on the phone. Needs about 1.4 Mbit/s."
-                       : "160 kbit/s MP3, decoded by the phone. Uses far less data; needs Qt Mobility's audio.")
+                text: "Streaming quality. Now: " + Quality.describe(page.store.streamChoice)
+                      + (page.store.quality === "auto" ? " Auto plays PCM on your WLAN and MP3 over the internet." : "")
                       + (page.store.mp3Allowed ? "" : " MP3 isn't available: this phone can't run the local stream proxy.")
-                      + (page.store.remote && page.store.playFormat === "pcm" ? " On mobile data, Data saver uses about a ninth as much." : "")
+            }
+
+            ButtonRow {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                exclusive: true
+
+                Button {
+                    text: "WLAN buffer"
+                    checked: page.store.bufferPreset === "wlan"
+                    onClicked: page.store.setBufferPreset("wlan")
+                }
+                Button {
+                    text: "Mobile buffer"
+                    checked: page.store.bufferPreset === "mobile"
+                    onClicked: page.store.setBufferPreset("mobile")
+                }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                color: platformStyle.colorNormalMid
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: page.store.bufferPreset === "wlan"
+                      ? "Short buffer: skips feel quick. Use Mobile if music cuts out on 3G."
+                      : "Longer buffer: fewer cut-outs on 3G, skips take a moment longer."
             }
 
             Label {

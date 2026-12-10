@@ -9,6 +9,7 @@ import "../js/util.js" as Util
 import "../js/pending.js" as Pending
 import "../js/haptic.js" as Haptic
 import "../js/localqueue.js" as LocalQueue
+import "../js/quality.js" as Quality
 
 Item {
     id: store
@@ -66,14 +67,20 @@ Item {
     property int durationMs: localMode ? localDurationMs : (track ? track.ms : 0)
 
     // Audio on this phone
-    property string audioFormat: settings.value("audio/format", "pcm")
+    // Streaming quality (js/quality.js): auto | high | low. The older
+    // audio/format setting (pcm | mp3) seeds it once.
+    property string quality: Quality.fromOldFormat(settings.value("audio/quality", ""),
+                                                   settings.value("audio/format", "pcm"))
+    // wlan | mobile: how much the relay buffers ahead and how late a stream may fall.
+    property string bufferPreset: settings.value("audio/buffer", "wlan") === "mobile" ? "mobile" : "wlan"
     // The phone's own media player can't check the relay's certificate or
     // send the token, so over HTTPS it plays through the app's local proxy.
     property bool proxyReady: streamProxy.local("http://127.0.0.1/v1/stream") !== ""
     property bool mp3Allowed: !secure || proxyReady
     // A test build without PCM (tools/symbuild.py --variant safe) plays MP3 whatever the setting says.
     property bool pcmBuilt: typeof pcmAvailable === "undefined" || pcmAvailable
-    property string playFormat: mp3Allowed ? (pcmBuilt ? audioFormat : "mp3") : "pcm"
+    property variant streamChoice: Quality.choose(quality, remote, pcmBuilt, mp3Allowed)
+    property string playFormat: streamChoice.fmt
     property string audioStatus: localMode ? (localLoader.item ? localLoader.item.status : "stopped")
                                  : playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: localMode || playFormat === "mp3" ? 0 : pcm.bufferedMs
@@ -352,6 +359,7 @@ Item {
         var u = url("/v1/stream?fmt=" + fmt);
         if (fmt !== "mp3")
             return u;
+        u += "&br=" + streamChoice.kbps;
         // The media player makes its own requests: over HTTPS through the
         // local proxy (which adds the token), on the LAN with the token in
         // the URL.
@@ -388,11 +396,23 @@ Item {
             mp3Loader.item.stop();
     }
 
-    function setAudioFormat(fmt) {
+    function setQuality(q) {
+        if (Quality.QUALITIES.indexOf(q) < 0)
+            return;
         stopAudio();
-        settings.setValue("audio/format", fmt);
-        audioFormat = fmt;
+        settings.setValue("audio/quality", q);
+        quality = q;
         syncAudio();
+    }
+
+    // Tell the relay this phone's buffer preset (it keeps lead and drop-after per account).
+    function setBufferPreset(preset) {
+        bufferPreset = preset === "mobile" ? "mobile" : "wlan";
+        settings.setValue("audio/buffer", bufferPreset);
+        Relay.post("/v1/quality", Quality.BUFFERS[bufferPreset], function (error) {
+            if (error && error.code !== "unpaired")
+                toast("Couldn't change the relay's buffer.");
+        });
     }
 
     // Wait longer before starting across the internet; the player adds more

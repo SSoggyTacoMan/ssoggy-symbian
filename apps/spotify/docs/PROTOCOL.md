@@ -66,4 +66,7 @@ Each row lists relay route, test, phone consumer. Rows are added as the mileston
 
 | Addition | Relay | Tested | Phone |
 |---|---|---|---|
-| *(filled in by S3–S9)* | | | |
+| `GET /v1/quality` → `{quality, lead_s, max_behind_s, format, kbps, estimate, ranges, qualities}` (S3) | `api.quality_get`, `quality.py` | `tests/test_quality.py` | — (Settings reads its own copy) |
+| `POST /v1/quality {quality?, lead_s?, max_behind_s?}`: clamped (lead 1–6 s, drop-after 4–20 s), 400 on an unknown quality (S3) | `api.quality_set` | `tests/test_quality.py` | Settings → WLAN/Mobile buffer |
+| `GET /v1/stream?…&br=<kbps>`: MP3 128/160/192/320 or AAC 96/128; others keep the default; 400 if not a number (S3) | `api.stream` | `tests/test_quality.py` | `Store.streamUrl` |
+| State `stream: {format, kbps, clients, connects, dropped_behind, lead_s, max_behind_s, degraded}`; `degraded` is `""`, `no_audio`, `no_listener` or `fell_behind` (S3) | `AudioHub.stats` | `tests/test_quality.py` | Phone test, Now Playing hint (S5) |
