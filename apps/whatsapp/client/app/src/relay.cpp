@@ -59,13 +59,18 @@ Config::Config(QObject *parent)
         g_pin = s.value("relay/pin").toByteArray();
     }
     // The built-in server got a new name: same server, key and certificate. main.qml moves what
-    // it keeps per address (movedFromUrl).
+    // it keeps per address (movedFromUrl). The old name stays saved until it says it is done, so a
+    // move cut short is finished on the next start.
     if (normalize(m_address) == normalize(QString::fromLatin1(BELLE_OLD_SERVER))) {
-        m_movedFromUrl = relayUrl();
-        m_movedFromTag = accountTag();
+        if (!m_key.isEmpty()) {  // without a key nothing is kept yet
+            s.setValue("relay/movedFromUrl", relayUrl());
+            s.setValue("relay/movedFromTag", accountTag());
+        }
         m_address = QString::fromLatin1(BELLE_DEFAULT_SERVER);
         s.setValue("relay/address", m_address);
     }
+    m_movedFromUrl = s.value("relay/movedFromUrl").toString();
+    m_movedFromTag = s.value("relay/movedFromTag").toString();
     publish();
 }
 
@@ -114,6 +119,15 @@ QString Config::version() const { return QString::fromLatin1(BELLE_VERSION); }
 QString Config::defaultServer() const { return QString::fromLatin1(BELLE_DEFAULT_SERVER); }
 QString Config::movedFromUrl() const { return m_movedFromUrl; }
 QString Config::movedFromTag() const { return m_movedFromTag; }
+
+void Config::moveDone()
+{
+    m_movedFromUrl.clear();
+    m_movedFromTag.clear();
+    QSettings s;
+    s.remove("relay/movedFromUrl");
+    s.remove("relay/movedFromTag");
+}
 
 QString Config::certHint() const
 {

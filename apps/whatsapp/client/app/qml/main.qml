@@ -305,7 +305,22 @@ PageStackWindow {
         moveStored("linked:" + from, "linked:" + config.relayUrl);  // older builds' marker
         moveStored("linked:" + from + tag, linkedKey());
         moveStored("number:" + from + tag, numberKey());
-        moveStored("outbox:" + from + tag, "outbox:" + config.relayUrl + "#" + config.accountTag);
+        moveOutbox("outbox:" + from + tag, "outbox:" + config.relayUrl + "#" + config.accountTag);
+        config.moveDone();
+    }
+
+    // Unsent messages are joined, not replaced: typing the old name in again later leaves a queue
+    // under both. Safe to repeat after a move cut short.
+    function moveOutbox(from, to) {
+        var queue = Store.getJson(to, []), moving = Store.getJson(from, []), have = {}, i;
+        for (i = 0; i < queue.length; i++)
+            have[queue[i].cid] = true;
+        for (i = 0; i < moving.length; i++)
+            if (!have[moving[i].cid])
+                queue.push(moving[i]);
+        if (queue.length > 0)
+            Store.setJson(to, queue);
+        Store.set(from, "");
     }
 
     function moveStored(from, to) {

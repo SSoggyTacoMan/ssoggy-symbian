@@ -25,8 +25,8 @@ class Config : public QObject
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString certHint READ certHint NOTIFY changed)
     Q_PROPERTY(QString defaultServer READ defaultServer CONSTANT)
-    Q_PROPERTY(QString movedFromUrl READ movedFromUrl CONSTANT)
-    Q_PROPERTY(QString movedFromTag READ movedFromTag CONSTANT)
+    Q_PROPERTY(QString movedFromUrl READ movedFromUrl)
+    Q_PROPERTY(QString movedFromTag READ movedFromTag)
 
 public:
     explicit Config(QObject *parent = 0);
@@ -44,9 +44,11 @@ public:
     void setTone(bool on);
     QString version() const;
     QString defaultServer() const;
-    // Set only in the run that moved off the old server name: the address and account tag it had.
+    // Set while a move off the old server name is unfinished: the address and account tag it had.
     QString movedFromUrl() const;
     QString movedFromTag() const;
+    // main.qml has moved everything it kept under them.
+    Q_INVOKABLE void moveDone();
     // Short form of the pinned server certificate ("" for plain http or not yet seen).
     QString certHint() const;
     // The certificate seen during the last test of a candidate address (setPending).
