@@ -23,3 +23,4 @@ SongInfo SongInfo.qml
 PillSegmented PillSegmented.qml
 HeroHeader HeroHeader.qml
 PlayActions PlayActions.qml
+FrameMeter FrameMeter.qml
