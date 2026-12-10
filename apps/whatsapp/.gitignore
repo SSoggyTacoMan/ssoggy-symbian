@@ -28,3 +28,4 @@ __pycache__/
 
 # harness screenshots
 dist/
+.venv/
