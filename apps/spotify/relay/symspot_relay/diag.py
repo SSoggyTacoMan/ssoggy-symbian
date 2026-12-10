@@ -116,10 +116,44 @@ def save_report(directory: Path, report: dict[str, Any], remote: str) -> Path:
     path = directory / f"{stamp}-r{number}.json"
     body = {"received": int(time.time()), "from": remote, "report": report}
     path.write_text(json.dumps(body, sort_keys=True), encoding="utf-8")
+    path.with_suffix(".md").write_text(hardware_excerpt(report, stamp), encoding="utf-8")
     old = existing[:max(0, len(existing) + 1 - KEEP_REPORTS)]
     for stale in old:
         stale.unlink(missing_ok=True)
+        stale.with_suffix(".md").unlink(missing_ok=True)
     return path
+
+
+def _cell(value: Any) -> str:
+    """A Markdown table cell from network data: printable, no pipes, short."""
+    return re.sub(r"[^\x20-\x7e]", "?", str(value)).replace("|", "/")[:120]
+
+
+def hardware_excerpt(report: dict[str, Any], stamp: str) -> str:
+    """Rows for docs/HARDWARE.md's results log: what the phone measured. Pass or fail is the
+    owner's call, so the result column only quotes numbers."""
+    rows = []
+    tls = report.get("tls")
+    if isinstance(tls, dict):
+        got = tls.get("error") or f"{tls.get('protocol')} {tls.get('cipher')} {tls.get('ms')} ms"
+        rows.append(("T1 HTTPS to the relay", got))
+    for run in report.get("audio") or []:
+        if isinstance(run, dict):
+            got = (f"{run.get('played_s')} s of {run.get('minutes')} min, {run.get('stalls')} stalls, "
+                   f"{run.get('underruns')} underruns, end: {run.get('end')}")
+            rows.append((f"A {str(run.get('fmt', '?')).upper()} long play", got))
+    keys = report.get("keys")
+    if isinstance(keys, dict):
+        got = ", ".join(f"{k} {keys.get(k)}" for k in ("volume_up", "volume_down", "play_pause", "next", "previous"))
+        rows.append(("K keys counted", got if keys.get("available") else "media keys not available"))
+    frames = report.get("frames")
+    if isinstance(frames, dict) and frames.get("samples"):
+        rows.append(("M frame meter", f"{frames.get('avg_fps')} fps avg, worst {frames.get('worst_ms')} ms, "
+                                      f"lite {frames.get('lite')}"))
+    head = (f"<!-- phone report {stamp}: app {_cell(report.get('app'))}, Qt {_cell(report.get('qt'))}. "
+            "Measured by the phone; mark pass/fail yourself. -->\n| Test | Measured | Date |\n|---|---|---|\n")
+    day = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}"
+    return head + "".join(f"| {_cell(name)} | {_cell(got)} | {day} |\n" for name, got in rows)
 
 
 def summary(report: dict[str, Any]) -> str:
