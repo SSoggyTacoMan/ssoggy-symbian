@@ -358,6 +358,16 @@ def check_server_rename(ui):
     for name, value in kept.items():
         assert ui.js(f"Store.get({json.dumps(key(name, now, '#acct-set'))}, '')") == value, name
         assert ui.js(f"Store.get({json.dumps(key(name, old, '#acct-old'))}, '')") == "", name
+    assert ui.config.moved_url == ""  # told the shell the move is finished
+
+    # The old name typed in again later: its queue joins the one already under the new name. c1 is
+    # under both, as after a move cut short between the copy and the delete.
+    ui.js(f"Store.set({json.dumps(key('outbox:#acct-old', old, '#acct-old'))}, "
+          f"{json.dumps(json.dumps([{'cid': 'c1'}, {'cid': 'c2'}]))})")
+    ui.config.moved_url, ui.config.moved_tag = old, "acct-old"
+    ui.js("app.moveServer()")
+    queue = json.loads(ui.js(f"Store.get({json.dumps(key('outbox:#acct-old', now, '#acct-set'))}, '')"))
+    assert [item["cid"] for item in queue] == ["c1", "c2"]
 
 
 def deliver_message(ui, message_id, **overrides):

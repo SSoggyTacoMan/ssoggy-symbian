@@ -110,6 +110,10 @@ class Config(QObject):
     movedFromUrl = Property(str, lambda s: s.moved_url, notify=changed)
     movedFromTag = Property(str, lambda s: s.moved_tag, notify=changed)
 
+    @Slot()
+    def moveDone(self):
+        self.moved_url = self.moved_tag = ""
+
     def _relay(self):
         return self.normalize(self._address)
 
