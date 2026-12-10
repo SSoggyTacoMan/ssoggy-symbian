@@ -39,6 +39,7 @@ from .images import MAX_SOURCE_BYTES, ImageCache
 from .librespot import Librespot
 from .lyrics import LrcLib, Lyrics, LyricsCache
 from .pairing import Pairing
+from .quality import QualitySettings, QualityStore
 from .replay import ReplayLog
 from .setup import SetupRoutes
 from .sleep import SleepTimer
@@ -64,6 +65,8 @@ class Account:
         self.hub = StateHub()
         self.sync = PlayerSync(self.hub, self.api, config.device_name)
         self.audio = AudioHub()
+        self.quality = QualityStore(JsonStore(config.config_dir / "quality.json"))
+        self.apply_quality(self.quality.get())
         self.librespot = Librespot(
             config, self.audio, self.hub, self.sync, f"http://127.0.0.1:{config.port}/internal/event"
         )
@@ -74,6 +77,9 @@ class Account:
         self.replay = ReplayLog(config.config_dir / "replay", self.api)
         self.cache = TtlCache()  # browse results for the phone
         self.running = False
+
+    def apply_quality(self, settings: QualitySettings) -> None:
+        self.audio.configure(settings.lead_s, settings.max_behind_s)
 
     def start(self) -> None:
         self.sync.start()

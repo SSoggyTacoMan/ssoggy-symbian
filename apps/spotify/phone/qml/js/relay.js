@@ -84,6 +84,11 @@ function get(path, callback) {
     return request("GET", url(path), null, checked(callback));
 }
 
+// POST JSON to a relay path such as "/v1/quality".
+function post(path, body, callback) {
+    return request("POST", url(path), body, checked(callback));
+}
+
 // Run a player command; failures are shown as a toast.
 function command(op, args, callback) {
     var body = {};

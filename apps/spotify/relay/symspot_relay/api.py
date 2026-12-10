@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__, art, diag, qr, shapes
+from . import API_VERSION, __version__, art, diag, qr, quality, shapes
 from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClosed
 from .commands import CommandError
@@ -38,6 +38,22 @@ ENCODINGS = {
     "mp3": ("audio/mpeg", ["-c:a", "libmp3lame", "-b:a", "160k", "-f", "mp3"]),
     "aac": ("audio/aac", ["-c:a", "aac", "-b:a", "96k", "-f", "adts"]),
 }
+def _with_bitrate(codec: list[str], bitrate: list[str]) -> list[str]:
+    """ENCODINGS' ffmpeg args with -b:a swapped for the requested one (if any)."""
+    if not bitrate or "-b:a" not in codec:
+        return codec
+    i = codec.index("-b:a")
+    return [*codec[:i], *bitrate, *codec[i + 2:]]
+
+
+def _is_remote(request: web.Request) -> bool:
+    """The phone reaches the relay over the internet: through nginx (forwarded) or from a
+    public address. Auto quality picks MP3 there instead of PCM."""
+    if request.headers.get("X-Forwarded-For") or request.headers.get("X-Real-IP"):
+        return True
+    return not diag.is_lan_address(request.remote or "")
+
+
 TTL = {
     "home": 60,
     "playlists": 120,
@@ -173,6 +189,8 @@ class PhoneApi:
         r.add_get("/v1/replay", self.replay)
         r.add_get("/v1/stream", self.stream)
         r.add_post("/v1/diag", self.diag_report)
+        r.add_get("/v1/quality", self.quality_get)
+        r.add_post("/v1/quality", self.quality_set)
         r.add_post("/internal/event", self.librespot_event)
 
     # --- public ----------------------------------------------------------
@@ -258,6 +276,8 @@ class PhoneApi:
         a = request[ACCOUNT_KEY]
         snap = await a.hub.wait(since, wait)
         snap["setup"] = self._setup_info(a)
+        device = snap.get("device") or {}
+        snap["stream"] = a.audio.stats(playing_here=bool(snap.get("playing") and device.get("is_phone")))
         return web.json_response(snap, headers={"Cache-Control": "no-store"})
 
     async def command(self, request: web.Request) -> web.Response:
@@ -511,6 +531,10 @@ class PhoneApi:
         (`minutes=`, default 30) instead of Spotify, so audio can be tested
         before or without a Spotify sign-in."""
         fmt = request.query.get("fmt", "pcm")
+        try:
+            kbps = int(request.query.get("br", "0"))
+        except ValueError:
+            raise web.HTTPBadRequest(text="br is a bitrate in kbit/s") from None
         if fmt != "pcm" and fmt not in ENCODINGS:
             raise web.HTTPBadRequest(text="fmt is pcm, mp3 or aac")
         if fmt != "pcm" and not self.s.config.ffmpeg:
@@ -518,14 +542,14 @@ class PhoneApi:
         tone = None
         if request.query.get("test") == "tone":
             audio = AudioHub()
-            client = audio.connect()
+            client = audio.connect(fmt, kbps)
             tone = asyncio.create_task(
                 diag.feed_tone(audio, 60 * diag.tone_minutes(request.query.get("minutes"))),
                 name="test-tone",
             )
         else:
             audio = request[ACCOUNT_KEY].audio
-            client = audio.connect()
+            client = audio.connect(fmt, kbps)
         resp = web.StreamResponse(
             headers={
                 "Content-Type": ENCODINGS[fmt][0] if fmt != "pcm" else "application/octet-stream",
@@ -540,7 +564,7 @@ class PhoneApi:
             if fmt == "pcm":
                 await self._send_pcm(client, resp)
             else:
-                await self._send_encoded(client, resp, ENCODINGS[fmt][1])
+                await self._send_encoded(client, resp, _with_bitrate(ENCODINGS[fmt][1], quality.bitrate_args(fmt, kbps)))
         except (StreamClosed, ConnectionResetError, asyncio.CancelledError):
             pass
         finally:
@@ -592,6 +616,25 @@ class PhoneApi:
             await proc.wait()
 
     # --- phone test reports (phone/TESTING.md) --------------------------------
+    # --- streaming quality (quality.py) ------------------------------------------
+    async def quality_get(self, request: web.Request) -> web.Response:
+        a = request[ACCOUNT_KEY]
+        return web.json_response(a.quality.get().describe(_is_remote(request)))
+
+    async def quality_set(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            raise web.HTTPBadRequest(text="JSON body expected") from None
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text="JSON object expected")
+        if "quality" in body and body["quality"] not in quality.QUALITIES:
+            raise web.HTTPBadRequest(text="quality is auto, high or low")
+        a = request[ACCOUNT_KEY]
+        settings = a.quality.set(body)
+        a.apply_quality(settings)
+        return web.json_response(settings.describe(_is_remote(request)))
+
     async def diag_report(self, request: web.Request) -> web.Response:
         account_id = self.s.pairing.check(token_of(request))
         if account_id is None and not diag.is_lan_address(request.remote or ""):

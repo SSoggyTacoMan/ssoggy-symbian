@@ -61,6 +61,12 @@ L5 passes → `tools/symbuild.py` (GCC 4.6.3 link) is at fault; L5 fails too →
 | A13 | Battery | Screen off 30 min, PCM, charger off | Note bars / % before and after | | | |
 | A14 | Battery per hour | Screen off 60 min, MP3 | Note % used | | | |
 | A15 | Tap-to-sound | Next on Now Playing; time to new song | Note seconds (Phone test shows epoch restart time) | | | |
+| A16 | Quality Auto | Settings → Auto; play on WLAN, then over the public relay | PCM on WLAN, MP3 160 over the internet (state `stream.format`) | | | |
+| A17 | Quality High / Low | High then Low, 10 min each, public relay | MP3 320 / MP3 128 play without gaps; note data used | | | |
+| A18 | Buffer presets | Mobile buffer on 3G, 10 min; WLAN buffer on WLAN | Fewer cut-outs on Mobile; skips still < 3 s | | | |
+| A19 | Stream warnings | Stop librespot while playing on the phone | State shows `degraded: no_audio`; phone says why | | | |
+| A20 | Local file seek | Local MP3, seek 5 times while playing and once paused | Lands where tapped; no stall (QML writes `Audio.position` once, guarded) | | | |
+| A21 | AAC through the player | Phone test, AAC 10 min | Plays; if yes, "Low" may move to AAC 96 (owner decision) | | | |
 
 ## 3. Keys and the rest of the phone (TESTING.md steps 6, 6b)
 
