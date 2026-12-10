@@ -212,6 +212,12 @@ class SignIn:
 
     # ---------------------------------------------------------------- SSO
     async def sso_start(self) -> dict:
+        await self.fresh_sso_url()
+        self.new_handoff()
+        return self.state.public()
+
+    async def fresh_sso_url(self) -> str:
+        """A new SSO address. A SAML request works once, so every attempt needs its own."""
         self._need_team()
         try:
             data = await self.http().call("auth.sso", {"team": self.state.team_id, "redir": SSO_REDIRECT,
@@ -221,8 +227,7 @@ class SignIn:
         if not data.get("url"):
             raise self._fail(AuthFailed("no_sso_url", "Slack did not return an SSO address."))
         self.state.step, self.state.sso_url = "sso", data["url"]
-        self.new_handoff()
-        return self.state.public()
+        return data["url"]
 
     async def sso_finish(self, redirect: str) -> dict:
         self._need_team()
@@ -305,11 +310,23 @@ HANDOFF_PAGE = """<!DOCTYPE html>
 <style>body{{font:16px system-ui,sans-serif;background:#1a1d21;color:#d1d2d3;max-width:36em;margin:2em auto;padding:0 1em}}
 input,textarea{{width:100%;box-sizing:border-box;font:inherit;padding:.5em;margin:.3em 0 1em;background:#232529;color:#fff;border:1px solid #323538}}
 button{{font:inherit;padding:.6em 1.2em;background:#007a5a;color:#fff;border:0}}a{{color:#1d9bd1}}
+pre{{background:#232529;padding:.6em;white-space:pre-wrap;word-break:break-all}}li{{margin:.5em 0}}
 .note{{color:#9a9c9e;font-size:.9em}}.err{{color:#e01e5a}}</style></head><body>
 <h1>Sign the relay in to {team}</h1>
 <p class="err">{error}</p>
 {sso}
-<h2>Or: paste a web-client session</h2>
+<h2>Or: paste your browser's session</h2>
+<ol>
+<li>On this computer open <a href="https://app.slack.com/" target="_blank" rel="noopener noreferrer">app.slack.com</a>
+and sign in to your workspace in the browser (not the Slack app).</li>
+<li>Open the developer tools: F12 (Mac: Cmd+Option+I).</li>
+<li><b>Token:</b> in the Console tab paste this and press Enter (if the browser refuses the paste, type
+<code>allow pasting</code> first):<pre>Object.values(JSON.parse(localStorage.localConfig_v2).teams).map(t =&gt; t.name + &quot;: &quot; + t.token)</pre>
+Copy the <code>xoxc-</code> value of your workspace.</li>
+<li><b>d cookie:</b> Application tab (Firefox: Storage), Cookies, https://app.slack.com, the cookie named
+<code>d</code>: copy its whole value (<code>xoxd-</code>...).</li>
+<li>Paste both below. Don't sign out in that browser afterwards: it is the same session.</li></ol>
+<p class="note">These two give full access to your account. Don't send them to anyone.</p>
 <form method="post"><input type="hidden" name="kind" value="token">
 <label>Token (starts with xoxc-)<input name="token" autocomplete="off" spellcheck="false"></label>
 <label>d cookie (starts with xoxd-)<input name="d" autocomplete="off" spellcheck="false"></label>
@@ -318,9 +335,10 @@ button{{font:inherit;padding:.6em 1.2em;background:#007a5a;color:#fff;border:0}}
 This page works once, for 15 minutes.</p></body></html>"""
 
 SSO_BLOCK = """<h2>Single sign-on</h2>
-<ol><li><a href="{url}" target="_blank" rel="noopener noreferrer">Open your workspace's sign-in</a> and sign in.</li>
-<li>The browser ends on an address it can't open (it starts with <code>ul-slack://</code>, or your browser shows
-an "open Slack?" prompt). Copy that address.</li>
+<ol><li><a href="{url}" target="_blank" rel="noopener noreferrer">Open your workspace's sign-in</a>. Each click is a
+new link. In the new tab press F12 and open <b>Console</b> before you sign in.</li>
+<li>Sign in. The last page tries to open an address starting with <code>ul-slack://</code>. Copy it: right-click its
+"open Slack" link and copy the link address, or take it from the Console line that says it failed to launch.</li>
 <li>Paste it here:</li></ol>
 <form method="post"><input type="hidden" name="kind" value="sso">
 <textarea name="redirect" rows="3" autocomplete="off" spellcheck="false"></textarea>

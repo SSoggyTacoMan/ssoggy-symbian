@@ -8,6 +8,9 @@
 //    hidden, sending the app to the background instead of quitting, and opening message
 //    links in the phone's own browser / mail / dialler (http, https, mailto, tel only).
 //
+//  - Direct mode pairing: a one-time page on the phone's Wi-Fi address, so the token is typed on a
+//    computer (pair.h).
+//
 //  - Direct mode: the Slack session (xoxc- token + d cookie) for the network manager, which
 //    adds Authorization, Cookie and User-Agent to https requests to slack.com only (QML's
 //    XMLHttpRequest may not set Cookie or User-Agent), and the d cookie Slack sets at sign-in.
@@ -30,6 +33,7 @@ class QNetworkReply;
 class QUrl;
 class GalleryThread;
 class PhotoPrepThread;
+class PairServer;
 
 class Native : public QObject
 {
@@ -74,6 +78,16 @@ public:
     // n secure random bytes as hex, "" when the OS has no entropy yet (never guessed).
     Q_INVOKABLE QString randomHex(int n) const;
 
+    // Direct mode sign-in from a computer: serves a one-time page on the phone's Wi-Fi address
+    // (pair.h) and returns its address, "" when there is no private Wi-Fi address. The result
+    // arrives as pairReceived; pairStop() closes the page (also on its own: pairEnded).
+    Q_INVOKABLE QString pairStart(const QString &team, bool sso);
+    // The answer to pairSsoRequested: a fresh sign-in address, "" when Slack gave none.
+    Q_INVOKABLE void pairSsoUrl(const QString &url);
+    Q_INVOKABLE void pairStop();
+    // The sign-in page is busy with a request: the pairing page refuses a submission meanwhile.
+    Q_INVOKABLE void pairSetBusy(bool busy);
+
     // A discreet popup ("Aino in #general" / the message); tapping it brings the app back.
     Q_INVOKABLE void notify(const QString &title, const QString &text);
     // Hide the app; it keeps its long-poll open so alerts still arrive. Exit is in the menu.
@@ -86,6 +100,10 @@ signals:
     void httpDone(int id, int status, const QString &body, const QString &retryAfter);
     void galleryReady(const QStringList &paths);
     void uploadProgress(int id, int sent, int total);
+    // From the pairing page: kind "token" (a = xoxc- token, b = d cookie) or "sso" (a = address).
+    void pairReceived(const QString &kind, const QString &a, const QString &b);
+    void pairEnded(const QString &reason);
+    void pairSsoRequested();                   // the page's sign-in link was clicked
 
 private slots:
     void httpFinished();
@@ -109,6 +127,7 @@ private:
     };
     QHash<int, Upload> m_uploads;       // photos being prepared (not yet sent)
     GalleryThread *m_gallery;
+    PairServer *m_pair;
     int nextId();
     static bool uploadAllowed(const QUrl &u);
 };

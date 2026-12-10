@@ -30,6 +30,7 @@ runs in.
 | `Client.qml` | `mode` setting (`relay` / `direct`); `request()` and `mediaUrl()` go to the backend in direct mode |
 | `SetupPage.qml` | "Through a relay" / "Directly" chips. Probes `https://slack.com/api/api.test` and suggests Direct when it answers (`chooseMode`, an owner decision point) |
 | `pinning.h` | For `https://slack.com` and `*.slack.com` only: adds `Authorization`, `Cookie: d=` and the browser `User-Agent` (QML's XHR may not set Cookie or User-Agent), keeps Slack cookies out of the cookie jar, and catches the `d` cookie at sign-in |
+| `native/pair.*` | Sign-in from a computer: while the sign-in page's pair view is open, serves one tiny web page on the phone's private Wi-Fi address (plain `http://ip:port`, random port). The token + `d` cookie, or the SSO `ul-slack://` address, are typed there and posted back; `LoginPage.qml` feeds them to `direct.js` like text typed on the phone |
 | `native/imageprovider.*` | `image://symbslack/…`: shrunk avatars and files (allow-listed Slack hosts only), letter tiles, custom emoji |
 
 ## Where it differs from relay mode
@@ -63,6 +64,30 @@ settings database, and the network layer holds it in memory. On a custom firmwar
 read the phone's files can copy it and use your Slack account. Signing out deletes it from the
 phone and ends the session at Slack. The Setup page says this before you switch.
 
+## Signing in without typing on the phone
+
+A Nokia keyboard is a poor place for a 100-character token. In direct mode the Token and SSO tabs
+offer **Type it on a computer** / **Sign in on a computer**: the phone shows an address such as
+`http://192.168.1.20:50123`; open it on a computer or another phone on the same Wi-Fi,
+paste the token and `d` cookie (or finish SSO and paste the address it ends on), and the phone
+carries on by itself.
+
+- The phone listens only while that screen is open, only on its own private IPv4 address
+  (192.168/16, 172.16/12, 10/8) and a random port, and drops peers outside those ranges.
+- There is no code in the address (owner decision: less to type). Anyone on the same network who
+  finds the port while the page is open can use it. It closes after ten minutes, on success, on
+  leaving the page, and on Back. A POST sent by another web site is refused (`Origin` check).
+- Whatever the page receives is held until the owner taps "Yes, sign in" on the phone, so another
+  device on the network can't sign the phone in to an account of its choosing.
+- The SSO link on the page asks Slack for a new sign-in request on every click: a SAML request
+  can only be used once, and reusing it fails with "AuthnRequest has already been processed".
+- The page is **plain HTTP**: Qt 4.7 on Symbian can't serve a certificate a browser would trust, so
+  the session crosses the Wi-Fi unencrypted. Use it on a home network. The sign-in screen and the
+  page both say so; "Type it on the phone instead" is always there.
+- The session is not stored by the page; it ends up in the same place as a typed one (the app's
+  settings database) and nothing is logged.
+- Relay mode is unchanged: its `/auth/<code>` page already does this on the relay.
+
 ## Hardware checklist (Reborn CFW, TLS 1.2 patch)
 
 1. Setup → Directly: the probe says "This phone can reach Slack securely".
@@ -73,6 +98,8 @@ phone and ends the session at Slack. The Setup page says this before you switch.
 6. A message from another client appears within about 5 s while the channel is open.
 7. Custom emoji and avatars draw; a non-Slack image URL does not load (allow list).
 8. Sign out, then Setup → Directly: it asks for a sign-in again.
+9. Token tab → Type it on a computer: the address opens on a laptop on the same Wi-Fi; pasting a token + `d` cookie there signs the phone in. A wrong token shows Slack's error on the phone and the page still works. Check the address is reachable (a mobile-data 10.x address is not) and that the page stops listening after signing in.
+10. On an SSO-only workspace the Email tab is gone and the sign-in opens on SSO; SSO → Sign in on a computer finishes the same way.
 
 ## Still to build
 

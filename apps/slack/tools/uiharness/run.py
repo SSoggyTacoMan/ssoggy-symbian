@@ -86,6 +86,11 @@ def prepare_qml(dst: Path, slack: str) -> Path:
     return dst / "qml" / "main.qml"
 
 
+# Stand-ins for the pairing page's address (native/pair.cpp serves plain HTTP on the phone's LAN
+# address by design). Test data only: nothing connects to these.
+PAIR_URL = "http://192.168.1.20:50123"  # NOSONAR
+
+
 # ----------------------------------------------------------------------------- C++ shell stand-ins
 
 class Native(QObject):
@@ -93,6 +98,9 @@ class Native(QObject):
     httpDone = Signal(str, int, str, arguments=["id", "status", "body"])
     uploadProgress = Signal(str, "qint64", "qint64", arguments=["id", "sent", "total"])
     galleryReady = Signal("QVariantList", arguments=["paths"])
+    pairReceived = Signal(str, str, str, arguments=["kind", "a", "b"])
+    pairEnded = Signal(str, arguments=["reason"])
+    pairSsoRequested = Signal()
 
     def __init__(self, log, base):
         super().__init__()
@@ -141,6 +149,24 @@ class Native(QObject):
     @Slot(int, result=str)
     def randomHex(self, n):
         return os.urandom(max(0, min(64, n))).hex()
+
+    # ---- direct mode pairing (native/pair.cpp): the page is served on the phone's Wi-Fi address
+    @Slot(str, bool, result=str)
+    def pairStart(self, team, sso):
+        self.log.append(f"PAIR start {team!r} sso={'yes' if sso else 'no'}")
+        return PAIR_URL
+
+    @Slot()
+    def pairStop(self):
+        self.log.append("PAIR stop")
+
+    @Slot(str)
+    def pairSsoUrl(self, url):
+        self.log.append(f"PAIR sso-url {url!r}")
+
+    @Slot(bool)
+    def pairSetBusy(self, busy):
+        pass  # the real page refuses submissions while the sign-in page is mid-request
 
     @Slot(str, result=bool)
     def openUrl(self, url):
@@ -413,6 +439,12 @@ class Harness:
             step(400, lambda: self.shot("02-email"))
             step(100, lambda: self.pjs("method = 'sso'"))
             step(400, lambda: self.shot("03-sso"))
+            step(0, lambda: self.check(self.pjs("methods.join(',')") == "email,sso,token",
+                                       "optional SSO keeps all three sign-in methods"))
+            step(100, lambda: self.pjs("st = {step: 'team', team: 'No SSO', sso: false}"))
+            step(100, lambda: self.check(self.pjs("methods.join(',')") == "email,token" and self.pjs("method") == "email",
+                                       "a workspace without SSO removes that tab and falls back to email"))
+            step(100, lambda: self.pjs(f"st = {team}"))
             step(100, lambda: self.pjs("method = 'token'"))
             step(400, lambda: self.shot("04-token"))
             step(100, lambda: self.pjs("st = {step: 'email_sent', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia',"
@@ -430,6 +462,109 @@ class Harness:
             step(400, lambda: self.shot("08-direct-sso-paste"))
             step(100, lambda: self.pjs(f"st = {dteam}; method = 'token'; error = ''"))
             step(400, lambda: self.shot("09-direct-token"))
+            # A workspace that requires SSO has no email sign-in: no Email tab, opens on SSO.
+            step(100, lambda: self.pjs("st = {}; method = 'email'; error = ''"))
+            step(100, lambda: self.pjs("st = {step: 'team', team: 'Nokia Nostalgia', domain: 'nokia-nostalgia', sso: true,"
+                                       " sso_required: true, email: '', direct: true}"))
+            step(400, lambda: self.shot("10-sso-required"))
+            step(0, lambda: self.check(self.pjs("methods.join(',')") == "sso,token" and self.pjs("method") == "sso",
+                                       "SSO-required workspace: tabs are sso,token and it opens on sso (got %s / %s)"
+                                       % (self.pjs("methods.join(',')"), self.pjs("method"))))
+            step(0, lambda: self.check(not self.pjs("emailField.visible"), "SSO-required workspace: no email field"))
+            # Direct mode: the phone serves a page and waits for a computer.
+            step(100, lambda: self.pjs("method = 'token'; startPair()"))
+            step(400, lambda: self.shot("11-pair"))
+            step(0, lambda: self.check(self.pjs("view") == "pair" and any(ln.startswith("PAIR start") for ln in self.log),
+                                       "pair view shows after startPair()"))
+            # Each click on the served page's sign-in link must fetch a new address (a SAML request
+            # works once). A stand-in client hands out numbered ones.
+            step(100, lambda: self.pjs("client = {real: client, was: st, n: 0, direct: true,"
+                                       " loginStep: function (path, body, done) { this.n += 1;"
+                                       " if (this.n === 4) { done(502, {detail: 'No SSO link'}); return; }"
+                                       " done(200, {login: {step: 'sso', team: 'T', direct: true,"
+                                       " sso_url: 'https://sso.example/' + this.n}}); }}"))
+            step(100, lambda: self.native.pairSsoRequested.emit())
+            step(100, lambda: self.native.pairSsoRequested.emit())
+            step(300, lambda: self.check(
+                [ln for ln in self.log if ln.startswith("PAIR sso-url")]
+                == ["PAIR sso-url 'https://sso.example/1'", "PAIR sso-url 'https://sso.example/2'"],
+                "each sign-in click gets a fresh SSO address"))
+            step(100, lambda: self.pjs("stopPair(); openSso()"))
+            step(100, lambda: self.pjs("openSso()"))
+            step(100, lambda: self.check(
+                [ln for ln in self.log if ln.startswith("OPEN https://sso.example/")] == ["OPEN https://sso.example/3 ok"]
+                and self.pjs("!busy && error === 'No SSO link'"),
+                "opening from the phone fetches a fresh link and never reopens it after a failed refresh"))
+            step(100, lambda: self.pjs("error = ''; startPair()"))
+            # An address that arrives after its page was closed and another opened is dropped.
+            step(100, lambda: self.pjs("client = {real: client.real, was: client.was, direct: true,"
+                                       " loginStep: function (path, body, done) { this.late = done; }}"))
+            step(100, lambda: self.native.pairSsoRequested.emit())
+            step(100, lambda: self.pjs("stopPair(); startPair()"))
+            step(100, lambda: self.pjs("client.late(200, {login: {step: 'sso', team: 'T', direct: true,"
+                                       " sso_url: 'https://sso.example/late'}})"))
+            step(300, lambda: self.check(not any("late" in ln for ln in self.log),
+                                         "a late SSO address from a closed page is dropped"))
+            step(100, lambda: self.pjs("stopPair()"))
+            step(100, lambda: self.pjs("st = client.was; client = client.real"))
+            step(300, lambda: self.check(self.pjs("view") == "method" and "PAIR stop" in self.log,
+                                         "stopPair() closes the page and goes back to the tabs"))
+            step(100, lambda: self.pjs("method = 'token'; startPair()"))
+            step(100, lambda: self.native.pairEnded.emit("expired"))
+            step(300, lambda: self.check(self.pjs("view") == "method" and "timed out" in str(self.pjs("error")),
+                                         "the page closing on its own returns to the tabs with a message"))
+            # What the computer sends lands in the right login step fields.
+            step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('token', 'T1', 'D2'))")
+                                       == '{"path":"token","body":{"token":"T1","d":"D2"}}',
+                                       "a pasted token and d cookie map to the token step's fields"))
+            step(0, lambda: self.check(self.pjs("JSON.stringify(pairStep('sso', 'ul-slack://x', ''))")
+                                       == '{"path":"sso_finish","body":{"redirect":"ul-slack://x"}}',
+                                       "a pasted SSO address maps to the sso_finish step's redirect"))
+            # Direct mode: what the computer sends is run as that login step. A stand-in client
+            # records it; nothing is sent anywhere.
+            step(100, lambda: self.pjs("method = 'token'; startPair()"))
+            step(100, lambda: self.pjs("(function () { var sent = []; client = {direct: true, real: client, sent: sent,"
+                                       " loginStep: function (path, body, done) {"
+                                       " sent.push([path, body]); done(200, {login: st}); }}; })()"))
+            step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
+            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
+            # Nothing is used until the owner confirms on the phone.
+            step(200, lambda: self.check(self.pjs("pairAsking") and self.pjs("client.sent.length") == 0,
+                                         "a received sign-in waits for a yes on the phone"))
+            step(100, lambda: self.shot("12-pair-confirm"))
+            step(100, lambda: self.pjs("pairAnswer(false)"))
+            step(100, lambda: self.check(not self.pjs("pairAsking") and self.pjs("client.sent.length") == 0,
+                                         "saying no throws it away"))
+            step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-token", "xoxd-FAKE-cookie"))
+            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-later", ""))
+            step(100, lambda: self.pjs("pairAnswer(true)"))
+            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-redirect", ""))
+            step(100, lambda: self.pjs("pairAnswer(true)"))
+            step(300, lambda: self.check(
+                self.pjs("JSON.stringify(client.sent)")
+                == '[["token",{"token":"xoxc-FAKE-token","d":"xoxd-FAKE-cookie"}],'
+                   '["sso_finish",{"redirect":"ul-slack://FAKE-redirect"}]]',
+                "only the first pending submission is approved, and each kind reaches its own login step (got %s)"
+                % self.pjs("JSON.stringify(client.sent)")))
+            step(100, lambda: self.native.pairReceived.emit("sso", "ul-slack://FAKE-expired", ""))
+            step(100, lambda: self.check(self.pjs("pairAsking && client.sent.length === 2"),
+                                       "a submission is pending when the page expires"))
+            step(100, lambda: self.native.pairEnded.emit("expired"))
+            step(100, lambda: self.pjs("pairAnswer(true)"))
+            step(100, lambda: self.check(self.pjs("!pairing && !pairAsking && pairUrl === ''"
+                                                " && pairHeld === undefined && client.sent.length === 2"),
+                                       "expiry clears the pending submission and prevents approval"))
+            step(100, lambda: self.pjs("client = client.real"))
+            # This harness client is in relay mode: a session posted to the pairing page is dropped.
+            step(100, lambda: self.pjs("method = 'token'; startPair()"))
+            step(100, lambda: self.native.pairReceived.emit("token", "xoxc-FAKE-0000000000000000", "xoxd-FAKE-0000000000000000"))
+            step(300, lambda: self.check(
+                self.pjs("!busy && !pairAsking && pairHeld === undefined"),
+                "relay mode: a pairing submission is discarded, neither sent nor held"))
+            # Menu > Start over closes the served page too.
+            step(100, lambda: self.pjs("startOver()"))
+            step(300, lambda: self.check(not self.pjs("pairing") and self.pjs("view") != "pair",
+                                         "Start over stops pairing"))
         elif s == "chat":
             step(1800, lambda: self.js("app.openChat('C0GENERAL', '')"))
             step(1600, lambda: self.shot("01-general"))

@@ -539,7 +539,8 @@ def _page(text: str, status: int = 200) -> web.Response:
 
 def _handoff_html(acc, error: str = "") -> str:
     st = acc.login.state
-    sso = SSO_BLOCK.format(url=html.escape(st.sso_url, quote=True)) if st.sso_url else ""
+    # Not the stored address: the link asks for a new one on each click (auth_sso).
+    sso = SSO_BLOCK.format(url=html.escape(st.handoff + "/sso", quote=True)) if st.sso_url else ""
     return HANDOFF_PAGE.format(team=html.escape(st.team_name or "Slack"), error=html.escape(error), sso=sso)
 
 
@@ -571,6 +572,20 @@ async def auth_page(request: web.Request) -> web.Response:
         acc.login.release_handoff()   # a failed attempt can be retried with the same code
     acc.login.end_handoff()
     return _page(DONE_PAGE)
+
+
+async def auth_sso(request: web.Request) -> web.Response:
+    acc = request.app[RELAY].account
+    code = request.match_info.get("code", "")
+    if acc is None or acc.signed_in or not acc.login.handoff_ok(code):
+        return _page("<!DOCTYPE html><p>This sign-in page has expired. Ask the phone for a new code.</p>", 404)
+    try:
+        url = await acc.login.fresh_sso_url()
+    except AuthFailed as e:
+        # Not the hand-off page itself: its relative link and form don't work from this deeper address.
+        return _page('<!DOCTYPE html><meta charset="utf-8"><p>%s</p><p><a href="../%s">Back to the sign-in page</a></p>'
+                     % (html.escape(e.message), html.escape(acc.login.state.handoff)), 502)
+    raise web.HTTPFound(url, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 async def logout(request: web.Request) -> web.Response:
@@ -639,6 +654,7 @@ def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
     r.add_post("/login/reset", login_reset)
     r.add_get("/auth/{code}", auth_page)
     r.add_post("/auth/{code}", auth_page)
+    r.add_get("/auth/{code}/sso", auth_sso)
 
     async def on_cleanup(app: web.Application) -> None:
         await app[MEDIA].close()
