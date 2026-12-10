@@ -13,6 +13,7 @@
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
 
+#include "pair.h"
 #include "photos.h"
 
 #ifdef Q_OS_SYMBIAN
@@ -172,7 +173,7 @@ QString Native::randomHex(int n) const
 // ---------------------------------------------------------------- relay host
 
 Native::Native(QObject *parent)
-    : QObject(parent), m_nam(0), m_nextHttp(0), m_gallery(0)  // NOSONAR
+    : QObject(parent), m_nam(0), m_nextHttp(0), m_gallery(0), m_pair(0)  // NOSONAR
 {
 }
 
@@ -414,6 +415,35 @@ void Native::minimize()
 #ifdef Q_OS_SYMBIAN
     CCoeEnv::Static()->RootWin().SetOrdinalPosition(-1);
 #endif
+}
+
+QString Native::pairStart(const QString &team, bool sso)
+{
+    if (!m_pair) {
+        m_pair = new PairServer(this);
+        connect(m_pair, SIGNAL(received(QString, QString, QString)), this, SIGNAL(pairReceived(QString, QString, QString)));
+        connect(m_pair, SIGNAL(ended(QString)), this, SIGNAL(pairEnded(QString)));
+        connect(m_pair, SIGNAL(ssoRequested()), this, SIGNAL(pairSsoRequested()));
+    }
+    return m_pair->start(team, sso);
+}
+
+void Native::pairSsoUrl(const QString &url)
+{
+    if (m_pair)
+        m_pair->ssoUrl(url);
+}
+
+void Native::pairStop()
+{
+    if (m_pair)
+        m_pair->stop();
+}
+
+void Native::pairSetBusy(bool busy)
+{
+    if (m_pair)
+        m_pair->setBusy(busy);
 }
 
 bool Native::openUrl(const QString &url)

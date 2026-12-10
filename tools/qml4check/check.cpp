@@ -45,7 +45,7 @@ static void handler(QtMsgType type, const char *msg)
 static const char *const kContextNames[] = {
     "native", "nativeApi", "relay", "settings", "mediaKeys", "pcm", "streamProxy", "localLibrary", "nowPlaying",
     "appVersion", "qtVersion", "sslSupported", "devMode", "loadErrors", "loadSource", "audioCache",
-    "bundle", "config", "fetcher", "installer", "platform", "recorder", "registry", "uploader",
+    "bundle", "config", "downloads", "fetcher", "installer", "platform", "recorder", "registry", "uploader",
     "platformStyle", "privateStyle", "screen", "symbian", "platformPopupManager", 0};
 
 int main(int argc, char **argv)

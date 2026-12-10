@@ -2,6 +2,7 @@ name: spotify / relay
 
 on:
   push:
+    branches: [main]
     paths: ["apps/spotify/relay/**", ".github/workflows/spotify-relay.yml"]
   pull_request:
     paths: ["apps/spotify/relay/**", ".github/workflows/spotify-relay.yml"]

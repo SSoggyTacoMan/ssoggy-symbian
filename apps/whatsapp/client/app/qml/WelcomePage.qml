@@ -18,6 +18,11 @@ Page {
     // "": still asking the server; "open" | "invite" | "unreachable"
     property string signupMode: fromSettings ? "invite" : ""
     property bool autoJoining: !advanced && (signupMode === "" || (signupMode === "open" && (busy || ok)))
+    // Pairing instead of an invite code: the phone shows pairCode, the server owner approves it.
+    property string pairCode: ""
+    property string pairToken: ""
+    property string pairServer: ""
+    property string pairBase: ""
 
     tools: ToolBarLayout {
         ToolButton {
@@ -125,6 +130,64 @@ Page {
             }, base);
         });
     }
+
+    // No invite code: ask the server for a pairing code, show it, wait for the owner's `admin approve`.
+    function startPairing() {
+        reach(function (base, health, server) {
+            if (!health.proto || health.proto < 2) {
+                fail("This server can't pair phones yet. Ask its owner for an invite code.");
+                return;
+            }
+            app.request("POST", "/pair", {}, function (status, data) {
+                busy = false;
+                if (status === 200 && data && data.code) {
+                    pairCode = data.code;
+                    pairToken = data.token;
+                    pairServer = server;
+                    pairBase = base;
+                    pairTimer.interval = Math.max(3, data.poll || 5) * 1000;
+                    pairTimer.start();
+                    pairExpiry.interval = (data.expires_in || 900) * 1000;
+                    pairExpiry.start();
+                } else {
+                    fail(status === 429 ? "Too many pairing requests. Try again in an hour."
+                         : Util.friendlyError(status, data));
+                }
+            }, base);
+        });
+    }
+
+    function stopPairing(text) {
+        pairTimer.stop();
+        pairExpiry.stop();
+        pairCode = "";
+        pairToken = "";
+        if (text)
+            fail(text);
+    }
+
+    function pollPairing() {
+        if (pairToken === "")
+            return;
+        var token = pairToken;
+        app.request("POST", "/pair/poll", { token: token }, function (status, data) {
+            if (token !== pairToken)
+                return;  // cancelled meanwhile
+            if (status === 200 && data && data.key) {
+                stopPairing("");
+                config.save(pairServer, data.key);
+                app.accountChanged();
+                ok = true;
+                result = "Approved. Welcome, " + data.name + "!";
+                startTimer.start();
+            } else if (status === 404) {
+                stopPairing("The pairing code expired. Ask for a new one.");
+            }  // 202 waiting, or no connection for a moment: keep polling
+        }, pairBase);
+    }
+
+    Timer { id: pairTimer; repeat: true; onTriggered: page.pollPairing() }
+    Timer { id: pairExpiry; onTriggered: page.stopPairing("The pairing code expired. Ask for a new one.") }
 
     function useKey() {
         reach(function (base) {
@@ -267,6 +330,47 @@ Page {
                 wrapMode: Text.WordWrap
                 text: page.result
                 color: page.ok ? app.green : "#FF8A80"
+            }
+
+            Label {  // no invite code: pair instead
+                visible: invite.visible && page.pairCode === "" && !page.ok
+                text: "No code? Pair this phone instead"
+                color: platformStyle.colorNormalLink
+                font.pixelSize: platformStyle.fontSizeSmall
+                font.underline: true
+                MouseArea { anchors.fill: parent; anchors.margins: -10; enabled: !page.busy; onClicked: page.startPairing() }
+            }
+
+            Column {
+                id: pairBox
+                width: parent.width
+                spacing: platformStyle.paddingMedium
+                visible: page.pairCode !== ""
+
+                Label {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: "Give this code to the server's owner. When they approve it, this phone joins by itself."
+                }
+                Label {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: page.pairCode
+                    font.pixelSize: platformStyle.fontSizeLarge + 14
+                    font.bold: true
+                    font.letterSpacing: 2
+                }
+                Label {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    color: platformStyle.colorNormalMid
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    text: "They run: admin approve " + page.pairCode + "\nWaiting for approval..."
+                }
+                Button {
+                    width: parent.width
+                    text: "Cancel"
+                    onClicked: page.stopPairing("")
+                }
             }
 
             Label {  // plain text + tap area: rich-text links ignore `color` and come out dark blue

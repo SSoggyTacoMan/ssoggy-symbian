@@ -616,7 +616,7 @@ Page {
             width: swiper.width
             height: swiper.height
             model: page.client ? page.client.messageModel : null
-            cacheBuffer: 800
+            cacheBuffer: 400   // px of rows kept built off screen; each one costs heap
             boundsBehavior: Flickable.DragAndOvershootBounds
             delegate: MessageDelegate {
                 client: page.client

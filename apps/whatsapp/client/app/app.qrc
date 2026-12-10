@@ -138,6 +138,13 @@
     <file>images/pause.png</file>
     <file>images/photo.png</file>
     <file>images/play.png</file>
+    <file>images/contact.png</file>
+    <file>images/doc.png</file>
+    <file>images/download.png</file>
+    <file>images/pin.png</file>
+    <file>images/poll.png</file>
+    <file>images/timer.png</file>
+    <file>images/viewonce.png</file>
     <file>images/send.png</file>
     <file>images/reply.png</file>
     <file>images/tick_delivered.png</file>
@@ -145,12 +152,24 @@
     <file>images/tick_pending.png</file>
     <file>images/tick_read.png</file>
     <file>images/tick_sent.png</file>
+    <file>qml/ArchivedPage.qml</file>
     <file>qml/AudioEngine.qml</file>
     <file>qml/Avatar.qml</file>
     <file>qml/Banner.qml</file>
     <file>qml/ChatDelegate.qml</file>
     <file>qml/ChatListPage.qml</file>
     <file>qml/ChatPage.qml</file>
+    <file>qml/ChatHeader.qml</file>
+    <file>qml/Composer.qml</file>
+    <file>qml/GroupInfoPage.qml</file>
+    <file>qml/KindCard.qml</file>
+    <file>qml/LinkCard.qml</file>
+    <file>qml/ExpiredNote.qml</file>
+    <file>qml/JumpButton.qml</file>
+    <file>qml/QuickReply.qml</file>
+    <file>qml/ReplyBar.qml</file>
+    <file>qml/MessageMenu.qml</file>
+    <file>qml/ReactionPicker.qml</file>
     <file>qml/Outbox.qml</file>
     <file>qml/EmojiButton.qml</file>
     <file>qml/EmptyState.qml</file>
@@ -160,6 +179,8 @@
     <file>qml/MessageDelegate.qml</file>
     <file>qml/PhotoPickerPage.qml</file>
     <file>qml/SettingsPage.qml</file>
+    <file>qml/DeviceCheckPage.qml</file>
+    <file>qml/StarredPage.qml</file>
     <file>qml/Ticks.qml</file>
     <file>qml/TypingDots.qml</file>
     <file>qml/VoiceNote.qml</file>

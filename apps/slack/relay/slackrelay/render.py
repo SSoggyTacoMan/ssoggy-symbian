@@ -36,11 +36,11 @@ except ImportError:  # pragma: no cover
 # Colours: Slack's dark palette (slacklet core/designsystem Color.kt).
 MENTION_COLOR = "#1d9bd1"   # sky blue, like Slack's mention chips
 MENTION_ME_COLOR = "#e8912d"
-CODE_COLOR = "#e01e5a"      # raspberry, as slacklet's CodeStyle
+CODE_COLOR = "#f2658b"      # raspberry, lifted to 7:1 on black (#e01e5a was 4.5:1)
 LINK_COLOR = "#1d9bd1"
-DIM_COLOR = "#75777a"
-EMOJI_COLOR = "#9a9c9e"
-QUOTE_COLOR = "#9a9c9e"
+DIM_COLOR = "#8e9093"     # theme.js text3
+EMOJI_COLOR = "#abadb0"   # theme.js text2
+QUOTE_COLOR = "#abadb0"
 
 ENTITY_RE = re.compile(r"<([^<>\n]{1,500})>")
 FENCE_RE = re.compile(r"```([\s\S]*?)```")
@@ -58,6 +58,8 @@ SHORTCODE_RE = re.compile(r"(?<!\w):((?=[a-z0-9_+'\-]*[a-z+])[a-z0-9_+'\-]{1,64}
 # Emoji-only messages ("jumbomoji" in Slack) of at most this many are drawn as big images.
 JUMBO_MAX = 3
 JUMBO_SIZE = 40
+# Workspace emoji the phone may draw inline in one message.
+CUSTOM_MAX = 20
 LINK_LABEL_MAX = 38
 PH_BASE = 0xE000           # private-use placeholders for resolved entities
 EMOJI_NAME_RE = re.compile(r"^[a-z0-9_+'\-]{1,80}(::skin-tone-[2-6])?$")
@@ -116,6 +118,8 @@ class Names:
     me: str = ""
     user: Callable[[str], "str | None"] = lambda _id: None
     channel: Callable[[str], "str | None"] = lambda _id: None
+    # A workspace (custom) emoji name: the phone draws those as pictures from /emoji.
+    emoji: Callable[[str], bool] = lambda _name: False
 
 
 @dataclass
@@ -202,6 +206,18 @@ def jumbo(text: str) -> list[str]:
         return []
     names = [m.group(1) for m in SHORTCODE_RE.finditer(text or "")]
     return names if 0 < len(names) <= JUMBO_MAX else []
+
+
+def custom_in(text: str, names: Names) -> list[str]:
+    """The workspace emoji named in `text` (no skin tones, each once, at most CUSTOM_MAX)."""
+    out: list[str] = []
+    for m in SHORTCODE_RE.finditer(text or ""):
+        n = m.group(1).split("::", 1)[0]
+        if n not in out and names.emoji(n):
+            out.append(n)
+            if len(out) >= CUSTOM_MAX:
+                break
+    return out
 
 
 def unescape(s: str) -> str:
@@ -619,6 +635,7 @@ def build_message(raw: dict, ctx: MessageContext) -> dict:
         "reactions": reactions(raw.get("reactions"), ctx.me),
         "links": r.links[:5],
         "jumbo": [] if system else [emoji_img(n, JUMBO_SIZE) for n in jumbo(text)],
+        "emoji": [] if system else custom_in(text, ctx.names),
         "permalinks": [p["url"] for p in find_permalinks(raw.get("text") or "")][:2],
     }
     if mine:

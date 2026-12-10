@@ -33,6 +33,7 @@ Page {
     property int queued: app.outbox.items.length > 0 ? app.outbox.countFor(chatId) : 0
     property string slowDown: queued === 0 ? ""
                               : app.outbox.why === "cooldown" ? "Too many messages, pausing"
+                              : app.outbox.why === "paused" ? "Sending paused by the server"
                               : app.outbox.why === "slow" ? "Slow down"
                               : app.outbox.why === "offline" ? "No connection"
                               : app.outbox.why === "unlinked" ? "Waiting for WhatsApp"
@@ -54,8 +55,11 @@ Page {
     property string typingText: ""         // theirs: "typing", "Bob is typing", "recording audio"
     property real typingSentAt: 0          // ours: when we last told WhatsApp we're typing
     property bool restoringDraft: false     // the composer is being filled by us, not typed in
+    property string pendingVoice: ""        // a finished voice note waiting in the preview row (W7)
+    property int pendingVoiceMs: 0
     // "+31611111111" for a one-to-one chat with a known number: Options -> Call and the green key dial it.
     property string callNumber: isGroup ? "" : Util.phoneOf(chatId)
+    property Item composer: composerBar.field  // the text box, inside Composer.qml
     property bool composerEnterEnabled: status === PageStatus.Active && composer.visible
                                         && composer.activeFocus && app.enterSendsPref && !restoringDraft
 
@@ -79,6 +83,25 @@ Page {
     }
 
     // ------------------------------------------------------------ model helpers
+    function openGroupInfo() {
+        pageStack.push(Qt.resolvedUrl("GroupInfoPage.qml"), { chatId: chatId, chatName: chatName, initials: initials });
+    }
+
+    // Star or unstar (W6): kept by the relay for this phone only, so it is not a send.
+    function toggleStar(i) {
+        var mid = msgs.get(i).msgId;
+        var want = !msgs.get(i).starred;  // ("on" is a reserved word in Qt 4.7's QML parser)
+        msgs.setProperty(i, "starred", want);
+        app.request("POST", "/messages/" + encodeURIComponent(mid) + "/star", { "on": want }, function (status) {
+            if (status !== 200) {
+                var j = page.indexOf(mid, "");
+                if (j >= 0)
+                    msgs.setProperty(j, "starred", !want);
+                app.statusMessage(want ? "Couldn't star that message" : "Couldn't unstar that message");
+            }
+        });
+    }
+
     function toRow(m) {
         var mine = "";
         var reactions = m.reactions || [];
@@ -89,7 +112,20 @@ Page {
                  ts: m.ts, ack: m.ack || "", author: m.author || "", quoted: m.quoted || "",
                  day: Util.dayKey(m.ts), localPath: m.localPath || "", progress: 0, fresh: false,
                  actionOwner: 0, edited: !!m.edited, reactions: reactions.length > 0 ? JSON.stringify(reactions) : "",
-                 myReaction: mine, replyTo: m.replyTo || "" };
+                 myReaction: mine, replyTo: m.replyTo || "", kind: m.kind || "", extra: extraOf(m),
+                 mentionsMe: !!m.mentions_me, starred: !!m.starred, preview: m.preview && m.preview.title ? JSON.stringify(m.preview) : "" };
+    }
+
+    // The structured fields of a W5 message, as one string role (ListModel roles stay plain strings).
+    function extraOf(m) {
+        var keys = ["video", "file", "location", "contact", "poll", "ephemeral"], out = {}, any = false;
+        for (var i = 0; i < keys.length; i++) {
+            if (m[keys[i]] !== undefined) {
+                out[keys[i]] = m[keys[i]];
+                any = true;
+            }
+        }
+        return any ? JSON.stringify(out) : "";
     }
 
     function indexOf(msgId, clientId) {
@@ -433,10 +469,57 @@ Page {
     }
 
     function sendRecording() {
-        var path = recorder.stop();
-        if (path !== "")
-            sendMedia("voice", path, "");
+        var ms = recorder.duration;
+        recorded(recorder.stop(), ms);
     }
+
+    // A finished recording: straight out, or into the preview row when the user asked for one.
+    function recorded(path, ms) {
+        if (path === "")
+            return;
+        if (app.voicePreviewPref) {
+            discardPreview();
+            pendingVoice = path;
+            pendingVoiceMs = ms;
+            return;
+        }
+        sendMedia("voice", path, "");
+    }
+
+    function playPreview() {
+        if (pendingVoice === "")
+            return;
+        if (!app.canPlayAudio) {
+            app.statusMessage("This phone can't play voice notes (QtMultimediaKit missing)");
+            return;
+        }
+        if (app.voiceId === "preview") {
+            app.toggleVoice("preview");  // pause or resume
+            if (app.voiceId === "preview")
+                return;
+        }
+        app.playFile("preview", Util.fileUrl(pendingVoice));
+    }
+
+    function sendPreview() {
+        if (pendingVoice === "")
+            return;
+        var path = pendingVoice;
+        pendingVoice = "";
+        if (app.voiceId === "preview")
+            app.stopVoice();
+        sendMedia("voice", path, "");
+    }
+
+    function discardPreview() {
+        if (pendingVoice === "")
+            return;
+        if (app.voiceId === "preview")
+            app.stopVoice();
+        recorder.discard(pendingVoice);
+        pendingVoice = "";
+    }
+    Component.onDestruction: discardPreview()
 
     function sendPicked(path, caption) {
         sendMedia("photo", path, caption);
@@ -474,6 +557,12 @@ Page {
     Connections {
         target: recorder
         onFailed: app.statusMessage(reason)
+        onLimitReached: {  // 5 minutes, the relay's cut too: what was recorded goes as it is
+            if (page.status !== PageStatus.Active)
+                return;
+            app.statusMessage("Voice notes stop at 5 minutes");
+            page.recorded(path, recorder.duration);
+        }
     }
 
     // ------------------------------------------------------------ live events
@@ -544,59 +633,9 @@ Page {
     }
 
     // ------------------------------------------------------------ UI
-    Rectangle {
+    ChatHeader {
         id: header
         anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: 56
-        color: Qt.rgba(1, 1, 1, 0.06)
-
-        Avatar {
-            id: avatar
-            anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
-            chatId: page.chatId
-            initials: page.initials
-            size: 38
-        }
-        Column {  // name, and under it "typing..." with bouncing dots while they type
-            anchors {
-                left: avatar.right; leftMargin: platformStyle.paddingMedium
-                right: parent.right; rightMargin: platformStyle.paddingLarge
-                verticalCenter: parent.verticalCenter
-            }
-            Text {
-                width: parent.width
-                text: page.chatName
-                elide: Text.ElideRight
-                color: platformStyle.colorNormalLight
-                font.family: platformStyle.fontFamilyRegular
-                font.pixelSize: platformStyle.fontSizeLarge
-                font.bold: true
-            }
-            Item {
-                width: parent.width
-                height: page.typingText !== "" ? typingLabel.paintedHeight : 0
-                clip: true
-                Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
-                Row {
-                    spacing: 5
-                    opacity: page.typingText !== "" ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 150 } }
-                    Text {
-                        id: typingLabel
-                        text: page.typingText
-                        color: app.green
-                        font.family: platformStyle.fontFamilyRegular
-                        font.pixelSize: platformStyle.fontSizeSmall
-                    }
-                    TypingDots {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: 2
-                        visible: page.typingText !== ""
-                    }
-                }
-            }
-        }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.12) }
     }
 
     Banner {
@@ -604,7 +643,7 @@ Page {
         anchors.top: header.bottom
         visible: page.slowDown !== ""
         kind: "warn"
-        text: page.slowDown + " - sending in " + page.retryIn + " s"
+        text: page.slowDown + " - sending in " + Util.waitText(page.retryIn)
     }
     Banner {
         id: offlineBanner
@@ -636,59 +675,10 @@ Page {
         MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: page.showLatest() }
     }
 
-    Item {  // scrolled up: a round button back to the newest message, with how many came in meanwhile
+    JumpButton {
         id: jumpButton
         z: 2
-        width: 46
-        height: 46
         anchors { right: parent.right; rightMargin: 12; bottom: contextBar.top; bottomMargin: 12 }
-        property bool shown: !page.atBottom && !page.newerMissing && msgs.count > 0
-        opacity: shown ? 1 : 0
-        visible: opacity > 0
-        scale: shown ? 1 : 0.6
-        Behavior on opacity { NumberAnimation { duration: 150 } }
-        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 23
-            smooth: true
-            color: "#2A2F32"
-            border.color: Qt.rgba(1, 1, 1, 0.15)
-            scale: jumpMouse.pressed ? 0.9 : 1
-            Item {  // a down chevron from two bars
-                anchors.centerIn: parent
-                anchors.verticalCenterOffset: 2
-                width: 20
-                height: 12
-                Rectangle { x: 0; y: 2; width: 13; height: 3; radius: 1; smooth: true; color: "white"; rotation: 40 }
-                Rectangle { x: 8; y: 2; width: 13; height: 3; radius: 1; smooth: true; color: "white"; rotation: -40 }
-            }
-        }
-        Rectangle {  // new-message count
-            visible: page.newBelow > 0
-            anchors { right: parent.right; top: parent.top; rightMargin: -4; topMargin: -4 }
-            height: 20
-            width: Math.max(20, newCount.paintedWidth + 10)
-            radius: 10
-            smooth: true
-            color: app.green
-            Text {
-                id: newCount
-                anchors.centerIn: parent
-                text: page.newBelow > 99 ? "99+" : page.newBelow
-                color: "white"
-                font.family: platformStyle.fontFamilyRegular
-                font.pixelSize: 12
-                font.bold: true
-            }
-        }
-        MouseArea {
-            id: jumpMouse
-            anchors.fill: parent
-            anchors.margins: -8
-            onClicked: { page.newBelow = 0; page.scrollToEnd(); }
-        }
     }
 
     ListView {
@@ -754,6 +744,14 @@ Page {
             onOpenImage: pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), { msgId: msgId, localPath: model.localPath })
             onRetry: page.retry(index)
             onLinksTapped: page.openLinks(links)
+            onKindTapped: {
+                if (kind === "video" || kind === "gif")
+                    app.openMedia(model.msgId, "video", "");
+                else if (kind === "file")
+                    app.openMedia(model.msgId, "file", name);
+                else if (kind === "location" || kind === "contact")
+                    page.openLinks(Util.findLinks(model.body));  // the body carries the map link / numbers
+            }
         }
         onContentYChanged: if (page.loaded && atYBeginning && moving) page.loadOlder()
         onMovementEnded: if (atYBeginning) page.loadOlder()
@@ -773,185 +771,36 @@ Page {
         color: platformStyle.colorNormalMid
     }
 
-    Rectangle {  // "Replying to Mila" / "Edit message", with what it's about and a close button
+    ReplyBar {
         id: contextBar
-        property bool shown: page.replyId !== "" || page.editId !== ""
-        property bool stick: false  // at the newest message when it opened: stay there as it grows
-        onShownChanged: {
-            stick = page.atBottom;
-            if (stick)
-                stickTimer.restart();
-        }
-        Timer { id: stickTimer; interval: 170; onTriggered: page.scrollToEnd() }
         anchors { left: parent.left; right: parent.right; bottom: composerBar.top }
-        height: shown ? 58 : 0
-        clip: true
-        color: Qt.rgba(0, 0, 0, 0.25)
-        Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
-
-        Rectangle {
-            anchors { fill: parent; leftMargin: 8; rightMargin: 8; topMargin: 6; bottomMargin: 0 }
-            radius: 8
-            smooth: true
-            color: Qt.rgba(1, 1, 1, 0.08)
-            Rectangle { width: 4; height: parent.height; radius: 2; color: app.green }
-            Column {
-                anchors {
-                    left: parent.left; leftMargin: 14; right: contextClose.left
-                    verticalCenter: parent.verticalCenter
-                }
-                spacing: 2
-                Text {
-                    width: parent.width
-                    text: page.editId !== "" ? "Edit message" : "Replying to " + page.replyWho
-                    elide: Text.ElideRight
-                    color: app.green
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: platformStyle.fontSizeSmall
-                    font.bold: true
-                }
-                Text {
-                    width: parent.width
-                    text: page.replyText
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    color: platformStyle.colorNormalMid
-                    font.family: platformStyle.fontFamilyRegular
-                    font.pixelSize: platformStyle.fontSizeSmall
-                }
-            }
-            Item {
-                id: contextClose
-                anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
-                width: 44
-                Image { anchors.centerIn: parent; source: "../images/close.png" }
-                MouseArea { anchors.fill: parent; onClicked: page.closeContext() }
-            }
-        }
     }
 
-    Rectangle {
+    Composer {
         id: composerBar
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: Math.max(60, composer.height + 2 * platformStyle.paddingMedium)
-        color: Qt.rgba(0, 0, 0, 0.25)
-
-        Item {  // attach a photo
-            id: attachButton
-            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-            width: 46
-            height: 48
-            visible: !recorder.recording
-            Image { anchors.centerIn: parent; source: "../images/attach.png" }
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {
-                    var picker = pageStack.push(Qt.resolvedUrl("PhotoPickerPage.qml"), { chatId: page.chatId, chatName: page.chatName });
-                    picker.picked.connect(page.sendPicked);  // the picker is gone by the next time
-                }
-            }
+        recording: recorder.recording
+        recordedMs: recorder.duration
+        canRecord: app.accountState === "ready"
+        onEdited: {
+            if (page.editId === "")
+                draftTimer.restart();
+            page.composerEdited();
         }
-
-        TextArea {
-            id: composer
-            anchors {
-                left: attachButton.right
-                right: sendButton.left; rightMargin: platformStyle.paddingMedium
-                verticalCenter: parent.verticalCenter
-            }
-            height: Math.min(Math.max(implicitHeight, 46), 130)
-            placeholderText: "Message"
-            visible: !recorder.recording
-            onTextChanged: {
-                if (page.editId === "")
-                    draftTimer.restart();
-                page.composerEdited();
-            }
+        onAttachClicked: {
+            var picker = pageStack.push(Qt.resolvedUrl("PhotoPickerPage.qml"), { chatId: page.chatId, chatName: page.chatName });
+            picker.picked.connect(page.sendPicked);  // the picker is gone by the next time
         }
-
-        Item {  // recording: cancel, red dot, running time
-            id: recordingRow
-            anchors { left: parent.left; right: sendButton.left; top: parent.top; bottom: parent.bottom }
-            visible: recorder.recording
-
-            Item {
-                id: cancelRec
-                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                width: 52
-                height: 48
-                Image { anchors.centerIn: parent; source: "../images/close.png" }
-                MouseArea { anchors.fill: parent; onClicked: { recorder.cancel(); page.stopTyping(); } }
-            }
-            Rectangle {
-                id: recDot
-                anchors { left: cancelRec.right; leftMargin: platformStyle.paddingMedium; verticalCenter: parent.verticalCenter }
-                width: 12
-                height: 12
-                radius: 6
-                smooth: true
-                color: "#E54848"
-                SequentialAnimation on opacity {
-                    running: recorder.recording
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 0.2; duration: 600 }
-                    NumberAnimation { to: 1; duration: 600 }
-                }
-            }
-            Text {
-                anchors { left: recDot.right; leftMargin: platformStyle.paddingMedium; verticalCenter: parent.verticalCenter }
-                text: Util.duration(recorder.duration) + "   Recording"
-                color: platformStyle.colorNormalLight
-                font.family: platformStyle.fontFamilyRegular
-                font.pixelSize: platformStyle.fontSizeMedium
-            }
-        }
-
-        Rectangle {
-            id: sendButton
-            property bool hasText: composer.text.replace(/\s+/g, "") !== ""
-            // Empty box: the button records a voice note. While recording: it stops and sends.
-            property string mode: recorder.recording ? "stop" : (hasText ? "send" : "mic")
-            anchors { right: parent.right; rightMargin: platformStyle.paddingMedium; verticalCenter: parent.verticalCenter }
-            width: 48
-            height: 48
-            radius: 24
-            smooth: true
-            color: recorder.recording ? "#E54848" : app.green
-            Behavior on color { ColorAnimation { duration: 150 } }
-            scale: sendMouse.pressed ? 0.88 : 1
-            Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
-            Image {  // mic and send cross-fade and turn as the box fills or empties
-                anchors.centerIn: parent
-                source: "../images/mic.png"
-                opacity: sendButton.mode === "mic" ? 1 : 0
-                rotation: sendButton.mode === "mic" ? 0 : -90
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-                Behavior on rotation { NumberAnimation { duration: 180 } }
-            }
-            Image {
-                anchors.centerIn: parent
-                anchors.horizontalCenterOffset: 2
-                source: "../images/send.png"
-                opacity: sendButton.mode === "mic" ? 0 : 1
-                rotation: sendButton.mode === "mic" ? 90 : 0
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-                Behavior on rotation { NumberAnimation { duration: 180 } }
-            }
-            MouseArea {
-                id: sendMouse
-                anchors.fill: parent
-                anchors.margins: -6
-                enabled: app.accountState === "ready" || sendButton.mode === "send"
-                onClicked: {
-                    if (sendButton.mode === "send")
-                        page.send();
-                    else if (sendButton.mode === "stop")
-                        page.sendRecording();
-                    else
-                        page.startRecording();
-                }
-            }
-        }
+        onSendClicked: page.send()
+        onStopClicked: page.sendRecording()
+        onMicClicked: page.startRecording()
+        onCancelClicked: { recorder.cancel(); page.stopTyping(); }
+        previewing: page.pendingVoice !== ""
+        previewMs: page.pendingVoiceMs
+        previewPlaying: app.voiceId === "preview" && app.voicePlaying
+        onPreviewPlayClicked: page.playPreview()
+        onPreviewSendClicked: page.sendPreview()
+        onPreviewDiscardClicked: page.discardPreview()
     }
 
     Timer {
@@ -960,62 +809,8 @@ Page {
         onTriggered: if (page.editId === "") Store.saveDraft(page.chatId, composer.text)
     }
 
-    ContextMenu {
+    MessageMenu {
         id: messageMenu
-        // what the menu is about; "sent" = it has a WhatsApp id (not still on its way out)
-        property variant r: page.menuIndex >= 0 && page.menuIndex < msgs.count ? msgs.get(page.menuIndex) : null
-        property bool sent: r !== null && r.msgId.indexOf("local-") !== 0 && r.msgId.indexOf("fwd-") !== 0
-        property bool live: sent && r.type !== "other"   // not deleted, not an unsupported kind
-        MenuLayout {
-            MenuItem {
-                text: "Reply"
-                visible: messageMenu.live
-                onClicked: page.startReply(page.menuIndex)
-            }
-            MenuItem {
-                text: "React"
-                visible: messageMenu.live
-                onClicked: page.reactId = page.menuId
-            }
-            MenuItem {
-                text: "Forward"
-                visible: messageMenu.live
-                onClicked: page.forward(page.menuIndex)
-            }
-            MenuItem {
-                text: "Edit"
-                visible: messageMenu.sent && messageMenu.r.me && messageMenu.r.type === "text"
-                         && page.menuNow - messageMenu.r.ts < 15 * 60
-                onClicked: page.startEdit(page.menuIndex)
-            }
-            MenuItem {
-                text: "Copy text"
-                visible: page.menuIndex >= 0 && page.menuIndex < msgs.count && msgs.get(page.menuIndex).body !== ""
-                onClicked: platform.copy(msgs.get(page.menuIndex).body)
-            }
-            MenuItem {
-                text: "Retry sending"
-                visible: page.menuIndex >= 0 && page.menuIndex < msgs.count && msgs.get(page.menuIndex).ack === "failed"
-                onClicked: page.retry(page.menuIndex)
-            }
-            MenuItem {
-                text: "Delete for everyone"
-                visible: messageMenu.live && messageMenu.r.me && page.menuNow - messageMenu.r.ts < 2 * 86400
-                onClicked: {
-                    unsendDialog.targetId = page.menuId;
-                    unsendDialog.open();
-                }
-            }
-            MenuItem {
-                text: "Delete for me"
-                onClicked: {
-                    var r = msgs.get(page.menuIndex);
-                    if (r.msgId.indexOf("local-") !== 0)
-                        app.request("DELETE", "/messages/" + encodeURIComponent(r.msgId), null, null);
-                    msgs.remove(page.menuIndex);
-                }
-            }
-        }
     }
 
     QueryDialog {
@@ -1028,115 +823,10 @@ Page {
         onAccepted: page.deleteForEveryone(unsendDialog.targetId)
     }
 
-    Item {  // the reaction picker: WhatsApp's six and "+" for all the others; tap outside to close
+    ReactionPicker {
         id: reactPicker
         anchors.fill: parent
         z: 5
-        property bool shown: page.reactIndex >= 0 && page.reactIndex < msgs.count
-        property string current: shown ? msgs.get(page.reactIndex).myReaction : ""
-        property bool full: false  // the grid of every emoji the app carries
-        onShownChanged: if (!shown) full = false
-        opacity: shown ? 1 : 0
-        visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 140 } }
-
-        function pick(e) {
-            var mid = page.reactId;
-            page.reactId = "";
-            page.reactY = -1;
-            page.react(mid, e);
-        }
-
-        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.45) }
-        MouseArea { anchors.fill: parent; onClicked: { page.reactId = ""; page.reactY = -1; } }
-
-        Rectangle {
-            id: quickBar
-            visible: !reactPicker.full
-            anchors.horizontalCenter: parent.horizontalCenter
-            // above the message when we know where it is, else just above the message box
-            y: page.reactY >= 0 ? Math.max(header.height + 8, Math.min(page.reactY - height - 6, contextBar.y - height - 8))
-                                : contextBar.y - height - 16
-            width: quickRow.width + 16
-            height: 58
-            radius: 29
-            smooth: true
-            color: "#233138"
-            scale: reactPicker.shown ? 1 : 0.7
-            Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
-            MouseArea { anchors.fill: parent }  // a tap between the emoji doesn't close it
-            Row {
-                id: quickRow
-                anchors.centerIn: parent
-                spacing: 2
-                Repeater {
-                    model: Emoji.BUNDLED.slice(0, Emoji.QUICK)
-                    EmojiButton {
-                        emoji: modelData[0]
-                        source: "../emoji/" + modelData[1] + ".png"
-                        selected: reactPicker.current !== "" && Emoji.same(reactPicker.current, modelData[0])
-                        onPicked: reactPicker.pick(emoji)
-                    }
-                }
-                Item {  // more
-                    width: 42
-                    height: 42
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 32
-                        height: 32
-                        radius: 16
-                        smooth: true
-                        color: Qt.rgba(1, 1, 1, moreMouse.pressed ? 0.3 : 0.16)
-                        Text {
-                            anchors.centerIn: parent
-                            anchors.verticalCenterOffset: -1
-                            text: "+"
-                            color: "white"
-                            font.family: platformStyle.fontFamilyRegular
-                            font.pixelSize: 24
-                        }
-                    }
-                    MouseArea { id: moreMouse; anchors.fill: parent; onClicked: reactPicker.full = true }
-                }
-            }
-        }
-
-        Rectangle {  // every emoji, in a grid that slides up from the bottom
-            id: fullPanel
-            anchors { left: parent.left; right: parent.right }
-            height: Math.min(330, parent.height - header.height - 20)
-            y: reactPicker.full ? parent.height - height : parent.height
-            Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
-            color: "#1F2C34"
-            MouseArea { anchors.fill: parent }
-            Text {
-                id: fullTitle
-                anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; top: parent.top; topMargin: 10 }
-                text: "React with"
-                color: platformStyle.colorNormalMid
-                font.family: platformStyle.fontFamilyRegular
-                font.pixelSize: platformStyle.fontSizeSmall
-            }
-            GridView {
-                id: grid
-                anchors { left: parent.left; right: parent.right; top: fullTitle.bottom; topMargin: 6; bottom: parent.bottom }
-                anchors.leftMargin: (parent.width - Math.floor(parent.width / 50) * 50) / 2
-                clip: true
-                cellWidth: 50
-                cellHeight: 50
-                model: reactPicker.full ? Emoji.BUNDLED : []
-                delegate: EmojiButton {
-                    width: 50
-                    height: 50
-                    emoji: modelData[0]
-                    source: "../emoji/" + modelData[1] + ".png"
-                    selected: reactPicker.current !== "" && Emoji.same(reactPicker.current, modelData[0])
-                    onPicked: reactPicker.pick(emoji)
-                }
-            }
-            ScrollDecorator { flickableItem: grid }
-        }
     }
 
     // A tapped bubble opens its one link straight away, or asks which of several.
@@ -1178,6 +868,11 @@ Page {
                     app.setChatField(page.chatId, "muted", page.muted);
                     app.request("POST", "/chats/" + encodeURIComponent(page.chatId) + "/mute", { muted: page.muted }, null);
                 }
+            }
+            MenuItem {
+                text: "Group info"
+                visible: page.isGroup
+                onClicked: page.openGroupInfo()
             }
             MenuItem {
                 text: "Load older messages"

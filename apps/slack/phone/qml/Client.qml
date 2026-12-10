@@ -18,7 +18,10 @@ Item {
     property bool direct: mode === "direct"
     property variant backend: null         // direct mode: DirectBackend, the relay inside the app
     property string relayUrl: ""
-    property string relayKey: ""
+    property string relayKey: ""        // typed (RELAY_KEY relay), or this phone's own secret
+    property string mediaKey: ""        // non-empty = per-phone sign-in: the key picture URLs carry
+    property bool renewing: false
+    property bool renewed: false        // one new secret per outage, not a loop
     property int connectionId: 0           // changes with relay settings or sign-out
     property bool configured: direct || relayUrl !== ""
     property bool canUploadPhotos: !direct // direct mode has no photo upload yet
@@ -190,13 +193,14 @@ Item {
     property bool alertTone: true
     property bool alertVibrate: true
     property bool unreadsSection: true
-    property bool emojiInText: false       // bundled emoji as pictures in message text (RichText)
+    property bool emojiInText: true        // emoji as pictures in message text (RichText rows)
     property int fontStep: 0                // -1 small, 0 normal, +1 large
 
     function loadSettings() {
         mode = setting("mode", "relay") === "direct" ? "direct" : "relay";
         relayUrl = setting("relayUrl", "");
         relayKey = setting("relayKey", "");
+        mediaKey = setting("mediaKey", "");
         nativeApi.setRelayUrl(relayUrl);   // the only host whose certificate may be pinned
         var d = setting("drafts", "");
         try { S.drafts = d ? (JSON.parse(d) || {}) : {}; } catch (e) { S.drafts = {}; }
@@ -209,7 +213,7 @@ Item {
         alertTone = setting("alertTone", "1") === "1";
         alertVibrate = setting("alertVibrate", "1") === "1";
         unreadsSection = setting("unreadsSection", "1") === "1";
-        emojiInText = setting("emojiInText", "0") === "1";
+        emojiInText = setting("emojiInText", "1") === "1";
         fontStep = parseInt(setting("fontStep", "0"), 10) || 0;
         if (direct) startBackend();
     }
@@ -255,7 +259,11 @@ Item {
         setSetting("fontStep", n);
     }
 
-    function saveRelay(url, key) {
+    function setMediaKey(media) {
+        mediaKey = media ? String(media) : "";
+        setSetting("mediaKey", mediaKey);
+    }
+    function saveRelay(url, key, media) {
         url = U.trim(url);
         if (url.indexOf("://") < 0) url = "https://" + url;
         url = url.replace(/\/+$/, "");
@@ -281,6 +289,7 @@ Item {
         relayKey = key;
         setSetting("relayUrl", relayUrl);
         setSetting("relayKey", relayKey);
+        setMediaKey(media);
         nativeApi.setRelayUrl(relayUrl);
     }
 
@@ -357,7 +366,7 @@ Item {
         var local = bundledEmoji(path);
         if (local) return local;
         if (direct && backend) return backend.imageUrl(path);
-        return relayUrl + path + (path.indexOf("?") >= 0 ? "&" : "?") + "key=" + encodeURIComponent(relayKey);
+        return relayUrl + path + (path.indexOf("?") >= 0 ? "&" : "?") + "key=" + encodeURIComponent(mediaKey !== "" ? mediaKey : relayKey);
     }
     // Common emoji ship inside the app (qml/emoji, made by phone/tools/gen_emoji_pics.py):
     // instant, offline and the same in both modes. Big emoji and the rest still load remotely.
@@ -369,19 +378,21 @@ Item {
         var code = EmojiPics.code(name);
         return code ? Qt.resolvedUrl("emoji/" + code + ".png") : "";
     }
-    // Message html with each greyed :shortcode: that ships in the app swapped for its picture,
-    // or "" when there is none (the row then stays StyledText, which is lighter than RichText).
-    // Only bundled pictures: RichText would fetch the rest one by one while the list scrolls.
-    function inlineEmoji(html, px) {
+    // Message html with each greyed :shortcode: swapped for its picture, or "" when there is
+    // none (the row then stays StyledText, which is lighter than RichText). Bundled pictures
+    // come from the app; the workspace's own emoji (`custom`: the message's customEmoji role,
+    // " a b ") from the relay, which RichText fetches once per row and Qt then caches.
+    function inlineEmoji(html, px, custom) {
         if (!emojiInText || !html || html.indexOf("</font>") < 0) return "";
         var n = 0;
         var out = html.replace(/<font color="#[0-9a-fA-F]{6}">:([a-z0-9_+'\-]{1,64})(?:::skin-tone-[2-6])?:<\/font>/g,
                                function (m, name) {
-            var code = EmojiPics.code(name);
-            if (!code) return m;
+            var code = EmojiPics.code(name), src;
+            if (code) src = Qt.resolvedUrl("emoji/" + code + ".png");
+            else if (custom && custom.indexOf(" " + name + " ") >= 0) src = emojiUrl(name, px).replace(/&/g, "&amp;");
+            else return m;
             n++;
-            return '<img src="' + Qt.resolvedUrl("emoji/" + code + ".png") + '" width="' + px +
-                   '" height="' + px + '" align="middle">';
+            return '<img src="' + src + '" width="' + px + '" height="' + px + '" align="middle">';
         });
         return n > 0 ? out : "";
     }
@@ -438,23 +449,54 @@ Item {
         xhr.send();
     }
 
-    // Onboarding check. cb(ok, message)
+    // Onboarding check. cb(ok, message, key, mediaKey, needsKey): save `key` and `mediaKey`
+    // when ok. A relay with per-phone sign-in gives this phone its secret here, so nothing is
+    // typed; one locked with RELAY_KEY answers needsKey until the right one is passed in.
     function testRelay(url, key, cb) {
         url = U.trim(url);
         if (url.indexOf("://") < 0) url = "https://" + url;
         url = url.replace(/\/+$/, "");
+        key = U.trim(key);
+        // The saved secret goes back only to the relay it came from.
+        if (key === "" && url === relayUrl) key = relayKey;
         var previous = relayUrl;
         nativeApi.setRelayUrl(url);        // its certificate is remembered on this first contact
-        request("GET", "/health", null, function (status, d) {
-            var ok = false, msg;
-            if (status === 0) msg = "Can't reach " + url + ". Same Wi-Fi? Is the relay running?";
-            else if (!d || d.app !== "slackrelay") msg = "Something answered, but it isn't a Symbslack relay.";
-            else if (!d.authed) msg = "Wrong relay key.";
-            else if (d.demo) { ok = true; msg = "Connected to a demo relay."; }
-            else { ok = true; msg = "Connected."; }
+        function done(ok, msg, k, media, needsKey) {
             nativeApi.setRelayUrl(previous);
-            cb(ok, msg);
+            cb(ok, msg, k || "", media || "", !!needsKey);
+        }
+        request("GET", "/health", null, function (status, d) {
+            if (status === 0) done(false, "Can't reach " + url + ". Same Wi-Fi? Is the relay running?");
+            else if (!d || d.app !== "slackrelay") done(false, "Something answered, but it isn't a Symbslack relay.");
+            else if (d.authed) done(true, d.demo ? "Connected to a demo relay." : "Connected.", key, d.media_key);
+            else if (d.mode === "users") {
+                request("POST", "/session", {}, function (st, s) {
+                    if (st === 200 && s && s.key) done(true, "Connected.", s.key, s.media_key);
+                    else done(false, "The relay refused this phone (" + st + "). Try again.");
+                }, 8000, url, "");
+            } else done(false, key === "" ? "This relay needs its key." : "Wrong relay key.", "", "", true);
         }, 8000, url, key);
+    }
+
+    // The relay no longer knows this phone's secret (signed out for long, or it restarted
+    // before sign-in finished): get a new one and carry on to the sign-in page.
+    function renewSession(cb) {
+        if (direct || mediaKey === "" || renewing || renewed) return false;
+        renewing = true;
+        var url = relayUrl, conn = connectionId, wasMode = mode;
+        request("POST", "/session", {}, function (st, s) {
+            renewing = false;
+            // The settings changed meanwhile: this answer belongs to the old connection.
+            if (conn !== connectionId || wasMode !== mode) return;
+            if (st !== 200 || !s || !s.key) {
+                failConnection(st);   // retries with backoff; the next 401 asks again
+                return;
+            }
+            renewed = true;
+            saveRelay(url, s.key, s.media_key);
+            cb();
+        }, 8000, url, "");
+        return true;
     }
 
     // ======================================================================
@@ -540,6 +582,7 @@ Item {
         S.lastTypingSent = 0;
         setSetting("drafts", "");
         outboxGen++;
+        S.homeIndex = {};
         homeModel.clear();
         dmModel.clear();
         messageModel.clear();
@@ -574,6 +617,7 @@ Item {
     }
 
     function applyBootstrap(d) {
+        if (d.media_key && !direct) setMediaKey(d.media_key);
         epoch = d.epoch;
         seq = d.seq;
         ready = d.ready;
@@ -683,9 +727,16 @@ Item {
         return !!u && !!c && (u.mentions > 0 || (u.has_unread && !c.muted));
     }
 
+    // Adds a channel row and remembers where it is, so an unread event patches it by index
+    // instead of reading every row back (ListModel.get() builds an object per row).
+    function appendHomeRow(sid, cid) {
+        (S.homeIndex[cid] = S.homeIndex[cid] || []).push(homeModel.count);
+        homeModel.append(homeRow(sid, cid));
+    }
     function rebuildHomeModel() {
         homeModel.clear();
         S.homeOrder = [];
+        S.homeIndex = {};
         var seen = {}, i, j, cid;
         var unreads = [];
         if (unreadsSection) {
@@ -699,7 +750,7 @@ Item {
                 homeModel.append(headingRow("unreads", "Unreads", uc, unreads.length));
                 for (j = 0; j < unreads.length; j++) {
                     S.homeOrder.push(unreads[j]);
-                    if (!uc) homeModel.append(homeRow("unreads", unreads[j]));
+                    if (!uc) appendHomeRow("unreads", unreads[j]);
                 }
             }
         }
@@ -720,7 +771,7 @@ Item {
                 S.homeOrder.push(rows[j]);
                 // A collapsed section still shows what has mentions, like Slack.
                 if (!collapsed || (S.unread[rows[j]] && S.unread[rows[j]].mentions > 0))
-                    homeModel.append(homeRow(s.id, rows[j]));
+                    appendHomeRow(s.id, rows[j]);
             }
         }
         homeTotals();
@@ -780,16 +831,16 @@ Item {
         var c = S.channels[cid];
         if (!c) return;
         if (preview !== undefined) { c.preview = preview; c.previewTs = ts; }
-        for (var i = 0; i < dmModel.count; i++) {
-            if (dmModel.get(i).cid !== cid) continue;
+        // dmModel's rows are in S.order[dmGuild]'s order (rebuildDmModel, and the move below).
+        var ids = S.order[dmGuild] || [];
+        var i = ids.indexOf(cid);
+        if (i >= 0 && i < dmModel.count) {
             dmModel.set(i, dmRow(cid));
             if (i > 0 && preview !== undefined) {
                 dmModel.move(i, 0, 1);
-                var ids = S.order[dmGuild] || [];
-                var j = ids.indexOf(cid);
-                if (j > 0) { ids.splice(j, 1); ids.unshift(cid); }
+                ids.splice(i, 1);
+                ids.unshift(cid);
             }
-            break;
         }
         dmTotals();
     }
@@ -808,6 +859,7 @@ Item {
         connDetail = "";
         everOnline = true;
         backoffStep = 0;
+        renewed = false;
         if (wasDown) {
             flushOutbox();
             scheduleRead();     // a read that failed while offline goes through now
@@ -818,6 +870,7 @@ Item {
 
     function failConnection(status) {
         if (status === 401) {
+            if (renewSession(function () { client.bootstrapped = false; client.start(); })) return;
             connState = "auth";
             connDetail = "The relay rejected the key.";
             return;
@@ -946,16 +999,18 @@ Item {
         S.unread[e.channel] = { unread: e.unread | 0, mentions: e.mentions | 0, has_unread: !!e.has_unread };
         var ch = S.channels[e.channel];
         // Unreads moves conversations between sections: rebuild. Else just patch the row.
-        var moved = unreadsSection && ch && ch.guild !== dmGuild && (!before || hasActivity(e.channel) !== (before.mentions > 0 || (before.has_unread && !ch.muted)));
-        if (moved || (ch && ch.guild === dmGuild && unreadsSection)) rebuildHomeModel();
+        // A busy workspace sends these all the time, so the common case touches one row.
+        var moved = unreadsSection && ch && (!before || hasActivity(e.channel) !== (before.mentions > 0 || (before.has_unread && !ch.muted)));
+        // A collapsed section shows only rows with mentions, so a row that gains or loses its first
+        // mention appears or goes (it has no entry to patch). Rare, so a rebuild is fine.
+        var mentionFlip = ch && ((before && before.mentions > 0) ? true : false) !== ((e.mentions | 0) > 0);
+        if (moved || mentionFlip) rebuildHomeModel();
         else {
-            for (var i = 0; i < homeModel.count; i++) {
-                var r = homeModel.get(i);
-                if (r.cid === e.channel) {
-                    homeModel.setProperty(i, "unread", e.unread | 0);
-                    homeModel.setProperty(i, "mentions", e.mentions | 0);
-                    homeModel.setProperty(i, "hasUnread", !!e.has_unread);
-                }
+            var at = S.homeIndex[e.channel] || [];
+            for (var i = 0; i < at.length; i++) {
+                homeModel.setProperty(at[i], "unread", e.unread | 0);
+                homeModel.setProperty(at[i], "mentions", e.mentions | 0);
+                homeModel.setProperty(at[i], "hasUnread", !!e.has_unread);
             }
             homeTotals();
         }
@@ -1009,7 +1064,7 @@ Item {
         var idx = S.cacheOrder.indexOf(cid);
         if (idx >= 0) S.cacheOrder.splice(idx, 1);
         S.cacheOrder.push(cid);
-        while (S.cacheOrder.length > 8) delete S.cache[S.cacheOrder.shift()];
+        while (S.cacheOrder.length > 4) delete S.cache[S.cacheOrder.shift()];
     }
     function updateCached(cid, m) {
         var arr = S.cache[cid];
@@ -1795,7 +1850,7 @@ Item {
         // Ties go to conversations with something unread, then DMs by recency.
         var first = [];
         for (var i = 0; i < items.length; i++) if (items[i].unread) first.push(items[i].id);
-        for (var j = 0; j < dmModel.count; j++) first.push(dmModel.get(j).cid);
+        first = first.concat(S.order[dmGuild] || []);     // dmModel's order, without reading rows back
         var ranked = U.rank(items, q, first);
         return ranked.slice(0, max || 8);
     }

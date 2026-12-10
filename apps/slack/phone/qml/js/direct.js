@@ -1238,7 +1238,8 @@ function names(b) {
     return {
         me: b.me.id || "",
         user: function (uid) { var u = b.users[uid]; return u ? R.userName(u) : null; },
-        channel: function (cid) { var c = b.convs[cid]; return c ? c.name : null; }
+        channel: function (cid) { var c = b.convs[cid]; return c ? c.name : null; },
+        emoji: function (n) { return !!b.emoji && own(b.emoji, n); }
     };
 }
 

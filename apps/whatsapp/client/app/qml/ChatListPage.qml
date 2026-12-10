@@ -67,6 +67,15 @@ Page {
         pageStack.push(Qt.resolvedUrl("ArchivedPage.qml"), { listPage: page });
     }
 
+    function openStarred() {
+        var starred = pageStack.push(Qt.resolvedUrl("StarredPage.qml"));
+        starred.openAt.connect(function (chatId, row) {
+            pageStack.pop(null, true);
+            page.openChat(chatId, row);
+        });
+    }
+
+
     // ------------------------------------------------------------ search & filters
     function openSearch() {
         searchOpen = true;
@@ -108,7 +117,7 @@ Page {
                 view.append(row(c, q !== "" ? "Chats" : ""));
         }
         // searching reaches archived chats too; the Unread and Groups chips keep to the main list
-        for (var a = 0; q !== "" && a < app.archived.count; a++) {
+        for (var a = 0; q !== "" && filter === "all" && a < app.archived.count; a++) {
             var old = app.archived.get(a);
             if (matches(old, q))
                 view.append(row(old, "Chats"));
@@ -116,11 +125,16 @@ Page {
         var hits = messageHits;
         for (var j = 0; j < hits.length; j++) {
             var m = hits[j];
+            // a listed chat may have moved since the search was answered; the hit speaks for unlisted ones
+            var model = app.modelOf(m.chat);
+            if (filter !== "all" && (model ? model === app.archived : m.archived))
+                continue;
             var hitChat = app.chatById(m.chat);
             if (!matches(hitChat || { group: !!m.group, unread: m.unread || 0 }, ""))
                 continue;
             view.append({ chatId: m.chat, name: m.chat_name, initials: m.chat_initials || "#", group: !!m.group,
-                          snippet: (m.author ? m.author + ": " : "") + m.body, snippetMe: !!m.me,
+                          snippet: (m.author ? m.author + ": " : "") + Util.hitExcerpt(Util.messagePreview(m.type, m.body), q),
+                          snippetMe: !!m.me,
                           snippetType: m.type, ts: m.ts, unread: 0, muted: false, typing: "", typingUntil: 0,
                           section: "Messages", msgId: m.id });
         }
@@ -393,6 +407,7 @@ Page {
                 visible: app.archived.count > 0
                 onClicked: page.openArchived()
             }
+            MenuItem { text: "Starred messages"; onClicked: page.openStarred() }
             MenuItem { text: "Settings"; onClicked: pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) }
             MenuItem { text: "Exit"; onClicked: Qt.quit() }
         }

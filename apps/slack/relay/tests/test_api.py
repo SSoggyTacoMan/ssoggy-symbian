@@ -9,6 +9,7 @@ import pytest
 from aiohttp import web
 from PIL import Image
 
+from slackrelay import slack_auth
 from slackrelay.account import Account, LoggedOut
 from slackrelay.api import RELAY, auth_page, make_app
 from slackrelay.config import Config
@@ -225,7 +226,9 @@ async def test_emoji_and_avatars_are_images(env):
         Image.open(io.BytesIO(await r.read())).verify()
     assert (await client.get("/emoji?name=../etc&key=" + KEY)).status == 400
     assert (await get(client, "/emoji/top"))["emoji"][0] == "+1"
-    assert [e["name"] for e in (await get(client, "/emoji/list"))["emoji"]] == ["nokia", "partyparrot", "shipit"]
+    # shipit is an alias (of squirrel): the picker never shows those, so the relay leaves them out.
+    assert [e["name"] for e in (await get(client, "/emoji/list"))["emoji"]] == ["nokia", "partyparrot"]
+    assert [e["name"] for e in (await get(client, "/emoji/list?limit=1"))["emoji"]] == ["nokia"]
 
 
 async def test_media_proxy_allows_slack_hosts_only(env):
@@ -299,11 +302,78 @@ async def test_handoff_page_token_paste(signed_out):
     page = await client.get("/auth/" + code)               # no relay key: the code is the key
     html = await page.text()
     assert page.status == 200 and "xoxc-" in html and "Content-Security-Policy" in page.headers
+    assert f'href="{code}/sso"' not in html
     fake.responses["auth.test"] = {"user_id": "U0ME", "team_id": "T0TEAM", "url": "https://acme.slack.com/"}
     r = await client.post("/auth/" + code, data={"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D})
     assert r.status == 200 and "Signed in" in await r.text()
     assert started and relay.account.signed_in
     assert (await client.get("/auth/" + code)).status == 404   # one use only
+
+
+async def test_handoff_sso_link_asks_slack_on_every_click(signed_out):
+    client, _, fake, _ = signed_out
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme"}
+    await post(client, "/login/team", {"domain": "acme"})
+    fake.responses["auth.sso"] = {"url": "https://idp.example/saml?SAMLRequest=one"}
+    code = (await post(client, "/login/sso", {}))["login"]["handoff"]
+    html = await (await client.get("/auth/" + code)).text()
+    assert f'href="{code}/sso"' in html and "SAMLRequest" not in html
+    for n in ("two", "three"):
+        fake.responses["auth.sso"] = {"url": f"https://idp.example/saml?SAMLRequest={n}"}
+        r = await client.get(f"/auth/{code}/sso", allow_redirects=False)
+        assert r.status == 302
+        assert r.headers["Location"] == f"https://idp.example/saml?SAMLRequest={n}"
+        assert r.headers["Cache-Control"] == "no-store"
+        assert r.headers["Referrer-Policy"] == "no-referrer"
+    assert (await client.get("/auth/" + code)).status == 200   # a click doesn't use up the page
+    assert (await client.get("/auth/WRONG1/sso", allow_redirects=False)).status == 404
+    assert len(fake.of("auth.sso")) == 3
+    # A refusal answers with a link back, not a copy of the page whose form would post to .../sso.
+    fake.responses["auth.sso"] = {"ok": False, "error": "ratelimited"}
+    r = await client.get(f"/auth/{code}/sso", allow_redirects=False)
+    text = await r.text()
+    assert r.status == 502 and f'href="../{code}"' in text and "<form" not in text
+
+
+async def test_handoff_sso_failure_renders_retry_page_without_redirecting_to_stale_url(signed_out):
+    client, relay, fake, started = signed_out
+    stale = "https://idp.example/saml?SAMLRequest=initial"
+    fresh = "https://idp.example/saml?SAMLRequest=fresh"
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme", "sso": True}
+    fake.responses["auth.sso"] = [{"url": stale}, {}, {"url": fresh}]
+    await post(client, "/login/team", {"domain": "acme"})
+    code = (await post(client, "/login/sso", {}))["login"]["handoff"]
+    path = f"/auth/{code}/sso"
+
+    r = await client.get(path, allow_redirects=False)
+    assert r.status == 502
+    assert "Location" not in r.headers
+    body = await r.text()
+    assert "Slack did not return an SSO address." in body
+    assert stale not in body
+    assert f'href="../{code}"' in body and "<form" not in body
+
+    r = await client.get(path, allow_redirects=False)
+    assert r.status == 302 and r.headers["Location"] == fresh
+    assert not started and not relay.account.signed_in
+
+
+async def test_handoff_sso_expires_at_deadline_even_after_successful_click(signed_out, monkeypatch):
+    client, _, fake, _ = signed_out
+    clock = SimpleNamespace(now=1000)
+    monkeypatch.setattr(slack_auth, "time", SimpleNamespace(time=lambda: clock.now))
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme", "sso": True}
+    fake.responses["auth.sso"] = {"url": "https://idp.example/saml"}
+    await post(client, "/login/team", {"domain": "acme"})
+    login = (await post(client, "/login/sso", {}))["login"]
+    path = f'/auth/{login["handoff"]}/sso'
+    clock.now = login["handoff_expires"] - 1
+    assert (await client.get(path, allow_redirects=False)).status == 302
+
+    clock.now += 1
+    r = await client.get(path, allow_redirects=False)
+    assert r.status == 404 and "Location" not in r.headers
+    assert len(fake.of("auth.sso")) == 2
 
 
 async def test_handoff_page_bad_paste_stays(signed_out):
@@ -410,3 +480,13 @@ async def test_mentions_typed_on_the_phone(env):
     out = relay._expand_mentions(GEN, "@aino virtanen and @Aino: see #general, not #42 or #nope")
     assert out == "<@U0LONG> and <@U0AINO>: see <#C0GENERAL>, not #42 or #nope"
     assert relay._expand_mentions(GEN, "@here") != "@here"
+
+
+async def test_key_mode_does_not_issue_per_phone_secrets(env):
+    client, *_ = env
+    health = await get(client, "/health")
+    assert health["mode"] == "key" and "media_key" not in health
+
+    for headers in ({}, H):
+        r = await client.post("/session", headers=headers)
+        assert r.status == 404 and (await r.json())["error"] == "not_found"

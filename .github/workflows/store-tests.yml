@@ -2,6 +2,7 @@ name: store / tests
 
 on:
   push:
+    branches: [main]
     paths:
       - "apps/store/**"
       - "apps/whatsapp/client/app/Symchat.pro"
@@ -11,10 +12,17 @@ on:
   pull_request:
     paths:
       - "apps/store/**"
+      - "apps/whatsapp/client/app/Symchat.pro"
+      - "apps/discord/phone/symbiscord.pro"
+      - "apps/spotify/phone/shell/project.json"
       - ".github/workflows/store-*.yml"
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:

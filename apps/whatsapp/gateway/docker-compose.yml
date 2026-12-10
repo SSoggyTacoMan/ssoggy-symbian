@@ -50,6 +50,7 @@ services:
       - RELAY_TRUST_PROXY=${RELAY_TRUST_PROXY:-}   # empty: follows RELAY_TLS
       - RELAY_SIGNUP=${RELAY_SIGNUP:-open}
       - RELAY_MAX_USERS=${RELAY_MAX_USERS:-25}
+      - RELAY_MEDIA_DAYS=${RELAY_MEDIA_DAYS:-30}
       - TZ=${TZ:-Europe/Amsterdam}
     volumes: [relay-data:/data]
     read_only: true
