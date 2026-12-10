@@ -70,6 +70,14 @@ def check_empty_chat_list_states(ui):
     assert ui.pjs(f"({state}).visible") is False
 
 
+# Makes every message bubble report a height no short message can really have. A bubble that is briefly
+# that tall while it is created can send the ListView into an endless relayout (seen as these tests timing
+# out under load); the report comes on every run, loaded or not.
+WATCH_BUBBLE_HEIGHT = ("MessageDelegate.qml|    width: ListView.view ? ListView.view.width : 360|"
+                       "    onHeightChanged: if (height > 400) platform.mark('tall-bubble')\n"
+                       "    width: ListView.view ? ListView.view.width : 360")
+
+
 def check_jump_button(ui):
     ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
           + "{chatId: " + json.dumps(MILA) + ", chatName: 'Mila', loaded: true})")
@@ -115,6 +123,7 @@ def check_jump_button(ui):
     ui.pjs("msgs.clear()")
     assert ui.pjs("atBottom") is True
     assert ui.pjs("jumpButton.shown") is False
+    assert "MARK tall-bubble" not in ui.log
 
 
 def wait_for_mark(ui, name, timeout_ms=3000):
@@ -583,6 +592,8 @@ if __name__ == "__main__":
              "server-rename": ("main", check_server_rename)}
     scenario, check = cases[sys.argv[1]]
     os.environ["HARNESS_LIVE"] = "1"
+    if sys.argv[1] == "jump":
+        os.environ["HARNESS_PATCH"] = ";;".join(filter(None, [os.environ.get("HARNESS_PATCH"), WATCH_BUBBLE_HEIGHT]))
     with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:
         ui = Harness(Path(out), scenario)
         try:
