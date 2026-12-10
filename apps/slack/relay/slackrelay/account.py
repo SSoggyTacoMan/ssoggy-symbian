@@ -177,10 +177,14 @@ class Account:
         self.before_save()
         return creds
 
+    def _signed_out_since(self, count: int) -> bool:
+        """True when a sign-out happened after `count` was read (it changes while vet() awaits)."""
+        return count != self._sign_outs
+
     async def sign_in(self, creds: dict) -> None:
         sign_outs = self._sign_outs
         creds = await self.vet(creds)
-        if sign_outs != self._sign_outs:
+        if self._signed_out_since(sign_outs):
             raise AuthFailed("cancelled", "Signed out while signing in. Start again.")
         self.session.write(creds)
         self.last_error = ""
