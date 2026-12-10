@@ -1,0 +1,69 @@
+# Phone ⇄ relay protocol (`/v1`)
+
+The phone never talks to Spotify. It talks to the relay over HTTP(S) with JSON; the relay keeps every
+Spotify detail in `webapi.py`, `auth.py` and `commands.py` (PLAN.md risk R1). This file is the contract.
+Changes are **additive**: new fields are optional, old phones ignore them, new phones must cope with a relay
+that doesn't send them yet (check with `typeof` / `!== undefined` in QML).
+
+Status words used below: *tested* = relay pytest covers it; *phone* = a QML consumer exists (compile-checked
+only, **not verified on N8**).
+
+## Transport and auth
+
+- Plain HTTP on port 8800 (home WLAN) and HTTPS on 8801 with the relay's self-signed certificate. The phone pins
+  the certificate's SHA-1 at pairing (`phone/shell/src/relaynet.cpp`); the setup page shows the same fingerprint.
+- Every `/v1/*` route except `health`, `pair`, `pair/<id>`, `pair/<id>/qr`, `browser-code` needs a paired phone:
+  header `X-Symspot-Token: <token>` (or `?t=<token>` where a header can't be set, e.g. the MP3 stream through the
+  phone's media player). Unknown or revoked token: `401 {"error": "unpaired", "message": "…"}`.
+- The relay logs the route pattern only, never ids, tokens or query strings.
+
+## Routes
+
+| Route | What | Notes |
+|---|---|---|
+| `GET /v1/health` | `{ok, name, version, api, time_ms, paired, tls_port, tls}` | public; `tls` = protocol and cipher this connection negotiated (phone test S6) |
+| `POST /v1/pair` `{name}` | starts pairing → `{id, code, link?, code_link?}` | public; code approved on the setup page |
+| `GET /v1/pair/<id>` | `{state: pending|approved|denied|expired, token?}` | public |
+| `GET /v1/pair/<id>/qr` | PNG of the code link | public |
+| `POST /v1/browser-code` | code for signing in from another browser | public |
+| `GET /v1/state?since=<rev>&wait=<s≤30>` | long-poll; answers at once if `rev > since`, else after `wait` | see *State* |
+| `POST /v1/cmd {op, …}` | playback and library commands | see *Commands* |
+| `GET /v1/home`, `/v1/playlists?offset=`, `/v1/playlist/<id>?offset=`, `/v1/album/<id>`, `/v1/artist/<id>`, `/v1/liked?offset=`, `/v1/albums?offset=`, `/v1/artists?after=`, `/v1/history` | library pages, already shaped for the phone (`shapes.py`) | Spotify search shows at most 10 per type (Feb 2026 rule) |
+| `GET /v1/search?q=&type=` | songs, artists, albums, playlists | |
+| `GET /v1/devices`, `/v1/queue`, `/v1/saved?uris=` (≤ 40) | Connect devices, queue (read only: the Web API can't remove or reorder), liked flags | |
+| `GET /v1/img?u=&s=` | cover resized to a baseline JPEG, disk-cached | Spotify CDN hosts only |
+| `GET /v1/mesh?u=&w=&h=`, `/v1/palette?u=`, `/v1/header?u=&w=&h=&fade=` | BitChord-style backdrop, colours, header (`art.py`) | |
+| `GET /v1/lyrics/<id>` | `{id, source, synced, instrumental, lines:[{t,x}|{t,gap}]}` | 404 unknown track, 502 `lyrics_unavailable` |
+| `GET /v1/replay?period=&tz=` | listening stats | |
+| `GET /v1/stream?fmt=pcm|mp3|aac&epoch=&test=tone&minutes=` | live audio of the "N8" Connect device; header `X-Symspot-Epoch` | MP3/AAC need ffmpeg (503 otherwise) |
+| `POST /v1/diag` | phone test report, saved under `~/.config/symspot/diag/` | no tokens in it |
+| `POST /internal/event` | librespot `--onevent` hook | loopback only |
+
+## State (`GET /v1/state`)
+
+```json
+{"rev": 42, "server_ms": 1765400000000,
+ "playing": true, "track": {"uri": "…", "id": "…", "kind": "track", "name": "…", "artists": "…", "artist_id": "…", "album": "…", "album_id": "…", "ms": 215000, "img": "…", "explicit": false, "playable": true, "local": false},
+ "pos_ms": 61000, "at_ms": 1765399999000, "device": {"id": "…", "name": "N8", "type": "…", "volume": 80, "active": true, "can_volume": true, "restricted": false, "is_phone": true},
+ "shuffle": false, "repeat": "off|context|track", "context_uri": "…", "epoch": 7,
+ "phone": {"status": "off|starting|ready|error", "detail": ""}, "signed_in": true, "error": "", "sleep": null}
+```
+
+- Times are relay wall-clock ms. The phone keeps `clockOffset = local − relay` (HANDOFF_PLAN §6).
+- `epoch` changes on skip/seek: the phone drops its audio buffer and reopens the stream.
+
+## Commands (`POST /v1/cmd`)
+
+`play {uri|context_uri, offset?}`, `resume`, `pause`, `toggle`, `next`, `prev`, `skip_to {uri}`, `seek {ms}`,
+`volume {percent}`, `volume_step {delta}`, `shuffle {on}`, `repeat {mode}`, `transfer {device_id, play?}`,
+`queue {uri}`, `save {ids, on}`, `sleep {minutes|end_of_song|cancel}`, `playlist_add {playlist, uris}`,
+`playlist_remove {playlist, uris}`, `playlist_create {name, uris?}`.
+Answer: `{ok: true, …}` or `{ok: false, error: "<one plain sentence>"}` with an HTTP status that matches.
+
+## Additions from the quality plan
+
+Each row lists relay route, test, phone consumer. Rows are added as the milestones land; see the README status table.
+
+| Addition | Relay | Tested | Phone |
+|---|---|---|---|
+| *(filled in by S3–S9)* | | | |

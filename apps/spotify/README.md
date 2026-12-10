@@ -9,7 +9,25 @@ Symspot has two parts:
 
 Sign-in starts like [Spotifast](https://github.com/crmne/spotifast): you register your own Spotify app. Then you sign in **once**: that one sign-in gives Symspot your library and also signs in the player on the phone. Only if Spotify won't take it for the player does the setup page ask for one more approval.
 
-**Status:** feature-complete for a first phone test (v0.2). See [PLAN.md](PLAN.md) for the design.
+**Status:** feature-complete for a first phone test, but **it has never run on an N8**, and on the owner's N8 it
+currently opens and closes again by itself (see [docs/HARDWARE.md §0](docs/HARDWARE.md#0-launch)). See
+[PLAN.md](PLAN.md) for the design and the status table below for what is checked how.
+
+### Status table
+
+Three words, never mixed: **compile-checked** (CI builds the `.sis`, `tools/qml4check` compiles the QML with Qt 4.8),
+**rendered** (a UI harness screenshot, Qt 6 on a desktop), **verified on N8** (the owner, in
+[docs/HARDWARE.md](docs/HARDWARE.md)). Nothing below is verified on N8.
+
+| Area | State | Tests |
+|---|---|---|
+| Launch on the N8 | **broken on the owner's phone**; start-up guard and safe build added, not verified on N8 | guard cases in `phone/tests/tst_phone_shell.cpp` (CI workflow added, not run) |
+| Relay (sign-in, Web API, librespot, stream, pairing) | tested against fakes | relay pytest |
+| Phone UI | compile-checked; not verified on N8 | qmlcheck, qml4check, Node tests |
+
+Baseline test counts (S0, 2026-12-10): relay pytest 260 passed; phone host tests (`pytest ../phone/tests`) 5;
+Node tests 4 scripts + 19 `node --test` cases; qmlcheck 42 QML files OK; qml4check (CI, main) 0 compile errors;
+C++ shell tests not run (no Qt on the Mac, and no CI job ran them before this branch).
 
 ## What it does
 
