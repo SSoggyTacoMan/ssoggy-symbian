@@ -827,7 +827,8 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                ORDER BY ts DESC LIMIT 20""", (uid, like, like))
         rows = db.q(
             """SELECT m.*, c.name AS chat_name, c.kind AS chat_kind,
-                      MAX(c.unread, c.marked_unread, 0) AS chat_unread FROM messages m
+                      MAX(c.unread, c.marked_unread, 0) AS chat_unread,
+                      c.archived AS chat_archived FROM messages m
                  JOIN chats c ON c.user_id=m.user_id AND c.id=m.chat_id
                WHERE m.user_id=? AND m.deleted=0 AND m.type IN ('text', 'image') AND m.body LIKE ? ESCAPE '\\'
                ORDER BY m.ts DESC LIMIT 30""", (uid, like))
@@ -838,6 +839,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             out["chat_initials"] = convert.initials(out["chat_name"])
             out["group"] = r["chat_kind"] == "group"
             out["unread"] = r["chat_unread"]
+            out["archived"] = bool(r["chat_archived"])
             hits.append(out)
         return {"chats": [convert.chat_out(c) for c in chats_], "messages": hits}
 
@@ -1309,13 +1311,14 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                 bump_ack(uid, row["id"], "sent")
             save_inline_media(uid, row["id"], data)
             touch_chat(uid, row["chat_id"], data.get("kind", "individual"), row, new and not row["from_me"])
-            c = db.one("SELECT name FROM chats WHERE user_id=? AND id=?", (uid, row["chat_id"]))
+            c = db.one("SELECT name, archived FROM chats WHERE user_id=? AND id=?", (uid, row["chat_id"]))
             if c and not c["name"] and not data.get("isGroup") and row["author_name"] and not row["from_me"]:
                 db.x("UPDATE chats SET name=? WHERE user_id=? AND id=?", (row["author_name"], uid, row["chat_id"]))
             m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, row["id"]))
             if not m["deleted"]:
                 out = convert.message_out(m)
                 out["new"] = new
+                out["archived"] = bool(c and c["archived"])
                 emit(uid, "msg", out)
             chat_event(uid, row["chat_id"])
         elif event in ("message.ack", "message.failed"):

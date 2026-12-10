@@ -393,3 +393,16 @@ async def test_archiving_later_moves_a_chat_and_a_new_message_keeps_it_there(env
     alice["archived"] = False
     got = (await a.get("/chats")).json()
     assert ALICE in [c["id"] for c in got["chats"]]
+
+
+async def test_messages_and_search_hits_say_when_their_chat_is_archived(env):
+    a = env.user("ann")
+    await a.link()
+    archived = "31600000009@c.us"
+    await a.hook("message.received", wa_msg("a1", archived, "spare key", 1_700_000_900))
+    await a.hook("message.received", wa_msg("m1", ALICE, "spare room", 1_700_000_901))
+    events = (await a.get("/events?since=0")).json()["events"]
+    assert {e["data"]["chat"]: e["data"]["archived"] for e in events if e["kind"] == "msg"} == {
+        archived: True, ALICE: False}
+    hits = (await a.get("/search?q=spare")).json()["messages"]
+    assert {h["chat"]: h["archived"] for h in hits} == {archived: True, ALICE: False}

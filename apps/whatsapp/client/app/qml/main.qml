@@ -610,7 +610,7 @@ PageStackWindow {
         var c = chatById(m.chat);
         if (c && c.muted)
             return;
-        if (c && modelOf(m.chat) === archivedModel && !notifyArchived(m))
+        if (m.archived && !notifyArchived(m))  // from the relay: the chat may not be in either list
             return;
         if (platform.active && openChat === m.chat)
             return;

@@ -108,7 +108,7 @@ Page {
                 view.append(row(c, q !== "" ? "Chats" : ""));
         }
         // searching reaches archived chats too; the Unread and Groups chips keep to the main list
-        for (var a = 0; q !== "" && a < app.archived.count; a++) {
+        for (var a = 0; q !== "" && filter === "all" && a < app.archived.count; a++) {
             var old = app.archived.get(a);
             if (matches(old, q))
                 view.append(row(old, "Chats"));
@@ -116,6 +116,8 @@ Page {
         var hits = messageHits;
         for (var j = 0; j < hits.length; j++) {
             var m = hits[j];
+            if (m.archived && filter !== "all")
+                continue;
             var hitChat = app.chatById(m.chat);
             if (!matches(hitChat || { group: !!m.group, unread: m.unread || 0 }, ""))
                 continue;

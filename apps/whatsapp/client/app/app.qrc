@@ -145,6 +145,7 @@
     <file>images/tick_pending.png</file>
     <file>images/tick_read.png</file>
     <file>images/tick_sent.png</file>
+    <file>qml/ArchivedPage.qml</file>
     <file>qml/AudioEngine.qml</file>
     <file>qml/Avatar.qml</file>
     <file>qml/Banner.qml</file>

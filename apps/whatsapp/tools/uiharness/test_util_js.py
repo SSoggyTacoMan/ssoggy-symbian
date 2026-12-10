@@ -9,6 +9,7 @@ differs between them (regular expressions, string methods).
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -251,3 +252,11 @@ def test_repeated_calls_do_not_share_regex_state(util):
 ])
 def test_ticks_only_move_forward(util, current, nxt, ok):
     assert util("ackAdvances", current, nxt) is ok
+
+
+def test_every_qml_file_is_packaged():
+    """The phone loads qrc:/qml/..., but the harness copies the folder, so only this catches a missing entry."""
+    app_dir = UTIL_JS.parents[2]
+    packaged = set(re.findall(r"<file>(qml/[^<]+)</file>", (app_dir / "app.qrc").read_text()))
+    present = {f.relative_to(app_dir).as_posix() for f in (app_dir / "qml").rglob("*") if f.suffix in (".qml", ".js")}
+    assert present - packaged == set()

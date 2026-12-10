@@ -855,8 +855,15 @@ class Harness:
             self.at(70900, lambda: self.js("app.pageStack.pop()"))
             self.at(71500, lambda: self.pjs("openSearch(); query = 'flatmates'"))
             self.at(72500, lambda: self.shot("37-search-finds-archived"))
-            self.at(72700, lambda: self.pjs("closeSearch()"))
-            end = 73300
+            self.at(72600, lambda: self.pjs("filter = 'unread'"))
+            self.at(73200, lambda: self.check(self.pjs("view.count") == 0, "Unread must leave archived chats out"))
+            self.at(73300, lambda: self.pjs("filter = 'all'; closeSearch()"))
+            self.at(73500, lambda: self.js("app.archived.clear()"))
+            self.at(73600, lambda: self.relay.incoming(OLD, "still there?"))
+            self.at(74900, lambda: self.check(
+                not any("still there?" in l for l in self.log if l.startswith("NOTIFY")),
+                "an archived chat the phone has not listed must not notify"))
+            end = 75200
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))
