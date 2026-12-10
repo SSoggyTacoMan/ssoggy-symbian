@@ -1,6 +1,5 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
-import "js/Store.js" as Store
 
 Page {
     id: page
@@ -130,16 +129,17 @@ Page {
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Account" } }
 
             ListItem {
-                ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Link account" }
-                onClicked: app.showLink()
-            }
-            ListItem {
-                ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Unlink and forget this account" }
-                onClicked: unlinkDialog.open()
-            }
-            ListItem {
                 ListItemText { anchors.left: parent.paddingItem.left; anchors.verticalCenter: parent.verticalCenter; role: "Title"; text: "Clear saved voice notes" }
                 onClicked: { audioCache.clear(); app.statusMessage("Voice notes cleared"); }
+            }
+            Item { width: 1; height: platformStyle.paddingLarge; visible: signOutButton.visible }
+            Button {
+                id: signOutButton
+                visible: !app.gated  // nothing to sign out of on the link screen
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * platformStyle.paddingLarge
+                text: "Sign out"
+                onClicked: signOutDialog.open()
             }
 
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "About" } }
@@ -162,19 +162,11 @@ Page {
     ScrollDecorator { flickableItem: flick }
 
     QueryDialog {
-        id: unlinkDialog
-        titleText: "Unlink account?"
+        id: signOutDialog
+        titleText: "Sign out?"
         message: "WhatsApp on the server is logged out and this phone forgets your chats. You can link again afterwards."
-        acceptButtonText: "Unlink"
+        acceptButtonText: "Sign out"
         rejectButtonText: "Cancel"
-        onAccepted: {
-            app.request("POST", "/link/reset", {}, function (status, data) {
-                app.chats.clear();
-                Store.setJson("chats:" + config.relayUrl, []);
-                app.forgetLinked(data ? data.seq : -1);  // a new link may be another number; drops older replies and events
-                app.accountState = "unlinked";
-                app.showLink();
-            });
-        }
+        onAccepted: app.signOut()
     }
 }

@@ -320,6 +320,25 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                     db.x("UPDATE messages SET reactions=? WHERE user_id=? AND id=?", (json.dumps(by), uid, m["id"]))
                     emit_message(uid, m["id"])
 
+    def number_tag(uid: int) -> str:
+        """Names the linked number without telling it ("" until known). The phone stamps what it
+        queues with this, so a message never goes out from a number it was not written under."""
+        u = db.user(uid)
+        if not u["phone"]:
+            return ""
+        return hmac.new(u["hook_secret"].encode(), u["phone"].encode(), sha256).hexdigest()[:16]
+
+    async def require_number(u, number: str) -> None:
+        if not number:  # an app from before the stamp, or nothing was known when it queued
+            return
+        try:  # ask now: the stored number is old right after a new link
+            remember_phone(u["id"], await wa.session(u["session_id"]))
+        except OpenWAError as e:
+            log.info("number check before send: %s", e)
+            raise err(409, "account not linked")  # the phone holds it and tries again
+        if not hmac.compare_digest(number.encode(), number_tag(u["id"]).encode()):
+            raise err(403, "written for another WhatsApp number")
+
     async def learn_phone(u) -> None:
         if u["session_id"] and not db.user(u["id"])["phone"]:
             try:
@@ -532,7 +551,9 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
 
             hooks_pending.add(uid)
             spawn(check_hook(), "webhook check")
-        return {"name": u["name"], "state": state, "gateway": gateway, "last_seq": db.last_seq(u["id"])}
+        number = number_tag(uid) if state == "ready" and gateway == "up" else ""
+        return {"name": u["name"], "state": state, "gateway": gateway, "number": number,
+                "last_seq": db.last_seq(uid)}
 
     @app.post("/link/start")
     async def link_start(u=Depends(user)):
@@ -812,7 +833,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         return {"chats": [convert.chat_out(c) for c in chats_], "messages": hits}
 
     async def limited_send(u, chat: str, cid: str, kind: str, body: str, call, keep: bytes | None = None,
-                           reply_to: str = "", forwarded: bool = False):
+                           reply_to: str = "", forwarded: bool = False, number: str = ""):
         """Everything that goes out to WhatsApp passes here: existing chats only, linked accounts only,
         one send at a time per key, idempotent per client_id, and the per-key rate limits."""
         uid = u["id"]
@@ -827,6 +848,7 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             dup = db.one("SELECT * FROM messages WHERE user_id=? AND client_id=?", (uid, cid))
             if dup:
                 return JSONResponse(convert.message_out(dup), status_code=200)
+            await require_number(u, number)
             quoted = ""
             if reply_to:
                 if not isinstance(reply_to, str):
@@ -911,10 +933,10 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             raise err(400, f"text must be 1-{MAX_TEXT} characters")
         return await limited_send(u, chat, cid, "text", text,
                                   lambda idem: wa.send_text(u["session_id"], chat, text, idem, reply_to),
-                                  reply_to=reply_to)
+                                  reply_to=reply_to, number=str(body.get("number") or ""))
 
     @app.post("/messages/voice", status_code=202)
-    async def send_voice(request: Request, chat: str, client_id: str, u=Depends(user)):
+    async def send_voice(request: Request, chat: str, client_id: str, number: str = "", u=Depends(user)):
         """Body: the phone's recording (AMR, AAC or WAV). Sent as a WhatsApp voice note."""
         if not CLIENT_ID_RE.match(client_id):
             raise err(400, "client_id required")
@@ -934,10 +956,12 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             src.unlink(missing_ok=True)
             dst.unlink(missing_ok=True)
         return await limited_send(u, chat, client_id, "audio", "",
-                                  lambda idem: wa.send_voice(u["session_id"], chat, ogg, idem), keep=ogg)
+                                  lambda idem: wa.send_voice(u["session_id"], chat, ogg, idem), keep=ogg,
+                                  number=number)
 
     @app.post("/messages/photo", status_code=202)
-    async def send_photo(request: Request, chat: str, client_id: str, caption: str = "", u=Depends(user)):
+    async def send_photo(request: Request, chat: str, client_id: str, caption: str = "", number: str = "",
+                         u=Depends(user)):
         """Body: a JPEG/PNG from the phone. Shrunk to 1600 px and stripped of EXIF before it goes out."""
         if not CLIENT_ID_RE.match(client_id):
             raise err(400, "client_id required")
@@ -951,7 +975,8 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
             log.warning("photo convert failed: %s", e)
             raise err(415, "unsupported image")
         return await limited_send(u, chat, client_id, "image", caption,
-                                  lambda idem: wa.send_image(u["session_id"], chat, jpeg, caption, idem), keep=jpeg)
+                                  lambda idem: wa.send_image(u["session_id"], chat, jpeg, caption, idem), keep=jpeg,
+                                  number=number)
 
     @app.get("/emoji/{name}.png")
     async def emoji_png(name: str, s: int = Query(32, ge=8, le=96), u=Depends(user)):

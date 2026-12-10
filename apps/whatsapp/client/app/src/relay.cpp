@@ -58,6 +58,14 @@ Config::Config(QObject *parent)
         QMutexLocker l(&g_lock);
         g_pin = s.value("relay/pin").toByteArray();
     }
+    // The built-in server got a new name: same server, key and certificate. main.qml moves what
+    // it keeps per address (movedFromUrl).
+    if (normalize(m_address) == normalize(QString::fromLatin1(BELLE_OLD_SERVER))) {
+        m_movedFromUrl = relayUrl();
+        m_movedFromTag = accountTag();
+        m_address = QString::fromLatin1(BELLE_DEFAULT_SERVER);
+        s.setValue("relay/address", m_address);
+    }
     publish();
 }
 
@@ -104,6 +112,8 @@ bool Config::vibrate() const { return m_vibrate; }
 bool Config::tone() const { return m_tone; }
 QString Config::version() const { return QString::fromLatin1(BELLE_VERSION); }
 QString Config::defaultServer() const { return QString::fromLatin1(BELLE_DEFAULT_SERVER); }
+QString Config::movedFromUrl() const { return m_movedFromUrl; }
+QString Config::movedFromTag() const { return m_movedFromTag; }
 
 QString Config::certHint() const
 {

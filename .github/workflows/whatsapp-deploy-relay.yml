@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment:
       name: a1
-      url: https://belle.ssoggy.com:9445/health
+      url: https://symchat.ssoggy.com:9445/health
     timeout-minutes: 20
     steps:
       - name: Load deploy key
