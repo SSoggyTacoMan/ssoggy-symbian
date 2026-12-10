@@ -1,6 +1,9 @@
 # Compiles every phone app's QML and JavaScript with the real Qt 4.8 QML engine
 # (tools/qml4check). The phones run Qt 4.7.4: syntax Qt 4 can't parse leaves an app on a
 # white screen, and the Qt 6 desktop harnesses don't notice it.
+#
+# A plan job picks the apps whose QML changed, so a WhatsApp PR gets one check, not five.
+# A change to the checker itself (or this file) checks every app.
 name: phone / Qt 4 QML check
 
 on:
@@ -12,6 +15,7 @@ on:
       - "tools/qml4check/**"
       - ".github/workflows/phone-qml4check.yml"
   push:
+    branches: [main]
     paths:
       - "apps/*/phone/qml/**"
       - "apps/whatsapp/client/app/qml/**"
@@ -21,14 +25,57 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  plan:
+    name: Pick the apps to check
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.pick.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          all="discord slack spotify store whatsapp"
+          zeros=0000000000000000000000000000000000000000
+          if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "$zeros" ]; then
+            picked="$all"
+          else
+            files=$(git diff --name-only "$BASE" HEAD)
+            if echo "$files" | grep -qE '^(tools/qml4check/|\.github/workflows/phone-qml4check\.yml)'; then
+              picked="$all"
+            else
+              picked=""
+              for app in $all; do
+                dir="apps/$app/phone/qml/"
+                if [ "$app" = "whatsapp" ]; then dir="apps/whatsapp/client/app/qml/"; fi
+                if echo "$files" | grep -q "^$dir"; then picked="$picked $app"; fi
+              done
+            fi
+          fi
+          read -ra arr <<< "$picked"
+          json=$(printf '%s\n' "${arr[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')
+          echo "apps=$json" >> "$GITHUB_OUTPUT"
+          echo "Checking: $json"
+
   qml4check:
+    needs: plan
+    if: needs.plan.outputs.apps != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        app: [discord, slack, spotify, whatsapp, store]
+        app: ${{ fromJSON(needs.plan.outputs.apps) }}
     steps:
       - uses: actions/checkout@v7
         with:

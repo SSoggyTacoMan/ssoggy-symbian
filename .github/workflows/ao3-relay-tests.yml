@@ -2,6 +2,7 @@ name: ao3 / relay-tests
 
 on:
   push:
+    branches: [main]
     paths: ["apps/ao3/relay/**", ".github/workflows/ao3-relay-tests.yml"]
   pull_request:
     paths: ["apps/ao3/relay/**", ".github/workflows/ao3-relay-tests.yml"]
