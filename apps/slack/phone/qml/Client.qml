@@ -483,10 +483,15 @@ Item {
     function renewSession(cb) {
         if (direct || mediaKey === "" || renewing || renewed) return false;
         renewing = true;
-        var url = relayUrl;
+        var url = relayUrl, conn = connectionId, wasMode = mode;
         request("POST", "/session", {}, function (st, s) {
             renewing = false;
-            if (url !== relayUrl || st !== 200 || !s || !s.key) return;
+            // The settings changed meanwhile: this answer belongs to the old connection.
+            if (conn !== connectionId || wasMode !== mode) return;
+            if (st !== 200 || !s || !s.key) {
+                failConnection(st);   // retries with backoff; the next 401 asks again
+                return;
+            }
             renewed = true;
             saveRelay(url, s.key, s.media_key);
             cb();

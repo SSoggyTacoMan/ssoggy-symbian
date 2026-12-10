@@ -23,7 +23,9 @@ in until that number is typed on the phone that started it.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -39,6 +41,8 @@ HANDOFF_TTL = 15 * 60
 CONFIRM_TTL = 10 * 60
 CONFIRM_TRIES = 3
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O/1/I: read off a phone screen
+# An Enterprise Grid id ("e0123abcd"): findTeam can't say whether a workspace belongs to it.
+ENTERPRISE_ID = re.compile(r"^e(?=[a-z]*[0-9])[a-z0-9]{4,}$")
 TWO_FACTOR_ERRORS = {"two_factor_required", "missing_two_factor_pin", "two_factor_setup_required"}  # VERIFY-LIVE
 FRIENDLY = {
     "team_not_found": "Slack doesn't know that workspace.",
@@ -164,6 +168,7 @@ class SignIn:
             self._http = None
 
     def reset(self) -> dict:
+        self._drop_held()               # its expiry timer holds the old state, and the credentials in it
         self.state = LoginState()
         return self.state.public()
 
@@ -188,7 +193,9 @@ class SignIn:
             raise self._fail(e)
         if not data.get("team_id"):
             raise self._fail(AuthFailed("team_not_found"))
-        if self.allowed and domain not in self.allowed and str(data["team_id"]).lower() not in self.allowed:
+        # With an enterprise on the list, only the session can tell (Account._check_workspace).
+        if (self.allowed and domain not in self.allowed and str(data["team_id"]).lower() not in self.allowed
+                and not any(ENTERPRISE_ID.match(a) for a in self.allowed)):
             raise self._fail(workspace_refused(self.allowed))
         st = self.state = LoginState(step="team", domain=domain, team_id=data["team_id"],
                                      team_name=data.get("team_name") or domain, sso=bool(data.get("sso")))
@@ -311,6 +318,7 @@ class SignIn:
         number = "%06d" % secrets.randbelow(10 ** 6)
         self.state.held = Held(creds, done, number, time.time() + CONFIRM_TTL)
         self.state.step, self.state.error, self.state.message = "confirm", "", ""
+        asyncio.get_running_loop().call_later(CONFIRM_TTL, self._expire_held, self.state, number)
 
     async def confirm(self, number: str) -> dict:
         """The phone's half: the number the computer showed."""
@@ -328,6 +336,14 @@ class SignIn:
         await self._hand_over(held.creds)
         self.state = held.done
         return self.state.public()
+
+    @staticmethod
+    def _expire_held(state: LoginState, number: str) -> None:
+        """Forget an unconfirmed session at its deadline; a newer one has its own number and timer."""
+        if state.held is not None and state.held.number == number:
+            state.held = None
+            if state.step == "confirm":
+                state.step = "team"
 
     def _drop_held(self) -> None:
         self.state.held = None

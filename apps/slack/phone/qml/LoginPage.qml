@@ -50,7 +50,7 @@ Page {
     property string handoffUrl: !client || !st.handoff ? ""
                                 : st.page_url ? st.page_url : client.relayUrl + "/auth/" + st.handoff
     // What a person types: the address without the code, and the code in two halves.
-    property string handoffSite: handoffUrl.replace(/\/auth\/[^\/]*$/, "").replace(/^https:\/\//, "")
+    property string handoffSite: handoffUrl.replace(/\/auth\/[^\/]*$/, "/auth").replace(/^https:\/\//, "")
     property string handoffCode: handoffUrl === "" ? "" : st.handoff.substr(0, st.handoff.length / 2)
                                  + " " + st.handoff.substr(st.handoff.length / 2)
 
