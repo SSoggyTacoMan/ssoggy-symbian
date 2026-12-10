@@ -239,8 +239,10 @@ PageStackWindow {
     }
 
     function loadChats(done) {
+        var epoch = linkEpoch;
         request("GET", "/chats", null, function (status, data) {
-            if (status === 200 && data) {
+            // Asked before an unlink or an account switch: those chats must not come back.
+            if (status === 200 && data && epoch === linkEpoch) {
                 chatModel.clear();
                 for (var i = 0; i < data.chats.length; i++)
                     upsertChat(data.chats[i]);

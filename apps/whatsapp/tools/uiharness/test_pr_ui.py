@@ -64,7 +64,12 @@ def check_empty_chat_list_states(ui):
         }
         return null;
     })(page)"""
+    # Let the chats arrive first, so clearing them is not undone by a late reply. The list notices on its
+    # next frame, hence the wait for the empty state to show.
+    wait_until(ui, "list.count > 0")
+    ui.js("app.stopPolling()")
     ui.pjs("app.chats.clear(); filter = 'all'; app.accountState = 'ready'")
+    wait_until(ui, f"({state}).visible")
     assert ui.pjs(f"({state}).title") == "No chats yet"
     assert ui.pjs(f"({state}).icon") == "chat"
     assert ui.pjs(f"({state}).visible") is True
@@ -338,6 +343,11 @@ def check_link_gate(ui):
     # The server still has the session, so the link page leads straight back.
     wait_for_page("chatListPage")
     assert ui.js("app.gated") is False
+
+    # A /chats answer asked before an unlink must not bring the old account's chats back.
+    ui.js("app.loadChats(function () { platform.mark('stale-chats') }); app.forgetLinked(); app.chats.clear()")
+    wait_for_mark(ui, "stale-chats")
+    assert ui.js("app.chats.count") == 0
 
     ui.js("app.signOut()")
     wait_for_page("linkPage")
