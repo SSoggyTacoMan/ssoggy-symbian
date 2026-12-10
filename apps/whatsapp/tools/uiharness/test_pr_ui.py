@@ -11,12 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from tools.uiharness.run import CREW, Harness, MILA, QTest, QUrl, Qt
+from tools.uiharness.run import CREW, Harness, MILA, OLD, QTest, QUrl, Qt
 
 
 @pytest.mark.parametrize("case", [
     "empty", "jump", "link", "welcome", "composer-actions", "reaction-preview",
     "message-tone-setting", "message-tone-eligibility", "native-links", "outbox", "link-gate", "reconnect", "server-rename",
+    "archived-navigation", "archived-events", "archived-cache",
 ])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
@@ -422,6 +423,103 @@ def check_message_tone_eligibility(ui):
     ]
 
 
+def check_archived_navigation(ui):
+    old = json.dumps(OLD)
+    wait_until(ui, f"app.archived.count === 1 && app.archived.get(0).chatId === {old}")
+    assert ui.pjs("list.footerItem.visible") is True
+    assert ui.pjs(f"app.indexIn(list.model, {old})") == -1
+
+    # Make the archived fixture eligible for both chips. It should still only
+    # show up when searching or when the archive page is open.
+    ui.js(f"app.setChatField({old}, 'group', true)")
+    for chip in ("unread", "groups"):
+        ui.pjs(f"filter = '{chip}'")
+        assert ui.pjs("list.footerItem.visible") is False
+        assert ui.pjs(f"app.indexIn(list.model, {old})") == -1
+    ui.pjs("filter = 'all'; query = 'FLATMATES'")
+    assert ui.pjs("list.footerItem.visible") is False
+    wait_until(ui, f"list.count === 1 && view.get(0).chatId === {old}")
+
+    ui.pjs("query = ''; list.footerItem.clicked()")
+    assert ui.js("app.pageStack.currentPage.objectName") == "archivedPage"
+    wait_until(ui, "list.itemAtIndex(0) !== null")
+    ui.pjs("list.itemAtIndex(0).clicked()")
+    assert ui.pjs("chatId") == OLD
+    assert ui.pjs("chatName") == "Old flatmates"
+    ui.js("app.pageStack.pop()")
+    assert ui.js("app.openChat") == ""
+
+    # Losing the last archived chat while this page is open reveals its empty state.
+    ui.js(f"app.removeChat({old})")
+    assert ui.pjs("list.count") == 0
+    wait_until(ui, """(function visibleEmptyState(item) {
+        if (item.title === 'No archived chats') return item.visible;
+        for (var i = 0; i < item.children.length; i++) {
+            if (visibleEmptyState(item.children[i])) return true;
+        }
+        return false;
+    })(page)""")
+    ui.js("app.pageStack.pop()")
+    assert ui.pjs("list.footerItem.visible") is False
+    assert ui.pjs("list.footerItem.height") == 0
+
+
+def check_archived_events(ui):
+    old = json.dumps(OLD)
+    wait_until(ui, f"app.chatById({old}) !== null && app.chatById({json.dumps(MILA)}) !== null")
+    ui.js("app.stopPolling()")
+
+    def event(kind, **data):
+        ui.js(f"app.handleEvent({json.dumps({'kind': kind, 'data': data})})")
+
+    event("typing", chat=OLD, state="typing", who="")
+    assert ui.js(f"app.chatById({old}).typing") == "typing"
+    # Age the deadline so the real expiry timer can clear it on its next tick.
+    ui.js(f"app.setChatField({old}, 'typingUntil', 1)")
+    wait_until(ui, f"app.chatById({old}).typing === '' && app.typingActive === 0")
+
+    assert deliver_message(ui, "Archived incoming", chat=OLD) == []
+    assert deliver_message(ui, "Active incoming") == [
+        "NOTIFY Mila Jansen: Active incoming", "TONE", "VIBRATE 250",
+    ]
+    event("chat", id=OLD, name="Old flatmates", archived=True, ts=2, snippet="Archived incoming", unread=4)
+    assert ui.js(f"app.indexIn(app.chats, {old})") == -1
+    assert ui.js(f"app.chatById({old}).snippet") == "Archived incoming"
+    assert ui.js(f"app.chatById({old}).unread") == 4
+
+    event("chat", id=OLD, name="Old flatmates", archived=False, ts=2, unread=4)
+    assert ui.js("app.archived.count") == 0
+    assert ui.js(f"app.indexIn(app.chats, {old})") >= 0
+    ui.js("app.lastNotify = 0")
+    assert deliver_message(ui, "After unarchiving", chat=OLD) == [
+        "NOTIFY Old flatmates: After unarchiving", "TONE", "VIBRATE 250",
+    ]
+
+
+def check_archived_cache(ui):
+    wait_until(ui, "app.archived.count === 1")
+    ui.js("""app.stopPolling(); app.chats.clear(); app.archived.clear();
+        for (var i = 0; i < 61; i++)
+            app.upsertChat({id: 'active-' + i, name: 'Active', ts: i});
+        for (var j = 0; j < 41; j++)
+            app.upsertChat({id: 'archived-' + j, name: 'Archived', ts: j, archived: true});
+        app.saveChats()""")
+    # Read the restored models in the same turn as start(), before the
+    # network refresh can replace them with the relay's fixtures.
+    restored = ui.js("""app.start(); (function () {
+        function ids(model) {
+            var result = [];
+            for (var i = 0; i < model.count; i++) result.push(model.get(i).chatId);
+            return result;
+        }
+        return JSON.stringify([ids(app.chats), ids(app.archived)]);
+    })()""")
+    assert json.loads(restored) == [
+        [f"active-{i}" for i in range(60, 0, -1)],
+        [f"archived-{i}" for i in range(40, 0, -1)],
+    ]
+
+
 def check_native_links_and_calls(ui):
     def opened(action):
         start = len(ui.log)
@@ -566,6 +664,9 @@ if __name__ == "__main__":
              "reaction-preview": ("main", check_reaction_preview),
              "message-tone-setting": ("main", check_message_tone_setting),
              "message-tone-eligibility": ("main", check_message_tone_eligibility),
+             "archived-navigation": ("main", check_archived_navigation),
+             "archived-events": ("main", check_archived_events),
+             "archived-cache": ("main", check_archived_cache),
              "native-links": ("main", check_native_links_and_calls),
              "outbox": ("main", check_outbox),
              "link-gate": ("main", check_link_gate),

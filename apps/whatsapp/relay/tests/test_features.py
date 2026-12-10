@@ -2,7 +2,9 @@
 
 import asyncio
 import dataclasses
+import sqlite3
 import time
+from contextlib import closing
 
 import httpx
 import pytest
@@ -393,3 +395,78 @@ async def test_archiving_later_moves_a_chat_and_a_new_message_keeps_it_there(env
     alice["archived"] = False
     got = (await a.get("/chats")).json()
     assert ALICE in [c["id"] for c in got["chats"]]
+
+
+def test_archive_migration_defaults_existing_chats_to_active(tmp_path):
+    path = tmp_path / "relay.db"
+    with closing(sqlite3.connect(path)) as legacy:
+        # Only the legacy columns needed for this migration and its assertions.
+        legacy.execute("CREATE TABLE chats (user_id INTEGER, id TEXT, name TEXT, PRIMARY KEY (user_id, id))")
+        legacy.execute("INSERT INTO chats VALUES (?, ?, ?)", (1, ALICE, "Alice"))
+        legacy.commit()
+
+    with closing(DB(path).conn) as upgraded:
+        assert tuple(upgraded.execute("SELECT id, name, archived FROM chats").fetchone()) == (ALICE, "Alice", 0)
+        upgraded.execute("UPDATE chats SET archived=1")
+
+    with closing(DB(path).conn) as restarted:
+        assert restarted.execute("SELECT archived FROM chats").fetchone()[0] == 1
+
+
+async def test_chat_sync_and_list_limits_allow_room_for_both_lists(env):
+    a = env.user("ann")
+
+    def gateway_chats(prefix, count, archived):
+        return [
+            {"id": f"316{prefix}{i:07d}@c.us", "kind": "individual",
+             "timestamp": 1_700_000_000 + i, "archived": archived}
+            for i in range(count)
+        ]
+
+    # The gateway applies its limit before the relay splits the lists. Put all
+    # archived rows first so the old gateway limit would omit every active chat.
+    archived = gateway_chats(1, 101, True)
+    active = gateway_chats(2, 151, False)
+    await a.link(archived + active)
+    got = (await a.get("/chats")).json()
+
+    assert [c["id"] for c in got["chats"]] == [c["id"] for c in reversed(active[1:])]
+    assert [c["id"] for c in got["archived"]] == [c["id"] for c in reversed(archived[1:])]
+    assert all(c["archived"] is False for c in got["chats"])
+    assert all(c["archived"] is True for c in got["archived"])
+
+
+async def test_archiving_does_not_restore_a_hidden_chat_until_a_newer_message(env):
+    a = env.user("ann")
+    await a.link()
+    assert (await a.delete(f"/chats/{ALICE}")).status_code == 200
+
+    alice = env.fake.chats[a.sid][0]
+    alice["archived"] = True
+    got = (await a.get("/chats")).json()
+    assert ALICE not in {c["id"] for c in got["chats"] + got["archived"]}
+
+    alice["timestamp"] += 1
+    alice["lastMessage"] = "After hiding"
+    got = (await a.get("/chats")).json()
+    restored = next(c for c in got["archived"] if c["id"] == ALICE)
+    assert restored["snippet"] == "After hiding"
+    assert ALICE not in {c["id"] for c in got["chats"]}
+
+
+async def test_archived_list_uses_only_the_current_users_cached_chats(env, monkeypatch):
+    ann, bob = env.user("ann"), env.user("bob")
+    await ann.link([{"id": ALICE, "kind": "individual", "name": "Ann's Alice", "archived": True},
+                    {"id": "status@broadcast", "kind": "status", "archived": True}])
+    await bob.link([{"id": ALICE, "kind": "individual", "name": "Bob's Alice"}])
+
+    async def unavailable(*args):
+        raise OpenWAError(503, "temporarily unavailable")
+
+    monkeypatch.setattr(env.wa, "chats", unavailable)
+    anns = (await ann.get("/chats")).json()
+    bobs = (await bob.get("/chats")).json()
+    assert anns["chats"] == []
+    assert [(c["id"], c["name"]) for c in anns["archived"]] == [(ALICE, "Ann's Alice")]
+    assert bobs["archived"] == []
+    assert [(c["id"], c["name"], c["archived"]) for c in bobs["chats"]] == [(ALICE, "Bob's Alice", False)]
