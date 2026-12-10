@@ -97,7 +97,9 @@ function isLightText(color) {
 }
 // Message html comes from the relay (render.py) with colours picked for black. The light
 // theme swaps the greys and pinks that would fade on white for its own.
-var HTML_LIGHT = [[/#abadb0/g, "#616061"], [/#8e9093/g, "#868686"], [/#f2658b/g, "#c4144a"], [/#1d9bd1/g, "#1264a3"]];
+// Only the generated <font color="…"> attributes change: a message that says "#abadb0" keeps its text.
+var HTML_LIGHT = [[/(<font color=")#abadb0"/g, "$1#616061\""], [/(<font color=")#8e9093"/g, "$1#868686\""],
+                  [/(<font color=")#f2658b"/g, "$1#c4144a\""], [/(<font color=")#1d9bd1"/g, "$1#1264a3\""]];
 function html(s) {
     if (!isLight || !s) return s;
     for (var i = 0; i < HTML_LIGHT.length; i++) s = s.replace(HTML_LIGHT[i][0], HTML_LIGHT[i][1]);
