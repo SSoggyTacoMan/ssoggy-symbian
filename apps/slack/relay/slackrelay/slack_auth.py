@@ -382,6 +382,18 @@ class SignIn:
         self._handoff_busy = False
 
 
+CODE_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Symbslack sign-in</title>
+<style>body{{font:16px system-ui,sans-serif;background:#1a1d21;color:#d1d2d3;max-width:24em;margin:3em auto;padding:0 1em;text-align:center}}
+input{{width:100%;box-sizing:border-box;font:700 2em ui-monospace,monospace;letter-spacing:.15em;text-align:center;text-transform:uppercase;padding:.4em;margin:.5em 0;background:#232529;color:#fff;border:2px solid #565856}}
+button{{font:inherit;width:100%;padding:.8em;background:#007a5a;color:#fff;border:0}}.err{{color:#e01e5a}}</style></head><body>
+<h1>Symbslack sign-in</h1><p>Type the code your phone is showing.</p>
+<p class="err">{error}</p>
+<form method="get" action="{action}">
+<input name="code" aria-label="Code from your phone" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" autofocus required>
+<button>Continue</button></form></body></html>"""
+
 HANDOFF_PAGE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>Symbslack sign-in</title>
@@ -414,8 +426,8 @@ Copy the <code>xoxc-</code> value of your workspace.</li>
 This page works once, for 15 minutes.</p></body></html>"""
 
 # On a shared relay anyone can make one of these pages and send it to someone else.
-SHARED_WARNING = """<p class="warn"><b>Only continue if your own phone is showing this page's address right now.</b>
-Whoever's phone made it gets your Slack account. If someone sent you this link, close it.</p>"""
+SHARED_WARNING = """<p class="warn"><b>Only continue if your own phone is showing this sign-in code right now.</b>
+Whoever's phone made it gets your Slack account. If someone sent you this link or code, close it.</p>"""
 
 SSO_BLOCK = """<h2>Single sign-on</h2>
 <ol><li><a href="{url}" target="_blank" rel="noopener noreferrer">Open your workspace's sign-in</a>. Each click is a
@@ -430,7 +442,7 @@ new link. In the new tab press F12 and open <b>Console</b> before you sign in.</
 CONFIRM_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>One more step</title>
 <style>body{{font:16px system-ui,sans-serif;background:#1a1d21;color:#d1d2d3;max-width:36em;margin:2em auto;padding:0 1em}}
-.num{{font-size:2.6em;font-weight:700;letter-spacing:.2em;color:#fff}}.warn{{border:2px solid #ecb22e;padding:.6em .8em}}
+.num{{font:700 4em ui-monospace,monospace;letter-spacing:.15em;text-align:center;background:#232529;border:2px solid #565856;padding:.3em 0;color:#fff}}.warn{{border:2px solid #ecb22e;padding:.6em .8em}}
 </style></head><body><h1>One more step</h1><p>Type this code on your phone:</p><p class="num">{number}</p>
 <p class="warn"><b>Only type it into your own phone. Never send it to anyone.</b> Someone who asks you for this code
 is trying to get into your Slack account: close this page.</p></body></html>"""

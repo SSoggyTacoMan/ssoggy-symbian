@@ -100,6 +100,7 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
 | POST | `/login/handoff` | Open a hand-off for pasting a token on a computer |
 | POST | `/login/confirm` | `users` mode: `{code}`, the 6 digits the computer page showed. Until then (`step:"confirm"`) nothing is signed in or saved. Three wrong codes, or 10 minutes, drop it. |
 | POST | `/login/reset` | Back to the start. Sign-in errors include `workspace_not_allowed` (`SLACK_WORKSPACES`) and `relay_full` (`RELAY_MAX_USERS`). |
+| GET | `/`, `/auth` | A box to type the code in; `?code=` redirects to its hand-off page |
 | GET/POST | `/auth/<code>` | The hand-off page, opened in a computer's browser (not the phone) |
 | GET | `/auth/<code>/sso` | Redirects to a new SSO address (a SAML request works once) |
 | POST | `/logout` | `{confirm:"yes"}`: sign out at Slack and delete the session. Phones get a `tree` event. |

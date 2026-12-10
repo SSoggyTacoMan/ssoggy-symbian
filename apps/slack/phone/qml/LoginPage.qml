@@ -49,6 +49,10 @@ Page {
     // The relay may name a nicer address for the computer (RELAY_PUBLIC_URL).
     property string handoffUrl: !client || !st.handoff ? ""
                                 : st.page_url ? st.page_url : client.relayUrl + "/auth/" + st.handoff
+    // What a person types: the address without the code, and the code in two halves.
+    property string handoffSite: handoffUrl.replace(/\/auth\/[^\/]*$/, "").replace(/^https:\/\//, "")
+    property string handoffCode: handoffUrl === "" ? "" : st.handoff.substr(0, st.handoff.length / 2)
+                                 + " " + st.handoff.substr(st.handoff.length / 2)
 
     // The tabs on the "method" view. SSO-required workspaces have no email sign-in; a
     // workspace that lists no SSO has no SSO tab. Token is always there.
@@ -511,11 +515,22 @@ Page {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: page.handoffUrl !== "" ? page.handoffUrl : "Getting a code…"
+                        text: page.handoffSite !== "" ? page.handoffSite : "Getting a code…"
                         wrapMode: Text.WrapAnywhere
                         color: T.textBright
                         font.pixelSize: T.fontSmall + 1
                         font.bold: true
+                    }
+                    Text { textFormat: Text.PlainText; text: "and type this code"; color: T.text2; font.pixelSize: T.fontTiny }
+                    Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: page.handoffCode
+                        horizontalAlignment: Text.AlignHCenter
+                        color: T.textBright
+                        font.pixelSize: 40
+                        font.bold: true
+                        font.letterSpacing: 3
                     }
                     Text {
                         width: parent.width

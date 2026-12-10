@@ -23,7 +23,7 @@ from . import __version__
 from .core import BackendError, RateLimited, Relay, check_channel, check_ts
 from .media import MediaCache, allowed_url, clamp_size, describe_failure
 from .render import EMOJI_NAME_RE
-from .slack_auth import CONFIRM_PAGE, DONE_PAGE, HANDOFF_PAGE, SHARED_WARNING, SSO_BLOCK, AuthFailed
+from .slack_auth import CODE_PAGE, CONFIRM_PAGE, DONE_PAGE, HANDOFF_PAGE, SHARED_WARNING, SSO_BLOCK, AuthFailed
 from .users import Users
 
 log = logging.getLogger("slackrelay.api")
@@ -33,7 +33,7 @@ MEDIA = web.AppKey("media", MediaCache)
 USERS = web.AppKey("users", Users)
 JSON_TYPE = "application/json"
 PNG_TYPE = "image/png"
-OPEN_PATHS = {"/health", "/session"}
+OPEN_PATHS = {"/health", "/session", "/", "/auth"}   # the last two: the code box
 # Many users: what the picture key in ?key= may open. It is not the phone's secret.
 MEDIA_PATHS = {"/media", "/avatar", "/emoji"}
 OPEN_PREFIXES = ("/auth/",)   # the sign-in hand-off page: its one-time code is the key
@@ -623,10 +623,31 @@ def _handoff_account(request: web.Request):
     return acc, code
 
 
+def _code_page(action: str, error: str = "", status: int = 200) -> web.Response:
+    """The box for the phone's code. `action` is relative, so a path prefix in front of the relay keeps working."""
+    return _page(CODE_PAGE.format(action=action, error=html.escape(error)), status)
+
+
+BAD_CODE = "That code is wrong or has expired. Check the phone, or ask it for a new code."
+
+
+# why: aiohttp handlers must be coroutines
+async def code_page(request: web.Request) -> web.Response:  # NOSONAR
+    """/ and /auth: type the phone's code, land on its sign-in page."""
+    # As shown on the phone it has a space in it; people add dashes and use small letters.
+    code = "".join(c for c in request.query.get("code", "")[:40].upper() if c.isalnum() and c.isascii())
+    if "code" not in request.query:
+        return _code_page("auth")
+    request.match_info["code"] = code
+    if _handoff_account(request)[0] is None:
+        return _code_page("auth", BAD_CODE, 404)
+    raise web.HTTPFound("auth/" + code, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
 async def auth_page(request: web.Request) -> web.Response:
     acc, code = _handoff_account(request)
     if acc is None:
-        return _page("<!DOCTYPE html><p>This sign-in page has expired. Ask the phone for a new code.</p>", 404)
+        return _code_page("../auth", BAD_CODE, 404)
     if request.method == "GET":
         return _page(_handoff_html(acc))
     form = await request.post()   # read the body first: the claim is held only while signing in
@@ -737,6 +758,8 @@ def make_app(relay: Relay | None = None, media_cache: MediaCache | None = None,
     r.add_post("/login/sso", login_sso)
     r.add_post("/login/handoff", login_handoff)
     r.add_post("/login/reset", login_reset)
+    r.add_get("/", code_page)
+    r.add_get("/auth", code_page)
     r.add_get("/auth/{code}", auth_page)
     r.add_post("/auth/{code}", auth_page)
     r.add_get("/auth/{code}/sso", auth_sso)

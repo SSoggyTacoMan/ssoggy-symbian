@@ -319,3 +319,20 @@ async def test_public_url_for_the_computer_page(relay_for, fake):
     _, headers = await new_phone(client)
     login = (await (await client.post("/login/handoff", json={}, headers=headers)).json())["login"]
     assert login["page_url"] == "https://relay.example/auth/" + login["handoff"]
+
+
+async def test_the_code_can_be_typed_instead_of_the_link(relay_for, fake):
+    workspace(fake)
+    client, _ = await relay_for()
+    _, headers = await new_phone(client)
+    code = (await (await client.post("/login/handoff", json={}, headers=headers)).json())["login"]["handoff"]
+    for path in ("/", "/auth"):                                       # a computer has no phone secret
+        r = await client.get(path)
+        assert r.status == 200 and 'name="code"' in await r.text()
+    typed = code[:4].lower() + " -" + code[4:]
+    r = await client.get("/auth", params={"code": typed}, allow_redirects=False)
+    assert r.status == 302 and r.headers["Location"] == "auth/" + code
+    r = await client.get("/auth", params={"code": "WRONGONE"}, allow_redirects=False)
+    assert r.status == 404 and 'name="code"' in await r.text()
+    r = await client.get("/auth/WRONGONE")                            # a stale link offers the box too
+    assert r.status == 404 and 'action="../auth"' in await r.text()

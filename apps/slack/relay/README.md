@@ -67,8 +67,8 @@ with a 6-digit code on the computer that you type on the phone:
 1. **Email code** (default): enter the workspace (`name` or `name.slack.com`), then your email.
    Slack emails you a code or link; type the code (or paste the link) on the phone. Two-factor
    PIN if your account has it.
-2. **SSO**: for workspaces that require it. The phone shows a short address
-   (`http://<relay>/auth/<code>`) to open in a computer's browser; you sign in with your company
+2. **SSO**: for workspaces that require it. The phone shows the relay's address and a code. Open
+   the address in a computer's browser and type the code; you sign in with your company
    there and paste the final `ul-slack://magic-login-sso/…` address into that page.
 3. **Token** (fallback): in per-phone mode, paste a web-client session into the one-time page on
    a computer. With `RELAY_KEY` set you can also, on the relay machine, paste a web-client session at hidden prompts

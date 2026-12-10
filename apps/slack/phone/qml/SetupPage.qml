@@ -125,8 +125,10 @@ Page {
                 width: parent.width - 48
                 spacing: 4
                 Text {
+                    width: parent.width
                     textFormat: Text.PlainText
                     text: page.firstRun ? "Welcome to Symbslack" : "Connection"
+                    wrapMode: Text.Wrap
                     color: "white"
                     font.pixelSize: page.firstRun ? 26 : T.fontLarge
                     font.bold: true
