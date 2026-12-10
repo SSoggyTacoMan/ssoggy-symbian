@@ -372,7 +372,7 @@ class PhoneApi:
         except (ApiError, ClientError, TimeoutError) as exc:
             log.info("replay sync failed: %s", exc)
             stale = True
-        except Exception as exc:  # AuthError (not signed in) and the like
+        except Exception as exc:  # noqa: BLE001 - AuthError (not signed in) and the like
             log.info("replay sync skipped: %s", exc)
             stale = True
         body = await asyncio.to_thread(a.replay.summary, period, tz)
@@ -419,11 +419,11 @@ class PhoneApi:
         if jpeg is None:
             try:
                 source = await self.s.fetch(url)
-            except (UpstreamError, ClientError, asyncio.TimeoutError):
+            except (TimeoutError, UpstreamError, ClientError):
                 raise web.HTTPBadGateway(text="could not fetch image") from None
             try:
                 jpeg = await asyncio.to_thread(resize_to_jpeg, source, size)
-            except Exception:
+            except Exception:  # noqa: BLE001 - Pillow raises many types for a bad image
                 raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
             await asyncio.to_thread(cache.put, url, size, jpeg)
         return jpeg
@@ -455,7 +455,7 @@ class PhoneApi:
             cover = await self._cover(url, art.MESH_PX)
             try:
                 body = await asyncio.to_thread(art.mesh_jpeg, cover, art.seed_of(url), width, height)
-            except Exception:
+            except Exception:  # noqa: BLE001 - Pillow raises many types for a bad image
                 raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
             self.art.put(key, body)
         return web.Response(
@@ -469,7 +469,7 @@ class PhoneApi:
             cover = await self._cover(url, art.PALETTE_PX)
             try:
                 body = await asyncio.to_thread(art.palette, cover)
-            except Exception:
+            except Exception:  # noqa: BLE001 - Pillow raises many types for a bad image
                 raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
             self.art.put(key, body)
         return body

@@ -56,7 +56,7 @@ class Config:
         return f"http://127.0.0.1:{self.port}/login"
 
     @classmethod
-    def from_env(cls) -> "Config":
+    def from_env(cls) -> Config:
         base = cls()
         env = os.environ.get
         return cls(

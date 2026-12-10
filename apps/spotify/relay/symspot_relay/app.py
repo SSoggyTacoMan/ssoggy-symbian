@@ -22,7 +22,14 @@ from aiohttp import ClientSession, ClientTimeout, web
 
 from . import tls
 from .accounts import MAIN, UNUSED_TTL, Accounts, account_dir
-from .api import SERVICES_KEY, PhoneApi, TtlCache, UpstreamError, require_pairing, token_of
+from .api import (
+    SERVICES_KEY,
+    PhoneApi,
+    TtlCache,
+    UpstreamError,
+    require_pairing,
+    token_of,
+)
 from .audio import AudioHub
 from .auth import SpotifyAuth
 from .commands import Commands

@@ -192,7 +192,7 @@ class SpotifyAuth:
             async with self.session.post(url, data=form) as resp:
                 body = await resp.json(content_type=None)
                 status = resp.status
-        except (ClientError, asyncio.TimeoutError, ValueError) as exc:
+        except (TimeoutError, ClientError, ValueError) as exc:
             raise AuthError("network", str(exc)) from None
         if status != 200 or not isinstance(body, dict) or "access_token" not in body:
             error = body.get("error", "") if isinstance(body, dict) else ""
