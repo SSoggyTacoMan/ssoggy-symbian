@@ -418,3 +418,15 @@ async def test_an_enterprise_on_the_list_lets_its_workspaces_try(relay_for, fake
     client, _ = await relay_for(workspaces=["e0grid"])
     _, headers = await new_phone(client)
     assert (await client.post("/login/team", json={"domain": "acme"}, headers=headers)).status == 200
+
+
+async def test_resetting_a_sign_in_drops_the_credentials_it_held(relay_for, fake):
+    workspace(fake)
+    client, users = await relay_for()
+    secret, headers = await new_phone(client)
+    await paste(client, headers)
+    login = users._tenants[user_id(secret)].relay.account.login
+    old = login.state
+    assert old.held is not None
+    login.reset()
+    assert old.held is None        # the expiry timer keeps `old` alive: nothing sensitive may stay on it

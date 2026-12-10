@@ -212,6 +212,8 @@ Page {
                 hint: (C.DEFAULT_RELAY !== "" ? "Filled in with the default relay. " : "")
                       + "You can use your own if you want: replace the address "
                       + "(start with http:// for a plain relay on your Wi-Fi)."
+                // A different relay decides for itself whether it wants a key.
+                onTextChanged: page.needKey = false
                 onAccepted: page.needKey ? keyField.focusNow() : page.test()
             }
             Field {

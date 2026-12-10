@@ -20,9 +20,10 @@ from urllib.parse import urlparse
 
 from .core import BackendError, Relay
 from .slack_auth import AuthFailed, SignIn, workspace_refused
-from .slack_http import Session, SlackError, SlackHttp
+from .slack_http import AUTH_ERRORS, Session, SlackError, SlackHttp
 
 log = logging.getLogger("slackrelay.account")
+RECHECK_PAUSES = (2, 5, 15, 30, 60)   # seconds between tries at asking Slack about a saved session
 
 SESSION_KEYS = ("token", "d", "team_id", "user_id", "domain")
 
@@ -142,15 +143,28 @@ class Account:
         if creds and not workspace_ok(self.relay.config.workspaces, creds):
             # SLACK_WORKSPACES got narrower since this session was saved, or the file lacks the
             # detail it now names (an enterprise id): Slack has the last word.
-            try:
-                creds = await self._check_workspace(creds)
-            except AuthFailed:
-                log.warning("a saved session is for a workspace that isn't allowed any more; not using it")
+            creds = await self._recheck_saved(creds)
+            if not creds:
                 return
         if creds:
             await self._switch(creds)
         else:
             log.info("not signed in: sign in from the phone, or run `slackrelay --set-token`")
+
+    async def _recheck_saved(self, creds: dict) -> dict | None:
+        """The saved session's workspace, asked of Slack. A refusal ends it; a network error or a rate
+        limit is retried with a pause, and the saved session is kept either way."""
+        for pause in RECHECK_PAUSES:
+            try:
+                return await self._check_workspace(creds)
+            except AuthFailed as e:
+                if e.code == "workspace_not_allowed" or e.code in AUTH_ERRORS:
+                    log.warning("a saved session can't be used here any more (%s); not using it", e.code)
+                    return None
+                log.info("couldn't check the saved session with Slack (%s); trying again in %ds", e.code, pause)
+            await asyncio.sleep(pause)
+        log.warning("Slack could not be reached to check the saved session; sign in again or restart the relay")
+        return None
 
     async def _check_workspace(self, creds: dict) -> dict:
         """Ask Slack whose session this is: what was typed at sign-in proves nothing."""
