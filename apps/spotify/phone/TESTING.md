@@ -53,6 +53,15 @@ Write down what you see at each step. Anything odd goes in the **Notes** box on 
 
 If you get the **"couldn't load"** screen instead of the app, photograph it and stop there: the errors on it are what to fix first.
 
+#### If Symspot opens and closes again by itself
+
+1. Open `E:\Data\Symspot\startup.log` (File manager, or over USB). Each start-up step writes a line before it runs, so the last line names the step Symspot died in. Note all of it.
+   - **No file at all:** the phone refused to load the program before any of Symspot's code ran. That points to a library the phone doesn't have (go to step 3).
+   - **Last line `media keys`, `widget start` or `library`:** open Symspot once more. It now leaves that part out and should open; Settings → About says what it left out.
+   - **Any other last line:** note it; that is the step to fix.
+2. From the quality/spotify branch on, the release leaves the home screen widget out (it was the most likely culprit, see [docs/HARDWARE.md](../docs/HARDWARE.md#0-launch)).
+3. Install the **safe** test build (`symspot-safe-sis` from the same CI run): it leaves out every native part no other app on your phone uses (home screen widget, volume/headset keys, PCM sound; it plays MP3). If the safe build opens and the release doesn't, one of those libraries is the cause. If neither opens, try `symspot-qmake-sis` (built with the Qt SDK's own tools, like Symchat): if that one opens, the custom build in `tools/symbuild.py` is at fault.
+
 ### 3. Pair
 
 - Let the app find the relay, or type its address.

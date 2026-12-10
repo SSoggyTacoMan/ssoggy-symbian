@@ -289,8 +289,21 @@ Page {
                 color: platformStyle.colorNormalMid
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "Symspot " + appVersion + " · Qt " + qtVersion
+                      + (typeof buildFeatures !== "undefined" && buildFeatures !== "full" ? " · " + buildFeatures : "")
                       + (devMode ? " · developer mode (screens load from the computer)" : "")
                       + "\nNot affiliated with Spotify. Needs Spotify Premium."
+            }
+
+            // What the start-up guard left out after a launch that closed by itself (startupguard.h).
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                visible: text !== ""
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                color: platformStyle.colorNormalLight
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: typeof startupNotes !== "undefined" ? startupNotes : ""
             }
 
             Item { width: 1; height: platformStyle.paddingMedium }

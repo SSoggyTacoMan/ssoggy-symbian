@@ -71,7 +71,9 @@ Item {
     // send the token, so over HTTPS it plays through the app's local proxy.
     property bool proxyReady: streamProxy.local("http://127.0.0.1/v1/stream") !== ""
     property bool mp3Allowed: !secure || proxyReady
-    property string playFormat: mp3Allowed ? audioFormat : "pcm"
+    // A test build without PCM (tools/symbuild.py --variant safe) plays MP3 whatever the setting says.
+    property bool pcmBuilt: typeof pcmAvailable === "undefined" || pcmAvailable
+    property string playFormat: mp3Allowed ? (pcmBuilt ? audioFormat : "mp3") : "pcm"
     property string audioStatus: localMode ? (localLoader.item ? localLoader.item.status : "stopped")
                                  : playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: localMode || playFormat === "mp3" ? 0 : pcm.bufferedMs

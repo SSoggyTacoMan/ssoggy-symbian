@@ -1,6 +1,7 @@
 #include "locallibrary.h"
 #include "nowplaying.h"
 #include "settings.h"
+#include "startupguard.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -232,6 +233,39 @@ private slots:
         QTest::ignoreMessage(QtDebugMsg, "now playing: \"Second\" - \"Artist\"");
         // Deliver the debounce callback directly. No sleeps or wall clock assumptions.
         QVERIFY(QMetaObject::invokeMethod(&nowPlaying, "announce", Qt::DirectConnection));
+    }
+
+    // startupguard.h: a launch that died in an optional native part leaves it out next time.
+    void startupGuardSkipsWhatKilledTheLastLaunch_data()
+    {
+        QTest::addColumn<QString>("log");
+        QTest::addColumn<bool>("keys");
+        QTest::addColumn<bool>("widget");
+        QTest::addColumn<bool>("library");
+        QTest::newRow("first launch") << "" << false << false << false;
+        QTest::newRow("clean run") << "start\nmedia keys\nshown\nwidget start\nwidget ok\nrunning" << false << false << false;
+        QTest::newRow("closed normally") << "start\nshown\nrunning\nclosed" << false << false << false;
+        QTest::newRow("died in keys") << "start\nsettings, relay\nmedia keys\n" << true << false << false;
+        QTest::newRow("died in widget") << "start\nshown\nwidget start" << false << true << false;
+        QTest::newRow("died in library") << "start\nplayers\nlibrary" << false << false << true;
+        QTest::newRow("died in QML") << "start\nloading ui" << false << false << false;
+        QTest::newRow("skips carry over") << "start\nskip:keys\nmedia keys skipped\nlibrary" << true << false << true;
+        QTest::newRow("clean run ends skips") << "start\nskip:keys\nmedia keys skipped\nrunning" << false << false << false;
+        QTest::newRow("widget unavailable is fine") << "start\nshown\nwidget start\nwidget unavailable" << false << false << false;
+    }
+
+    void startupGuardSkipsWhatKilledTheLastLaunch()
+    {
+        QFETCH(QString, log);
+        QFETCH(bool, keys);
+        QFETCH(bool, widget);
+        QFETCH(bool, library);
+        StartupGuard g = StartupGuard::decide(log.split(QLatin1Char('\n')));
+        QCOMPARE(g.skipKeys, keys);
+        QCOMPARE(g.skipWidget, widget);
+        QCOMPARE(g.skipLibrary, library);
+        QCOMPARE(g.notes.size(), int(keys) + int(widget) + int(library));
+        QCOMPARE(g.skipLines().size(), g.notes.size());
     }
 };
 

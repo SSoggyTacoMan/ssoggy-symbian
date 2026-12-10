@@ -37,6 +37,8 @@ public:
     NowPlaying(QNetworkAccessManager *nam, MediaKeys *keys, Settings *settings,
                QObject *parent = 0);
     ~NowPlaying();
+    // false: never start the home screen widget (startup guard, see startupguard.h).
+    void setWidgetAllowed(bool allowed) { m_widgetAllowed = allowed; }
 
     bool popups() const { return m_popups; }
     void setPopups(bool on);
@@ -108,6 +110,7 @@ private:
     bool m_widgetOk;       // the last publish worked
     bool m_appActive;
     bool m_announced;      // the current song was announced (or seen in front)
+    bool m_widgetAllowed;  // false after the widget killed a launch (startupguard.h)
     QTimer m_announceTimer;
     QTimer m_tickTimer;
 };

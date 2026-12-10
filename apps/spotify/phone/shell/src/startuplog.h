@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QObject>
 #include <QString>
 
 // Symspot's own files go to the mass memory, which has room.
@@ -28,5 +29,17 @@ inline void startupStep(const char *what)
     file.write("\n");
     file.flush();
 }
+
+// Writes one startup.log line when its slot runs (a QTimer target).
+class StartupMarker : public QObject
+{
+    Q_OBJECT
+public:
+    explicit StartupMarker(const char *what) : m_what(what) {}
+public slots:
+    void write() { startupStep(m_what); }
+private:
+    const char *m_what;
+};
 
 #endif
