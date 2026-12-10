@@ -1,0 +1,56 @@
+name: spotify / ui-tests
+
+# Symspot's QML on Qt 6 (PySide6) against the relay's --demo mode: a made-up Spotify on
+# loopback, nothing leaves the runner. Fails on any QML warning or error; the screenshots are
+# kept as an artifact ("rendered (UI harness)", not the phone). Builds nothing, deploys nothing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/spotify/phone/qml/**"
+      - "apps/spotify/tools/uiharness/**"
+      - "apps/spotify/relay/**"
+      - ".github/workflows/spotify-ui-tests.yml"
+  pull_request:
+    paths:
+      - "apps/spotify/phone/qml/**"
+      - "apps/spotify/tools/uiharness/**"
+      - "apps/spotify/relay/**"
+      - ".github/workflows/spotify-ui-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  harness:
+    name: UI harness
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/spotify/relay
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install fonts and Qt's runtime libraries
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          fonts-dejavu-core libegl1 libgl1 libxkbcommon0 libfontconfig1
+      - name: Every screen renders without QML warnings
+        # Locked by uv.lock (extras dev and ui).
+        run: uv run --locked --python 3.12 --extra dev --extra ui python ../tools/uiharness/run.py --out ../dist/ui
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spotify-ui-screenshots
+          path: apps/spotify/dist/ui
+          if-no-files-found: ignore
+          retention-days: 14

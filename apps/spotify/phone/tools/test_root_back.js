@@ -32,7 +32,7 @@ const exitClick = snippet(page, /text:\s*"Exit"\s*\n\s*onClicked:[ \t]*([^\r\n]+
 function click(handler, store, shell = "current") {
     const actions = [];
     const context = vm.createContext({
-        store,
+        appStore: store,  // main.qml's Store id
         exitDialog: { open: () => actions.push("prompt") },
         Qt: { quit: () => actions.push("quit") },
         page: {},

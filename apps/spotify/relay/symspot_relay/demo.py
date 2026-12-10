@@ -65,7 +65,8 @@ LYRICS = [
 
 
 def _id(prefix: str, n: int) -> str:
-    return (prefix + str(n)).ljust(22, "0")[:22]
+    """A 22-character base-62 id, as Spotify's (the relay refuses anything else)."""
+    return "".join(c for c in prefix + str(n) if c.isalnum()).ljust(22, "0")[:22]
 
 
 def cover_url(key: str) -> str:
