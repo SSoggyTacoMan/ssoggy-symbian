@@ -61,7 +61,8 @@ Without an emoji folder or font, standard emoji show as small lettered tiles.
 
 Start the relay, open Symbslack on the N8 and enter the relay address (and the key, if the relay
 asks for one). The sign-in page offers three ways; the session (`xoxc-` token and `d` cookie)
-stays on the relay, never on the phone:
+stays on the relay, never on the phone. In per-phone mode, signing in through a computer ends
+with a 6-digit code on the computer that you type on the phone:
 
 1. **Email code** (default): enter the workspace (`name` or `name.slack.com`), then your email.
    Slack emails you a code or link; type the code (or paste the link) on the phone. Two-factor
@@ -106,8 +107,9 @@ LAN address (a DHCP reservation in your router) so the phone's saved address kee
 - **Per-phone mode is open to whoever can reach it.** Set `SLACK_WORKSPACES` to limit it, and
   put TLS in front of a relay that others use.
 - **Sign-in links can be abused for phishing.** Anyone can start a sign-in and send its one-time
-  page to someone else; whoever finishes it signs *the sender's* phone in. The page warns about
-  this. Tell your users to open only the address their own phone shows.
+  page to someone else. So in per-phone mode the computer ends on a 6-digit code that has to be
+  typed on the phone: the sender gets nothing unless the other person also sends them that code,
+  which the page tells them never to do.
 - **Keep the relay on your home network.** It speaks plain HTTP; don't make it reachable from
   the internet.
 - If you set a `RELAY_KEY`, make it long: anyone who has it can read and send as you.

@@ -126,7 +126,8 @@ class Account:
         self.session = PlainSession(session) if isinstance(session, (str, Path)) else session
         self.make_backend = make_backend
         self.api_base = api_base
-        self.login = SignIn(api_base, self.sign_in, relay.config.workspaces, shared=not relay.config.relay_key)
+        self.login = SignIn(api_base, self.sign_in, relay.config.workspaces, shared=not relay.config.relay_key,
+                            vet=self.vet)
         self.last_error = ""
         self.before_save: Callable[[], None] = lambda: None
         self.after_sign_out: Callable[[], None] = lambda: None
@@ -164,9 +165,14 @@ class Account:
             raise workspace_refused(allowed)
         return checked
 
-    async def sign_in(self, creds: dict) -> None:
+    async def vet(self, creds: dict) -> dict:
+        """Whether this session may be used here: its workspace, and room for one more."""
         creds = await self._check_workspace(creds)
         self.before_save()
+        return creds
+
+    async def sign_in(self, creds: dict) -> None:
+        creds = await self.vet(creds)
         self.session.write(creds)
         self.last_error = ""
         await self._switch(creds)

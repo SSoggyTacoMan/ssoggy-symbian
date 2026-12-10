@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import time
 
 import pytest
@@ -43,11 +44,24 @@ async def new_phone(client) -> tuple[str, dict]:
     return d["key"], {"X-Relay-Key": d["key"]}
 
 
-async def sign_in(client, headers):
+async def paste(client, headers):
     """Token paste on the one-time page, as a computer would."""
     d = await (await client.post("/login/handoff", json={}, headers=headers)).json()
     code = d["login"]["handoff"]
     return code, await client.post("/auth/" + code, data={"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D})
+
+
+def number_on(page: str) -> str:
+    return re.search(r'class="num">(\d{6})<', page).group(1)
+
+
+async def sign_in(client, headers):
+    """The whole way: the computer, then its number typed on the phone."""
+    code, r = await paste(client, headers)
+    if r.status == 200:
+        number = number_on(await r.text())
+        assert (await client.post("/login/confirm", json={"code": number}, headers=headers)).status == 200
+    return code, r
 
 
 async def signed_in(client, headers) -> bool:
@@ -84,11 +98,56 @@ async def test_sso_link_on_the_computer_page(relay_for, fake):
     assert (await client.get("/auth/WRONGONE/sso", allow_redirects=False)).status == 404
 
 
+async def test_sso_on_the_computer_also_needs_the_number(relay_for, fake):
+    workspace(fake)
+    fake.responses["auth.sso"] = {"url": "https://idp.example/saml?SAMLRequest=one"}
+    fake.responses["auth.loginMagicSSO"] = {"token": FAKE_TOKEN, "user": "U0ME", "team": "T0TEAM"}
+    fake.cookies["auth.loginMagicSSO"] = "d=" + FAKE_D
+    client, _ = await relay_for(workspaces=["acme"])
+    _, headers = await new_phone(client)
+    await client.post("/login/team", json={"domain": "acme"}, headers=headers)
+    code = (await (await client.post("/login/sso", json={}, headers=headers)).json())["login"]["handoff"]
+    r = await client.post("/auth/" + code, data={"kind": "sso", "redirect": "ul-slack://magic-login-sso/ssotok"})
+    number = number_on(await r.text())
+    login = await (await client.get("/login", headers=headers)).json()
+    assert not login["signed_in"] and login["login"]["step"] == "confirm"
+    assert (await client.post("/login/confirm", json={"code": number}, headers=headers)).status == 200
+    assert await signed_in(client, headers)
+
+
 async def test_unsigned_phones_leave_nothing_on_disk(relay_for, tmp_path):
     client, users = await relay_for()
     await new_phone(client)
     await users.close()
     assert list((tmp_path / "users").iterdir()) == []
+
+
+async def test_nothing_is_signed_in_until_the_phone_types_the_number(relay_for, fake, tmp_path):
+    workspace(fake)
+    client, _ = await relay_for()
+    secret, headers = await new_phone(client)
+    code, r = await paste(client, headers)
+    number = number_on(await r.text())
+    assert not await signed_in(client, headers)
+    assert not (tmp_path / "users" / user_id(secret) / SESSION_FILE).exists()
+    # Whoever made the link only has the phone and the address: neither gives the number away.
+    assert number not in await (await client.get("/login", headers=headers)).text()
+    assert (await client.get("/auth/" + code)).status == 404
+    r = await client.post("/login/confirm", json={"code": number[:3] + " " + number[3:]}, headers=headers)
+    assert r.status == 200 and await signed_in(client, headers)
+
+
+async def test_three_wrong_numbers_throw_the_session_away(relay_for, fake):
+    workspace(fake)
+    client, _ = await relay_for()
+    _, headers = await new_phone(client)
+    number = number_on(await (await paste(client, headers))[1].text())
+    wrong = "%06d" % ((int(number) + 1) % 10 ** 6)
+    for expected in ("wrong_code", "wrong_code", "confirm_failed"):
+        r = await client.post("/login/confirm", json={"code": wrong}, headers=headers)
+        assert r.status == 400 and (await r.json())["error"] == expected
+    r = await client.post("/login/confirm", json={"code": number}, headers=headers)
+    assert r.status == 400 and not await signed_in(client, headers)
 
 
 async def test_phones_do_not_share_an_account(relay_for, fake):
@@ -203,6 +262,43 @@ async def test_unused_secrets_are_capped(relay_for, monkeypatch):
     assert len(users._tenants) == 3
     assert (await client.get("/login", headers=phones[0][1])).status == 401
     assert (await client.get("/login", headers=phones[-1][1])).status == 200
+
+
+async def phone_from(client, address) -> tuple[int, dict]:
+    r = await client.post("/session", headers={"X-Real-IP": address})
+    return r.status, {"X-Relay-Key": (await r.json()).get("key", "")}
+
+
+async def test_one_address_cannot_push_others_out(relay_for, monkeypatch):
+    monkeypatch.setattr(users_mod, "PENDING_PER_SOURCE", 2)
+    client, users = await relay_for()
+    _, mine = await phone_from(client, "198.51.100.1")
+    for _ in range(10):
+        await phone_from(client, "203.0.113.9")
+    assert len(users._tenants) == 3
+    assert (await client.get("/login", headers=mine)).status == 200
+
+
+async def test_a_sign_in_in_progress_is_never_dropped(relay_for, fake, monkeypatch):
+    monkeypatch.setattr(users_mod, "PENDING_MAX", 2)
+    workspace(fake)
+    client, _ = await relay_for()
+    _, one = await phone_from(client, "198.51.100.1")
+    await client.post("/login/team", json={"domain": "acme"}, headers=one)
+    _, two = await phone_from(client, "198.51.100.2")
+    await phone_from(client, "198.51.100.3")              # takes the idle one's place
+    assert (await client.get("/login", headers=one)).status == 200
+    assert (await client.get("/login", headers=two)).status == 401
+
+
+async def test_full_of_sign_ins_refuses_a_new_phone(relay_for, fake, monkeypatch):
+    monkeypatch.setattr(users_mod, "PENDING_MAX", 1)
+    workspace(fake)
+    client, _ = await relay_for()
+    _, one = await phone_from(client, "198.51.100.1")
+    await client.post("/login/team", json={"domain": "acme"}, headers=one)
+    status, _ = await phone_from(client, "198.51.100.2")
+    assert status == 503
 
 
 async def test_idle_sessions_are_deleted(fake, tmp_path):

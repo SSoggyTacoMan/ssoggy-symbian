@@ -372,7 +372,10 @@ class Harness:
         url = self.pjs("handoffUrl")
         self.check(str(url).startswith(self.base + "/auth/"), "one-time page address: %s" % url)
         form = urllib.parse.urlencode({"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D}).encode()
-        urllib.request.urlopen(str(url), data=form, timeout=10)
+        page = urllib.request.urlopen(str(url), data=form, timeout=10).read().decode()
+        found = re.search(r'class="num">(\d{6})<', page)
+        self.check(bool(found), "the computer page shows a code")
+        self.number = found.group(1) if found else ""
 
     def at(self, ms, fn):
         self.steps.append((ms, fn))
@@ -408,7 +411,10 @@ class Harness:
             step(1200, lambda: self.check(self.pjs("view") == "handoff", "one-time code shown"))
             step(0, lambda: self.shot("02-handoff"))
             step(100, self.paste_session)
-            step(7000, lambda: self.check(self.js("client.signedIn && client.bootstrapped"), "signed in"))
+            step(5000, lambda: self.check(self.pjs("view") == "confirm", "phone asks for the computer's code"))
+            step(0, lambda: self.shot("02b-confirm"))
+            step(100, lambda: self.pjs("run('confirm', {code: '%s'})" % self.number))
+            step(5000, lambda: self.check(self.js("client.signedIn && client.bootstrapped"), "signed in"))
             step(0, lambda: self.shot("03-home"))
         elif s == "main":
             step(2200, lambda: self.shot("01-home"))

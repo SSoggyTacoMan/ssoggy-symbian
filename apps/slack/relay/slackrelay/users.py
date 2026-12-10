@@ -34,7 +34,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from .account import Account, LoggedOut, session_fields
 from .config import Config
-from .core import Relay
+from .core import BackendError, Relay
 from .media import MediaCache
 from .slack_auth import AuthFailed
 from .store import Store
@@ -45,6 +45,7 @@ SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
 SESSION_FILE = "session.bin"
 PENDING_TTL = 30 * 60        # a phone that asked for a secret has this long to sign in
 PENDING_MAX = 50             # anyone can ask for one, so they are capped
+PENDING_PER_SOURCE = 5       # ... and one address can't take everyone's place
 IDLE_TTL = 30 * 86400        # a saved session no phone has used for this long is deleted
 TOUCH_EVERY = 3600
 
@@ -89,10 +90,17 @@ class Tenant:
     session: SealedSession
     seen: float = 0.0
     task: asyncio.Task | None = None
+    source: str = ""             # the address that asked for it
 
     @property
     def signed_in(self) -> bool:
         return self.relay.account.signed_in
+
+    @property
+    def idle(self) -> bool:
+        """Nothing started yet: dropping it costs the phone only a new secret."""
+        state = self.relay.account.login.state
+        return state.step == "idle" and not state.handoff and self.task is None
 
 
 def user_id(secret: str) -> str:
@@ -112,12 +120,14 @@ class Users:
         self.expire_idle()
 
     # ---------------------------------------------------------------- lookup
-    async def create(self) -> tuple[str, Tenant]:
+    async def create(self, source: str = "") -> tuple[str, Tenant]:
         """A new phone: its secret, and a signed-out user to sign in with."""
         async with self._lock:
-            await self._sweep(room=1)
+            await self._make_room(source)
             secret = secrets.token_urlsafe(32)
-            return secret, self._build(secret)
+            tenant = self._build(secret)
+            tenant.source = source
+            return secret, tenant
 
     async def resolve(self, secret: str) -> Tenant | None:
         if not SECRET_RE.match(secret or ""):
@@ -188,13 +198,20 @@ class Users:
                 log.info("deleting a saved session unused for %d days", IDLE_TTL // 86400)
                 shutil.rmtree(path.parent, ignore_errors=True)
 
-    async def _sweep(self, room: int = 0) -> None:
-        pending = sorted((t for t in self._tenants.values() if not t.signed_in), key=lambda t: t.seen)
+    async def _make_room(self, source: str) -> None:
+        """Room for one more signed-out user. A sign-in somebody else has begun is never dropped."""
         old = time.time() - PENDING_TTL
-        extra = len(pending) + room - PENDING_MAX
-        for i, tenant in enumerate(pending):
-            if tenant.seen < old or i < extra:
-                await self._drop(tenant)
+        for tenant in [t for t in self._tenants.values() if not t.signed_in and t.seen < old]:
+            await self._drop(tenant)
+        pending = sorted((t for t in self._tenants.values() if not t.signed_in), key=lambda t: t.seen)
+        mine = [t for t in pending if t.source == source]
+        if len(mine) >= PENDING_PER_SOURCE:         # this address replaces its own
+            await self._drop(mine[0])
+        elif len(pending) >= PENDING_MAX:
+            idle = next((t for t in pending if t.idle), None)
+            if idle is None:
+                raise BackendError(503, "busy", "Too many people are signing in. Try again in a few minutes.")
+            await self._drop(idle)
 
     async def _drop(self, tenant: Tenant) -> None:
         self._tenants.pop(tenant.uid, None)

@@ -92,12 +92,13 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/login` | `{step, domain, team, team_id, sso, sso_required, email, error, message, handoff, handoff_expires, [page_url]}`. Steps: `idle team email_sent two_factor sso done error`. `404` in demo mode. |
+| GET | `/login` | `{step, domain, team, team_id, sso, sso_required, email, error, message, handoff, handoff_expires, [page_url]}`. Steps: `idle team email_sent two_factor sso confirm done error`. `404` in demo mode. |
 | POST | `/login/team` | `{domain}`: find the workspace (`name` or `name.slack.com`) |
 | POST | `/login/email` | `{email}`: Slack emails a sign-in code/link |
 | POST | `/login/code` | `{link, pin?}`: the code or link from the email; `pin` for two-factor |
 | POST | `/login/sso` | Start an SSO hand-off: `handoff` is a short code |
 | POST | `/login/handoff` | Open a hand-off for pasting a token on a computer |
+| POST | `/login/confirm` | `users` mode: `{code}`, the 6 digits the computer page showed. Until then (`step:"confirm"`) nothing is signed in or saved. Three wrong codes, or 10 minutes, drop it. |
 | POST | `/login/reset` | Back to the start. Sign-in errors include `workspace_not_allowed` (`SLACK_WORKSPACES`) and `relay_full` (`RELAY_MAX_USERS`). |
 | GET/POST | `/auth/<code>` | The hand-off page, opened in a computer's browser (not the phone) |
 | GET | `/auth/<code>/sso` | Redirects to a new SSO address (a SAML request works once) |

@@ -42,6 +42,7 @@ Page {
                         : !haveTeam ? "workspace"
                         : step === "email_sent" ? "code"
                         : step === "two_factor" ? "pin"
+                        : step === "confirm" ? "confirm"
                         : direct && step === "sso" ? "ssoDirect"
                         : (step === "sso" || (st.handoff && st.handoff !== "")) ? "handoff"
                         : "method"
@@ -519,8 +520,10 @@ Page {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: page.step === "sso" ? "Sign in with your company there. This phone carries on by itself."
-                                                  : "Paste your Slack session there. This phone carries on by itself."
+                        // A shared relay (the phone has its own picture key) ends with a code.
+                        text: (page.step === "sso" ? "Sign in with your company there. " : "Paste your Slack session there. ")
+                              + (page.client && page.client.mediaKey !== "" ? "Then type the code it shows you here."
+                                                                            : "This phone carries on by itself.")
                         wrapMode: Text.Wrap
                         color: T.text2
                         font.pixelSize: T.fontTiny
@@ -538,6 +541,32 @@ Page {
                 subtle: true
                 text: "New code"
                 onClicked: page.run("handoff", {})
+            }
+
+            // ---- shared relay: the computer got the session, and shows a number to prove
+            // that the person at it is the one holding this phone
+            Text {
+                visible: page.view === "confirm"
+                width: parent.width
+                textFormat: Text.PlainText
+                text: "Almost there. The computer now shows a 6-digit code. Type it here."
+                wrapMode: Text.Wrap
+                color: T.text
+                font.pixelSize: T.fontSmall
+            }
+            Field {
+                id: confirmField
+                visible: page.view === "confirm"
+                label: "Code from the computer"
+                placeholder: "6 digits"
+                hints: Qt.ImhDigitsOnly
+                onAccepted: if (U.trim(text) !== "") page.run("confirm", { code: U.trim(text) })
+            }
+            PrimaryButton {
+                visible: page.view === "confirm"
+                text: page.busy ? "Checking…" : "Finish sign-in"
+                enabled: U.trim(confirmField.text).length >= 6 && !page.busy
+                onClicked: page.run("confirm", { code: U.trim(confirmField.text) })
             }
 
             // ---- pair: the phone serves a one-time page; a computer on the same Wi-Fi opens it

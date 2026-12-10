@@ -15,6 +15,10 @@ Three ways in, one state machine the phone drives through /login/*:
 The session (token + d) never goes to the phone: the phone only ever sees the state below.
 The hand-off page is reached with a short one-time code shown on the phone, so the
 session can be typed on a computer rather than on the N8.
+
+On a shared relay anyone can make such a page and send it to someone else. So there a
+session given to the page is only held: the computer shows a number, and nothing is signed
+in until that number is typed on the phone that started it.
 """
 
 from __future__ import annotations
@@ -32,6 +36,8 @@ log = logging.getLogger("slackrelay.auth")
 
 SSO_REDIRECT = "ul-slack://"
 HANDOFF_TTL = 15 * 60
+CONFIRM_TTL = 10 * 60
+CONFIRM_TRIES = 3
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O/1/I: read off a phone screen
 TWO_FACTOR_ERRORS = {"two_factor_required", "missing_two_factor_pin", "two_factor_setup_required"}  # VERIFY-LIVE
 FRIENDLY = {
@@ -92,8 +98,18 @@ def looks_like_session(token: str, d: str) -> bool:
 
 
 @dataclass
+class Held:
+    """A session given to the page, waiting for the phone to type `number`. Memory only."""
+    creds: dict = field(repr=False)
+    done: LoginState = field(repr=False)
+    number: str = field(repr=False)
+    until: float = 0.0
+    tries: int = CONFIRM_TRIES
+
+
+@dataclass
 class LoginState:
-    step: str = "idle"            # idle | team | email_sent | two_factor | sso | done | error
+    step: str = "idle"            # idle | team | email_sent | two_factor | sso | confirm | done | error
     domain: str = ""
     team_id: str = ""
     team_name: str = ""
@@ -106,6 +122,7 @@ class LoginState:
     handoff_until: float = 0.0
     sso_url: str = ""
     magic: str = field(default="", repr=False)   # held only between loginMagic and the 2FA pin
+    held: Held | None = field(default=None, repr=False)   # never in public(); gone with this state
 
     def public(self) -> dict:
         live = self.handoff and self.handoff_until > time.time()
@@ -116,6 +133,7 @@ class LoginState:
 
 
 Complete = Callable[[dict], Awaitable[None]]   # creds -> None (account stores them, starts the bridge)
+Vet = Callable[[dict], Awaitable[dict]]        # creds -> creds, or AuthFailed if they'd be refused
 
 
 def workspace_refused(allowed: list[str]) -> AuthFailed:
@@ -123,12 +141,14 @@ def workspace_refused(allowed: list[str]) -> AuthFailed:
 
 
 class SignIn:
-    def __init__(self, base: str, on_session: Complete, allowed: list[str] | None = None, shared: bool = False):
+    def __init__(self, base: str, on_session: Complete, allowed: list[str] | None = None, shared: bool = False,
+                 vet: Vet | None = None):
         self.base = base
         self.allowed = allowed or []     # checked early here, and again on the session (account.py)
         self.shared = shared             # many users: anyone can make a sign-in page
         self.code_len = 8 if shared else 6
         self.on_session = on_session
+        self.vet = vet
         self.state = LoginState()
         self._http: SlackHttp | None = None
         self._handoff_busy = False   # a POST to /auth/<code> is mid-sign-in
@@ -248,7 +268,7 @@ class SignIn:
                                                        {"team": self.state.team_id, "magic_token": token}, auth=False)
         except SlackError as e:
             raise self._fail(e)
-        await self._complete(data, d_cookie(cookies))
+        await self._complete(data, d_cookie(cookies), from_page=True)
         return self.state.public()
 
     # ---------------------------------------------------------------- token paste
@@ -265,10 +285,10 @@ class SignIn:
             raise self._fail(e)
         finally:
             await probe.close()
-        await self._hand_over({"token": token, "d": d, "team_id": data.get("team_id") or "",
-                               "user_id": data.get("user_id") or "",
-                               "domain": urlparse(data.get("url") or "").netloc.split(".")[0]})
-        self.state = LoginState(step="done", team_id=data.get("team_id") or "", team_name=data.get("team") or "")
+        creds = {"token": token, "d": d, "team_id": data.get("team_id") or "", "user_id": data.get("user_id") or "",
+                 "domain": urlparse(data.get("url") or "").netloc.split(".")[0]}
+        done = LoginState(step="done", team_id=data.get("team_id") or "", team_name=data.get("team") or "")
+        await self._from_page(creds, done)
         return self.state.public()
 
     async def _hand_over(self, creds: dict) -> None:
@@ -277,7 +297,44 @@ class SignIn:
         except AuthFailed as e:      # refused: wrong workspace, or the relay is full
             raise self._fail(e)
 
-    async def _complete(self, data: dict, d: str | None) -> None:
+    async def _from_page(self, creds: dict, done: LoginState) -> None:
+        """A session that arrived on the hand-off page rather than from the phone."""
+        if not self.shared:
+            await self._hand_over(creds)
+            self.state = done
+            return
+        if self.vet is not None:        # refuse here, where the person can read why
+            try:
+                creds = await self.vet(creds)
+            except AuthFailed as e:
+                raise self._fail(e)
+        number = "%06d" % secrets.randbelow(10 ** 6)
+        self.state.held = Held(creds, done, number, time.time() + CONFIRM_TTL)
+        self.state.step, self.state.error, self.state.message = "confirm", "", ""
+
+    async def confirm(self, number: str) -> dict:
+        """The phone's half: the number the computer showed."""
+        held = self.state.held
+        if held is None or held.until < time.time():
+            self._drop_held()
+            raise self._fail(AuthFailed("confirm_expired", "That sign-in has expired. Start it again."))
+        if not secrets.compare_digest(number.replace(" ", "").encode(), held.number.encode()):
+            held.tries -= 1
+            if held.tries > 0:
+                raise self._fail(AuthFailed("wrong_code", "That isn't the code the computer shows."))
+            self._drop_held()
+            raise self._fail(AuthFailed("confirm_failed", "Wrong code three times. Start the sign-in again."))
+        self._drop_held()               # taken before any await: one use
+        await self._hand_over(held.creds)
+        self.state = held.done
+        return self.state.public()
+
+    def _drop_held(self) -> None:
+        self.state.held = None
+        if self.state.step == "confirm":
+            self.state.step = "team"
+
+    async def _complete(self, data: dict, d: str | None, from_page: bool = False) -> None:
         token, user, team = data.get("token"), data.get("user"), data.get("team")
         if not token or not user or not team:
             raise self._fail(AuthFailed("incomplete", "Slack returned no session."))
@@ -286,11 +343,17 @@ class SignIn:
             raise self._fail(AuthFailed("no_cookie", "Slack returned no session cookie."))
         domain = self.state.domain
         self.state.magic = ""
-        await self._hand_over({"token": token, "d": d, "team_id": team, "user_id": user, "domain": domain})
-        self.state = LoginState(step="done", domain=domain, team_id=team, team_name=self.state.team_name)
+        creds = {"token": token, "d": d, "team_id": team, "user_id": user, "domain": domain}
+        done = LoginState(step="done", domain=domain, team_id=team, team_name=self.state.team_name)
+        if from_page:
+            await self._from_page(creds, done)
+        else:
+            await self._hand_over(creds)
+            self.state = done
 
     # ---------------------------------------------------------------- hand-off page
     def new_handoff(self) -> str:
+        self._drop_held()
         self.state.handoff = "".join(secrets.choice(CODE_ALPHABET) for _ in range(self.code_len))
         self.state.handoff_until = time.time() + HANDOFF_TTL
         return self.state.handoff
@@ -363,6 +426,14 @@ new link. In the new tab press F12 and open <b>Console</b> before you sign in.</
 <form method="post"><input type="hidden" name="kind" value="sso">
 <textarea name="redirect" rows="3" autocomplete="off" spellcheck="false"></textarea>
 <button>Finish sign-in</button></form>"""
+
+CONFIRM_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>One more step</title>
+<style>body{{font:16px system-ui,sans-serif;background:#1a1d21;color:#d1d2d3;max-width:36em;margin:2em auto;padding:0 1em}}
+.num{{font-size:2.6em;font-weight:700;letter-spacing:.2em;color:#fff}}.warn{{border:2px solid #ecb22e;padding:.6em .8em}}
+</style></head><body><h1>One more step</h1><p>Type this code on your phone:</p><p class="num">{number}</p>
+<p class="warn"><b>Only type it into your own phone. Never send it to anyone.</b> Someone who asks you for this code
+is trying to get into your Slack account: close this page.</p></body></html>"""
 
 DONE_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Signed in</title>
 <style>body{font:16px system-ui,sans-serif;background:#1a1d21;color:#d1d2d3;max-width:36em;margin:2em auto}</style>

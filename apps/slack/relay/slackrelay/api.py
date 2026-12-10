@@ -23,7 +23,7 @@ from . import __version__
 from .core import BackendError, RateLimited, Relay, check_channel, check_ts
 from .media import MediaCache, allowed_url, clamp_size, describe_failure
 from .render import EMOJI_NAME_RE
-from .slack_auth import DONE_PAGE, HANDOFF_PAGE, SHARED_WARNING, SSO_BLOCK, AuthFailed
+from .slack_auth import CONFIRM_PAGE, DONE_PAGE, HANDOFF_PAGE, SHARED_WARNING, SSO_BLOCK, AuthFailed
 from .users import Users
 
 log = logging.getLogger("slackrelay.api")
@@ -200,11 +200,19 @@ async def health(request: web.Request) -> web.Response:
     return jresp(data)
 
 
+def _source(request: web.Request) -> str:
+    """The caller's address. A proxy on this machine is believed when it names the real one."""
+    remote = request.remote or ""
+    if remote in ("127.0.0.1", "::1"):
+        return request.headers.get("X-Real-IP") or remote
+    return remote
+
+
 async def new_session(request: web.Request) -> web.Response:
     """A phone with no secret yet asks for one. Signing in to Slack is what makes it worth anything."""
     if USERS not in request.app:
         return err(404, "not_found", "this relay uses its RELAY_KEY")
-    secret, tenant = await request.app[USERS].create()
+    secret, tenant = await request.app[USERS].create(_source(request))
     return jresp({"key": secret, "media_key": tenant.media_key})
 
 
@@ -557,6 +565,15 @@ async def login_code(request: web.Request) -> web.Response:
     return jresp(acc.status())
 
 
+async def login_confirm(request: web.Request) -> web.Response:
+    """Many users: the number the computer page showed, typed on the phone."""
+    acc = _account(request)
+    _not_signed_in(acc)
+    data = await _body(request)
+    await acc.login.confirm(str(data.get("code", ""))[:12])
+    return jresp(acc.status())
+
+
 async def login_sso(request: web.Request) -> web.Response:
     acc = _account(request)
     _not_signed_in(acc)
@@ -632,7 +649,8 @@ async def auth_page(request: web.Request) -> web.Response:
     finally:
         acc.login.release_handoff()   # a failed attempt can be retried with the same code
     acc.login.end_handoff()
-    return _page(DONE_PAGE)
+    held = acc.login.state.held
+    return _page(CONFIRM_PAGE.format(number=held.number) if held else DONE_PAGE)
 
 
 async def auth_sso(request: web.Request) -> web.Response:
@@ -715,6 +733,7 @@ def make_app(relay: Relay | None = None, media_cache: MediaCache | None = None,
     r.add_post("/login/team", login_team)
     r.add_post("/login/email", login_email)
     r.add_post("/login/code", login_code)
+    r.add_post("/login/confirm", login_confirm)
     r.add_post("/login/sso", login_sso)
     r.add_post("/login/handoff", login_handoff)
     r.add_post("/login/reset", login_reset)
