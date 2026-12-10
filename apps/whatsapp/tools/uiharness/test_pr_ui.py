@@ -27,18 +27,18 @@ def test_ui_case(case):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def pump(ms):
-    """Let Qt run for ms. Not QTest.qWait: it keeps Python's GIL while Qt waits, so the relay's thread
-    (same process) could stall mid-request and the case hung now and then (1 in 6 under load).
-    time.sleep gives the GIL away between rounds of events."""
-    from PySide6.QtCore import QCoreApplication
+def wait(ms):
+    """Let the app run for this long, and the relay with it.
+
+    Use this, not QTest.qWait: the relay is a thread of this process, and qWait keeps Python's lock while it
+    waits, so a reply that takes milliseconds can take seconds. Sleeping releases the lock.
+    """
     deadline = time.monotonic() + ms / 1000
     while True:
-        QCoreApplication.processEvents()
-        left = deadline - time.monotonic()
-        if left <= 0:
+        time.sleep(0.005)
+        QTest.qWait(5)
+        if time.monotonic() >= deadline:
             return
-        time.sleep(min(0.005, left))
 
 
 def wait_until(ui, expr, timeout_ms=3000):
@@ -50,7 +50,7 @@ def wait_until(ui, expr, timeout_ms=3000):
     deadline = time.monotonic() + timeout_ms / 1000
     while not ui.pjs(expr):
         assert time.monotonic() < deadline, f"timed out after {timeout_ms} ms waiting for: {expr}"
-        pump(25)
+        wait(25)
 
 
 def check_empty_chat_list_states(ui):
@@ -64,10 +64,12 @@ def check_empty_chat_list_states(ui):
         }
         return null;
     })(page)"""
-    # The first /chats answer must be in before the list is emptied, or it refills the list afterwards.
-    wait_until(ui, "app.chats.count > 0", 8000)
+    # Let the chats arrive first, so clearing them is not undone by a late reply. The list notices on its
+    # next frame, hence the wait for the empty state to show.
+    wait_until(ui, "list.count > 0")
+    ui.js("app.stopPolling()")
     ui.pjs("app.chats.clear(); filter = 'all'; app.accountState = 'ready'")
-    pump(100)  # ListView announces its new count on the next round of events
+    wait_until(ui, f"({state}).visible")
     assert ui.pjs(f"({state}).title") == "No chats yet"
     assert ui.pjs(f"({state}).icon") == "chat"
     assert ui.pjs(f"({state}).visible") is True
@@ -87,6 +89,14 @@ def check_empty_chat_list_states(ui):
     assert ui.pjs(f"({state}).visible") is False
 
 
+# Makes every message bubble report a height no short message can really have. A bubble that is briefly
+# that tall while it is created can send the ListView into an endless relayout (seen as these tests timing
+# out under load); the report comes on every run, loaded or not.
+WATCH_BUBBLE_HEIGHT = ("MessageDelegate.qml|    width: ListView.view ? ListView.view.width : 360|"
+                       "    onHeightChanged: if (height > 400) platform.mark('tall-bubble')\n"
+                       "    width: ListView.view ? ListView.view.width : 360")
+
+
 def check_jump_button(ui):
     ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
           + "{chatId: " + json.dumps(MILA) + ", chatName: 'Mila', loaded: true})")
@@ -95,20 +105,20 @@ def check_jump_button(ui):
         row = {"id": f"seed{i}", "me": False, "type": "text", "ts": i + 1,
                "body": "Short" if i % 2 else "A long message with enough words to wrap over several lines on screen."}
         ui.pjs("msgs.append(toRow(" + json.dumps(row) + "))")
-        pump(40)
+        wait(40)
     ui.pjs("scrollToEnd()")
-    pump(300)
+    wait(300)
     assert ui.pjs("atBottom") is True
     assert ui.pjs("jumpButton.shown") is False
     assert ui.pjs("lastMessage !== null && lastMessage.isLast") is True
     ui.pjs("list.contentY = lastMessage.y + lastMessage.height - list.height - 61")
-    pump(100)
+    wait(100)
     assert ui.pjs("atBottom") is False
     ui.pjs("list.contentY = lastMessage.y + lastMessage.height - list.height - 59")
-    pump(100)
+    wait(100)
     assert ui.pjs("atBottom") is True
     ui.pjs("list.positionViewAtBeginning()")
-    pump(200)
+    wait(200)
     assert ui.pjs("atBottom") is False
     assert ui.pjs("jumpButton.shown") is True
     ui.pjs("upsert({id:'new', me:false, type:'text', body:'hello', ts:100}, false)")
@@ -125,13 +135,14 @@ def check_jump_button(ui):
     ui.pjs("newerMissing = false")
     assert ui.pjs("jumpButton.shown") is True
     ui.pjs("jumpButton.click()")
-    pump(300)
+    wait(300)
     assert ui.pjs("newBelow") == 0
     assert ui.pjs("atBottom") is True
     assert ui.pjs("jumpButton.shown") is False
     ui.pjs("msgs.clear()")
     assert ui.pjs("atBottom") is True
     assert ui.pjs("jumpButton.shown") is False
+    assert "MARK tall-bubble" not in ui.log
 
 
 def wait_for_mark(ui, name, timeout_ms=3000):
@@ -139,7 +150,7 @@ def wait_for_mark(ui, name, timeout_ms=3000):
     deadline = time.monotonic() + timeout_ms / 1000
     while f"MARK {name}" not in ui.log:
         assert time.monotonic() < deadline, f"timed out after {timeout_ms} ms waiting for mark: {name}"
-        pump(25)
+        wait(25)
 
 
 def hold_link_state(ui):
@@ -173,7 +184,7 @@ def check_qr_loading_and_linked_states(ui):
     first.write_bytes(ui.relay.fake.qr_png)
     second.write_bytes(ui.relay.fake.qr_png)
     ui.pjs("status = 0; app.accountState = 'starting'; qrCard.readySlot = -1")
-    pump(350)
+    wait(350)
     assert ui.pjs("qrCard.shown") is False
     assert ui.pjs("qrCard.children[1].visible") is True
     ui.pjs("app.accountState = 'linking'; qrCard.firstSource = " + json.dumps(first.as_uri()))
@@ -185,7 +196,7 @@ def check_qr_loading_and_linked_states(ui):
     ui.pjs("qrTick++")
     assert ui.pjs("qrCard.secondSource === qrCard.nextSource") is True
     ui.pjs("qrCard.secondSource = " + json.dumps((ui.tmp / "missing.png").as_uri()))
-    pump(350)
+    wait(350)
     assert ui.pjs("qrCard.shown && qrCard.readySlot === 0") is True
     assert ui.pjs("qrCard.firstSource") == first.as_uri()
     ui.pjs("qrCard.secondSource = " + json.dumps(second.as_uri()))
@@ -200,7 +211,7 @@ def check_qr_loading_and_linked_states(ui):
 
     # If the link completes before an image arrives, the loading indicator still disappears.
     ui.pjs("done = false; app.accountState = 'starting'; qrCard.readySlot = -1")
-    pump(350)
+    wait(350)
     ui.pjs("finish()")
     assert ui.pjs("done") is True
     assert ui.pjs("qrCard.children[1].visible") is False
@@ -208,14 +219,14 @@ def check_qr_loading_and_linked_states(ui):
 
 def check_welcome_icon(ui):
     ui.js("app.pageStack.push(Qt.resolvedUrl('WelcomePage.qml'), {fromSettings: true})")
-    pump(100)
+    wait(100)
     ui.pjs("advanced = false; signupMode = ''; busy = true; ok = false")
-    pump(400)
+    wait(400)
     assert ui.pjs("autoJoining") is True
     assert ui.pjs("appIcon.scale") > 1
     ui.pjs("ok = true; result = 'Joined'")
     scale = ui.pjs("appIcon.scale")
-    pump(250)
+    wait(250)
     assert ui.pjs("appIcon.scale") == scale
 
 
@@ -238,7 +249,7 @@ def check_composer_actions(ui):
     assert ui.pjs("composer.text") == "Sent text"
     assert ui.pjs("Store.draft(chatId)") == "Unsent draft"
     ui.pjs("composer.text = 'Abandoned edit'")
-    pump(800)
+    wait(800)
     assert ui.pjs("Store.draft(chatId)") == "Unsent draft"
     ui.pjs("startReply(0)")
     assert ui.pjs("editId") == ""
@@ -280,10 +291,8 @@ def check_reaction_preview(ui):
     assert ui.pjs("msgs.get(indexOf('older')).myReaction") == ""
     assert ui.pjs("msgs.get(indexOf('picked')).myReaction") == "😂"
     def wait_for_action_failure():
-        # Give the Python relay thread and the Qt event loop a chance to run.
         for _ in range(40):
-            time.sleep(0.025)
-            pump(25)
+            wait(50)
             if ui.js("toast.text") == "Reaction not sent: Not found":
                 return
         raise AssertionError("The relay failure did not reach the chat")
@@ -313,7 +322,7 @@ def check_link_gate(ui):
         deadline = time.monotonic() + 6
         while current() != name:
             assert time.monotonic() < deadline, f"still on {current()}, wanted {name}"
-            QTest.qWait(25)
+            wait(25)
 
     assert current() == "chatListPage"
     assert ui.js("app.gated") is False
@@ -328,7 +337,7 @@ def check_link_gate(ui):
     ui.js("app.addToInbox({id: 'q1', chat: 'gone', ts: 1, body: 'hi', type: 'text'})")
     assert ui.js("app.inbox.count") == 1
     ui.js("app.accountState = 'unlinked'")
-    QTest.qWait(100)
+    wait(100)
     assert ui.js("app.pageStack.depth") == 1
     assert current() == "linkPage"
     assert ui.js("app.numberTag") != "stale"  # the next link may be another number
@@ -337,6 +346,11 @@ def check_link_gate(ui):
     # The server still has the session, so the link page leads straight back.
     wait_for_page("chatListPage")
     assert ui.js("app.gated") is False
+
+    # A /chats answer asked before an unlink must not bring the old account's chats back.
+    ui.js("app.loadChats(function () { platform.mark('stale-chats') }); app.forgetLinked(); app.chats.clear()")
+    wait_for_mark(ui, "stale-chats")
+    assert ui.js("app.chats.count") == 0
 
     ui.js("app.signOut()")
     wait_for_page("linkPage")
@@ -456,7 +470,7 @@ def check_native_links_and_calls(ui):
     def opened(action):
         start = len(ui.log)
         action()
-        pump(50)
+        wait(50)
         return [e for e in ui.log[start:] if e.startswith("OPEN")]
 
     def green_key():
@@ -471,7 +485,7 @@ def check_native_links_and_calls(ui):
 
     ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
           + "{chatId: " + json.dumps(MILA) + ", chatName: 'Mila', loaded: true})")
-    pump(400)
+    wait(400)
     assert ui.pjs("callNumber") == "+31611111111"
     assert ui.js("platform.callKeyEnabled") is True
     assert opened(green_key) == ["OPEN tel:+31611111111"]
@@ -483,15 +497,15 @@ def check_native_links_and_calls(ui):
                 {"id": "url", "me": False, "type": "text", "ts": 5, "body": "www.example.com/menu"},
                 {"id": "plain", "me": False, "type": "text", "ts": 6, "body": "See you at 8"}):
         ui.pjs("msgs.append(toRow(" + json.dumps(row) + "))")
-    pump(200)
+    wait(200)
     ui.pjs("list.positionViewAtEnd()")
-    pump(200)
+    wait(200)
     assert ui.pjs("lastMessage.richBody") == ""  # nothing to tap: stays plain text
 
     # A point on a bubble's text, in window coordinates: for "url" every character is the link.
     def on_text(msg_id, body):
         ui.pjs("list.positionViewAtIndex(indexOf(" + json.dumps(msg_id) + "), ListView.Center)")
-        pump(200)
+        wait(200)
         xy = ui.pjs("""(function () {
             function find(item, ok) {
                 if (ok(item)) return item;
@@ -508,12 +522,12 @@ def check_native_links_and_calls(ui):
 
     def tap(x, y, hold_ms=0, dx=0):
         ui.mouse("press", x, y)
-        pump(hold_ms or 30)
+        wait(hold_ms or 30)
         for k in range(1, 9 if dx else 1):
             ui.mouse("move", x + dx * k / 8, y)
-            pump(30)
+            wait(30)
         ui.mouse("release", x + dx, y)
-        pump(250)
+        wait(250)
 
     x, y = on_text("url", "www.example.com/menu")
     # Links are coloured, not anchors: the bubble keeps every press.
@@ -548,7 +562,7 @@ def check_native_links_and_calls(ui):
     ui.js("app.pageStack.pop()")
     ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
           + "{chatId: " + json.dumps(CREW) + ", chatName: 'Crew', isGroup: true, loaded: true})")
-    pump(400)
+    wait(400)
     assert ui.pjs("callNumber") == ""
     assert ui.js("platform.callKeyEnabled") is False
     assert opened(green_key) == []
@@ -584,7 +598,7 @@ def check_outbox(ui):
     wait_until(ui, "app.outbox.items.length === 0", 8000)
     assert ui.js("toast.text").startswith("Not sent:")
     ui.js("app.stopPolling(); app.outbox.close()")  # nothing left on the relay at shutdown
-    pump(300)
+    wait(300)
 
 
 if __name__ == "__main__":
@@ -603,10 +617,12 @@ if __name__ == "__main__":
              "server-rename": ("main", check_server_rename)}
     scenario, check = cases[sys.argv[1]]
     os.environ["HARNESS_LIVE"] = "1"
+    if sys.argv[1] == "jump":
+        os.environ["HARNESS_PATCH"] = ";;".join(filter(None, [os.environ.get("HARNESS_PATCH"), WATCH_BUBBLE_HEIGHT]))
     with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:
         ui = Harness(Path(out), scenario)
         try:
-            pump(1800)
+            wait(1800)
             check(ui)
             assert not [entry for entry in ui.log if entry.startswith("HARNESS-ERROR")], ui.log
         finally:
