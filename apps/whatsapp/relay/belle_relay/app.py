@@ -35,6 +35,7 @@ MAX_CAPTION = 1024
 AVATAR_TTL = 24 * 3600
 EDIT_WINDOW = 15 * 60          # WhatsApp lets you edit a message for 15 minutes
 DELETE_WINDOW = 2 * 86400      # and unsend it for about two days
+CHAT_SYNC_LIMIT = 500          # the gateway counts archived chats here too, and they can be many
 REDEEM_FAILS_PER_IP = 5         # wrong invite codes per IP per 10 minutes
 REDEEM_FAILS_GLOBAL = 30        # wrong codes per hour from everyone: with 10^9 codes, guessing stays hopeless
 MEDIA_CACHE = "private, max-age=604800"
@@ -611,28 +612,36 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         uid = u["id"]
         if u["session_id"] and u["state"] == "ready":
             try:
-                for c in await wa.chats(u["session_id"], 100):
-                    if c.get("kind") not in convert.SHOWN_KINDS or c.get("archived"):
+                for c in await wa.chats(u["session_id"], CHAT_SYNC_LIMIT):
+                    if c.get("kind") not in convert.SHOWN_KINDS:
                         continue
                     lt = c.get("lastMessageType") or "text"
                     snippet = convert.label(lt, c.get("lastMessage") or "") if c.get("lastMessage") or lt != "text" else ""
                     db.x(
-                        """INSERT INTO chats (user_id, id, name, kind, ts, snippet, snippet_type, unread, muted)
-                           VALUES (?,?,?,?,?,?,?,?,?)
+                        """INSERT INTO chats
+                             (user_id, id, name, kind, ts, snippet, snippet_type, unread, muted, archived)
+                           VALUES (?,?,?,?,?,?,?,?,?,?)
                            ON CONFLICT(user_id, id) DO UPDATE SET name=excluded.name, kind=excluded.kind,
                              ts=MAX(ts, excluded.ts),
                              snippet=CASE WHEN excluded.ts>=ts AND excluded.snippet!='' THEN excluded.snippet ELSE snippet END,
                              snippet_type=CASE WHEN excluded.ts>=ts THEN excluded.snippet_type ELSE snippet_type END,
-                             unread=MAX(excluded.unread, 0),
+                             unread=MAX(excluded.unread, 0), archived=excluded.archived,
                              hidden=CASE WHEN excluded.ts>hidden AND hidden>0 THEN 0 ELSE hidden END""",
                         (uid, c["id"], c.get("name") or "", c.get("kind"), int(c.get("timestamp") or 0),
                          snippet[:200], convert.phone_type(lt), int(c.get("unreadCount") or 0),
-                         1 if c.get("muted") else 0),
+                         1 if c.get("muted") else 0, 1 if c.get("archived") else 0),
                     )
             except OpenWAError as e:
                 log.warning("chat refresh failed: %s", e)
-        rows = db.q("SELECT * FROM chats WHERE user_id=? AND hidden=0 ORDER BY ts DESC LIMIT 150", (uid,))
-        return {"chats": [convert.chat_out(r) for r in rows]}
+
+        def listed(archived: int, limit: int) -> list[dict]:
+            rows = db.q("SELECT * FROM chats WHERE user_id=? AND hidden=0 AND archived=? ORDER BY ts DESC LIMIT ?",
+                        (uid, archived, limit))
+            return [convert.chat_out(r) for r in rows]
+
+        # Two lists, so a pile of archived chats can't push live ones out of the first 150. A phone app
+        # from before archived chats reads only "chats", which still leaves them out.
+        return {"chats": listed(0, 150), "archived": listed(1, 100)}
 
     @app.post("/chats/{chat}/read")
     async def chat_read(chat: str, u=Depends(user)):

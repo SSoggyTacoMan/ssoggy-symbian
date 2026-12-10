@@ -430,6 +430,7 @@ def voice_bytes() -> bytes:
 
 
 MILA, CREW, DAD, SAM = "31611111111@c.us", "120363041234@g.us", "31622222222@c.us", "31633333333@c.us"
+OLD = "31677777777@c.us"  # archived in WhatsApp
 
 
 def m(mid, chat, body, ts, me=False, type_="text", **kw):
@@ -505,6 +506,9 @@ class Relay:
              "lastMessage": "Call me when you can", "lastMessageType": "text", "archived": False, "pinned": False, "muted": True},
             {"id": "31644444444@c.us", "name": "", "isGroup": False, "kind": "individual", "unreadCount": 0, "timestamp": now - 900000,
              "lastMessage": "Thanks!", "lastMessageType": "text", "archived": False, "pinned": False, "muted": False},
+            {"id": OLD, "name": "Old flatmates", "isGroup": False, "kind": "individual", "unreadCount": 3,
+             "timestamp": now - 400000, "lastMessage": "Who still has the spare key?", "lastMessageType": "text",
+             "archived": True, "pinned": False, "muted": False},
         ]
         y = now - 86400
         self.fake.history[(sid, MILA)] = [
@@ -823,7 +827,23 @@ class Harness:
                 after(18400, lambda: self.check(self.relay.fake.actions[-1].get("forEveryone") is True, "unsend never reached WhatsApp"))
 
             self.swipe_from(43800, last_in, 110, shot="25-swiping", then=after_swipe)
-            end = 67000  # allow the swipe to retry finding the bubble before the action sequence
+            self.at(67000, lambda: self.js("app.pageStack.pop(null)"))
+            self.at(67800, lambda: self.check(self.js("app.archived.count === 1 && app.chatById('%s') !== null" % OLD) is True,
+                                              "the archived chat should be in the archived list"))
+            self.at(67900, lambda: self.pjs("closeSearch(); filter = 'all'"))
+            self.at(68100, lambda: self.pjs("openArchived()"))
+            self.at(69000, lambda: self.shot("35-archived"))
+            self.at(69100, lambda: self.log.append("BEFORE-ARCHIVED-MESSAGE"))
+            self.at(69200, lambda: self.relay.incoming(OLD, "anyone?"))
+            self.at(70500, lambda: self.check(
+                not any("Old flatmates" in l for l in self.log if l.startswith("NOTIFY")), "archived chats must not notify"))
+            self.at(70600, lambda: self.check(self.js("app.archived.count === 1") is True, "a new message must not unarchive"))
+            self.at(70700, lambda: self.shot("36-archived-new-message"))
+            self.at(70900, lambda: self.js("app.pageStack.pop()"))
+            self.at(71500, lambda: self.pjs("openSearch(); query = 'flatmates'"))
+            self.at(72500, lambda: self.shot("37-search-finds-archived"))
+            self.at(72700, lambda: self.pjs("closeSearch()"))
+            end = 73300
         elif s == "link":
             self.at(1500, lambda: self.shot("01-link-starting"))
             self.at(6500, lambda: self.shot("02-link-qr"))

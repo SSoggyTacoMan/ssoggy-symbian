@@ -57,17 +57,15 @@ Page {
     }
 
     function openChat(chatId, row) {
-        var i = app.chatIndex(chatId);
-        var c = i >= 0 ? app.chats.get(i) : row;
+        var c = app.chatById(chatId) || row;
         pageStack.push(Qt.resolvedUrl("ChatPage.qml"), {
             chatId: c.chatId, chatName: c.name, initials: c.initials, isGroup: c.group,
             unreadAtOpen: c.unread, muted: c.muted, selectedMessageId: row && row.msgId || ""
         });
     }
 
-    function chatById(id) {
-        var i = app.chatIndex(id);
-        return i >= 0 ? app.chats.get(i) : null;
+    function openArchived() {
+        pageStack.push(Qt.resolvedUrl("ArchivedPage.qml"), { listPage: page });
     }
 
     // ------------------------------------------------------------ search & filters
@@ -110,10 +108,16 @@ Page {
             if (matches(c, q))
                 view.append(row(c, q !== "" ? "Chats" : ""));
         }
+        // searching reaches archived chats too; the Unread and Groups chips keep to the main list
+        for (var a = 0; q !== "" && a < app.archived.count; a++) {
+            var old = app.archived.get(a);
+            if (matches(old, q))
+                view.append(row(old, "Chats"));
+        }
         var hits = messageHits;
         for (var j = 0; j < hits.length; j++) {
             var m = hits[j];
-            var hitChat = chatById(m.chat);
+            var hitChat = app.chatById(m.chat);
             if (!matches(hitChat || { group: !!m.group, unread: m.unread || 0 }, ""))
                 continue;
             view.append({ chatId: m.chat, name: m.chat_name, initials: m.chat_initials || "#", group: !!m.group,
@@ -285,6 +289,22 @@ Page {
         clip: true
         model: page.filtered ? view : app.chats
         cacheBuffer: 400
+        // One slim row under the last chat: out of the way, and absent when nothing is archived.
+        footer: ListItem {
+            objectName: "archivedRow"
+            property bool shown: !page.filtered && app.archived.count > 0
+            width: list.width
+            height: shown ? 52 : 0
+            visible: shown
+            onClicked: page.openArchived()
+            Text {
+                anchors.centerIn: parent
+                text: "Archived (" + app.archived.count + ")"
+                color: platformStyle.colorNormalMid
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeMedium
+            }
+        }
         section.property: page.query !== "" ? "section" : ""
         section.delegate: ListHeading {
             width: list.width
@@ -293,7 +313,7 @@ Page {
         delegate: ChatDelegate {
             onClicked: page.openChat(model.chatId, model)
             onPressAndHold: {
-                var c = page.chatById(model.chatId);
+                var c = app.chatById(model.chatId);
                 if (!c)
                     return;
                 page.menuChatId = c.chatId;
@@ -377,6 +397,11 @@ Page {
         id: mainMenu
         MenuLayout {
             MenuItem { text: "Search"; onClicked: page.openSearch() }
+            MenuItem {
+                text: "Archived chats"
+                visible: app.archived.count > 0
+                onClicked: page.openArchived()
+            }
             MenuItem { text: "Settings"; onClicked: pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) }
             MenuItem { text: "Link account"; onClicked: app.showLink() }
             MenuItem { text: "Exit"; onClicked: Qt.quit() }

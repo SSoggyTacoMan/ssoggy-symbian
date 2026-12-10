@@ -83,6 +83,7 @@ MIGRATIONS = [
     ("messages", "reactions", "TEXT NOT NULL DEFAULT '{}'"),   # JSON {reactor: emoji}; "me" is this account
     ("messages", "edited", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "phone", "TEXT NOT NULL DEFAULT ''"),            # the linked number, digits only
+    ("chats", "archived", "INTEGER NOT NULL DEFAULT 0"),      # archived in WhatsApp: listed apart
 ]
 
 INVITE_TTL = 7 * 86400

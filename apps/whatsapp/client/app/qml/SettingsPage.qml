@@ -170,6 +170,7 @@ Page {
         onAccepted: {
             app.request("POST", "/link/reset", {}, function (status, data) {
                 app.chats.clear();
+                app.archived.clear();
                 Store.setJson("chats:" + config.relayUrl, []);
                 app.forgetLinked(data ? data.seq : -1);  // a new link may be another number; drops older replies and events
                 app.accountState = "unlinked";
