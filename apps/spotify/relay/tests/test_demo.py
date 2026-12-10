@@ -83,3 +83,11 @@ async def test_needs_the_pairing_token(relay):
     _fake, client, _headers = relay
     resp = await client.get("/v1/state")
     assert resp.status == 401
+
+
+async def test_every_playlist_album_and_artist_opens(relay):
+    _fake, client, headers = relay
+    for kind, n, make in (("playlist", 2, demo._playlist), ("album", 3, demo._album), ("artist", 3, demo._artist)):
+        for i in range(n):
+            resp = await client.get(f"/v1/{kind}/{make(i)['id']}", headers=headers)
+            assert resp.status == 200, (kind, i, await resp.text())
