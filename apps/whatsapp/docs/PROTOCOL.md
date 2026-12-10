@@ -79,7 +79,7 @@ Like `/invite`, the key travels once in clear on plain http.
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/me` | `{name, state: ready\|linking\|connecting\|unlinked, gateway: up\|down, last_seq, ffmpeg}`; `ffmpeg` (proto 2, bool): the server can convert voice notes |
+| GET | `/me` | `{name, state: ready\|linking\|connecting\|unlinked, gateway: up\|down, number, last_seq, ffmpeg}`; `number` (optional, string): a tag naming the linked WhatsApp number, `""` until known; `ffmpeg` (proto 2, bool): the server can convert voice notes |
 | POST | `/link/start` | `{state}`; starts the gateway session in the background |
 | POST | `/link/code` `{phone}` | `{code: "ABCD-EFGH"}` or `{state: "ready"}`. One request per 30 s (429) |
 | GET | `/link/qr.png` | PNG, `Cache-Control: no-store`; 404 while there is none |
@@ -111,9 +111,9 @@ shows them; ids never reach the phone. `announce: true` means only admins can se
 |---|---|---|
 | GET | `/messages?chat=&before=&limit=&around=` | `{messages: [Message] oldest first, more, newer_more?}`; `limit` ≤ 50 |
 | GET | `/search?q=` | `{chats: [Chat], messages: [Message + chat_name, chat_initials, group, unread]}`; messages are texts, captions and (W6) document names, places and contacts; never view-once |
-| POST | `/messages` `{chat, text, client_id, reply_to?}` | 202 `Message`; 200 with the same `Message` for a repeated `client_id` |
-| POST | `/messages/voice?chat=&client_id=` body = recording | 202 `Message` (AMR/AAC/WAV → Opus voice note) |
-| POST | `/messages/photo?chat=&client_id=&caption=` body = JPEG/PNG | 202 `Message` (shrunk to 1600 px, EXIF removed) |
+| POST | `/messages` `{chat, text, client_id, reply_to?, number?}` | 202 `Message`; 200 with the same `Message` for a repeated `client_id` |
+| POST | `/messages/voice?chat=&client_id=&number=` body = recording | 202 `Message` (AMR/AAC/WAV → Opus voice note) |
+| POST | `/messages/photo?chat=&client_id=&caption=&number=` body = JPEG/PNG | 202 `Message` (shrunk to 1600 px, EXIF removed) |
 | DELETE | `/messages/{id}?everyone=` | delete for me `{ok}`, or for everyone (own, ≤ 2 days) `Message` |
 | POST | `/messages/{id}/react` `{emoji}` | `Message`; `""` removes ours |
 | POST | `/messages/{id}/edit` `{text}` | `Message` (own text, ≤ 15 min) |
@@ -127,6 +127,8 @@ shows them; ids never reach the phone. `announce: true` means only admins can se
 | GET | `/media/{id}/preview` | link preview picture, JPEG at most 160 px, when `preview.thumb` |
 | GET | `/media/{id}/file` | `kind: file` only: the document as sent, `application/octet-stream`, `nosniff`, `Content-Disposition` with a name safe for the phone's file system (ASCII `filename` plus UTF-8 `filename*`). 413 over 25 MB |
 | GET | `/emoji/{name}.png?s=32` | emoji picture rendered by the relay |
+
+`number` on the three sends is optional: the tag `/me` gave when the message was queued. The relay answers 403 `written for another WhatsApp number` when another number is linked by now, and 409 `account not linked` when it cannot check. Without it the send goes out as before.
 
 **Message** = `{id, chat, me, type: text|image|audio|sticker|other, body, ts}` plus, when they apply:
 `ack` (own messages: `pending|sent|delivered|read|failed`), `author` (group sender), `client_id`, `quoted`, `edited: true`,

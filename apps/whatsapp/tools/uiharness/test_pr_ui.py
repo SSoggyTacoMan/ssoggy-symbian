@@ -325,11 +325,14 @@ def check_link_gate(ui):
     ui.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))")
     assert ui.pjs("signOutButton.visible") is True
     ui.js("app.numberTag = 'stale'")
+    ui.js("app.addToInbox({id: 'q1', chat: 'gone', ts: 1, body: 'hi', type: 'text'})")
+    assert ui.js("app.inbox.count") == 1
     ui.js("app.accountState = 'unlinked'")
     QTest.qWait(100)
     assert ui.js("app.pageStack.depth") == 1
     assert current() == "linkPage"
     assert ui.js("app.numberTag") != "stale"  # the next link may be another number
+    assert ui.js("app.inbox.count") == 0  # nothing left to quick-reply to or be reminded of
 
     # The server still has the session, so the link page leads straight back.
     wait_for_page("chatListPage")

@@ -212,6 +212,7 @@ PageStackWindow {
         Store.set(linkedKey(), "");
         numberTag = "";  // queued messages keep their own stamp; new ones get the next number's
         Store.set(numberKey(), "");
+        dropInbox();
         pageStack.clear();
         pageStack.push(Qt.resolvedUrl("LinkPage.qml"));
     }
@@ -364,6 +365,7 @@ PageStackWindow {
     // The configured account changed: replies to anything asked before are stale.
     function accountChanged() {
         linkEpoch++;
+        dropInbox();
     }
 
     function markEverLinked() {
@@ -702,6 +704,14 @@ PageStackWindow {
                 inboxModel.remove(i);
         if (inboxModel.count === 0)
             firstNotifyAt = 0;
+    }
+
+    // The chats these came from are gone (not linked, or another account): no quick reply or
+    // reminder may point at them.
+    function dropInbox() {
+        quickReply.close();
+        inboxModel.clear();
+        firstNotifyAt = 0;
     }
 
     Timer {  // reminders about unread messages while in the background (off unless set in Settings)
