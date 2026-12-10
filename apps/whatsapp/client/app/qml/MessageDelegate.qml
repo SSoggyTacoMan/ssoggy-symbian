@@ -40,7 +40,11 @@ Item {
                               ? Util.linkify(model.body, "" + (mine ? "#9DE1FE" : platformStyle.colorNormalLink)) : ""
     property real maxW: width * 0.8
     property real pad: 9
-    property real textW: Math.min(maxW - 2 * pad, measure.paintedWidth + 2)
+    // While the bubble is being created `measure` has no width yet. Taking that as 0 wraps the text one
+    // letter per line: a bubble over a thousand pixels tall for a moment, which the ListView takes at its
+    // word and can then relayout forever. Until it is measured, assume the full width.
+    property real textW: measure.paintedWidth > 0 ? Math.min(maxW - 2 * pad, measure.paintedWidth + 2)
+                                                  : maxW - 2 * pad
     property real cardW: Math.min(230, maxW - 2 * pad)
     property real mediaW: type === "image" ? 220 : (sticker ? 140 : (type === "audio" || hasCard || hasPreview ? cardW : 0))
     property bool inlineMeta: type === "text" && !hasPreview && measure.paintedWidth + meta.width + 12 <= maxW - 2 * pad
