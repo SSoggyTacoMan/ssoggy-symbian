@@ -478,3 +478,13 @@ async def test_mentions_typed_on_the_phone(env):
     out = relay._expand_mentions(GEN, "@aino virtanen and @Aino: see #general, not #42 or #nope")
     assert out == "<@U0LONG> and <@U0AINO>: see <#C0GENERAL>, not #42 or #nope"
     assert relay._expand_mentions(GEN, "@here") != "@here"
+
+
+async def test_key_mode_does_not_issue_per_phone_secrets(env):
+    client, *_ = env
+    health = await get(client, "/health")
+    assert health["mode"] == "key" and "media_key" not in health
+
+    for headers in ({}, H):
+        r = await client.post("/session", headers=headers)
+        assert r.status == 404 and (await r.json())["error"] == "not_found"
