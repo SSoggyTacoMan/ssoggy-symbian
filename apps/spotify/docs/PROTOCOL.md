@@ -58,7 +58,46 @@ only, **not verified on N8**).
 `volume {percent}`, `volume_step {delta}`, `shuffle {on}`, `repeat {mode}`, `transfer {device_id, play?}`,
 `queue {uri}`, `save {ids, on}`, `sleep {minutes|end_of_song|cancel}`, `playlist_add {playlist, uris}`,
 `playlist_remove {playlist, uris}`, `playlist_create {name, uris?}`.
-Answer: `{ok: true, …}` or `{ok: false, error: "<one plain sentence>"}` with an HTTP status that matches.
+Answer: `{ok: true, …}` or `{ok: false, error: "<code>", message}` with an HTTP status that matches.
+
+## Error catalogue (S5)
+
+Every Spotify failure reaches the phone as one code (`webapi.phone_error`, one table for library pages, search and
+commands); the phone turns it into one sentence (`phone/qml/js/util.js` `errorText`). Body:
+`{error, message, retry_s?}`; `retry_s` (and a `Retry-After` header) when Spotify said how long to wait.
+
+| Spotify | Code | HTTP to the phone | Relay behaviour |
+|---|---|---|---|
+| 429 with `Retry-After` ≤ 8 s | (retried, up to 3 tries) | | |
+| 429, longer wait | `rate_limited` | 503 | player poller waits `Retry-After` (≥ 10 s) |
+| 429, body reason `QUOTA_EXCEEDED` or "quota" (July 2026; exact body not seen live) | `quota_exceeded` | 503 | **not retried**; poller waits 5 min |
+| 403 "premium" | `premium_required` | 403 | |
+| 403 other | `not_allowed` | 403 | |
+| 401 after a refresh, refresh token revoked (`invalid_grant`) | `signed_out` | 503 | tokens dropped |
+| 401, never signed in | `not_signed_in` | 503 | |
+| 404 (commands: always) / "device" | `no_device` | 404 | |
+| 404 (pages) | `not_found` | 404 | |
+| network / timeout to Spotify | `spotify_unreachable` | 502 | |
+| 5xx | `spotify_error` | 502 | retried once |
+| librespot log: song can't be loaded | state `error: "track_unavailable"` | | librespot skips on by itself |
+
+**Old copies.** For `rate_limited`, `quota_exceeded`, `spotify_unreachable` and `spotify_error`, library pages and
+search answer `200` with the last good copy (up to 24 h old, 200 kept) plus `stale: true, saved_ms, stale_reason`.
+A save or playlist edit drops the old copies. The phone shows "Spotify is busy: showing what was saved at 14:02".
+The phone also keeps the first page of Home, Library, Liked Songs and Recently played in LocalStorage
+(`js/snapshot.js`, ≤ 24 entries of ≤ 60 000 characters, cleared on unpair) and shows it when the relay can't be
+reached.
+
+**Playlists and `snapshot_id`.** `/v1/playlist/{id}` returns Spotify's `snapshot_id`. When the cached copy has
+expired, the relay first asks Spotify for the `snapshot_id` alone; if it is unchanged, the old copy is kept for another
+TTL (one small call instead of the playlist plus its songs). `?fresh=1` always fetches in full, and refreshes the same
+copy a normal load reads.
+
+**Search limit.** The relay asks for 10 per type (the Development Mode maximum) and "See all" pages on with
+`offset`, so the phone shows no "at most 10" message.
+
+**Preview fallback (plan 4.5): not built.** Spotify stopped returning `preview_url` to new and Development Mode
+apps in November 2024, so there is no 30 s preview to fall back to. The relay says the song was skipped instead.
 
 ## Additions from the quality plan
 
@@ -69,4 +108,8 @@ Each row lists relay route, test, phone consumer. Rows are added as the mileston
 | `GET /v1/quality` → `{quality, lead_s, max_behind_s, format, kbps, estimate, ranges, qualities}` (S3) | `api.quality_get`, `quality.py` | `tests/test_quality.py` | — (Settings reads its own copy) |
 | `POST /v1/quality {quality?, lead_s?, max_behind_s?}`: clamped (lead 1–6 s, drop-after 4–20 s), 400 on an unknown quality (S3) | `api.quality_set` | `tests/test_quality.py` | Settings → WLAN/Mobile buffer |
 | `GET /v1/stream?…&br=<kbps>`: MP3 128/160/192/320 or AAC 96/128; others keep the default; 400 if not a number (S3) | `api.stream` | `tests/test_quality.py` | `Store.streamUrl` |
-| State `stream: {format, kbps, clients, connects, dropped_behind, lead_s, max_behind_s, degraded}`; `degraded` is `""`, `no_audio`, `no_listener` or `fell_behind` (S3) | `AudioHub.stats` | `tests/test_quality.py` | Phone test, Now Playing hint (S5) |
+| State `stream: {format, kbps, clients, connects, dropped_behind, lead_s, max_behind_s, degraded}`; `degraded` is `""`, `no_audio`, `no_listener` or `fell_behind` (S3) | `AudioHub.stats` | `tests/test_quality.py` | Phone test; Now Playing line under "Playing on" (S5, `Util.streamHint`) |
+| `GET /v1/status` → `{version, api, python, tools: {librespot, ffmpeg}, canary: {librespot: ok\|idle\|starting\|signed_out\|missing\|broken, detail}, quota: {web_api_calls, last_limited_ms, last_limited_reason}, disk_free_mb, signed_in}`; paired only (S5) | `api.status`, `health.py` | `tests/test_resilience.py` | Phone test → Relay health (S5) |
+| Error body `retry_s`, codes `quota_exceeded`, `signed_out`, `spotify_unreachable`, `not_found` (S5) | `webapi.phone_error` | `tests/test_resilience.py` | `Util.errorWithWait`, `Store.stateError` toast |
+| Library pages and search: `stale`, `saved_ms`, `stale_reason` (S5) | `api._stale_or_error` | `tests/test_resilience.py` | `Feed.note`, `HomeTab.note` |
+| State `error: "track_unavailable"` (S5) | `librespot._UNAVAILABLE` | `tests/test_resilience.py` | `Store.stateError` toast |

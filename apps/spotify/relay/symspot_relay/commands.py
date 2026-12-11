@@ -16,7 +16,7 @@ from typing import Any
 from .librespot import Librespot
 from .sleep import MAX_MINUTES, SleepTimer
 from .state import PlayerSync, StateHub, now_ms
-from .webapi import ApiError, WebApi
+from .webapi import ApiError, WebApi, phone_error
 
 log = logging.getLogger(__name__)
 
@@ -317,16 +317,8 @@ def _int(value: Any, lo: int, hi: int) -> int:
 
 
 def _reason(exc: ApiError) -> str:
-    if exc.reason == "NO_ACTIVE_DEVICE" or exc.status == 404:
+    # One catalogue for library pages and commands (webapi.phone_error). A
+    # player command that gets 404 means Spotify has no device to send it to.
+    if exc.status == 404:
         return "no_device"
-    if exc.reason == "PREMIUM_REQUIRED":
-        return "premium_required"
-    if exc.status == 401:
-        return "not_signed_in"
-    if exc.status == 429:
-        return "rate_limited"
-    if exc.status == 403:
-        return "not_allowed"
-    if exc.status == 0:
-        return "network"
-    return "spotify_error"
+    return phone_error(exc)[0]

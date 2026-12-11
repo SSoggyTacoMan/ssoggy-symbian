@@ -40,9 +40,10 @@ rustup default stable
 cargo install librespot --version 0.8.0 --locked \
     --no-default-features --features rustls-tls-webpki-roots,with-libmdns
 
-git clone https://github.com/SSoggyTacoMan/symspot.git ~/symspot
+# the monorepo, checked out as ~/symspot (update.sh expects that path)
+git clone https://github.com/SSoggyTacoMan/ssoggy-symbian.git ~/symspot
 python3 -m venv ~/symspot/.venv
-~/symspot/.venv/bin/pip install -e ~/symspot/relay
+~/symspot/.venv/bin/pip install -e ~/symspot/apps/spotify/relay
 
 sudo cp ~/symspot/apps/spotify/relay/deploy/symspot-relay.service /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -126,6 +127,30 @@ the site's name on the Welcome screen: `symspot.example.com` (the phone adds
 link, the code itself (`KQ7M-4HXT`) and the relay's key, such as
 `A1B2 C3D4 E5F6 0718`. The site shows the key too: check they match.
 
+## librespot: pinned, and how to move the pin
+
+librespot is pinned to **0.8.0** (the install line above). Spotify changes its
+servers without notice, and a new librespot can change its log lines and
+events, which `librespot.py` reads. Both can break playback (PLAN.md risk R2).
+
+- **Is it broken?** `GET /v1/status` (paired phone; also on the Phone test
+  page) reports `canary.librespot`: `ok`, `idle`, `starting`, `signed_out`,
+  `missing` or `broken`. `broken` means librespot stopped with an error, or a
+  song played on the phone for 20 s without sound. `tools.librespot` shows the
+  installed version. The canary never starts playback by itself.
+- **Moving the pin:** on a computer, `cargo install librespot --version X.Y.Z
+  --locked ...` (same features), then check what `librespot.py` relies on:
+  `librespot --help` still lists every flag in `Librespot._player_args`
+  (checked for 0.8.0 on 2026-12-11: `--backend pipe`, `--format S16`,
+  `--cache-size-limit`, `--enable-volume-normalisation`, `--onevent`,
+  `--disable-discovery`; gapless is on by default, `--disable-gapless` turns it
+  off; `--autoplay` exists), and the log lines in `_BAD_CREDS`, `_PREMIUM` and
+  `_UNAVAILABLE` still appear in the binary (`strings $(which librespot) | grep
+  "is not available"`). Run the relay tests, play a song on the phone for a
+  few minutes, then change the version above and on the server.
+- **Going back:** `cargo install librespot --version 0.8.0 --locked --force ...`
+  and `sudo systemctl restart symspot-relay`.
+
 ## Updating
 
 ```sh
@@ -138,9 +163,9 @@ within 30 seconds it goes back to the commit it ran before.
 
 ### Automatically, from GitHub Actions
 
-The `deploy` job in `.github/workflows/relay.yml` runs `update.sh` over SSH
-after the relay tests pass on a push to `main` that changes `relay/` (or from
-**Actions → relay → Run workflow**). Its key may run only that script:
+The `deploy` job in `.github/workflows/spotify-relay.yml` runs `update.sh` over SSH
+after the relay tests pass on a push to `main` that changes `apps/spotify/relay/` (or from
+**Actions → spotify / relay → Run workflow**). So merging relay changes to `main` deploys them. Its key may run only that script:
 
 1. Make a key for it, on your computer:
 
