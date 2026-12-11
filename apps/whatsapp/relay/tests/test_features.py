@@ -514,6 +514,45 @@ async def test_a_slow_archive_check_cannot_undo_a_newer_chats_sync(env, monkeypa
     assert row["archived"] == 1
 
 
+@pytest.mark.parametrize("concurrent_refresh", ["other-user", "failed-same-user"])
+async def test_archive_check_still_unarchives_without_a_newer_successful_sync(
+    env, monkeypatch, concurrent_refresh,
+):
+    ann, bob = env.user("ann"), env.user("bob")
+    archived_alice = {"id": ALICE, "name": "Alice", "kind": "individual", "archived": True}
+    await ann.link([dict(archived_alice)])
+    await bob.link([dict(archived_alice)])
+    env.fake.chats[ann.sid][0]["archived"] = False
+    real_chats = env.wa.chats
+    refresh_started = False
+
+    async def chats(sid, limit):
+        nonlocal refresh_started
+        if refresh_started:
+            if concurrent_refresh == "failed-same-user" and sid == ann.sid:
+                raise OpenWAError(503, "temporarily unavailable")
+            return await real_chats(sid, limit)
+        assert sid == ann.sid
+        snapshot = await real_chats(sid, limit)
+        refresh_started = True
+        refreshing = bob if concurrent_refresh == "other-user" else ann
+        response = await refreshing.get("/chats")
+        assert response.status_code == 200
+        assert [chat["id"] for chat in response.json()["archived"]] == [ALICE]
+        return snapshot
+
+    monkeypatch.setattr(env.wa, "chats", chats)
+    message_id = "unarchive-after-refresh"
+    response = await ann.hook("message.received", wa_msg(message_id, ALICE, "hello", 1_700_000_900))
+    assert response.status_code == 200
+    assert refresh_started
+    events = (await ann.get("/events?since=0")).json()["events"]
+    assert [e["data"]["archived"] for e in events
+            if e["kind"] == "msg" and e["data"]["id"] == message_id] == [False]
+    assert [e["data"]["archived"] for e in events
+            if e["kind"] == "chat" and e["data"]["id"] == ALICE][-1:] == [False]
+
+
 async def test_a_cached_picture_swept_while_being_read_is_fetched_again(env, monkeypatch):
     a = env.user("ann")
     await a.link()
