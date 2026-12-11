@@ -3,6 +3,21 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-09 — Quality plan D0: baseline on quality/discord
+
+- Branched `quality/discord` from a clean `main`; the quality plans under `docs/quality-plans/`
+  came along (they are tracked on `main`).
+- Baseline test run, all green: relay **87 pytest**, phone **106 Node tests** (`node --test phone/tests/`,
+  incl. render parity against `relay/.venv`), native C host tests `slim` (3000 fuzz docs + READY slimming)
+  and `ws` (WebSocket framing) pass. `tools/qml4check/run.sh` needs the ubuntu:18.04 docker image and
+  no container runtime exists on this machine: **not run locally**, CI (`phone-qml4check.yml`) covers it.
+- New [docs/HARDWARE.md](HARDWARE.md): every hardware-only row from `phone/README.md`, the ROADMAP
+  "Now" pass, and the quality plan's section 10 (trust dialog, device check per firmware, cold start,
+  50-message open, 200-message scroll, huge account, threads/forums, image viewer, attachment
+  download, Opus, quick-reply popup, battery per polling mode, light theme). All rows `untested`;
+  agents never mark them.
+- **Unverified:** everything under `phone/` on a real N8, and qml4check locally (no Qt 4.8 here).
+
 
 ## 2026-12-07 — Behave like Symbian's own Messaging
 
