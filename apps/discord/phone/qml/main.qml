@@ -87,6 +87,16 @@ PageStackWindow {
         pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), pages({ src: src }));
     }
 
+    function openSearch(channelId, guildId) {
+        pageStack.push(Qt.resolvedUrl("SearchPage.qml"),
+                        pages({ channelId: channelId || "", guildId: guildId || "" }));
+    }
+
+    function openUserProfile(uid, gid) {
+        pageStack.push(Qt.resolvedUrl("UserProfilePage.qml"),
+                        pages({ userId: uid, guildId: gid || "" }));
+    }
+
     // QML 1 has no clipboard API, but TextEdit can copy its own selection.
     TextEdit { id: clip; visible: false }
 

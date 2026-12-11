@@ -94,6 +94,15 @@ class Backend(Protocol):
     async def channel_threads(self, channel_id: int, archived: bool) -> list[dict]: ...
     async def forum_posts(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict: ...
     async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict: ...  # {url,name,size,content_type,content?}
+    async def search(self, query: str, channel_id: int | None, guild_id: int | None,
+                     author_id: int | None, has: str | None, offset: int) -> dict: ...
+        # {"messages": [rendered...], "total": int, "next": int | None}
+    async def user_profile(self, user_id: int, guild_id: int | None) -> dict: ...
+    async def open_dm(self, user_id: int) -> dict | None: ...  # channel row, or None for unknown user
+    async def mutes(self, guild_ids: list[int]) -> dict: ...
+        # {"guilds": {gid: {"muted": bool, "until": str | None}}, "channels": {cid: {"muted": bool}}}
+    async def set_mute(self, kind: str, id: int, guild_id: int | None, on: bool) -> dict: ...
+        # {"kind": kind, "id": str(id), "muted": on}
     async def send_voice(
         self, channel_id: int, nonce: str | None, reply_to: int | None, ogg: bytes, secs: float, waveform: str
     ) -> dict: ...
@@ -107,6 +116,7 @@ class Relay:
         self.hub = Hub()
         self.bucket = TokenBucket(config.send_burst, config.send_interval)
         self.read_bucket = TokenBucket(2, 2.0)  # thread/forum listing: burst 2, then 1 per 2 s
+        self.search_bucket = TokenBucket(1, 2.0)  # search is the most scraper-like call: 1 per 2 s, no burst
         self.started_at = time.time()
         self._synced: set[int] = set()       # channels whose latest page we fetched this run
         self._floor: dict[int, int] = {}     # oldest id from which the cache is gap-free
@@ -624,6 +634,77 @@ class Relay:
         if int(meta.get("size") or 0) > MAX_ATTACHMENT:
             raise BackendError(413, "too_big", "max " + str(MAX_ATTACHMENT // (1024 * 1024)) + " MiB")
         return meta
+
+    async def search_messages(
+        self, query: str, channel_id: int | None = None, guild_id: int | None = None,
+        author_id: int | None = None, has: str | None = None, offset: int = 0,
+    ) -> dict:
+        """Message search (D6). The most scraper-like call we make, so it has its own
+        bucket with no burst: 1 per 2 s (429 rate_limited beyond that)."""
+        wait = self.search_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        q = " ".join((query or "").split())[:80]
+        if not q:
+            raise BackendError(400, "missing_param", "q")
+        if channel_id is not None:
+            if self.backend.channel_info(channel_id) is None:
+                raise BackendError(404, "unknown_channel")
+            scope = {"channel": str(channel_id)}
+        elif guild_id is not None:
+            scope = {"guild": str(guild_id)}
+        else:
+            raise BackendError(400, "missing_param", "channel or guild")
+        has = (has or "")[:40] or None
+        if has and not re.fullmatch(r"[a-z0-9:_-]+", has):   # has:image, has:link, ...
+            raise BackendError(400, "bad_param", "has")
+        raw = await self.backend.search(q, channel_id, guild_id, author_id, has, max(0, offset))
+        return {"q": q, **scope, "messages": raw["messages"], "total": raw["total"], "next": raw["next"]}
+
+    async def profile(self, user_id: int, guild_id: int | None = None) -> dict:
+        """A user's profile card (D6): name, avatar, bio, roles in the guild, mutual
+        guilds (capped), presence when known. Read-rate-limited like other listings."""
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        return await self.backend.user_profile(user_id, guild_id)
+
+    async def open_dm(self, user_id: int) -> dict:
+        """Open or create a DM with a user (D6). Counts against the send bucket:
+        it creates a channel on the account."""
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        row = await self.backend.open_dm(user_id)
+        if row is None:
+            raise BackendError(404, "unknown_user")
+        st = self.unread_state(int(row["id"]), row.get("last_message_id"), row.get("acked_id"))
+        row = {k: v for k, v in row.items() if k not in ("last_message_id", "acked_id")}
+        return {"channel": {**row, **st}}
+
+    async def mutes(self) -> dict:
+        """Synced notification mutes (D7): every guild's user-guild-settings (capped at
+        30 guilds) — guild mutes and per-channel overrides, so a mute set in the official
+        app shows up here. Read-rate-limited like other listings."""
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        gids = [int(g["id"]) for g in self.guild_list()][:30]
+        return await self.backend.mutes(gids)
+
+    async def set_mute(self, kind: str, id: int, guild_id: int | None, on: bool) -> dict:
+        """Write a mute back to Discord (D7): PATCH user-guild-settings. A write, so it
+        counts against the send bucket."""
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        if kind not in ("guild", "channel"):
+            raise BackendError(400, "bad_param", "kind")
+        if kind == "channel" and (guild_id is None or self.backend.channel_info(id) is None):
+            raise BackendError(404, "unknown_channel")
+        if kind == "guild" and guild_id != id:
+            raise BackendError(404, "unknown_guild")
+        return await self.backend.set_mute(kind, id, guild_id, on)
 
     async def typing(self, channel_id: int) -> None:
         if self.backend.channel_info(channel_id) is None:

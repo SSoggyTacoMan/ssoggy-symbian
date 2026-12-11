@@ -826,3 +826,64 @@ async def test_attachment_download_streams_with_name_and_limits(env):
     assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)).status == 200
     assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)).status == 200
     assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)).status == 429
+
+
+async def test_search_profile_and_dm_open(env):
+    client, relay, backend = env
+    relay.search_bucket.interval = 0.001
+    await client.get(f"/messages?channel={GENERAL}", headers=H)  # seed history
+    # search: substring over the demo history, channel scope
+    r = await client.get(f"/search?q=nokia&channel={GENERAL}", headers=H)
+    assert r.status == 200
+    d = await r.json()
+    assert d["q"] == "nokia" and d["channel"] == GENERAL
+    assert d["total"] >= 1 and len(d["messages"]) == d["total"]
+    assert all("nokia" in m["text"].lower() for m in d["messages"])
+    assert d["next"] is None
+    # cursor paging
+    r = await client.get(f"/search?q=nokia&channel={GENERAL}&cursor=1", headers=H)
+    d2 = await r.json()
+    assert len(d2["messages"]) == max(0, d["total"] - 1)
+    # guild scope + author filter
+    r = await client.get(f"/search?q=nokia&guild=920000000000000001", headers=H)
+    assert (await r.json())["guild"] == "920000000000000001"
+    r = await client.get(f"/search?q=nokia&channel={GENERAL}&author=910000000000000001", headers=H)
+    d3 = await r.json()
+    assert all(m["author"]["id"] == "910000000000000001" for m in d3["messages"])
+    # validation
+    assert (await client.get(f"/search?q=&channel={GENERAL}", headers=H)).status == 400
+    assert (await client.get("/search?q=x", headers=H)).status == 400
+    assert (await client.get(f"/search?q=x&channel=424242", headers=H)).status == 404
+    assert (await client.get(f"/search?q=x&channel={GENERAL}&has=bad;rm", headers=H)).status == 400
+    # search bucket: burst 1, then 429
+    relay.search_bucket.interval = 2.0
+    relay.search_bucket.tokens = 1
+    assert (await client.get(f"/search?q=nokia&channel={GENERAL}", headers=H)).status == 200
+    r = await client.get(f"/search?q=nokia&channel={GENERAL}", headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    # profile
+    relay.read_bucket.interval = 0.001
+    r = await client.get("/user?id=910000000000000001&guild=920000000000000001", headers=H)
+    assert r.status == 200
+    p = await r.json()
+    assert p["id"] == "910000000000000001" and p["name"] == "Aino"
+    assert p["guild"] == "920000000000000001"
+    assert isinstance(p["roles"], list) and isinstance(p["mutual"], list) and len(p["mutual"]) >= 1
+    assert p["avatar"].startswith("/avatar")  # demo: letter avatar
+    assert (await client.get("/user?id=999999999999999999", headers=H)).status == 404
+    assert (await client.get("/user", headers=H)).status == 400
+    # dm/open: existing demo DM with Aino
+    relay.bucket.interval = 0.001
+    r = await client.post("/dm/open", json={"user": 910000000000000001}, headers=H)
+    assert r.status == 200
+    ch = (await r.json())["channel"]
+    assert ch["id"] == "940000000000000001" and ch["kind"] == "dm" and ch["name"] == "Aino"
+    assert "unread" in ch and "last_message_id" not in ch
+    # unknown user, missing param, send-bucket limit
+    assert (await client.post("/dm/open", json={"user": 999999999999999999}, headers=H)).status == 404
+    assert (await client.post("/dm/open", json={}, headers=H)).status == 400
+    relay.bucket.interval = 2.0
+    relay.bucket.tokens = 1
+    assert (await client.post("/dm/open", json={"user": 910000000000000002}, headers=H)).status == 200
+    r = await client.post("/dm/open", json={"user": 910000000000000002}, headers=H)
+    assert r.status == 429

@@ -18,6 +18,7 @@ Item {
     signal replyTapped()
     signal imageTapped(string src)     // photo/GIF still/sticker: open the viewer
     signal attachTapped(string mid)    // file attachment row: download it
+    signal userTapped(string uid)     // avatar tap: the author's profile (D6)
     signal touched()            // finger down: the chat's swipe acts on this row
     signal untouched()          // finger up without a swipe (a swipe cancels the press instead)
     property real slide: 0      // how far a swipe has pulled this row left (0 for every other row)
@@ -73,6 +74,10 @@ Item {
         source: grouped || !client ? "" : client.mediaUrl(avatar)
         asynchronous: true
         smooth: false
+        MouseArea {
+            anchors.fill: parent
+            onClicked: row.userTapped(authorId)   // D6: open the author's profile
+        }
         // Placeholder disc while the JPEG streams in.
         Rectangle { anchors.fill: parent; radius: width / 2; color: T.skeleton; visible: avatarImg.status !== Image.Ready }
     }

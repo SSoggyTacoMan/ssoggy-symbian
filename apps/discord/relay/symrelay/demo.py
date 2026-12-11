@@ -76,6 +76,8 @@ def snowflake(ts: float | None = None) -> int:
 
 
 class DemoBackend:
+    demo_mode = True  # /media draws placeholders for emoji CDN urls instead of fetching them
+
     def __init__(self, autoplay: bool = True, seed: int | None = None):
         self.ready = False
         self.autoplay = autoplay
@@ -372,6 +374,91 @@ class DemoBackend:
 
     def bot_role_ids(self, guild_id: int) -> set[int]:
         return set()
+
+    async def search(self, query, channel_id, guild_id, author_id, has, offset):
+        """Demo search (D6): substring match over the seeded history, rendered like the bridge."""
+        q = query.lower()
+        cids = [channel_id] if channel_id is not None else (
+            [int(c["id"]) for c in self._channels.values()
+             if c["guild"] == str(guild_id)] if guild_id is not None else list(self._channels))
+        hits = []
+        for cid in cids:
+            for m in self._history.get(cid, []):
+                if q in (m.get("text") or "").lower():
+                    if author_id is None or int(m["author"]["id"]) == author_id:
+                        hits.append(m)
+        hits.sort(key=lambda m: int(m["id"]), reverse=True)
+        total = len(hits)
+        page = hits[max(0, offset):max(0, offset) + 25]
+        nxt = max(0, offset) + len(page)
+        return {"messages": page, "total": total, "next": nxt if nxt < total else None}
+
+    async def user_profile(self, user_id, guild_id=None):
+        """Demo profile (D6): canned card from USERS/GUILDS."""
+        if user_id == ME_ID:
+            name, color = "You", "#5865f2"
+        elif user_id in USERS:
+            name, color = USERS[user_id]
+        else:
+            raise BackendError(404, "unknown_user")
+        roles = []
+        if guild_id and str(guild_id) == "920000000000000001":
+            roles = [{"id": "950000000000000001", "name": "regulars", "color": color or "#57f287"}]
+        mutual = [{"id": str(gid), "name": gname}
+                  for gid, gname, _ in GUILDS if gid != DM_GUILD][:10]
+        return {
+            "id": str(user_id), "name": name, "username": name.lower(),
+            "avatar": avatar_path(name, 80),
+            "bio": "demo account — " + ("the owner" if user_id == ME_ID else "a N8 enjoyer"),
+            "bot": False, "status": "online" if user_id != ME_ID else self._status,
+            "roles": roles, "mutual": mutual,
+            "guild": str(guild_id) if guild_id else None,
+        }
+
+    async def open_dm(self, user_id):
+        """Demo new-DM (D6): a DM channel already exists for every demo user; a new one
+        is created for anyone else."""
+        if user_id != ME_ID and user_id not in USERS:
+            return None
+        for cid, c in self._channels.items():
+            if c["guild"] == str(DM_GUILD) and c["name"] == (USERS.get(user_id, ("You",))[0]
+                                                              if user_id != ME_ID else "You"):
+                return dict(c)
+        cid = snowflake()
+        name = USERS[user_id][0] if user_id in USERS else "You"
+        self._channels[cid] = {"id": str(cid), "name": name, "kind": "dm", "category": None,
+                               "position": 0, "topic": "", "guild": str(DM_GUILD),
+                               "last_message_id": None, "icon": avatar_path(name, 40)}
+        self._history[cid] = []
+        return dict(self._channels[cid])
+
+    # D7: synced mutes. The demo starts with one muted guild + one muted channel, like an
+    # account that muted something in the official app.
+    _mutes = {"920000000000000002": {"muted": True, "until": None},
+              "930000000000000003": {"muted": True, "until": None}}   # channel override in guild 1
+
+    async def mutes(self, guild_ids):
+        guilds, channels = {}, {}
+        for gid in guild_ids:
+            g = self._mutes.get(str(gid))
+            if g and g.get("muted"):
+                guilds[str(gid)] = {"muted": True, "until": g.get("until")}
+        for cid, m in self._mutes.items():
+            c = self._channels.get(int(cid))
+            if c and c["guild"] != str(DM_GUILD) and m.get("muted"):
+                channels[cid] = {"muted": True, "until": m.get("until")}
+        return {"guilds": guilds, "channels": channels}
+
+    async def set_mute(self, kind, id, guild_id, on):
+        key = str(id)
+        if kind == "channel":
+            if self._channels.get(id) is None:
+                raise BackendError(404, "unknown_channel")
+        else:
+            if not any(g == str(id) for g, _, _ in GUILDS):
+                raise BackendError(404, "unknown_guild")
+        self._mutes[key] = {"muted": bool(on), "until": None}
+        return {"kind": kind, "id": key, "muted": bool(on)}
 
     async def history(self, channel_id: int, limit: int, before: int | None = None,
                       after: int | None = None) -> list[dict]:

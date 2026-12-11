@@ -864,6 +864,23 @@ var readBucket = {
     }
 };
 
+// Search limiter (D6), mirroring Relay.search_bucket: 1 per 2 s, no burst —
+// search is the most scraper-like call the app makes.
+var searchBucket = {
+    tokens: 1,
+    updated: 0,
+    take: function () {
+        var t = now();
+        this.tokens = Math.min(1, this.tokens + (t - this.updated) / 2000);
+        this.updated = t;
+        if (this.tokens >= 1) {
+            this.tokens -= 1;
+            return 0;
+        }
+        return Math.round((1 - this.tokens) * 20) / 10;
+    }
+};
+
 // render.thread_view: a thread / forum post channel as a list row (parity-tested).
 // `tagNames` maps tag id -> name (from the forum channel's available_tags).
 function threadView(raw, tagNames, post) {
@@ -3053,6 +3070,47 @@ function needSignIn() {
     if (!token) throw new BackendError(409, "signed_out");
 }
 
+// Profile card (D6), same shape as the relay's Bridge.user_profile: name, avatar, bio,
+// roles in the guild (capped), mutual guilds (capped), presence when known.
+function userProfile(uid, gid) {
+    var u = users[uid];
+    if (!u) throw new BackendError(404, "unknown_user");
+    var name = displayName(u) || u.username || "?";
+    var member = gid && gid !== DM_GUILD ? memberOf(gid, uid) : null;
+    var roles = [];
+    if (member && member.roles && guilds[gid]) {
+        for (var i = 0; i < member.roles.length; i++) {
+            var r = guilds[gid].roles[member.roles[i]];
+            if (r && r.name !== "@everyone") {
+                var hex = r.color ? r.color.toString(16) : "";
+                while (hex.length < 6) hex = "0" + hex;
+                roles.push({ id: String(member.roles[i]), name: r.name,
+                             color: r.color ? "#" + hex : null });
+            }
+        }
+        roles.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+        roles = roles.slice(0, 12);
+    }
+    var mutual = [];
+    for (var g in guilds) {
+        if (own(guilds, g) && !guilds[g].unavailable && memberOf(g, uid))
+            mutual.push({ id: g, name: guilds[g].name || "?" });
+        if (mutual.length >= 10) break;
+    }
+    return {
+        id: String(uid),
+        name: name,
+        username: u.username || "?",
+        avatar: mediaPath(cdnAvatar(u, gid, member), 80, true),
+        bio: "",                       // direct mode has no profile endpoint cached; the relay has the bio
+        bot: !!u.bot,
+        status: null,                  // presences aren't tracked per user here; the relay has them
+        roles: roles,
+        mutual: mutual,
+        guild: gid ? String(gid) : null
+    };
+}
+
 function route(method, p, body, done) {
     var q = p.q;
     var key = method + " " + p.path;
@@ -3173,6 +3231,151 @@ function route(method, p, body, done) {
         done(null, { channel: acid, msg: amsg, idx: aidx, url: aa.url,
                      name: aa.name || "file", size: aa.size || 0,
                      content_type: "application/octet-stream" });
+        return null;
+    case "GET /search":
+        // D6: message search over the local cache (relay mode asks Discord's search API;
+        // direct mode has no search endpoint cached, so it searches what it has —
+        // a deliberate difference, documented in docs/DIRECT-MODE.md).
+        // Own bucket, mirroring Relay.search_bucket: 1 per 2 s, no burst.
+        needSignIn();
+        var swait = searchBucket.take();
+        if (swait) {
+            var se = new BackendError(429, "rate_limited");
+            se.retryAfter = swait;
+            return done(se);
+        }
+        var sq = String(q.q || "").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "").substring(0, 80);
+        if (!sq) throw new BackendError(400, "missing_param", "q");
+        var scid = intParam(q.channel), sgid = intParam(q.guild), saud = intParam(q.author);
+        if (scid === null && sgid === null) throw new BackendError(400, "missing_param", "channel or guild");
+        var sscope = {};
+        if (scid !== null) {
+            if (!channelInfo(scid)) throw new BackendError(404, "unknown_channel");
+            sscope.channel = scid;
+        } else sscope.guild = sgid;
+        var shas = q.has ? String(q.has).substring(0, 40) : null;
+        if (shas && !/^[a-z0-9:_-]+$/.test(shas)) throw new BackendError(400, "bad_param", "has");
+        var soff = Math.max(0, intParam(q.cursor) ? parseInt(q.cursor, 10) : 0);
+        var slq = sq.toLowerCase();
+        var hits = [];
+        for (var c in store.chans) {
+            if (!own(store.chans, c)) continue;
+            if (scid !== null && c !== scid) continue;
+            if (sgid !== null) {
+                var ci = channelInfo(c);
+                if (!ci || String(ci.guild) !== sgid) continue;
+            }
+            var msgs = store.chans[c];
+            for (var mi = 0; mi < msgs.length; mi++) {
+                var m = msgs[mi];
+                if (slq && (m.text || "").toLowerCase().indexOf(slq) < 0) continue;
+                if (saud !== null && String(m.author.id) !== saud) continue;
+                hits.push(m);
+            }
+        }
+        hits.sort(function (a, b) { return sfCmp(b.id, a.id); });
+        var stotal = hits.length;
+        var spage = hits.slice(soff, soff + 25);
+        var sres = { q: sq };
+        for (var sk in sscope) sres[sk] = sscope[sk];
+        sres.messages = spage;
+        sres.total = stotal;
+        sres.next = (soff + spage.length < stotal) ? soff + spage.length : null;
+        done(null, sres);
+        return null;
+    case "GET /user":
+        // D6: profile card, same shape as the relay's Bridge.user_profile. Read-rate-limited.
+        needSignIn();
+        var uwait = readBucket.take();
+        if (uwait) {
+            var ue = new BackendError(429, "rate_limited");
+            ue.retryAfter = uwait;
+            return done(ue);
+        }
+        var uid = intParam(q.id);
+        if (uid === null) throw new BackendError(400, "missing_param", "id");
+        done(null, userProfile(uid, intParam(q.guild)));
+        return null;
+    case "POST /dm/open":
+        // D6: create/open a DM with a user. Counts against the send bucket like the relay.
+        needSignIn();
+        var dwait = bucket.take();
+        if (dwait) {
+            var de = new BackendError(429, "rate_limited");
+            de.retryAfter = dwait;
+            return done(de);
+        }
+        var duid = intParam(body ? body.user : null);
+        if (duid === null) throw new BackendError(400, "missing_param", "user");
+        api("POST", "/users/@me/channels", { recipient_id: duid }, function (err, data) {
+            if (err) return done(err);
+            addChannel(data);
+            var row = chanInfo(channels[String(data.id)]);
+            var st = unreadState(String(data.id), row.last_message_id, row.acked_id);
+            delete row.last_message_id;
+            delete row.acked_id;
+            for (var k in st) row[k] = st[k];
+            done(null, { channel: row });
+        });
+        return null;
+    case "GET /settings/mutes":
+        // D7: synced mutes. READY_SUPPLEMENTAL's user_guild_settings are dropped in wire.c
+        // (memory), so fetch per-guild REST settings — capped at 30 guilds, read-limited.
+        needSignIn();
+        var mw = readBucket.take();
+        if (mw) {
+            var me_ = new BackendError(429, "rate_limited");
+            me_.retryAfter = mw;
+            return done(me_);
+        }
+        var gids = [];
+        for (var g in guilds)
+            if (own(guilds, g) && !guilds[g].unavailable && gids.length < 30) gids.push(g);
+        var mout = { guilds: {}, channels: {} };
+        var mleft = gids.length;
+        if (!mleft) { done(null, mout); return null; }
+        for (var gi = 0; gi < gids.length; gi++) {
+            (function (gid) {
+                api("GET", "/users/@me/guilds/" + gid + "/settings", null, function (err, data) {
+                    if (!err && data) {
+                        if (data.muted)
+                            mout.guilds[gid] = { muted: true,
+                                until: data.mute_config && data.mute_config.end_time ? String(data.mute_config.end_time) : null };
+                        var ovs = data.channel_overrides || [];
+                        for (var i = 0; i < ovs.length; i++)
+                            if (ovs[i] && ovs[i].muted)
+                                mout.channels[String(ovs[i].channel_id)] = { muted: true,
+                                    until: ovs[i].mute_config && ovs[i].mute_config.end_time ? String(ovs[i].mute_config.end_time) : null };
+                    }
+                    if (--mleft === 0) done(null, mout);
+                });
+            })(gids[gi]);
+        }
+        return null;
+    case "POST /settings/mute":
+        // D7: write a mute to Discord. PATCH user-guild-settings (guild) or its
+        // channel_overrides (channel). A write, so it uses the send bucket.
+        needSignIn();
+        var bw = bucket.take();
+        if (bw) {
+            var be = new BackendError(429, "rate_limited");
+            be.retryAfter = bw;
+            return done(be);
+        }
+        var bkind = body && body.kind === "channel" ? "channel" : (body && body.kind === "guild" ? "guild" : null);
+        var bid = intParam(body ? body.id : null);
+        if (!bkind || bid === null) throw new BackendError(400, "missing_param", "kind or id");
+        var bgid = intParam(body ? body.guild : null);
+        if (bkind === "channel") {
+            if (!channelInfo(bid)) throw new BackendError(404, "unknown_channel");
+            bgid = channels[bid].guild;
+        }
+        var mbody = bkind === "guild" ? { muted: !!(body && body.on) }
+                                      : { channel_overrides: [{ channel_id: bid, muted: !!(body && body.on) }] };
+        api("PATCH", "/users/@me/guilds/" + bgid + "/settings", mbody, function (err) {
+            if (err) return done(err);
+            done(null, { kind: bkind, id: bid, muted: !!(body && body.on) });
+        });
         return null;
     case "GET /forum":
         needSignIn();

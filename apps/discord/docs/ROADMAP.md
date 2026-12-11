@@ -28,7 +28,7 @@ fails CI on any QML error — that is "rendered", not hardware.
 - **Quality plan** [DISCORD-QUALITY-PLAN.md](../../docs/quality-plans/DISCORD-QUALITY-PLAN.md):
   D0 baseline, D1 UI harness, D2 trust+TLS, D3 render fidelity (headers/lists, embed thumbs,
   polls read-only, stickers, mark-as-unread) done 2026-12-11 on `quality/discord`. Remaining:
-  D4 threads/forums done, D5 attachments/media done, D6 search+profiles+DMs,
+  D4 threads/forums done, D5 attachments/media done, D6 search+profiles+DMs done,
   D7 notification sync, D8 Opus spike, D9 performance/errors/theme/wipe + relay hygiene.
 
 - **Several people on one relay**, safely: invites, a session secret per phone, tokens encrypted
@@ -40,9 +40,12 @@ fails CI on any QML error — that is "rendered", not hardware.
   `E:\Downloads\Symbiscord`.
 - **Custom server emoji as small images** in messages landed 2026-12-11 (quality plan D5, static PNG via the `/media` proxy, max 8 per message). Reacting with a server's emoji works since 2026-12-06, picked by name; message stickers render as images since the quality plan's D3.
 - **Image viewer** with pinch zoom and a **GIF quality** setting (Normal/Low) landed 2026-12-11 (quality plan D5).
-- **Profiles**: tap an avatar for name, status, roles and "Message" for a DM.
-- **Search** within a channel (relay-side, using Discord's search endpoint, rate-limited).
-- **Friend requests and new DMs** started from the phone.
+- **Profiles**: landed 2026-12-11 (quality plan D6) — tap an avatar for name, status, roles,
+  mutual servers and a "Message" button that opens the DM.
+- **Search** landed 2026-12-11 (quality plan D6): channel search from the chat menu
+  (`GET /search`, own rate bucket 1 per 2 s, no burst). Direct mode searches its local cache.
+- **New DMs from the phone** landed 2026-12-11 (quality plan D6) via a profile's Message button
+  (`POST /dm/open`, send-limited). **Friend requests are not built** (ban risk).
 - **Notification settings synced with Discord**: read your Discord mutes (so what you muted in the
   official app stays quiet here) and change them from the phone. Phone-only mute landed 2026-12-07.
 

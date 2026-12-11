@@ -34,6 +34,8 @@ def _color(member) -> str | None:
 
 
 class Bridge:
+    demo_mode = False
+
     def __init__(self, token: str, guild_allowlist: set[int] | None = None):
         # User accounts have no intents; member lists are left unrequested (lighter, and
         # less unusual than a client that downloads every member of every server).
@@ -700,6 +702,160 @@ class Bridge:
         a = atts[idx]
         return {"url": a.url, "name": a.filename, "size": a.size,
                 "content_type": a.content_type or "application/octet-stream"}
+
+    async def search(self, query: str, channel_id: int | None, guild_id: int | None,
+                     author_id: int | None, has: str | None, offset: int) -> dict:
+        """Message search (D6): GET /channels/{id}/messages/search, or /guilds/{id}/messages/search
+        for guild-wide. Params verified against discord-userdoccers (docs/VERIFY-LIVE.md):
+        content, author_id, has, pinned, limit 1..25, offset <= 9975."""
+        from discord.http import Route
+
+        params = {"content": query, "limit": 25, "offset": max(0, min(offset, 9975))}
+        if author_id:
+            params["author_id"] = str(author_id)
+        if has:
+            params["has"] = has
+        if channel_id is not None:
+            self._channel(channel_id)  # raises 404 unknown_channel when unreadable
+            route = Route("GET", "/channels/{channel_id}/messages/search", channel_id=channel_id)
+        else:
+            g = self.client.get_guild(guild_id) if guild_id else None
+            if not self._guild_ok(g):
+                raise BackendError(404, "unknown_guild")
+            route = Route("GET", "/guilds/{guild_id}/messages/search", guild_id=guild_id)
+        try:
+            data = await self.client.http.request(route, params=params)
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        hits = data.get("messages") or []
+        out = []
+        for entry in hits:
+            raw = entry[0] if isinstance(entry, list) and entry else entry
+            if not isinstance(raw, dict):
+                continue
+            try:
+                ch = self.client.get_channel(int(raw.get("channel_id") or 0))
+                if ch is None or not self._readable(ch):
+                    continue  # never show hits from channels the phone can't open
+                out.append(self.render(discord.Message(state=self.client._connection, channel=ch, data=raw)))
+            except Exception:
+                continue
+        total = int(data.get("total_results") or 0)
+        nxt = max(0, min(offset, 9975)) + len(hits)
+        return {"messages": out, "total": total, "next": nxt if nxt < total else None}
+
+    async def user_profile(self, user_id: int, guild_id: int | None) -> dict:
+        """Profile card (D6): GET /users/{id}/profile (bio + mutual guilds, capped at 10),
+        the guild member's roles (capped) and presence when the gateway has it. Verified
+        endpoint, docs/VERIFY-LIVE.md."""
+        from discord.http import Route
+
+        try:
+            data = await self.client.http.request(Route("GET", "/users/{user_id}/profile", user_id=user_id))
+        except discord.HTTPException as e:
+            if e.status == 404:
+                raise BackendError(404, "unknown_user")
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        u = data.get("user") or {}
+        r = self._resolvers(self.client.get_guild(guild_id) if guild_id else None)
+        bio_raw = (data.get("user") or {}).get("bio") or ""
+        avatar_hash = u.get("avatar")
+        if avatar_hash:
+            avatar_url = "https://cdn.discordapp.com/avatars/%d/%s.png" % (user_id, avatar_hash)
+        else:
+            avatar_url = "https://cdn.discordapp.com/embed/avatars/%d.png" % ((user_id >> 22) % 6)
+        roles, status = [], None
+        if guild_id:
+            g = self.client.get_guild(guild_id)
+            if self._guild_ok(g):
+                member = g.get_member(user_id)
+                if member is None:
+                    try:
+                        member = await g.fetch_member(user_id)
+                    except discord.HTTPException:
+                        member = None
+                if member is not None:
+                    roles = sorted(
+                        ({"id": str(ro.id), "name": ro.name, "color": str(ro.colour) if ro.colour else None}
+                          for ro in member.roles if not ro.is_default()),
+                        key=lambda x: x["name"].lower())[:12]
+                    try:
+                        status = str(member.status) if member.status is not None else None
+                    except Exception:
+                        status = None
+        mutual = [{"id": str(g.get("id")), "name": str(g.get("name") or "?")}
+                  for g in (data.get("mutual_guilds") or [])][:10]
+        return {
+            "id": str(user_id),
+            "name": u.get("global_name") or u.get("username") or "?",
+            "username": u.get("username") or "?",
+            "avatar": media_path(avatar_url, 80, circle=True),
+            "bio": snippet(to_text(bio_raw, r), 280),
+            "bot": bool(u.get("bot")),
+            "status": status,
+            "roles": roles,
+            "mutual": mutual,
+            "guild": str(guild_id) if guild_id else None,
+        }
+
+    async def open_dm(self, user_id: int) -> dict | None:
+        """Open or create a DM (D6): POST /users/@me/channels {recipient_id}; Discord
+        returns the existing channel when there is one. Verified, docs/VERIFY-LIVE.md."""
+        from discord.http import Route
+
+        try:
+            data = await self.client.http.request(
+                Route("POST", "/users/@me/channels"), json={"recipient_id": str(user_id)})
+        except discord.HTTPException as e:
+            if e.status in (400, 404):
+                return None
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        ch = self.client.get_channel(int(data.get("id") or 0))
+        if ch is None:  # not in cache yet: build a DMChannel from the raw payload
+            ch = discord.DMChannel(me=self.client.user, state=self.client._connection, data=data)
+        return self._chan(ch)
+
+    async def mutes(self, guild_ids: list[int]) -> dict:
+        """Synced mutes (D7): GET /users/@me/guilds/{id}/settings per guild (capped by the
+        caller) — guild `muted` + `mute_config.end_time`, and `channel_overrides` entries
+        that mute a channel. Verified, docs/VERIFY-LIVE.md."""
+        from discord.http import Route
+
+        guilds, channels = {}, {}
+        for gid in guild_ids[:30]:
+            g = self.client.get_guild(gid)
+            if not self._guild_ok(g):
+                continue
+            try:
+                data = await self.client.http.request(
+                    Route("GET", "/users/@me/guilds/{guild_id}/settings", guild_id=gid))
+            except discord.HTTPException:
+                continue  # one guild's settings failing must not hide the rest
+            muted = bool(data.get("muted"))
+            until = None
+            mc = data.get("mute_config") or {}
+            if mc.get("end_time"):
+                until = str(mc["end_time"])
+            guilds[str(gid)] = {"muted": muted, "until": until}
+            for ov in data.get("channel_overrides") or []:
+                if isinstance(ov, dict) and ov.get("muted"):
+                    channels[str(ov.get("channel_id"))] = {"muted": True,
+                                                           "until": str((ov.get("mute_config") or {}).get("end_time") or "") or None}
+        return {"guilds": guilds, "channels": channels}
+
+    async def set_mute(self, kind: str, id: int, guild_id: int | None, on: bool) -> dict:
+        """Write a mute (D7): PATCH /users/@me/guilds/{gid}/settings with {muted} for a
+        guild, or with channel_overrides [{channel_id, muted}] for a channel."""
+        from discord.http import Route
+
+        gid = guild_id if kind == "channel" else id
+        body = {"muted": on} if kind == "guild" else {"channel_overrides": [{"channel_id": str(id), "muted": on}]}
+        try:
+            await self.client.http.request(
+                Route("PATCH", "/users/@me/guilds/{guild_id}/settings", guild_id=gid), json=body)
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        return {"kind": kind, "id": str(id), "muted": on}
 
     async def typing(self, channel_id: int) -> None:
         ch = self._channel(channel_id)
