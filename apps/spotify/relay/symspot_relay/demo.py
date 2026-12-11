@@ -14,6 +14,7 @@ import hashlib
 import io
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,6 +26,7 @@ from .auth import SCOPES
 ME = "demo_user"
 CLIENT_ID = "0" * 32
 COVER_HOST = "https://i.scdn.co/image/"
+LIKED = (0, 2, 5, 7, 9)  # song indexes in the demo library
 
 ARTISTS = [
     ("Nokia Tune Orchestra", "nto"),
@@ -70,7 +72,7 @@ def _id(prefix: str, n: int) -> str:
 
 
 def cover_url(key: str) -> str:
-    return COVER_HOST + hashlib.sha1(key.encode()).hexdigest()[:24]
+    return COVER_HOST + hashlib.sha256(key.encode()).hexdigest()[:24]
 
 
 def _artist(i: int) -> dict[str, Any]:
@@ -150,7 +152,8 @@ class DemoSpotify:
         app.router.add_get("/lrclib/api/search", self.lrclib_search)
         return app
 
-    async def token(self, request: web.Request) -> web.Response:
+    # aiohttp handlers must be coroutines, even when nothing here awaits.
+    async def token(self, request: web.Request) -> web.Response:  # NOSONAR
         return web.json_response({"access_token": "demo-access-" + secrets.token_hex(4),
                                   "refresh_token": "demo-refresh", "expires_in": 3600,
                                   "scope": "user-read-playback-state streaming"})
@@ -169,7 +172,8 @@ class DemoSpotify:
                 "device": device, "shuffle_state": self.shuffle, "repeat_state": self.repeat,
                 "context": {"uri": f"spotify:playlist:{_id('pl_mine', 0)}"}, "currently_playing_type": "track"}
 
-    async def api(self, request: web.Request) -> web.Response:
+    # aiohttp handlers must be coroutines, even when nothing here awaits.
+    async def api(self, request: web.Request) -> web.Response:  # NOSONAR
         path = "/" + request.match_info["path"]
         key = f"{request.method} {path}"
         self.calls.append((request.method, path))
@@ -206,75 +210,103 @@ class DemoSpotify:
         return web.Response(status=204)
 
     def read(self, path: str, q) -> web.Response:
+        fixed = self._fixed_reads(q).get(path)
+        return fixed() if fixed else self._read_by_id(path, q)
+
+    def _fixed_reads(self, q) -> dict[str, Callable[[], web.Response]]:
         j = web.json_response
-        if path == "/me":
-            return j({"id": ME, "display_name": "Demo", "product": "premium"})
-        if path == "/me/player":
-            return j(self.player())
-        if path == "/me/player/devices":
-            return j({"devices": self.devices()})
-        if path == "/me/player/queue":
-            nxt = [(self.current + k) % len(SONGS) for k in range(1, 7)]
-            return j({"currently_playing": _track(self.current), "queue": [_track(n) for n in nxt]})
-        if path == "/me/player/recently-played":
-            items = [{"track": _track(n), "played_at": f"2026-12-10T0{n % 10}:00:00Z",
-                      "context": {"uri": f"spotify:playlist:{_id('pl_road', 1)}", "type": "playlist"}}
-                     for n in (3, 3, 5, 1, 7, 2)]
-            return j({"items": items})
-        if path == "/me/playlists":
-            return j({"total": len(PLAYLISTS), "items": [_playlist(i) for i in range(len(PLAYLISTS))]})
-        if path == "/me/top/artists":
-            return j({"items": [_artist(i) for i in range(len(ARTISTS))]})
-        if path == "/me/albums":
-            return j({"total": len(ALBUMS), "items": [{"album": _album(i, True)} for i in range(len(ALBUMS))]})
-        if path == "/me/tracks":
-            return j({"total": 5, "items": [{"track": _track(n), "added_at": "2026-12-01T00:00:00Z"}
-                                            for n in (0, 2, 5, 7, 9)]})
-        if path == "/me/following":
-            return j({"artists": {"items": [_artist(i) for i in range(len(ARTISTS))], "total": len(ARTISTS),
-                                  "cursors": {"after": None}}})
-        if path == "/me/library/contains":
-            uris = [u for u in q.get("uris", "").split(",") if u]
-            liked = {_track(n)["uri"] for n in (0, 2, 5, 7, 9)}
-            return j([u in liked for u in uris])
-        if path == "/search":
-            text = q.get("q", "").lower()
-            tracks = [_track(n) for n, s in enumerate(SONGS) if not text or any(w in s[0].lower() for w in text.split())]
-            limit = min(int(q.get("limit", 10)), 10)  # Spotify's Feb 2026 maximum
-            return j({"tracks": {"total": len(tracks), "items": tracks[:limit]},
-                      "artists": {"total": 3, "items": [_artist(i) for i in range(3)]},
-                      "albums": {"total": 3, "items": [_album(i) for i in range(3)]},
-                      "playlists": {"total": 3, "items": [_playlist(i) for i in range(3)]}})
-        if m := re.fullmatch(r"/tracks/(\w+)", path):
-            n = next((k for k in range(len(SONGS)) if _id("tr", k) == m.group(1)), None)
-            return j(_track(n)) if n is not None else self.not_found()
-        if m := re.fullmatch(r"/albums/(\w+)(/tracks)?", path):
-            i = next((k for k in range(len(ALBUMS)) if _album(k)["id"] == m.group(1)), None)
-            if i is None:
-                return self.not_found()
-            album = _album(i, True)
-            return j(album["tracks"] if m.group(2) else album)
-        if m := re.fullmatch(r"/artists/(\w+)(/albums)?", path):
-            i = next((k for k in range(len(ARTISTS)) if _artist(k)["id"] == m.group(1)), None)
-            if i is None:
-                return self.not_found()
-            if m.group(2):
-                group = q.get("include_groups", "album")
-                items = [_album(k) for k in range(len(ALBUMS)) if ALBUMS[k][1] == i and group == "album"]
-                return j({"items": items, "total": len(items)})
-            return j(_artist(i))
-        if m := re.fullmatch(r"/playlists/(\w+)(/items)?", path):
-            i = next((k for k in range(len(PLAYLISTS)) if _playlist(k)["id"] == m.group(1)), None)
-            if i is None:
-                return self.not_found()
-            body = _playlist(i, True)
-            if m.group(2):
-                if PLAYLISTS[i][2] != ME:
-                    # Feb 2026: items of playlists you don't own are forbidden in dev mode.
-                    return j({"error": {"status": 403, "message": "Forbidden"}}, status=403)
-                return j(body["items"])
-            return j(body)
+        return {
+            "/me": lambda: j({"id": ME, "display_name": "Demo", "product": "premium"}),
+            "/me/player": lambda: j(self.player()),
+            "/me/player/devices": lambda: j({"devices": self.devices()}),
+            "/me/player/queue": lambda: j(self._queue()),
+            "/me/player/recently-played": lambda: j(self._recently_played()),
+            "/me/playlists": lambda: j({"total": len(PLAYLISTS), "items": [_playlist(i) for i in range(len(PLAYLISTS))]}),
+            "/me/top/artists": lambda: j({"items": [_artist(i) for i in range(len(ARTISTS))]}),
+            "/me/albums": lambda: j({"total": len(ALBUMS),
+                                     "items": [{"album": _album(i, True)} for i in range(len(ALBUMS))]}),
+            "/me/tracks": lambda: j({"total": len(LIKED), "items": [
+                {"track": _track(n), "added_at": "2026-12-01T00:00:00Z"} for n in LIKED]}),
+            "/me/following": lambda: j({"artists": {"items": [_artist(i) for i in range(len(ARTISTS))],
+                                                    "total": len(ARTISTS), "cursors": {"after": None}}}),
+            "/me/library/contains": lambda: j(self._contains(q)),
+            "/search": lambda: j(self._search(q)),
+        }
+
+    def _queue(self) -> dict[str, Any]:
+        upcoming = [(self.current + k) % len(SONGS) for k in range(1, 7)]
+        return {"currently_playing": _track(self.current), "queue": [_track(n) for n in upcoming]}
+
+    @staticmethod
+    def _recently_played() -> dict[str, Any]:
+        context = {"uri": f"spotify:playlist:{_id('pl_road', 1)}", "type": "playlist"}
+        return {"items": [{"track": _track(n), "played_at": f"2026-12-10T0{n % 10}:00:00Z", "context": context}
+                          for n in (3, 3, 5, 1, 7, 2)]}
+
+    @staticmethod
+    def _contains(q) -> list[bool]:
+        uris = [u for u in q.get("uris", "").split(",") if u]
+        liked = {_track(n)["uri"] for n in LIKED}
+        return [u in liked for u in uris]
+
+    @staticmethod
+    def _search(q) -> dict[str, Any]:
+        words = q.get("q", "").lower().split()
+        tracks = [_track(n) for n, s in enumerate(SONGS) if not words or any(w in s[0].lower() for w in words)]
+        limit = min(int(q.get("limit", 10)), 10)  # Spotify's Feb 2026 maximum
+        return {"tracks": {"total": len(tracks), "items": tracks[:limit]},
+                "artists": {"total": 3, "items": [_artist(i) for i in range(3)]},
+                "albums": {"total": 3, "items": [_album(i) for i in range(3)]},
+                "playlists": {"total": 3, "items": [_playlist(i) for i in range(3)]}}
+
+    def _read_by_id(self, path: str, q) -> web.Response:
+        for pattern, handler in (
+            (r"/tracks/(\w+)", self._track_by_id),
+            (r"/albums/(\w+)(/tracks)?", self._album_by_id),
+            (r"/artists/(\w+)(/albums)?", lambda m: self._artist_by_id(m, q)),
+            (r"/playlists/(\w+)(/items)?", self._playlist_by_id),
+        ):
+            m = re.fullmatch(pattern, path)
+            if m:
+                return handler(m)
         return self.not_found()
+
+    @staticmethod
+    def _index_of(count: int, ident: str, id_of: Callable[[int], str]) -> int | None:
+        return next((k for k in range(count) if id_of(k) == ident), None)
+
+    def _track_by_id(self, m) -> web.Response:
+        n = self._index_of(len(SONGS), m.group(1), lambda k: _id("tr", k))
+        return web.json_response(_track(n)) if n is not None else self.not_found()
+
+    def _album_by_id(self, m) -> web.Response:
+        i = self._index_of(len(ALBUMS), m.group(1), lambda k: _album(k)["id"])
+        if i is None:
+            return self.not_found()
+        album = _album(i, True)
+        return web.json_response(album["tracks"] if m.group(2) else album)
+
+    def _artist_by_id(self, m, q) -> web.Response:
+        i = self._index_of(len(ARTISTS), m.group(1), lambda k: _artist(k)["id"])
+        if i is None:
+            return self.not_found()
+        if not m.group(2):
+            return web.json_response(_artist(i))
+        group = q.get("include_groups", "album")
+        items = [_album(k) for k in range(len(ALBUMS)) if ALBUMS[k][1] == i and group == "album"]
+        return web.json_response({"items": items, "total": len(items)})
+
+    def _playlist_by_id(self, m) -> web.Response:
+        i = self._index_of(len(PLAYLISTS), m.group(1), lambda k: _playlist(k)["id"])
+        if i is None:
+            return self.not_found()
+        body = _playlist(i, True)
+        if not m.group(2):
+            return web.json_response(body)
+        if PLAYLISTS[i][2] != ME:
+            # Feb 2026: items of playlists you don't own are forbidden in dev mode.
+            return web.json_response({"error": {"status": 403, "message": "Forbidden"}}, status=403)
+        return web.json_response(body["items"])
 
     @staticmethod
     def not_found() -> web.Response:
@@ -285,7 +317,8 @@ class DemoSpotify:
     def _lrc() -> str:
         return "\n".join(f"[{t // 60000:02d}:{t // 1000 % 60:02d}.{t % 1000 // 10:02d}]{x}" for t, x in LYRICS)
 
-    async def lrclib_get(self, request: web.Request) -> web.Response:
+    # aiohttp handlers must be coroutines, even when nothing here awaits.
+    async def lrclib_get(self, request: web.Request) -> web.Response:  # NOSONAR
         title = request.query.get("track_name", "")
         if title.startswith("Ovi"):
             return web.json_response({"code": 404, "name": "TrackNotFound"}, status=404)
@@ -293,13 +326,14 @@ class DemoSpotify:
                                   "instrumental": title == "Pentaband", "plainLyrics": "",
                                   "syncedLyrics": None if title == "Pentaband" else self._lrc()})
 
-    async def lrclib_search(self, request: web.Request) -> web.Response:
+    # aiohttp handlers must be coroutines, even when nothing here awaits.
+    async def lrclib_search(self, request: web.Request) -> web.Response:  # NOSONAR
         return web.json_response([])
 
 
 def cover_png(url: str, size: int = 640) -> bytes:
     """A generated cover for a demo image URL: a colour from the URL, a darker band and a dot."""
-    digest = hashlib.sha1(url.encode()).digest()
+    digest = hashlib.sha256(url.encode()).digest()
     base = (60 + digest[0] % 180, 60 + digest[1] % 180, 60 + digest[2] % 180)
     img = Image.new("RGB", (size, size), base)
     draw = ImageDraw.Draw(img)
@@ -312,7 +346,8 @@ def cover_png(url: str, size: int = 640) -> bytes:
     return out.getvalue()
 
 
-async def demo_fetch(url: str) -> bytes:
+# The relay awaits its image fetcher, so this stand-in is a coroutine too.
+async def demo_fetch(url: str) -> bytes:  # NOSONAR
     """The relay's image fetcher in demo mode: no network."""
     return cover_png(url)
 
@@ -339,7 +374,8 @@ async def start_upstream(host: str = "127.0.0.1", port: int = 0) -> tuple[DemoSp
     site = web.TCPSite(runner, host, port)
     await site.start()
     bound = runner.addresses[0][1]
-    return fake, runner, f"http://{host}:{bound}"
+    # Loopback demo upstream: there is no certificate to check.
+    return fake, runner, f"http://{host}:{bound}"  # NOSONAR
 
 
 def demo_config(config, base: str, state_dir):

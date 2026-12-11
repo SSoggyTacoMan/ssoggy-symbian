@@ -160,6 +160,7 @@ class Relay(QObject):
 
     @Slot()
     def connectNetwork(self):
+        # Stand-in for the phone's native part; the harness has nothing to do here.
         pass
 
     @Slot()
@@ -170,7 +171,7 @@ class Relay(QObject):
     def normalize(self, address):
         a = address.strip()
         if a and "://" not in a:
-            a = "http://" + a
+            a = "http://" + a  # NOSONAR (the phone's own rule: a bare host:port means plain HTTP on the WLAN)
         return a.rstrip("/")
 
     @Slot(str, result=str)
@@ -183,6 +184,7 @@ class Relay(QObject):
 
     @Slot(str)
     def setPairingTarget(self, base):
+        # Stand-in for the phone's native part; the harness has nothing to do here.
         pass
 
 
@@ -255,6 +257,7 @@ class Pcm(QObject):
 
     @Slot(int)
     def expectEpoch(self, epoch):
+        # Stand-in for the phone's native part; the harness has nothing to do here.
         pass
 
 
@@ -281,10 +284,12 @@ class NowPlaying(QObject):
 
     @Slot(bool, int)
     def setPlayback(self, playing, pos):
+        # Stand-in for the phone's native part; the harness has nothing to do here.
         pass
 
     @Slot()
     def clear(self):
+        # Stand-in for the phone's native part; the harness has nothing to do here.
         pass
 
     @Slot()
@@ -433,17 +438,25 @@ class Harness:
             return None
         # The page's own ids live in its file's context, which its children carry (the page
         # itself carries main.qml's, where it was declared).
-        outer = QQmlEngine.contextForObject(p)
-        for c in [*p.children(), *(p.childItems() if hasattr(p, 'childItems') else [])]:
+        inner = self._inner_context(p)
+        if inner is not None:
+            e = QQmlExpression(inner, p, expr)
+            v = e.evaluate()
+            v = v[0] if isinstance(v, tuple) else v
+            if e.hasError():
+                self.log.append(f"HARNESS-ERROR pjs {expr!r}: {e.error().toString()}")
+            return v.toVariant() if hasattr(v, "toVariant") else v
+        return self.js(expr, p)
+
+    @staticmethod
+    def _inner_context(page):
+        """The first child context that differs from the page's own, or None."""
+        outer = QQmlEngine.contextForObject(page)
+        for c in [*page.children(), *(page.childItems() if hasattr(page, "childItems") else [])]:
             inner = QQmlEngine.contextForObject(c)
             if inner is not None and inner != outer:
-                e = QQmlExpression(inner, p, expr)
-                v = e.evaluate()
-                v = v[0] if isinstance(v, tuple) else v
-                if e.hasError():
-                    self.log.append(f"HARNESS-ERROR pjs {expr!r}: {e.error().toString()}")
-                return v.toVariant() if hasattr(v, "toVariant") else v
-        return self.js(expr, p)
+                return inner
+        return None
 
     def shot(self, name):
         p = self.out / f"{self.scenario}-{name}.png"
