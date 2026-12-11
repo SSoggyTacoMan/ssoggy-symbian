@@ -171,7 +171,8 @@ class Relay(QObject):
     def normalize(self, address):
         a = address.strip()
         if a and "://" not in a:
-            a = "http://" + a  # NOSONAR (the phone's own rule: a bare host:port means plain HTTP on the WLAN)
+            # Same rule as the phone: a bare host:port is plain HTTP on the home WLAN.
+            a = "http://" + a  # NOSONAR
         return a.rstrip("/")
 
     @Slot(str, result=str)
