@@ -22,6 +22,7 @@
 #include <QtDeclarative/QDeclarativeError>
 #include <QtDeclarative/QDeclarativePropertyMap>
 #include <QtDeclarative/QDeclarativeView>
+#include <QtCore/QVariantMap>
 #include <QtScript/QScriptEngine>
 #include <cstdio>
 
@@ -40,10 +41,38 @@ static void handler(QtMsgType type, const char *msg)
         abort();
 }
 
+// Stand-in for the Spotify shell's Settings (apps/spotify/phone/shell/src/settings.h): the
+// same invokables, kept in memory, so a fresh install's reads return their fallback instead
+// of failing as an unknown member of the property map below.
+class StubSettings : public QObject
+{
+    Q_OBJECT
+public:
+    Q_INVOKABLE QVariant value(const QString &key, const QVariant &fallback = QVariant()) const
+    {
+        return m_values.contains(key) ? m_values.value(key) : fallback;
+    }
+    Q_INVOKABLE void setValue(const QString &key, const QVariant &value)
+    {
+        m_values.insert(key, value);
+        emit changed(key);
+    }
+    Q_INVOKABLE void remove(const QString &key)
+    {
+        m_values.remove(key);
+        emit changed(key);
+    }
+signals:
+    void changed(const QString &key);
+
+private:
+    QVariantMap m_values;
+};
+
 // Context properties the phones' C++ shells set. Any name works: unknown members are
 // undefined at run time, which only matters for the run-time warnings.
 static const char *const kContextNames[] = {
-    "native", "nativeApi", "relay", "settings", "mediaKeys", "pcm", "streamProxy", "localLibrary", "nowPlaying",
+    "native", "nativeApi", "relay", "mediaKeys", "pcm", "streamProxy", "localLibrary", "nowPlaying",
     "appVersion", "qtVersion", "sslSupported", "devMode", "loadErrors", "loadSource", "audioCache",
     "bundle", "config", "downloads", "fetcher", "installer", "platform", "recorder", "registry", "uploader",
     "platformStyle", "privateStyle", "screen", "symbian", "platformPopupManager", 0};
@@ -86,8 +115,10 @@ int main(int argc, char **argv)
     QDeclarativeEngine engine;
     engine.addImportPath(imports);
     QDeclarativePropertyMap anything;
+    StubSettings settings;
     for (int i = 0; kContextNames[i]; ++i)
         engine.rootContext()->setContextProperty(QLatin1String(kContextNames[i]), &anything);
+    engine.rootContext()->setContextProperty(QLatin1String("settings"), &settings);
     QDirIterator it(qmlDir.absolutePath(), QStringList() << QLatin1String("*.qml"), QDir::Files,
                     QDirIterator::Subdirectories);
     while (it.hasNext()) {
@@ -108,6 +139,7 @@ int main(int argc, char **argv)
     view.engine()->addImportPath(imports);
     for (int i = 0; kContextNames[i]; ++i)
         view.rootContext()->setContextProperty(QLatin1String(kContextNames[i]), &anything);
+    view.rootContext()->setContextProperty(QLatin1String("settings"), &settings);
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);
     view.resize(360, 640);
     view.setSource(QUrl::fromLocalFile(qmlDir.absoluteFilePath(mainFile)));
@@ -126,3 +158,5 @@ int main(int argc, char **argv)
     printf("SUMMARY %d compile error(s), %d run-time message(s)\n", failures, g_messages.size());
     return failures ? 1 : 0;
 }
+
+#include "check.moc"
