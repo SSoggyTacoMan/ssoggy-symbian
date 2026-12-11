@@ -887,3 +887,42 @@ async def test_search_profile_and_dm_open(env):
     assert (await client.post("/dm/open", json={"user": 910000000000000002}, headers=H)).status == 200
     r = await client.post("/dm/open", json={"user": 910000000000000002}, headers=H)
     assert r.status == 429
+
+
+async def test_synced_mutes_read_and_write(env):
+    client, relay, backend = env
+    relay.read_bucket.interval = 0.001
+    # read: demo has guild 920000000000000002 and channel 930000000000000003 muted
+    r = await client.get("/settings/mutes", headers=H)
+    assert r.status == 200
+    d = await r.json()
+    assert d["guilds"]["920000000000000002"]["muted"] is True
+    assert d["channels"]["930000000000000003"]["muted"] is True
+    assert "920000000000000001" not in d["guilds"]
+    # write a guild mute
+    relay.bucket.interval = 0.001
+    r = await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": True}, headers=H)
+    assert r.status == 200 and (await r.json()) == {"kind": "guild", "id": "920000000000000001", "muted": True}
+    r = await client.get("/settings/mutes", headers=H)
+    assert (await r.json())["guilds"]["920000000000000001"]["muted"] is True
+    # unmute it again
+    r = await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": False}, headers=H)
+    assert (await r.json())["muted"] is False
+    r = await client.get("/settings/mutes", headers=H)
+    assert "920000000000000001" not in (await r.json())["guilds"]
+    # channel override (guild comes from the channel)
+    r = await client.post("/settings/mute",
+                          json={"id": 930000000000000001, "kind": "channel", "guild": 920000000000000001, "on": True},
+                          headers=H)
+    assert r.status == 200 and (await r.json())["kind"] == "channel"
+    r = await client.get("/settings/mutes", headers=H)
+    assert (await r.json())["channels"]["930000000000000001"]["muted"] is True
+    # validation + send-bucket limit
+    assert (await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "weird", "on": True}, headers=H)).status == 400
+    assert (await client.post("/settings/mute", json={"kind": "guild", "on": True}, headers=H)).status == 400
+    assert (await client.post("/settings/mute", json={"id": 424242, "kind": "channel", "guild": 920000000000000001, "on": True}, headers=H)).status == 404
+    relay.bucket.interval = 2.0
+    relay.bucket.tokens = 1
+    assert (await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": True}, headers=H)).status == 200
+    r = await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": True}, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"

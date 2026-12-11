@@ -67,6 +67,7 @@ Item {
     property bool appActive: Qt.application.active
     property int muteRev: 0               // bumps when a mute changes: list rows re-read isMuted()
     property string hiddenPoll: "normal"  // D7: while hidden — "normal" | "slow" (60 s) | "off"
+    property bool remindMentions: false   // D7: repeat unread-mention pop-ups (≤3, 5 min apart)
 
     property alias guildModel: guildModel
     property alias channelModel: channelModel
@@ -256,6 +257,7 @@ Item {
         gifQuality = setting("gifQuality", "0") === "1" ? 1 : 0;
         var hp = setting("hiddenPoll", "normal");
         hiddenPoll = (hp === "slow" || hp === "off") ? hp : "normal";
+        remindMentions = setting("remindMentions", "0") === "1";
     }
     function saveRelay(url, key) {
         url = U.trim(url);
@@ -1531,6 +1533,13 @@ Item {
         var u = S.unread[currentChannel];
         if (u && !u.has_unread && u.unread === 0) return;
         request("POST", "/read", { channel: currentChannel }, function () {}, 10000);
+    }
+    // D7: mark any channel read from the ping banner (not just the open one).
+    function markReadChannel(cid) {
+        if (!cid) return;
+        request("POST", "/read", { channel: cid }, function (st, d) {
+            if (st === 200 && d) applyUnread(d);
+        }, 10000);
     }
     // Discord's "mark as unread": the relay rewinds the read marker to just
     // before our newest stored message and reports the resulting counts.

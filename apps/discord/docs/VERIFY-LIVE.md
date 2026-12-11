@@ -26,9 +26,12 @@ verified on N8.
 | User profile (D6) | `GET /users/{id}/profile`; guild member via `GET /guilds/{id}/members/{id}` | docs.discord.food/resources/user | OK (checked 2026-12-11): returns `{user: {…full user object, bio?}, mutual_guilds: [{id, name, …}], premium_type?, …}`; mutual_guilds present when you share a guild |
 | Create DM (D6) | `POST /users/@me/channels` body `{"recipient_id": "<id>"}` | docs.discord.food/resources/channel (create DM) | OK (checked 2026-12-11): returns the DM channel object; returns the **existing** channel if a DM is already open |
 
+| User guild settings — read (D7) | `GET /users/@me/guilds/{guild_id}/settings` | docs.discord.food/resources/user-settings | OK (checked 2026-12-11): returns `{muted, mute_config: {end_time, selected_time_window}, message_notifications, channel_overrides: [{channel_id, muted, mute_config, message_notifications, ...}], ...}` |
+| User guild settings — write (D7) | `PATCH /users/@me/guilds/{guild_id}/settings` body `{muted?}` or `{channel_overrides: [{channel_id, muted, ...}]}` | docs.discord.food/resources/user-settings (modify user guild settings) | OK (checked 2026-12-11): body fields `muted`, `mute_config`, `message_notifications`, `channel_overrides` (array of override objects, merged) |
+
 ## Endpoints planned for later milestones, checked the same way when coded
 
-(D7 notification settings — each gets a row here before its code lands.)
+(D8+ — each gets a row here before its code lands.)
 
 ## Not verified on N8 (needs the owner's hardware + real account)
 

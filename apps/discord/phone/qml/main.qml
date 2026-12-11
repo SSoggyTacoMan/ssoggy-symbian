@@ -28,6 +28,98 @@ PageStackWindow {
 
     InfoBanner { id: banner }
 
+    // D7: quick-action ping banner (the nokia-whatsapp pop-up idea, in-app): sender + text,
+    // "n of m" navigation when several pings queue up, Mark read / Open actions.
+    property var pingQueue: []
+    property int pingIndex: 0
+    Rectangle {
+        id: pingBanner
+        anchors.top: parent.top
+        width: parent.width
+        height: visible ? 76 : 0
+        color: "#1e1f22"
+        border.color: "#3ba55c"
+        border.width: 1
+        visible: app.pingQueue.length > 0 && Qt.application.active
+        clip: true
+        Column {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 4
+            Text {
+                textFormat: Text.PlainText   // remote strings: never auto-detect rich text
+                width: parent.width
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                wrapMode: Text.Wrap
+                color: "white"
+                font.pixelSize: 15
+                text: app.pingQueue.length > 0
+                      ? app.pingQueue[app.pingIndex].author + app.pingQueue[app.pingIndex].where + ": "
+                        + app.pingQueue[app.pingIndex].text
+                      : ""
+            }
+            Row {
+                spacing: 12
+                Text {
+                    textFormat: Text.PlainText
+                    visible: app.pingQueue.length > 1
+                    color: "#949ba4"; font.pixelSize: 13
+                    text: (app.pingIndex + 1) + " of " + app.pingQueue.length
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    visible: app.pingQueue.length > 1
+                    color: "#949ba4"; font.pixelSize: 13
+                    text: "◀"
+                    MouseArea { anchors.fill: parent; anchors.margins: -8
+                        onClicked: app.pingIndex = (app.pingIndex + app.pingQueue.length - 1) % app.pingQueue.length }
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    visible: app.pingQueue.length > 1
+                    color: "#949ba4"; font.pixelSize: 13
+                    text: "▶"
+                    MouseArea { anchors.fill: parent; anchors.margins: -8
+                        onClicked: app.pingIndex = (app.pingIndex + 1) % app.pingQueue.length }
+                }
+                Item { width: 1; height: 1 }
+                Text {
+                    textFormat: Text.PlainText
+                    color: "#949ba4"; font.pixelSize: 14
+                    text: "Mark read"
+                    MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: app.pingMarkRead() }
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    color: "#00a8fc"; font.pixelSize: 14; font.bold: true
+                    text: "Open"
+                    MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: app.pingOpen() }
+                }
+            }
+        }
+    }
+
+    // D7: "remind me about unread mentions" — while hidden, repeat the system pop-up at
+    // most 3 times, 5 minutes apart (setting, default off).
+    property int remindCount: 0
+    Timer {
+        id: remindTimer
+        interval: 300000
+        repeat: true
+        onTriggered: {
+            if (Qt.application.active || app.pingQueue.length === 0 || app.remindCount >= 3) {
+                app.remindCount = 0;
+                stop();
+                return;
+            }
+            app.remindCount++;
+            var p = app.pingQueue[app.pingIndex];
+            nativeApi.systemNotify(p.author + p.where, p.text, p.channelId);
+            if (app.remindCount >= 3) { app.remindCount = 0; stop(); }
+        }
+    }
+
     // Relay certificate trust (relay mode only): first contact and certificate changes
     // are never silent — the dialog shows the fingerprint and only Trust pins it.
     TrustDialog {
@@ -127,12 +219,40 @@ PageStackWindow {
         var where = "";
         if (channelName.charAt(0) === "#") where = " in " + channelName;
         else if (channelName !== "" && channelName !== author) where = " in " + channelName;
+        var ping = { author: String(author || "?"), where: where,
+                     text: String(text || ""), channelId: String(channelId || "") };
         if (Qt.application.active) {
-            toast(author + where + ": " + text);
+            // D7: queue the ping and show the quick-action banner (Open / Mark read / n of m)
+            if (pingQueue.length >= 20) pingQueue.shift();   // a flood can't grow this forever
+            pingQueue.push(ping);
+            if (pingIndex >= pingQueue.length) pingIndex = pingQueue.length - 1;
+            pingBanner.visible = true;
         } else {
             // In the background the in-app banner can't be seen: ask the system instead.
-            nativeApi.systemNotify(author + where, text, channelId);
+            nativeApi.systemNotify(ping.author + where, ping.text, channelId);
+            // D7: optionally repeat the pop-up (at most 3 times, 5 min apart, default off)
+            if (client.remindMentions) {
+                pingQueue.push(ping);
+                if (!remindTimer.running) { remindCount = 0; remindTimer.start(); }
+            }
         }
+    }
+
+    function pingOpen() {
+        if (pingQueue.length === 0) return;
+        var p = pingQueue[pingIndex];
+        pingQueue.splice(pingIndex, 1);
+        if (pingIndex >= pingQueue.length) pingIndex = Math.max(0, pingQueue.length - 1);
+        openFromPopup(p.channelId);
+    }
+
+    function pingMarkRead() {
+        if (pingQueue.length === 0) return;
+        var p = pingQueue[pingIndex];
+        pingQueue.splice(pingIndex, 1);
+        if (pingIndex >= pingQueue.length) pingIndex = Math.max(0, pingQueue.length - 1);
+        client.markReadChannel(p.channelId);
+        if (pingQueue.length === 0) toast("Marked as read");
     }
 
     // Back on the home screen. Symbian's own Messaging doesn't close there: it goes
@@ -144,11 +264,16 @@ PageStackWindow {
     }
     function leaveHome() {
         if (backAtHome() === "quit") Qt.quit();
-        else nativeApi.sendToBackground();
+        else {
+            client.appActive = false;      // D7: background cadence starts here
+            nativeApi.sendToBackground();
+        }
     }
 
     function openFromPopup(cid) {
         nativeApi.bringToForeground();
+        client.appActive = true;           // D7: resume normal polling
+        client.restartPoll();
         var page = pageStack.currentPage;
         if (!page || !client.signedIn || cid === "") return;
         // Not while signing in or setting up: those pages own the whole screen.

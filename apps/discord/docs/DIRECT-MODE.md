@@ -102,6 +102,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | Message search (`GET /search`) | **Partly.** Direct mode searches its local message cache (what it has fetched this session) instead of calling Discord's search endpoint; same response shape `{q, channel|guild, messages, total, next}` and the same 1-per-2 s bucket. Results can miss messages never fetched |
 | Profile card (`GET /user`) | **Partly.** Same shape as the relay, but built from gateway state: `bio` is always `""` and `status` is null (direct mode doesn't keep the profile/presence endpoints' data); roles/mutual guilds come from cached members |
 | New DM (`POST /dm/open`) | Same as the relay: `POST /users/@me/channels`, the channel is added to the local channel map, answer `{channel: row}` with unread state; send-bucket limited |
+| Synced mutes (`GET /settings/mutes`, `POST /settings/mute`) | Same shapes as the relay. `wire.c` drops `user_guild_settings` from READY_SUPPLEMENTAL (memory), so the read fetches `GET /users/@me/guilds/{id}/settings` per guild (≤ 30, read-limited); the write is the same `PATCH` (`{muted}` or `channel_overrides`), send-limited |
 | One-tap reaction bar | Same as relay mode: bundled pictures, otherwise the image provider fetches the same Twemoji release (`imageprovider.cpp` allows exactly that path on `cdn.jsdelivr.net`, like `TWEMOJI_RE` in `media.py`) or the server emoji from Discord's CDN |
 | Edit, delete, remove a reaction | PATCH / DELETE through `native.httpCustom` (Qt 4.7's XMLHttpRequest refuses those verbs) |
 

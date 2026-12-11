@@ -702,8 +702,10 @@ class Relay:
             raise BackendError(400, "bad_param", "kind")
         if kind == "channel" and (guild_id is None or self.backend.channel_info(id) is None):
             raise BackendError(404, "unknown_channel")
-        if kind == "guild" and guild_id != id:
-            raise BackendError(404, "unknown_guild")
+        if kind == "guild":
+            if guild_id is not None and guild_id != id:
+                raise BackendError(404, "unknown_guild")
+            guild_id = id
         return await self.backend.set_mute(kind, id, guild_id, on)
 
     async def typing(self, channel_id: int) -> None:

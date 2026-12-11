@@ -3369,6 +3369,8 @@ function route(method, p, body, done) {
         if (bkind === "channel") {
             if (!channelInfo(bid)) throw new BackendError(404, "unknown_channel");
             bgid = channels[bid].guild;
+        } else {
+            bgid = bid;   // guild mute: the guild is the id
         }
         var mbody = bkind === "guild" ? { muted: !!(body && body.on) }
                                       : { channel_overrides: [{ channel_id: bid, muted: !!(body && body.on) }] };

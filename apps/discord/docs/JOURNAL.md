@@ -3,6 +3,25 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-11 — Quality plan D7: notification sync and alerts (branch `quality/discord`)
+
+- Synced mutes, both modes, parity-tested: `GET /settings/mutes` (Discord user-guild-settings per
+  guild, ≤ 30, read-limited; guild mutes + channel overrides with mute end times) merged into the
+  phone's mute map on bootstrap, and `POST /settings/mute` (`{id, kind, guild?, on}`) writing back
+  through PATCH — send-bucket limited, README ban-risk updated. Direct mode fetches the settings
+  per guild over REST because `wire.c` drops `user_guild_settings` (memory); the difference is in
+  `docs/DIRECT-MODE.md`. Endpoints verified vs userdoccers → `docs/VERIFY-LIVE.md`.
+- Alerts: pings while the app is in the foreground now queue into a quick-action banner
+  (sender + text, "n of m" ◀ ▶ navigation, **Open** / **Mark read**) — the nokia-whatsapp pop-up
+  idea, in-app, since `CAknDiscreetPopup` has no buttons. Hidden, the system pop-up is unchanged,
+  plus an optional "remind about unread mentions" (system pop-up repeated ≤ 3 times, 5 min apart,
+  default off).
+- Background cadence setting "While hidden: normal / slow / off": slow polls ~once a minute, off
+  stops the long-poll while hidden (a 30 s timer re-checks so foregrounding resumes immediately).
+  `docs/HARDWARE.md` H44 measures the battery per mode on the N8.
+- Tests: relay 97 pytest, phone 117 Node (incl. qml-behavior updates for the banner/reminders).
+  Compile-checked + rendered (UI harness); not verified on N8.
+
 ## 2026-12-11 — Quality plan D6: search, profiles, new DMs (branch `quality/discord`)
 
 - New routes, both modes, parity-tested: `GET /search?q&channel|guild[&author][&has][&cursor]`

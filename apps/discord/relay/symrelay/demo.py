@@ -455,7 +455,7 @@ class DemoBackend:
             if self._channels.get(id) is None:
                 raise BackendError(404, "unknown_channel")
         else:
-            if not any(g == str(id) for g, _, _ in GUILDS):
+            if not any(str(g) == str(id) for g, _, _ in GUILDS):
                 raise BackendError(404, "unknown_guild")
         self._mutes[key] = {"muted": bool(on), "until": None}
         return {"kind": kind, "id": key, "muted": bool(on)}
