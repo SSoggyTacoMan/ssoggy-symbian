@@ -17,8 +17,8 @@ import discord
 
 from .core import BackendError, MentionsPage, Relay
 from .highlight import HighlightInput
-from .render import (MAX_REACTIONS, Resolvers, avatar_path, editable, media_path, message_gif, message_voice,
-                     forwarded_html, poll_view, reaction, snippet, sticker_view, to_html, to_text)
+from .render import (MAX_REACTIONS, Resolvers, avatar_path, editable, emoji_view, media_path, message_gif,
+                     message_voice, forwarded_html, poll_view, reaction, snippet, sticker_view, to_html, to_text)
 
 log = logging.getLogger("symrelay.discord")
 
@@ -202,6 +202,7 @@ class Bridge:
                 "image": is_img,
                 "w": a.width, "h": a.height,
                 "thumb": media_path(a.proxy_url or a.url, 240) if is_img else None,
+                "url": a.url,   # for /attachment downloads (Discord CDN, allow-listed on the relay)
             })
         embeds = []
         for e in src_embeds[:2]:
@@ -301,6 +302,7 @@ class Bridge:
             "gif": gif,
             "voice": voice,
             "reactions": reactions,
+            "emojis": emoji_view(raw),   # custom emoji as small static images (D5)
             # Views: in relay mode the phone shows these directly; in direct mode the
             # phone renders the raw gateway payload itself (direct.js pollView/stickerView,
             # mirrors of render.poll_view/sticker_view, kept in parity tests).
@@ -684,6 +686,20 @@ class Bridge:
             )
         except discord.HTTPException as e:
             raise BackendError(502, "discord_error", str(e.text or e)[:200])
+
+    async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict:
+        """One attachment of a cached/fetched message, as /attachment metadata."""
+        ch = self._channel(channel_id)
+        try:
+            m = await ch.fetch_message(message_id)
+        except discord.HTTPException as e:
+            raise BackendError(404, "unknown_message", str(e.text or e)[:200])
+        atts = list(m.attachments)
+        if idx < 0 or idx >= len(atts):
+            raise BackendError(404, "unknown_attachment")
+        a = atts[idx]
+        return {"url": a.url, "name": a.filename, "size": a.size,
+                "content_type": a.content_type or "application/octet-stream"}
 
     async def typing(self, channel_id: int) -> None:
         ch = self._channel(channel_id)

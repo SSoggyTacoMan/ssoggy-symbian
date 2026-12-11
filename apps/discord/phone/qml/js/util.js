@@ -29,6 +29,12 @@ function dayLabel(ts) {
     return d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear();
 }
 
+// A /gif?s=N path at the chosen quality: Low caps the proxy size at 120 px.
+function gifSrc(src, low) {
+    if (!low || !src || src.indexOf("/gif?") !== 0) return src;
+    return src.replace(/([?&])s=\d+/, "$1s=120");
+}
+
 function clock(ts) {
     var d = new Date(ts * 1000);
     return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
@@ -98,6 +104,11 @@ function toItem(m) {
     var stk = (m.stickers && m.stickers.length) ? m.stickers[0] : null;
     var label = "";
     if (att && !att.thumb && !voice) label = att.name + " (" + humanSize(att.size) + ")";
+    var fileAtt = null;
+    if (m.attachments) {
+        for (var fi = 0; fi < m.attachments.length; fi++)
+            if (m.attachments[fi] && !m.attachments[fi].thumb) { fileAtt = m.attachments[fi]; break; }
+    }
     if (m.attachments && m.attachments.length > 1) {
         label = (label ? label + " " : "") + "+" + (m.attachments.length - (att.thumb ? 1 : 0)) + " more";
     }
@@ -130,6 +141,8 @@ function toItem(m) {
         voiceOpus: !!(voice && voice.opus),
         voiceLocal: "",                         // your recording while it's being sent
         attachLabel: label,
+        attachName: fileAtt ? (fileAtt.name || "file") : "",
+        attachUrl: fileAtt && fileAtt.url ? String(fileAtt.url) : "",
         embedTitle: emb && emb.title ? emb.title : "",
         embedText: emb && emb.text ? emb.text : "",
         embedColor: emb && emb.color ? emb.color : "",
@@ -141,6 +154,8 @@ function toItem(m) {
         // StyledText line for the bubble, yours in the accent colour.
         reactions: m.reactions && m.reactions.length ? JSON.stringify(m.reactions) : "",
         reactLine: reactLine(m.reactions),
+        // custom emoji used in the message, as a JSON list [{id, name, img}] (D5)
+        emojisJson: m.emojis && m.emojis.length ? JSON.stringify(m.emojis) : "",
         grouped: false,
         day: "",
         sendState: "",      // "", "sending", "queued", "waiting", "failed"

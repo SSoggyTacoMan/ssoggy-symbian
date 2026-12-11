@@ -366,6 +366,26 @@ async def get_thread_messages(request: web.Request) -> web.Response:
     return await get_messages(request)
 
 
+async def get_attachment(request: web.Request) -> web.Response:
+    """Stream one attachment (relay downloads from Discord's CDN, allow-listed, ≤ 25 MiB).
+    Binary body; X-File-Name carries the original name. Rate-limited like other new calls."""
+    from urllib.parse import quote
+
+    relay = request.app[RELAY]
+    ch = _int(request, "channel", required=True)
+    msg = _int(request, "msg", required=True)
+    idx = _int(request, "idx") or 0
+    meta = await relay.attachment(ch, msg, idx)
+    if meta.get("content") is not None:          # demo backend supplies the bytes itself
+        data = meta["content"]
+    else:
+        data = await request.app[MEDIA].file(meta["url"])
+    resp = web.Response(body=data, content_type=meta.get("content_type") or "application/octet-stream")
+    resp.headers["X-File-Name"] = quote(str(meta.get("name") or "file"))
+    resp.headers["Content-Length"] = str(len(data))
+    return resp
+
+
 async def get_pins(request: web.Request) -> web.Response:
     resp = jresp(await request.app[RELAY].pins(_int(request, "channel", required=True)))
     resp.enable_compression()
@@ -517,6 +537,7 @@ def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
     r.add_get("/thread/messages", get_thread_messages)
     r.add_get("/threads", get_threads)
     r.add_get("/forum", get_forum)
+    r.add_get("/attachment", get_attachment)
     r.add_post("/messages", post_message)
     r.add_post("/upload", post_upload)
     r.add_post("/typing", post_typing)

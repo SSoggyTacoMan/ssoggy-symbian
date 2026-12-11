@@ -93,6 +93,7 @@ class Backend(Protocol):
     async def guild_threads(self, guild_id: int) -> list[dict]: ...  # active threads (raw channel dicts)
     async def channel_threads(self, channel_id: int, archived: bool) -> list[dict]: ...
     async def forum_posts(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict: ...
+    async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict: ...  # {url,name,size,content_type,content?}
     async def send_voice(
         self, channel_id: int, nonce: str | None, reply_to: int | None, ogg: bytes, secs: float, waveform: str
     ) -> dict: ...
@@ -602,6 +603,27 @@ class Relay:
             "more": page["more"],
             "next": page["next"],
         }
+
+    async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict:
+        """One attachment's metadata for /attachment. The URL must be on Discord's CDN
+        (allow-listed) unless the backend supplies the bytes itself (demo); the declared
+        size is capped at media.MAX_ATTACHMENT."""
+        from .media import MAX_ATTACHMENT, allowed_media_url
+
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        if self.backend.channel_info(channel_id) is None:
+            raise BackendError(404, "unknown_channel")
+        meta = await self.backend.attachment(channel_id, message_id, idx)
+        if not isinstance(meta, dict):
+            raise BackendError(404, "unknown_attachment")
+        url = meta.get("url")
+        if meta.get("content") is None and (not url or not allowed_media_url(url)):
+            raise BackendError(400, "bad_url", "only Discord CDN attachment URLs are downloadable")
+        if int(meta.get("size") or 0) > MAX_ATTACHMENT:
+            raise BackendError(413, "too_big", "max " + str(MAX_ATTACHMENT // (1024 * 1024)) + " MiB")
+        return meta
 
     async def typing(self, channel_id: int) -> None:
         if self.backend.channel_info(channel_id) is None:

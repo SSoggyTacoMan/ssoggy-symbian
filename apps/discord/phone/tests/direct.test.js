@@ -292,6 +292,10 @@ test("render matches relay/symrelay/render.py", { skip: !fs.existsSync(PY) && "r
         assert.equal(ctx.toText(s, r), expected[i].text, "to_text " + JSON.stringify(s));
         assert.equal(ctx.toHtml(s, r), expected[i].html, "to_html " + JSON.stringify(s));
         assert.equal(ctx.snippet(s, 20), expected[i].snippet, "snippet " + JSON.stringify(s));
+        // D5: custom emoji pictures, byte-identical to render.py emoji_view
+        // (JSON round-trip: the vm realm's Array prototype differs from this realm's)
+        assert.deepEqual(JSON.parse(JSON.stringify(ctx.emojiView(s))), expected[i].emojis,
+                         "emoji_view " + JSON.stringify(s));
     });
 });
 
@@ -1860,4 +1864,67 @@ test("D4 routes: /threads, /forum, /thread/messages + read rate limit", () => {
     assert.equal(r.status, 429);
     assert.equal(r.data.error, "rate_limited");
     assert.ok(r.data.retry_after > 0);
+});
+
+// ---------------------------------------------------------------- D5: attachments and media
+
+test("D5 /attachment route: CDN url + name, size cap, allow-list, rate limit, render parity of url field", () => {
+    const d = boot();
+    const mid = snow(Date.UTC(2026, 11, 3, 12), 40);
+    // renderMsg exposes the raw CDN url on every attachment (same field the relay bridge adds)
+    const b = d.run("GET", "/bootstrap").data;
+    const poll = d.req("GET", "/events?since=" + b.seq + "&epoch=" + b.epoch + "&channel=" + GENERAL + "&timeout=25");
+    d.dispatch("MESSAGE_CREATE", msg(mid, GENERAL, BOB, "files", { guild_id: GUILD, attachments: [
+        { filename: "changelog.pdf", size: 241000, content_type: "application/pdf",
+          url: "https://cdn.discordapp.com/attachments/300/300/changelog.pdf" },
+        { filename: "big.zip", size: 30 * 1024 * 1024, content_type: "application/zip",
+          url: "https://cdn.discordapp.com/attachments/300/300/big.zip" },
+        { filename: "evil.txt", size: 10, content_type: "text/plain", url: "https://evil.example/x.txt" },
+    ] }));
+    d.env.advance(10);
+    assert.ok(poll.done, "events poll did not finish");
+    const m = poll.data.events.filter((e) => e.type === "msg")[0].message;
+    assert.equal(m.attachments[0].url, "https://cdn.discordapp.com/attachments/300/300/changelog.pdf");
+    assert.equal(m.attachments[1].thumb, null, "non-image attachment has no thumb");
+
+    // readBucket caps at 2 tokens, so top it up before each non-limit call
+    const att = (p) => { d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0; return d.run("GET", p); };
+    let r = att("/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=0");
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data, { channel: GENERAL, msg: mid, idx: "0",
+        url: "https://cdn.discordapp.com/attachments/300/300/changelog.pdf",
+        name: "changelog.pdf", size: 241000, content_type: "application/octet-stream" });
+    // default idx = 0
+    r = att("/attachment?channel=" + GENERAL + "&msg=" + mid);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.name, "changelog.pdf");
+    // unknown message / out-of-range index / unknown channel
+    assert.equal(att("/attachment?channel=" + GENERAL + "&msg=424242&idx=0").status, 404);
+    assert.equal(att("/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=9").status, 404);
+    assert.equal(att("/attachment?channel=424242&msg=" + mid + "&idx=0").status, 404);
+    // declared size over the 25 MiB cap -> 413; off-CDN url -> 400
+    assert.equal(att("/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=1").status, 413);
+    assert.equal(att("/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=2").status, 400);
+    // missing params -> 400; then the read rate limit: burst 2, then 429 rate_limited
+    assert.equal(att("/attachment?channel=" + GENERAL).status, 400);
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    assert.equal(d.run("GET", "/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=0").status, 200);
+    assert.equal(d.run("GET", "/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=0").status, 200);
+    r = d.run("GET", "/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=0");
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    assert.ok(r.data.retry_after > 0);
+});
+
+test("D5 renderMsg exposes custom emoji as static CDN png paths", () => {
+    const d = boot();
+    const m = d.ctx.renderMsg(msg("77", GENERAL, BOB,
+        "ship it <:symbian:940000000000000001> <a:spin:940000000000000002> <:symbian:940000000000000001>",
+        { guild_id: GUILD }));
+    assert.equal(m.emojis.length, 2, "duplicate emoji dropped");
+    assert.equal(m.emojis[0].name, "symbian");
+    assert.equal(m.emojis[0].img,
+        "/media?s=32&u=" + encodeURIComponent("https://cdn.discordapp.com/emojis/940000000000000001.png"));
+    // static PNG even for the animated (a_) emoji (the img path is URL-encoded)
+    assert.ok(decodeURIComponent(m.emojis[1].img).indexOf("emojis/940000000000000002.png") > 0);
 });

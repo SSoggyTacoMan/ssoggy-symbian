@@ -1,6 +1,6 @@
 from symrelay.media import shrink
-from symrelay.render import (Resolvers, emoji_choices, emojize, forwarded_html, poll_view, sticker_view,
-                             to_html, to_text)
+from symrelay.render import (Resolvers, emoji_choices, emoji_view, emojize, forwarded_html, poll_view,
+                             sticker_view, to_html, to_text)
 
 R = Resolvers(user=lambda i: {1: "Aino"}.get(i), role=lambda i: "mods", channel=lambda i: "general")
 
@@ -152,3 +152,15 @@ def test_sticker_view_thumbs_png_and_name_only_lottie():
     assert v[0]["thumb"].startswith("/media?s=160&u=https%3A%2F%2Fcdn.discordapp.com%2Fstickers%2F123.png")
     assert v[1]["thumb"] is None                              # Lottie has no still
     assert sticker_view(None) == []
+
+
+def test_emoji_view_static_png_per_unique_id_and_capped():
+    v = emoji_view("hi <:symbian:940000000000000001> <a:spin:940000000000000002> again <:symbian:940000000000000001>")
+    assert [e["name"] for e in v] == ["symbian", "spin"]           # duplicates dropped
+    assert v[0]["id"] == "940000000000000001"
+    # always the static PNG, even for animated (a_) emoji; rides the allow-listed /media proxy
+    assert v[1]["img"] == ("/media?s=32&u=https%3A%2F%2Fcdn.discordapp.com%2Femojis%2F940000000000000002.png")
+    assert emoji_view("") == [] and emoji_view(None) == []
+    many = " ".join(f"<:e{i}:{1000000000000000000 + i}>" for i in range(20))
+    assert len(emoji_view(many)) == 8                              # MAX_MSG_EMOJIS
+    assert emoji_view("<:bad name:123> <:x:notanumber>") == []      # malformed ids dropped

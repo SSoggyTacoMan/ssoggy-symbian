@@ -76,6 +76,15 @@ PageStackWindow {
     Connections {
         target: nativeApi
         onNotificationTapped: app.openFromPopup(tag)
+        onDownloadDone: client.saveDone(id, path)
+    }
+    Connections {
+        target: client
+        onNote: app.toast(text)
+    }
+
+    function openImageViewer(src) {
+        pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), pages({ src: src }));
     }
 
     // QML 1 has no clipboard API, but TextEdit can copy its own selection.

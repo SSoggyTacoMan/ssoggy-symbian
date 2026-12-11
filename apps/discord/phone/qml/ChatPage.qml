@@ -996,6 +996,8 @@ Page {
                 client: page.client
                 onLongPressed: page.openMenu(index)
                 onReplyTapped: page.jumpToMessage(replyId)
+                onImageTapped: page.app.openImageViewer(page.client.mediaUrl(src))
+                onAttachTapped: page.client.openAttachment(mid)
                 onTouched: page.swipeTouched(index, mapToItem(swiper, 0, 0).y, height)
                 // Only the touched row reads contentX, so only it re-evaluates while swiping.
                 // contentX moves half as far as the finger in the overshoot: x2 follows the finger.
