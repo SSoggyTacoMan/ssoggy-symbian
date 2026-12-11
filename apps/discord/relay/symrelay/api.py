@@ -527,6 +527,10 @@ async def media(request: web.Request) -> web.Response:
         data = await request.app[MEDIA].image(url, size, request.query.get("shape") == "circle")
     except Exception as e:
         log.warning("media fetch failed for %s: %s", url, e)
+        # Demo mode has no real upstream in CI/the harness: draw a placeholder instead of
+        # failing, so screenshots never depend on network access (D9).
+        if getattr(request.app[RELAY].backend, "demo_mode", False):
+            return _image(await request.app[MEDIA].avatar("media", max(size, 32)))
         return err(502, "media_failed")
     return _image(data)
 
@@ -541,6 +545,8 @@ async def gif(request: web.Request) -> web.Response:
         data = await request.app[MEDIA].gif(url, size)
     except Exception as e:
         log.warning("gif fetch failed for %s: %s", url, e)
+        if getattr(request.app[RELAY].backend, "demo_mode", False):
+            return _image(await request.app[MEDIA].avatar("gif", max(size, 32)))  # placeholder still
         return err(502, "media_failed")
     return web.Response(body=data, content_type="image/gif", headers={"Cache-Control": "public, max-age=604800"})
 
