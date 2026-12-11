@@ -352,7 +352,7 @@ def test_markdown_excerpt_quotes_measurements_without_judging(tmp_path, monkeypa
               "frames": {"samples": 90, "avg_fps": 24, "worst_ms": 120, "lite": True}}
     path = diag.save_report(tmp_path, report, "phone")
     md = path.with_suffix(".md").read_text(encoding="utf-8")
-    assert "| T1 HTTPS to the relay | TLSv1 AES128-SHA 900 ms | 2026-12-10 |" in md
+    assert "| T3 HTTPS to the relay | TLSv1 AES128-SHA 900 ms | 2026-12-10 |" in md
     assert "| A MP3 long play | 600 s of 10 min, 0 stalls" in md
     assert "M frame meter" in md
     assert "pass" not in md.replace("pass/fail", "")
