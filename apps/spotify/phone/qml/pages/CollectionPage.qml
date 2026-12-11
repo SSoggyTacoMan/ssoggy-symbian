@@ -1,4 +1,4 @@
-// A playlist, an album, or Liked Songs: the cover across the page dissolving
+// A playlist, an album, a podcast, or Liked Songs: the cover across the page dissolving
 // into its colour (BitChord's DetailScreen), Play/Shuffle/Save, songs.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
@@ -10,7 +10,7 @@ Page {
     id: page
     property Item store
     property bool showMiniPlayer: true
-    property string kind: "playlist"   // playlist | album | liked
+    property string kind: "playlist"   // playlist | album | show | liked
     property string uri: ""
     property string name: ""
     property string img: ""
@@ -19,6 +19,7 @@ Page {
     property bool listable: true
     property bool isLiked: kind === "liked"
     property bool isAlbum: kind === "album"
+    property bool isShow: kind === "show"
     property bool playingHere: store.player.context_uri === uri && uri !== ""
     // Colours from the cover (relay art.py, from BitChord's ArtworkPalette).
     property variant pal: null
@@ -78,6 +79,9 @@ Page {
         var parts = [];
         if (isLiked) {
             parts.push(Util.plural(feed.total, "song", "songs"));
+        } else if (isShow) {
+            if (h.owner) parts.push(h.owner);
+            if (h.count) parts.push(Util.plural(h.count, "episode", "episodes"));
         } else if (isAlbum) {
             if (h.artists) parts.push(h.artists);
             if (h.year) parts.push(h.year);
@@ -97,13 +101,23 @@ Page {
     }
 
     function playAt(index) {
-        if (isLiked)
+        if (isShow)
+            store.playEpisode(uri, feed.model.get(index));
+        else if (isLiked)
             store.playTracks(trackUris(), index);
         else
             store.play(uri, feed.model.get(index).uri);
     }
 
     function playAll(shuffled) {
+        if (isShow) {
+            // The newest episode, from where you stopped in it.
+            if (feed.model.count)
+                store.playEpisode(uri, feed.model.get(0));
+            else
+                store.play(uri, "");
+            return;
+        }
         // Shuffle is a player setting: set it first, then start.
         Relay.command("shuffle", {"on": shuffled}, function () {
             if (page.isLiked) {
@@ -122,10 +136,11 @@ Page {
         path: !page.ready ? ""
               : page.isLiked ? "/v1/liked"
               : page.isAlbum ? "/v1/album/" + Util.idFromUri(page.uri)
+              : page.isShow ? "/v1/show/" + Util.idFromUri(page.uri)
               : "/v1/playlist/" + Util.idFromUri(page.uri)
         onLoaded: {
             if (first) {
-                page.head = body.playlist || body.album || null;
+                page.head = body.playlist || body.album || body.show || null;
                 page.listable = body.listable !== false;
                 if (page.head && page.head.name)
                     page.name = page.head.name;
@@ -259,6 +274,7 @@ Page {
                     else
                         page.playAll(false);
                 }
+                showShuffle: !page.isShow   // podcasts play newest first
                 onShuffleClicked: page.playAll(true)
                 onSaveClicked: page.toggleSaved()
             }
@@ -270,6 +286,7 @@ Page {
             store: page.store
             entry: model
             number: page.isAlbum ? index + 1 : 0
+            hideShowName: page.isShow
             onClicked: page.playAt(index)
             onPressAndHold: trackMenu.show(model)
         }
@@ -281,7 +298,8 @@ Page {
                 loading: feed.loading
                 error: feed.error
                 empty: feed.finished && feed.model.count === 0 && page.listable
-                emptyText: page.isLiked ? "Songs you like will show up here." : "No songs here yet."
+                emptyText: page.isLiked ? "Songs you like will show up here."
+                           : page.isShow ? "No episodes yet." : "No songs here yet."
                 onRetry: feed.reload()
             }
 

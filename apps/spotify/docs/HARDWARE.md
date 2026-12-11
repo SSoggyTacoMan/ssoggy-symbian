@@ -130,6 +130,9 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | F4 | Offline while open (S5) | Home loaded; stop the relay; pull down to reload | The rows stay, with the "saved at" line; nothing goes blank | | | |
 | F5 | Relay health (S5) | Settings → Phone test → *Check relay* | One line: relay version and `player ok`/`idle`; librespot version; Spotify calls; disk free | | | |
 | F6 | Unplayable song (S5) | Play a song that is not available in your country | Toast "Spotify won't play that song here, so it was skipped.", and the next song starts (no silence) | | | |
+| F8 | Podcast resume (S6) | Library → Podcasts → a show; play an episode you stopped halfway on another device | Starts at that point; the row said "nn min left" | | | |
+| F9 | Device volume (S6, U5) | Devices page: move the slider of a device that is not playing | That device's volume changes; the playing one keeps its volume | | | |
+| F10 | Autoplay (S6) | Play the last song of an album on the phone | Similar songs follow (relay `SYMSPOT_AUTOPLAY=on`, the default); `off` stops | | | |
 | F7 | Quota message (S5, only if reachable) | When Spotify answers 429 QUOTA_EXCEEDED | Toast names the quota and the wait; lists show their saved copy | | | |
 
 ## 7. Public relay

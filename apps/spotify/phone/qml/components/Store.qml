@@ -178,6 +178,16 @@ Item {
         command("play", args);
     }
 
+    // An episode, from where you stopped. showUri "" plays it on its own.
+    function playEpisode(showUri, e) {
+        leaveLocal();
+        var args = showUri ? {context_uri: showUri, offset_uri: e.uri} : {uris: [e.uri]};
+        var at = Util.resumeFrom(e);
+        if (at > 0)
+            args.position_ms = at;
+        command("play", args);
+    }
+
     function playTracks(uris, index) {
         // Play a list of tracks that has no Spotify context (search results).
         leaveLocal();
@@ -246,6 +256,7 @@ Item {
         switch (e.kind) {
         case "album":
         case "playlist":
+        case "show":
             props.kind = e.kind;
             navigate("Collection", props);
             break;
@@ -256,8 +267,10 @@ Item {
             navigate("Artist", props);
             break;
         case "track":
-        case "episode":
             playTracks([e.uri], 0);
+            break;
+        case "episode":
+            playEpisode("", e);
             break;
         case "local":
             playLocal([localSong(e)], 0);

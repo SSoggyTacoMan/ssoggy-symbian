@@ -10,6 +10,7 @@ Item {
     // This page's music is the one playing: the pill pauses it.
     property bool playing: false
     property bool showSave: true
+    property bool showShuffle: true
     property bool saved: false
 
     signal playClicked()
@@ -67,6 +68,7 @@ Item {
         height: 46
         radius: 23
         color: "#26ffffff"
+        visible: actions.showShuffle
 
         IconButton {
             anchors.fill: parent

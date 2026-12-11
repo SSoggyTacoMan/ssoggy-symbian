@@ -182,3 +182,40 @@ function replayLine(plays, listenedMs) {
     var min = Math.round((listenedMs || 0) / 60000);
     return min > 0 ? line + " · " + formatDuration(listenedMs) : line;
 }
+
+// --- podcasts (S6) ------------------------------------------------------------
+
+// Where to start an episode: where you stopped, unless you finished it or
+// were in its last minute. Songs always start at 0.
+function resumeFrom(e) {
+    if (!e || e.kind !== "episode" || e.done)
+        return 0;
+    var at = e.resume_ms || 0;
+    if (at <= 0 || (e.ms && at > e.ms - 60000))
+        return 0;
+    return at;
+}
+
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// "2 Nov · 50 min left", "14 Mar 2025 · 30 min", "5 Jan · Played".
+// thisYear: the year to leave out (passed in so tests don't depend on today).
+function episodeLine(e, thisYear) {
+    var parts = [];
+    var d = (e.date || "").split("-");
+    if (d.length >= 2 && d[0]) {
+        var month = MONTHS[(parseInt(d[1], 10) || 1) - 1] || "";
+        var when = d.length >= 3 ? parseInt(d[2], 10) + " " + month : month;
+        if (parseInt(d[0], 10) !== thisYear || d.length < 3)
+            when += " " + d[0];
+        parts.push(when);
+    }
+    var left = resumeFrom(e);
+    if (e.done)
+        parts.push("Played");
+    else if (left > 0)
+        parts.push(Math.max(1, Math.round((e.ms - left) / 60000)) + " min left");
+    else if (e.ms)
+        parts.push(Math.max(1, Math.round(e.ms / 60000)) + " min");
+    return parts.join(" · ");
+}

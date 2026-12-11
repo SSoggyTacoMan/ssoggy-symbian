@@ -157,6 +157,14 @@ def bars(d, u):
     line(d, u, [8, 92, 92, 92], 6)
 
 
+def mic(d, u):
+    """A microphone on a stand: Podcasts."""
+    d.rounded_rectangle(P(u, 34, 6, 66, 60), radius=int(16 * u), fill=255)
+    d.arc(P(u, 20, 26, 80, 76), start=0, end=180, fill=255, width=int(7 * u))
+    line(d, u, [50, 76, 50, 92], 7)
+    line(d, u, [32, 93, 68, 93], 7)
+
+
 def speaker(d, u, waves=0):
     d.polygon(P(u, 8, 38, 26, 38, 50, 16, 50, 84, 26, 62, 8, 62), fill=255)
     for i in range(waves):
@@ -207,6 +215,7 @@ def main() -> None:
     icon(32, lyrics, "lyrics", toggles)
     icon(24, clock, "recent", {"": GREY})
     icon(24, bars, "replay", {"": GREY})
+    icon(24, mic, "podcast", {"": GREY})
     # The white Play pill on album, playlist and artist pages, and its
     # round Save button (BitChord's DetailScreen action row).
     icon(24, play, "play_dark", {"": BLACK})

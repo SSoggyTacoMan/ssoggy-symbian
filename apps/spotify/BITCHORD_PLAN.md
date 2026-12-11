@@ -321,7 +321,7 @@ Same markers: `[x]` done and tested, `[~]` built but not yet tried on the N8, `[
 - [ ] **G5** Empty-cover placeholder: soft diagonal gradient plus a glyph (`CoverPlaceholder.kt`)
 - [ ] **G6** Welcome / pairing screens on the colour mesh with white capsule buttons (`OnboardingScreen.kt`)
 - [ ] **U3** Reorder your own playlists: drag handles, saved once (`ReorderPlaylistPage.kt`)
-- [ ] **U5** Volume slider on the Devices page, the playing device lit (`AudioOutputSheet.kt`)
+- [~] **U5** Volume slider on the Devices page, the playing device lit (`AudioOutputSheet.kt`): a slider per device, `volume` with `device_id` (S6)
 - [ ] **U6** Swipe up on Now Playing for the queue, down to close (goes with D2's spike)
 - [ ] **U7** Quick tiles (Like, Queue, Playlist) across the top of the song menu (goes with F2)
 - [ ] **U8** Replay as tap-through story cards (goes with F1) (`ReplayStories.kt`)

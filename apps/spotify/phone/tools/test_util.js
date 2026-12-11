@@ -61,5 +61,17 @@ check("saved at today", U.savedAt(at, at + 3600000) === "09:05");
 check("saved at days ago", U.savedAt(at, at + 2 * 86400000 + 1) === "09:05, 2 days ago");
 check("saved at nothing", U.savedAt(0) === "");
 
+// S6: podcasts.
+var ep = {kind: "episode", ms: 3600000, resume_ms: 600000, done: false, date: "2026-11-02"};
+check("resume where you stopped", U.resumeFrom(ep) === 600000);
+check("a played episode starts over", U.resumeFrom({kind: "episode", ms: 3600000, resume_ms: 600000, done: true}) === 0);
+check("near the end starts over", U.resumeFrom({kind: "episode", ms: 3600000, resume_ms: 3590000}) === 0);
+check("songs never resume", U.resumeFrom({kind: "track", ms: 200000, resume_ms: 5000}) === 0);
+check("no resume point is 0", U.resumeFrom({kind: "episode", ms: 3600000}) === 0);
+check("episode line: date and time left", U.episodeLine(ep, 2026) === "2 Nov · 50 min left");
+check("episode line: other year", U.episodeLine({kind: "episode", ms: 1800000, date: "2025-03-14"}, 2026) === "14 Mar 2025 · 30 min");
+check("episode line: played", U.episodeLine({kind: "episode", ms: 1800000, done: true, date: "2026-01-05"}, 2026) === "5 Jan · Played");
+check("episode line: month-only date", U.episodeLine({kind: "episode", ms: 60000, date: "2019-06"}, 2026) === "Jun 2019 · 1 min");
+
 console.log(passed + " passed, " + failures + " failed");
 process.exit(failures ? 1 : 0);

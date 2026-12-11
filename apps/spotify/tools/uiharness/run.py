@@ -476,6 +476,12 @@ class Harness(HarnessBase):
             step(200, go("Collection", {"kind": "album", "uri": album["uri"], "name": album["name"], "img": ""}))
             step(1800, lambda: self.shot("05-album"))
             step(100, lambda: self.js(POP_PAGE))
+            show = demo._show()
+            step(200, go("Collection", {"kind": "show", "uri": show["uri"], "name": show["name"], "img": ""}))
+            step(1800, lambda: self.shot("05b-podcast"))
+            step(0, lambda: self.check(self.pjs("feed.model.count") == 3,
+                                       "podcast page lists its three episodes"))
+            step(100, lambda: self.js(POP_PAGE))
             step(200, go("Artist", {"uri": artist["uri"], "name": artist["name"], "img": ""}))
             step(1800, lambda: self.shot("06-artist"))
             step(100, lambda: self.js(POP_PAGE))

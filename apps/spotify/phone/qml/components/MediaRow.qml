@@ -16,6 +16,7 @@ ListItem {
     property Item store
     property variant entry: null
     property int number: 0          // > 0: show this number instead of the cover
+    property bool hideShowName: false  // episodes on their podcast's page
     property url icon: ""           // shown instead of the cover (Library rows)
     property color iconColor: "#282828"
 
@@ -66,7 +67,14 @@ ListItem {
             parts.push(e.artists);
             break;
         case "episode":
-            parts.push(e.artists);
+            // On a podcast's own page the show name is the page title.
+            var line = Util.episodeLine(e, new Date().getFullYear());
+            if (!hideShowName && e.artists) parts.push(e.artists);
+            if (line) parts.push(line);
+            break;
+        case "show":
+            parts.push("Podcast");
+            if (e.owner) parts.push(e.owner);
             break;
         case "local":
             parts.push(e.artists);
