@@ -23,8 +23,8 @@ Rectangle {
     height: visible ? column.height + 2 * platformStyle.paddingLarge : 0
     visible: step !== ""
     radius: 8
-    color: "#1f2f24"
-    border.color: "#1db954"
+    color: skin.notice
+    border.color: skin.accent
 
     Column {
         id: column
@@ -37,7 +37,7 @@ Rectangle {
         Text {
             width: parent.width
             wrapMode: Text.WordWrap
-            color: "#1db954"
+            color: skin.accent
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeMedium
             font.bold: true
@@ -47,7 +47,7 @@ Rectangle {
         Text {
             width: parent.width
             wrapMode: Text.WordWrap
-            color: platformStyle.colorNormalLight
+            color: skin.text
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
             text: notice.step + (notice.link !== ""

@@ -12,6 +12,9 @@ Item {
     property bool empty: false
     // Rows of skeleton while loading; 0 shows the spinner instead.
     property int skeletonRows: 6
+    // On a page that stays dark in the light theme (Replay).
+    property bool onDark: false
+    property bool light: skin.light && !onDark
     signal retry()
 
     property bool skeleton: loading && skeletonRows > 0
@@ -24,6 +27,7 @@ Item {
     visible: height > 0
 
     BusyIndicator {
+        platformInverted: skin.light && !root.onDark
         anchors.centerIn: parent
         width: 48
         height: 48
@@ -64,7 +68,7 @@ Item {
                     height: 52
                     radius: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    color: "#2a2a2a"
+                    color: root.light ? skin.skeleton : "#2a2a2a"
                 }
 
                 Column {
@@ -77,14 +81,14 @@ Item {
                         width: parent.width * skeletons.titleWidths[index % 5]
                         height: 14
                         radius: 4
-                        color: "#2a2a2a"
+                        color: root.light ? skin.skeleton : "#2a2a2a"
                     }
 
                     Rectangle {
                         width: parent.width * skeletons.subtitleWidths[index % 5]
                         height: 11
                         radius: 4
-                        color: "#222222"
+                        color: root.light ? skin.skeletonDim : "#222222"
                     }
                 }
             }
@@ -102,13 +106,14 @@ Item {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            color: platformStyle.colorNormalMid
+            color: root.light ? skin.textDim : platformStyle.colorNormalMid
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeMedium
             text: root.error !== "" ? root.error : root.emptyText
         }
 
         Button {
+            platformInverted: skin.light && !root.onDark
             anchors.horizontalCenter: parent.horizontalCenter
             visible: root.error !== ""
             text: "Try again"

@@ -84,10 +84,12 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-refresh"
             onClicked: page.load(true)
         }
@@ -161,6 +163,7 @@ Page {
             }
 
             PillSegmented {
+                onDark: true
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * platformStyle.paddingLarge
                 model: ["Week", "Month", "Year", "All time"]
@@ -411,6 +414,7 @@ Page {
             }
 
             Placeholder {
+                onDark: true
                 width: parent.width
                 visible: page.summary === null || page.error !== ""
                 loading: page.loading && page.summary === null

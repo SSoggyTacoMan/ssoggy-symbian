@@ -95,6 +95,7 @@ Item {
     ListModel { id: rows }
 
     CommonDialog {
+        platformInverted: skin.light
         id: dialog
         titleText: "Song info"
         buttonTexts: ["Close"]
@@ -126,7 +127,7 @@ Item {
                             id: heading
                             anchors.bottom: parent.bottom
                             visible: model.header
-                            color: "#1db954"
+                            color: skin.accent
                             font.family: platformStyle.fontFamilyRegular
                             font.pixelSize: platformStyle.fontSizeSmall
                             font.bold: true
@@ -137,7 +138,7 @@ Item {
                             id: key
                             width: parent.width * 0.38
                             visible: !model.header
-                            color: platformStyle.colorNormalMid
+                            color: skin.textDim
                             font.family: platformStyle.fontFamilyRegular
                             font.pixelSize: platformStyle.fontSizeSmall
                             text: model.header ? "" : model.label
@@ -149,7 +150,7 @@ Item {
                             anchors.right: parent.right
                             visible: !model.header
                             wrapMode: Text.WrapAnywhere
-                            color: platformStyle.colorNormalLight
+                            color: skin.text
                             font.family: platformStyle.fontFamilyRegular
                             font.pixelSize: platformStyle.fontSizeSmall
                             text: model.header ? "" : model.value

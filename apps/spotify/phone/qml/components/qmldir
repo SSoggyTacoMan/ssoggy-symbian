@@ -22,6 +22,7 @@ QuickTile QuickTile.qml
 SavedNote SavedNote.qml
 Scrubber Scrubber.qml
 SetupNotice SetupNotice.qml
+Skin Skin.qml
 SleepPicker SleepPicker.qml
 SongInfo SongInfo.qml
 Store Store.qml

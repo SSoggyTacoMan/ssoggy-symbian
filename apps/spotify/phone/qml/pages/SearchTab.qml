@@ -156,6 +156,7 @@ Item {
     }
 
     SearchBox {
+        platformInverted: skin.light
         id: box
         anchors.top: parent.top
         width: parent.width
@@ -193,8 +194,10 @@ Item {
 
         section.property: "section"
         section.delegate: ListHeading {
+            platformInverted: skin.light
             width: list.width
             ListItemText {
+                platformInverted: skin.light
                 anchors.fill: parent.paddingItem
                 role: "Heading"
                 text: section
@@ -212,6 +215,7 @@ Item {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: list
     }
 
@@ -225,9 +229,11 @@ Item {
         model: recent
 
         header: ListHeading {
+            platformInverted: skin.light
             width: recentList.width
 
             ListItemText {
+                platformInverted: skin.light
                 anchors.left: parent.paddingItem.left
                 anchors.right: clearLink.left
                 anchors.verticalCenter: parent.verticalCenter
@@ -240,7 +246,7 @@ Item {
                 anchors.right: parent.paddingItem.right
                 anchors.verticalCenter: parent.verticalCenter
                 visible: recent.count > 1
-                color: "#1db954"
+                color: skin.accent
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "Clear"
@@ -258,6 +264,7 @@ Item {
         }
 
         delegate: ListItem {
+            platformInverted: skin.light
             height: 56
 
             Image {
@@ -267,10 +274,11 @@ Item {
                 width: 24
                 height: 24
                 smooth: true
-                source: "../images/recent.png"
+                source: skin.icon("recent")
             }
 
             ListItemText {
+                platformInverted: skin.light
                 anchors.left: clock.right
                 anchors.leftMargin: platformStyle.paddingMedium
                 anchors.right: parent.paddingItem.right
@@ -286,6 +294,7 @@ Item {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: recentList
         visible: recentList.visible
     }
@@ -299,7 +308,7 @@ Item {
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            color: platformStyle.colorNormalLight
+            color: skin.text
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeLarge
             font.bold: true
@@ -310,7 +319,7 @@ Item {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            color: platformStyle.colorNormalMid
+            color: skin.textDim
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
             text: "Find songs, artists, albums and playlists. Hold a song for more options."

@@ -96,10 +96,12 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-refresh"
             onClicked: page.load()
         }
@@ -121,7 +123,7 @@ Page {
                 anchors.leftMargin: platformStyle.paddingLarge
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: platformStyle.paddingMedium
-                color: platformStyle.colorNormalLight
+                color: skin.text
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: 28
                 font.bold: true
@@ -138,8 +140,10 @@ Page {
 
         section.property: "section"
         section.delegate: ListHeading {
+            platformInverted: skin.light
             width: list.width
             ListItemText {
+                platformInverted: skin.light
                 anchors.fill: parent.paddingItem
                 role: "Heading"
                 text: section
@@ -157,6 +161,7 @@ Page {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: list
     }
 

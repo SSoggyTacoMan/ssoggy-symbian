@@ -42,10 +42,12 @@ Item {
                           && (entry.uri.indexOf("spotify:track:") === 0 || entry.uri.indexOf("spotify:episode:") === 0)
 
     ContextMenu {
+        platformInverted: skin.light
         id: contextMenu
 
         MenuLayout {
             MenuItem {
+                platformInverted: skin.light
                 text: "Add to queue"
                 onClicked: {
                     var name = menu.entry.name;
@@ -56,6 +58,7 @@ Item {
                 }
             }
             MenuItem {
+                platformInverted: skin.light
                 text: menu.saved ? "Remove from Liked Songs" : "Save to Liked Songs"
                 onClicked: {
                     var on = !menu.saved;
@@ -66,28 +69,33 @@ Item {
                 }
             }
             MenuItem {
+                platformInverted: skin.light
                 text: "Add to playlist…"
                 visible: menu.isSong
                 onClicked: picker.pick(menu.entry.uri, menu.entry.name)
             }
             MenuItem {
+                platformInverted: skin.light
                 text: "Remove from this playlist"
                 visible: menu.isSong && menu.playlistId !== ""
                 onClicked: removeDialog.open()
             }
             MenuItem {
+                platformInverted: skin.light
                 text: "Go to album"
                 visible: menu.entry.album_id !== undefined && menu.entry.album_id !== ""
                 onClicked: menu.store.open({kind: "album", uri: "spotify:album:" + menu.entry.album_id,
                                             name: menu.entry.album, img: menu.entry.img})
             }
             MenuItem {
+                platformInverted: skin.light
                 text: "Go to artist"
                 visible: menu.entry.artist_id !== undefined && menu.entry.artist_id !== ""
                 onClicked: menu.store.open({kind: "artist", uri: "spotify:artist:" + menu.entry.artist_id,
                                             name: menu.entry.artists, img: ""})
             }
             MenuItem {
+                platformInverted: skin.light
                 text: menu.store && menu.store.sleep ? "Sleep timer (on)…" : "Sleep timer…"
                 visible: menu.showSleep
                 onClicked: menu.sleepRequested()
@@ -102,6 +110,7 @@ Item {
     }
 
     QueryDialog {
+        platformInverted: skin.light
         id: removeDialog
         titleText: "Remove from playlist?"
         message: "“" + (menu.entry.name || "") + "” will be taken out of "

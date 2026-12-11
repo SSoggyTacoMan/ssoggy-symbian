@@ -8,8 +8,8 @@ import QtQuick 1.1
 Rectangle {
     id: badge
     // The secondary text colour of whatever it sits next to.
-    property color tint: platformStyle.colorNormalMid
-    property color letter: "#000000"
+    property color tint: skin.textDim
+    property color letter: skin.light ? "#ffffff" : "#000000"
     property int size: 16
 
     width: size

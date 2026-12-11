@@ -22,6 +22,7 @@ WHITE = (255, 255, 255)
 GREEN = (29, 185, 84)
 GREY = (179, 179, 179)
 BLACK = (0, 0, 0)
+INK = (60, 60, 60)  # icons on the light theme's surfaces (components/Skin.qml)
 
 
 def canvas(size: int) -> tuple[Image.Image, ImageDraw.ImageDraw, float]:
@@ -225,6 +226,12 @@ def main() -> None:
     icon(48, note, "note", {"": (110, 110, 110)})
     icon(24, speaker, "volume_low", {"": GREY})
     icon(24, lambda d, u: speaker(d, u, 2), "volume_high", {"": GREY})
+    # Dark-ink twins for the light theme: only the icons that sit on a themed
+    # surface or toolbar. Now Playing's own buttons stay on dark.
+    for size, draw, name in ((32, play, "play"), (32, pause, "pause"), (32, shuffle, "shuffle"),
+                             (32, devices, "devices"), (32, queue, "queue"), (32, lyrics, "lyrics"),
+                             (24, clock, "recent"), (24, plus, "add")):
+        icon(size, draw, name, {"_lt": INK})
     circled(72, play, "big_play")
     circled(72, pause, "big_pause")
     print("icons written to", OUT)

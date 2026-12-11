@@ -13,7 +13,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#282828"
+        color: skin.placeholder
         visible: img.status !== Image.Ready
 
         Image {

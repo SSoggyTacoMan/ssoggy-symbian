@@ -9,7 +9,7 @@ Rectangle {
 
     height: 52
     radius: 4
-    color: mouse.pressed ? "#3a3a3a" : "#262626"
+    color: mouse.pressed ? skin.surfacePressed : skin.surface
     clip: true
 
     property bool liked: entry !== null && entry.kind === "liked"
@@ -51,7 +51,7 @@ Rectangle {
         elide: Text.ElideRight
         maximumLineCount: 2
         wrapMode: Text.WordWrap
-        color: platformStyle.colorNormalLight
+        color: skin.text
         font.family: platformStyle.fontFamilyRegular
         font.pixelSize: platformStyle.fontSizeSmall
         font.bold: true

@@ -94,10 +94,12 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-refresh"
             onClicked: page.load()
         }
@@ -118,7 +120,7 @@ Page {
 
             Text {
                 x: platformStyle.paddingLarge
-                color: platformStyle.colorNormalLight
+                color: skin.text
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: 28
                 font.bold: true
@@ -129,7 +131,7 @@ Page {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "Music on “this phone” is streamed from the Symspot relay, over WLAN or mobile data."
@@ -139,6 +141,7 @@ Page {
         }
 
         delegate: ListItem {
+            platformInverted: skin.light
             id: item
             height: model.volume >= 0 ? 120 : 72
             onClicked: page.pick(index)
@@ -152,7 +155,7 @@ Page {
                 Image {
                     id: icon
                     anchors.verticalCenter: parent.verticalCenter
-                    source: model.active ? "../images/devices_on.png" : "../images/devices.png"
+                    source: model.active ? "../images/devices_on.png" : skin.icon("devices")
                     smooth: true
                 }
 
@@ -163,14 +166,16 @@ Page {
                     anchors.verticalCenter: parent.verticalCenter
 
                     ListItemText {
+                        platformInverted: skin.light
                         width: parent.width
                         mode: item.mode
                         role: "Title"
                         elide: Text.ElideRight
                         text: model.name
-                        color: model.active ? "#1db954" : platformStyle.colorNormalLight
+                        color: model.active ? skin.accent : skin.text
                     }
                     ListItemText {
+                        platformInverted: skin.light
                         width: parent.width
                         mode: item.mode
                         role: "SubTitle"
@@ -180,6 +185,7 @@ Page {
                 }
 
                 BusyIndicator {
+                    platformInverted: skin.light
                     id: busy
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -191,6 +197,7 @@ Page {
             }
 
             Slider {
+                platformInverted: skin.light
                 id: deviceVolume
                 visible: model.volume >= 0
                 anchors.left: item.paddingItem.left

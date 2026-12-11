@@ -10,6 +10,6 @@ Rectangle {
     signal clicked
     width: parent ? parent.width / parent.children.length : 180; height: 48
     color: checked ? "#2D5D99" : "transparent"
-    Text { anchors.centerIn: parent; text: tb.text; color: "white"; font.pixelSize: 18 }
+    Text { anchors.centerIn: parent; text: tb.text; color: tb.platformInverted && !tb.checked ? "#121212" : "white"; font.pixelSize: 18 }
     MouseArea { anchors.fill: parent; onClicked: { if (tb.group) tb.group.currentTab = tb.tab; tb.clicked() } }
 }

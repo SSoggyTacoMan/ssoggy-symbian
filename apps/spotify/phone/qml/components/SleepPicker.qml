@@ -53,11 +53,13 @@ Item {
     ListModel { id: choices }
 
     SelectionDialog {
+        platformInverted: skin.light
         id: dialog
         titleText: "Sleep timer"
         model: choices
 
         delegate: MenuItem {
+            platformInverted: skin.light
             text: model.name
             onClicked: {
                 dialog.selectedIndex = index;
@@ -72,6 +74,7 @@ Item {
     }
 
     CommonDialog {
+        platformInverted: skin.light
         id: customDialog
         titleText: "Sleep in…"
         buttonTexts: ["Start", "Cancel"]
@@ -90,7 +93,7 @@ Item {
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    color: platformStyle.colorNormalLight
+                    color: skin.text
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeLarge
                     font.bold: true
@@ -98,6 +101,7 @@ Item {
                 }
 
                 Slider {
+                    platformInverted: skin.light
                     id: customSlider
                     width: parent.width
                     minimumValue: 5

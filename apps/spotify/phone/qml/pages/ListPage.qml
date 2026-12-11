@@ -52,10 +52,12 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-refresh"
             onClicked: feed.refresh()
         }
@@ -84,7 +86,7 @@ Page {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: platformStyle.paddingMedium
                     elide: Text.ElideRight
-                    color: platformStyle.colorNormalLight
+                    color: skin.text
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: 28
                     font.bold: true
@@ -116,6 +118,7 @@ Page {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: list
     }
 

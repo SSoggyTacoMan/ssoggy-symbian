@@ -12,6 +12,7 @@ import "../js/relay.js" as Relay
 import "../js/haptic.js" as Haptic
 
 ListItem {
+    platformInverted: skin.light
     id: row
     property Item store
     property variant entry: null
@@ -137,7 +138,7 @@ ListItem {
         width: parent.width
         height: parent.height
         visible: row.slide > 0
-        color: "#000000"
+        color: skin.bg
     }
 
     // Belle's pressed highlight, for song rows (whose taps go through swipeArea).
@@ -149,14 +150,14 @@ ListItem {
         border { left: 20; top: 20; right: 20; bottom: 20 }
         visible: swipeArea.pressed && !swipeArea.dragging && status === BorderImage.Ready
         source: row.swipeToQueue && typeof privateStyle !== "undefined"
-                ? privateStyle.imagePath("qtg_fr_list_pressed") : ""
+                ? privateStyle.imagePath("qtg_fr_list_pressed", skin.light) : ""
     }
     Rectangle {
         x: row.slide
         width: parent.width
         height: parent.height
         visible: swipeArea.pressed && !swipeArea.dragging && pressedFrame.status !== BorderImage.Ready
-        color: "#33ffffff"
+        color: skin.press
     }
 
     Item {
@@ -197,7 +198,7 @@ ListItem {
             visible: row.number > 0
             horizontalAlignment: Text.AlignHCenter
             text: row.number
-            color: row.current ? "#1db954" : platformStyle.colorNormalMid
+            color: row.current ? skin.accent : skin.textDim
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeMedium
         }
@@ -209,12 +210,13 @@ ListItem {
             spacing: 2
 
             ListItemText {
+                platformInverted: skin.light
                 width: parent.width
                 mode: row.mode
                 role: "Title"
                 elide: Text.ElideRight
                 text: row.entry ? (row.entry.name || row.entry.hint || "") : ""
-                color: row.current || row.isMore ? "#1db954" : platformStyle.colorNormalLight
+                color: row.current || row.isMore ? skin.accent : skin.text
             }
 
             Row {
@@ -230,6 +232,7 @@ ListItem {
                 }
 
                 ListItemText {
+                    platformInverted: skin.light
                     id: subtitleText
                     width: parent.width - (badge.visible ? badge.width + parent.spacing : 0)
                     mode: row.mode
@@ -241,6 +244,7 @@ ListItem {
         }
 
         ListItemText {
+            platformInverted: skin.light
             id: time
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter

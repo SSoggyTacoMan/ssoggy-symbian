@@ -13,6 +13,9 @@ Item {
     property int count: model.length ? model.length : 0
     property real segment: count > 0 ? (width - 2 * inset) / count : 0
     property int inset: 3
+    // On a page that stays dark in the light theme (Replay).
+    property bool onDark: false
+    property bool light: skin.light && !onDark
 
     // Only when a finger picks a choice, not when currentIndex is set.
     signal selected(int index)
@@ -22,7 +25,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: "#22ffffff"
+        color: pill.light ? skin.chip : "#22ffffff"
     }
 
     Rectangle {
@@ -32,7 +35,7 @@ Item {
         width: pill.segment
         height: pill.height - 2 * pill.inset
         radius: height / 2
-        color: "#ffffff"
+        color: pill.light ? "#121212" : "#ffffff"
         visible: pill.count > 0
         Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
     }
@@ -52,7 +55,8 @@ Item {
                     width: parent.width - 8
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    color: index === pill.currentIndex ? "#000000" : platformStyle.colorNormalLight
+                    color: index === pill.currentIndex ? (pill.light ? "#ffffff" : "#000000")
+                           : pill.light ? skin.text : platformStyle.colorNormalLight
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeSmall
                     font.bold: index === pill.currentIndex

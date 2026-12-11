@@ -28,15 +28,18 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
         ToolButton {
-            iconSource: Qt.resolvedUrl("../images/shuffle.png")
+            platformInverted: skin.light
+            iconSource: Qt.resolvedUrl(skin.icon("shuffle"))
             enabled: localLibrary.count > 0
             onClicked: page.shuffleAll()
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-refresh"
             enabled: !localLibrary.scanning
             onClicked: localLibrary.scan()
@@ -65,7 +68,7 @@ Page {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: platformStyle.paddingMedium
                     elide: Text.ElideRight
-                    color: platformStyle.colorNormalLight
+                    color: skin.text
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: 28
                     font.bold: true
@@ -79,6 +82,7 @@ Page {
                 visible: localLibrary.total > 0
 
                 TextField {
+                    platformInverted: skin.light
                     id: search
                     anchors.left: parent.left
                     anchors.right: parent.right
@@ -102,7 +106,7 @@ Page {
                 width: parent.width - 2 * x
                 height: visible ? paintedHeight + platformStyle.paddingMedium : 0
                 visible: localLibrary.scanning || localLibrary.total > 0
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: localLibrary.scanning
@@ -116,8 +120,10 @@ Page {
         section.property: "section"
         section.criteria: ViewSection.FullString
         section.delegate: ListHeading {
+            platformInverted: skin.light
             width: list.width
             ListItemText {
+                platformInverted: skin.light
                 anchors.fill: parent.paddingItem
                 role: "Heading"
                 text: section
@@ -141,6 +147,7 @@ Page {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: list
     }
 

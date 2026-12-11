@@ -3,7 +3,7 @@ import QtQuick 2.15
 Rectangle {
     id: win
     width: 360; height: 640
-    color: "#0B0B0B"
+    color: platformInverted ? "#F1F1F1" : "#0B0B0B"
     property bool showStatusBar: true
     property bool showToolBar: true
     property var initialPage

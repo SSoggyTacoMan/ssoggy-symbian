@@ -352,6 +352,7 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
@@ -375,7 +376,7 @@ Page {
                     anchors.left: parent.left
                     anchors.leftMargin: platformStyle.paddingLarge
                     anchors.bottom: parent.bottom
-                    color: platformStyle.colorNormalLight
+                    color: skin.text
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: 28
                     font.bold: true
@@ -384,21 +385,24 @@ Page {
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
                 visible: page.message !== ""
-                color: "#1db954"
+                color: skin.accent
                 text: page.message
             }
 
             // One screen to photograph for docs/HARDWARE.md: what was measured, not pass/fail.
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Summary (photograph this)" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "Summary (photograph this)" }
             }
 
             Label {
+                platformInverted: skin.light
                 id: summary
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
@@ -408,11 +412,13 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "This phone" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "This phone" }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -424,11 +430,13 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Relay health" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "Relay health" }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -437,6 +445,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 enabled: page.busy === "" && page.store.paired
@@ -445,11 +454,13 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "1 · HTTPS" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "1 · HTTPS" }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -458,6 +469,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 enabled: page.busy === ""
@@ -466,16 +478,18 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "2 · Sound" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "2 · Sound" }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
                 font.pixelSize: platformStyle.fontSizeSmall
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 text: "A steady tone that changes chord every 15 s and beeps every minute. Any gap or click is a dropout. Let each 30-minute run finish; the screen may turn off."
             }
 
@@ -484,20 +498,22 @@ Page {
                 width: parent.width - 2 * x
                 enabled: !page.running
                 exclusive: true
-                Button { text: "PCM"; checked: page.fmt === "pcm"; onClicked: page.fmt = "pcm" }
-                Button { text: "MP3"; checked: page.fmt === "mp3"; onClicked: page.fmt = "mp3" }
-                Button { text: "AAC"; checked: page.fmt === "aac"; onClicked: page.fmt = "aac" }
+                Button { platformInverted: skin.light; text: "PCM"; checked: page.fmt === "pcm"; onClicked: page.fmt = "pcm" }
+                Button { platformInverted: skin.light; text: "MP3"; checked: page.fmt === "mp3"; onClicked: page.fmt = "mp3" }
+                Button { platformInverted: skin.light; text: "AAC"; checked: page.fmt === "aac"; onClicked: page.fmt = "aac" }
             }
 
             Row {
                 x: platformStyle.paddingLarge
                 spacing: platformStyle.paddingMedium
                 Button {
+                    platformInverted: skin.light
                     text: "30 minutes"
                     enabled: !page.running
                     onClicked: page.startSound(page.fmt, 30)
                 }
                 Button {
+                    platformInverted: skin.light
                     text: "3 minutes"
                     enabled: !page.running
                     onClicked: page.startSound(page.fmt, 3)
@@ -509,17 +525,20 @@ Page {
                 spacing: platformStyle.paddingMedium
                 visible: page.running
                 Button {
+                    platformInverted: skin.light
                     text: "Skip"
                     enabled: page.audioStatus === "playing"
                     onClicked: page.skip()
                 }
                 Button {
+                    platformInverted: skin.light
                     text: "Stop"
                     onClicked: page.finishSound("stopped by you")
                 }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -535,11 +554,12 @@ Page {
             Repeater {
                 model: JSON.parse(page.runsJson)
                 Label {
+                    platformInverted: skin.light
                     x: platformStyle.paddingLarge
                     width: column.width - 2 * x
                     wrapMode: Text.WordWrap
                     font.pixelSize: platformStyle.fontSizeSmall
-                    color: modelData.stalls === 0 && modelData.end === "finished" ? "#1db954" : platformStyle.colorNormalLight
+                    color: modelData.stalls === 0 && modelData.end === "finished" ? skin.accent : skin.text
                     text: modelData.fmt.toUpperCase() + " " + modelData.minutes + " min: " + modelData.end
                           + ", played " + Util.formatTime(modelData.played_s * 1000)
                           + ", " + modelData.stalls + " dropouts"
@@ -548,11 +568,13 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "3 · Keys" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "3 · Keys" }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -563,11 +585,13 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "4 · Motion" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "4 · Motion" }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -586,6 +610,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 enabled: !frameMeter.measuring
@@ -594,6 +619,7 @@ Page {
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -602,11 +628,13 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "5 · Send" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "5 · Send" }
             }
 
             TextField {
+                platformInverted: skin.light
                 id: notes
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
@@ -614,6 +642,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 enabled: page.busy === "" && page.store.base !== ""
@@ -622,6 +651,7 @@ Page {
             }
 
             Label {
+                platformInverted: skin.light
                 id: reportText
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
@@ -634,6 +664,7 @@ Page {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: flick
     }
 }

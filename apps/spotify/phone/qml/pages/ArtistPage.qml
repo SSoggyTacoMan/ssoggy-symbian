@@ -21,7 +21,9 @@ Page {
     // Colours from the photo (relay art.py), for the page and its header.
     property variant pal: null
     // The page's colour, for the fade above the mini player (main.qml).
-    property color pageColor: pal ? pal.bg : "#000000"
+    // Cover tint in the dark theme; the plain page in light.
+    property variant tint: skin.light ? null : pal
+    property color pageColor: tint ? tint.bg : skin.bg
 
     onImgChanged: {
         var want = img;
@@ -86,10 +88,12 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-refresh"
             onClicked: page.load(true)
         }
@@ -98,7 +102,7 @@ Page {
     // The page in the photo's colour, which the header's dissolve ends in.
     Rectangle {
         anchors.fill: parent
-        color: page.pal ? page.pal.bg : "#000000"
+        color: page.pageColor
         Behavior on color { ColorAnimation { duration: 300 } }
     }
 
@@ -125,7 +129,7 @@ Page {
                 overlap: 24
                 title: page.name
                 subtitle: page.genres
-                subtitleColor: page.pal ? page.pal.textDim : "#d0d0d0"
+                subtitleColor: page.tint ? page.tint.textDim : (skin.light ? skin.textDim : "#d0d0d0")
             }
 
             PlayActions {
@@ -148,8 +152,10 @@ Page {
 
         section.property: "section"
         section.delegate: ListHeading {
+            platformInverted: skin.light
             width: list.width
             ListItemText {
+                platformInverted: skin.light
                 anchors.fill: parent.paddingItem
                 role: "Heading"
                 text: section
@@ -167,6 +173,7 @@ Page {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: list
     }
 

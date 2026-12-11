@@ -25,7 +25,9 @@ Item {
         width: Math.min(176, actions.width * 0.46)
         height: 46
         radius: height / 2
-        color: pillMouse.pressed ? "#d0ffffff" : "#ffffff"
+        // White on dark; green on light, where white would vanish.
+        color: skin.light ? (pillMouse.pressed ? "#18a34a" : "#1db954")
+                          : (pillMouse.pressed ? "#d0ffffff" : "#ffffff")
         scale: pillMouse.pressed ? 0.95 : 1
         Behavior on scale { NumberAnimation { duration: 90 } }
 
@@ -67,12 +69,12 @@ Item {
         width: 46
         height: 46
         radius: 23
-        color: "#26ffffff"
+        color: skin.chip
         visible: actions.showShuffle
 
         IconButton {
             anchors.fill: parent
-            source: "../images/shuffle.png"
+            source: skin.icon("shuffle")
             onClicked: actions.shuffleClicked()
         }
     }
@@ -84,12 +86,12 @@ Item {
         width: 46
         height: 46
         radius: 23
-        color: "#26ffffff"
+        color: skin.chip
         visible: actions.showSave
 
         IconButton {
             anchors.fill: parent
-            source: actions.saved ? "../images/added.png" : "../images/add.png"
+            source: actions.saved ? "../images/added.png" : skin.icon("add")
             haptic: actions.saved ? "toggleOff" : "toggleOn"
             onClicked: actions.saveClicked()
         }

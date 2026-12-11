@@ -209,6 +209,7 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: {
                 if (page.mode === "find")
@@ -218,6 +219,7 @@ Page {
             }
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-refresh"
             enabled: page.mode === "find" && !relay.discovering
             onClicked: {
@@ -248,7 +250,7 @@ Page {
                     width: 44
                     height: 44
                     radius: 22
-                    color: "#1db954"
+                    color: skin.accent
                     anchors.verticalCenter: parent.verticalCenter
 
                     Image {
@@ -262,7 +264,7 @@ Page {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    color: platformStyle.colorNormalLight
+                    color: skin.text
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: 34
                     font.bold: true
@@ -273,7 +275,7 @@ Page {
             Text {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalLight
+                color: skin.text
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeMedium
                 text: "Spotify on your N8, through your Symspot relay."
@@ -283,7 +285,7 @@ Page {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: page.message !== ""
-                color: "#ffb74d"
+                color: skin.warning
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.message
@@ -293,13 +295,14 @@ Page {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: page.error !== ""
-                color: "#e57373"
+                color: skin.error
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.error
             }
 
             Button {
+                platformInverted: skin.light
                 width: parent.width
                 visible: Config.defaultRelay !== ""
                 enabled: !page.busy
@@ -308,8 +311,10 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
                 ListItemText {
+                    platformInverted: skin.light
                     anchors.fill: parent.paddingItem
                     role: "Heading"
                     text: relay.discovering ? "Looking on this WLAN…" : "Relay on this WLAN"
@@ -320,6 +325,7 @@ Page {
                 model: found
 
                 ListItem {
+                    platformInverted: skin.light
                     id: foundItem
                     width: startColumn.width
                     subItemIndicator: true
@@ -328,8 +334,8 @@ Page {
 
                     Column {
                         anchors.fill: foundItem.paddingItem
-                        ListItemText { mode: foundItem.mode; role: "Title"; text: model.name }
-                        ListItemText { mode: foundItem.mode; role: "SubTitle"; text: model.url }
+                        ListItemText { platformInverted: skin.light; mode: foundItem.mode; role: "Title"; text: model.name }
+                        ListItemText { platformInverted: skin.light; mode: foundItem.mode; role: "SubTitle"; text: model.url }
                     }
                 }
             }
@@ -338,7 +344,7 @@ Page {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: !relay.discovering && found.count === 0
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: Config.defaultRelay !== ""
@@ -347,6 +353,7 @@ Page {
             }
 
             BusyIndicator {
+                platformInverted: skin.light
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 40
                 height: 40
@@ -355,11 +362,13 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Another relay" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "Another relay" }
             }
 
             TextField {
+                platformInverted: skin.light
                 id: address
                 width: parent.width
                 placeholderText: "symspot.example.com or 192.168.1.20"
@@ -368,6 +377,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 width: parent.width
                 text: "Connect"
                 enabled: !page.busy && address.text !== ""
@@ -376,11 +386,13 @@ Page {
 
             // The phone's own music needs no relay.
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Without a relay" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "Without a relay" }
             }
 
             Button {
+                platformInverted: skin.light
                 width: parent.width
                 text: "Play music on this phone"
                 onClicked: page.store.navigate("Local", {})
@@ -407,7 +419,7 @@ Page {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalLight
+                color: skin.text
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeLarge
                 font.bold: true
@@ -418,7 +430,7 @@ Page {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.link !== ""
@@ -431,7 +443,7 @@ Page {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WrapAnywhere
-                color: platformStyle.colorNormalLight
+                color: skin.text
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeMedium
                 font.bold: true
@@ -463,7 +475,7 @@ Page {
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.link !== "" ? "Your code (check it matches there):" : "and approve this code:"
@@ -472,7 +484,7 @@ Page {
             // "KQ7M-4HXT": nine characters, so smaller than a 4-digit code was.
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                color: "#1db954"
+                color: skin.accent
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: page.code.length > 6 ? 40 : 64
                 font.bold: true
@@ -485,7 +497,7 @@ Page {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 visible: page.link !== ""
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "First time? That makes your account, and the site walks you through connecting Spotify "
@@ -498,8 +510,8 @@ Page {
                 height: keyColumn.height + 2 * platformStyle.paddingMedium
                 visible: page.fingerprint !== ""
                 radius: 8
-                color: "#1b1b1b"
-                border.color: "#333333"
+                color: skin.card
+                border.color: skin.cardLine
 
                 Column {
                     id: keyColumn
@@ -510,7 +522,7 @@ Page {
                     Text {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
-                        color: "#1db954"
+                        color: skin.accent
                         font.family: platformStyle.fontFamilyRegular
                         font.pixelSize: platformStyle.fontSizeSmall
                         text: "Encrypted connection"
@@ -519,7 +531,7 @@ Page {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        color: platformStyle.colorNormalMid
+                        color: skin.textDim
                         font.family: platformStyle.fontFamilyRegular
                         font.pixelSize: platformStyle.fontSizeSmall
                         text: page.link !== ""
@@ -529,7 +541,7 @@ Page {
                     Text {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
-                        color: platformStyle.colorNormalLight
+                        color: skin.text
                         font.family: "Courier"
                         font.pixelSize: platformStyle.fontSizeMedium
                         font.bold: true
@@ -543,13 +555,14 @@ Page {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 visible: page.fingerprint === "" && page.target.indexOf("http://") === 0
-                color: "#ffb74d"
+                color: skin.warning
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "Not encrypted: fine on your own WLAN, not over the internet."
             }
 
             BusyIndicator {
+                platformInverted: skin.light
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 32
                 height: 32
@@ -557,6 +570,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "Cancel"
                 onClicked: page.cancel("")

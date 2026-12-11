@@ -123,6 +123,7 @@ Item {
     }
 
     CommonDialog {
+        platformInverted: skin.light
         id: dialog
         titleText: "Add to playlist"
         buttonTexts: ["Cancel"]
@@ -134,6 +135,7 @@ Item {
             Item { width: 1; height: platformStyle.paddingSmall }
 
             TextField {
+                platformInverted: skin.light
                 id: filterField
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * platformStyle.paddingLarge
@@ -150,14 +152,16 @@ Item {
                 model: lists
 
                 delegate: ListItem {
+                    platformInverted: skin.light
                     height: 56
                     ListItemText {
+                        platformInverted: skin.light
                         anchors.left: parent.paddingItem.left
                         anchors.right: parent.paddingItem.right
                         anchors.verticalCenter: parent.verticalCenter
                         role: "Title"
                         elide: Text.ElideRight
-                        color: model.id === "" ? "#1db954" : platformStyle.colorNormalLight
+                        color: model.id === "" ? skin.accent : skin.text
                         text: model.name
                     }
                     onClicked: picker.choose(index)
@@ -169,7 +173,7 @@ Item {
                 width: parent.width - 2 * x
                 visible: lists.count === 1 && filterField.text !== "" && !picker.loading
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "No playlist has all of those words."
@@ -178,6 +182,7 @@ Item {
     }
 
     QueryDialog {
+        platformInverted: skin.light
         id: retryDialog
         property string playlistId: ""
         property string playlistName: ""
@@ -190,6 +195,7 @@ Item {
     }
 
     CommonDialog {
+        platformInverted: skin.light
         id: nameDialog
         titleText: "New playlist"
         buttonTexts: ["Create", "Cancel"]
@@ -199,6 +205,7 @@ Item {
             height: nameField.height + 2 * platformStyle.paddingLarge
 
             TextField {
+                platformInverted: skin.light
                 id: nameField
                 anchors.verticalCenter: parent.verticalCenter
                 x: platformStyle.paddingLarge

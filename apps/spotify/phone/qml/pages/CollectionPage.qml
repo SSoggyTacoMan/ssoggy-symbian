@@ -24,7 +24,9 @@ Page {
     // Colours from the cover (relay art.py, from BitChord's ArtworkPalette).
     property variant pal: null
     // The page's colour, for the fade above the mini player (main.qml).
-    property color pageColor: pal ? pal.bg : "#000000"
+    // Cover tint in the dark theme; the plain page in light.
+    property variant tint: skin.light ? null : pal
+    property color pageColor: tint ? tint.bg : skin.bg
     // In your library (an album you saved, a playlist you follow)?
     property bool saved: false
     property bool canSave: !isLiked && uri !== "" && !(head && head.mine)
@@ -152,10 +154,12 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-refresh"
             onClicked: feed.refresh()
         }
@@ -165,7 +169,7 @@ Page {
     // in exactly this, so the two meet without a seam.
     Rectangle {
         anchors.fill: parent
-        color: page.pal ? page.pal.bg : "#000000"
+        color: page.pageColor
         Behavior on color { ColorAnimation { duration: 300 } }
     }
 
@@ -190,7 +194,7 @@ Page {
                 maxArtHeight: Math.round(page.height * 0.62)
                 title: page.name
                 subtitle: page.subtitle()
-                subtitleColor: page.pal ? page.pal.textDim : platformStyle.colorNormalMid
+                subtitleColor: page.tint ? page.tint.textDim : skin.textDim
             }
 
             // Liked Songs has no cover: its own tile, as before.
@@ -230,7 +234,7 @@ Page {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                color: platformStyle.colorNormalLight
+                color: skin.text
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: 26
                 font.bold: true
@@ -243,7 +247,7 @@ Page {
                 visible: page.isLiked
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
-                color: page.pal ? page.pal.textDim : platformStyle.colorNormalMid
+                color: page.tint ? page.tint.textDim : skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.subtitle()
@@ -257,7 +261,7 @@ Page {
                 maximumLineCount: 3
                 elide: Text.ElideRight
                 visible: text !== ""
-                color: page.pal ? page.pal.textDim : platformStyle.colorNormalMid
+                color: page.tint ? page.tint.textDim : skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.head && page.head.desc ? page.head.desc : ""
@@ -309,7 +313,7 @@ Page {
                 visible: !page.listable && !feed.loading
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "Spotify only lets apps like Symspot list the songs of playlists you made or collaborate on. You can still play this one."
@@ -320,6 +324,7 @@ Page {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: list
     }
 

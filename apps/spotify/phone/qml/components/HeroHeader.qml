@@ -18,7 +18,7 @@ Item {
     property int maxArtHeight: 10000
     property string title: ""
     property string subtitle: ""
-    property color subtitleColor: platformStyle.colorNormalMid
+    property color subtitleColor: skin.textDim
     // How far the title rides up into the dissolve (BitChord's 44 dp).
     property int overlap: 40
 
@@ -56,7 +56,7 @@ Item {
             wrapMode: Text.WordWrap
             maximumLineCount: 2
             elide: Text.ElideRight
-            color: "#ffffff"
+            color: skin.light ? skin.text : "#ffffff"
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: 26
             font.bold: true

@@ -70,6 +70,7 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
@@ -95,7 +96,7 @@ Page {
                     anchors.left: parent.left
                     anchors.leftMargin: platformStyle.paddingLarge
                     anchors.bottom: parent.bottom
-                    color: platformStyle.colorNormalLight
+                    color: skin.text
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: 28
                     font.bold: true
@@ -104,25 +105,28 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Computer" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "Computer" }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
-                color: page.store.connected ? "#1db954" : platformStyle.colorNormalMid
+                color: page.store.connected ? skin.accent : skin.textDim
                 text: page.store.connected ? "Connected to " + page.store.base
                       : page.store.reconnecting ? "Can't reach " + page.store.base + ". Retrying…"
                       : "Not connected."
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
-                color: page.store.certChanged ? "#e57373" : platformStyle.colorNormalMid
+                color: page.store.certChanged ? skin.error : skin.textDim
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.store.certChanged
                       ? "The relay's key changed since you paired, so Symspot won't talk to it: someone may be between this phone and the relay. If you reinstalled the relay yourself, forget its key below and pair again."
@@ -132,6 +136,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 visible: page.store.certChanged || (page.store.secure && relay.pin !== "")
@@ -140,6 +145,7 @@ Page {
             }
 
             TextField {
+                platformInverted: skin.light
                 id: address
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
@@ -157,11 +163,13 @@ Page {
                 // Two equal halves: Belle's buttons size to their text and
                 // ran off the 360 px screen.
                 Button {
+                    platformInverted: skin.light
                     width: (addressButtons.width - addressButtons.spacing) / 2
                     text: "Save address"
                     onClicked: page.saveAddress()
                 }
                 Button {
+                    platformInverted: skin.light
                     width: (addressButtons.width - addressButtons.spacing) / 2
                     text: relay.discovering ? "Searching…" : "Find it"
                     enabled: !relay.discovering
@@ -170,11 +178,13 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Spotify" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "Spotify" }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -186,6 +196,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 visible: page.siteLink !== ""
@@ -195,16 +206,18 @@ Page {
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 text: "Phone player: " + page.phoneText(page.store.phone.status)
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Sound on this phone" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "Sound on this phone" }
             }
 
             ButtonRow {
@@ -213,16 +226,19 @@ Page {
                 exclusive: true
 
                 Button {
+                    platformInverted: skin.light
                     text: "Auto"
                     checked: page.store.quality === "auto"
                     onClicked: page.store.setQuality("auto")
                 }
                 Button {
+                    platformInverted: skin.light
                     text: "High"
                     checked: page.store.quality === "high"
                     onClicked: page.store.setQuality("high")
                 }
                 Button {
+                    platformInverted: skin.light
                     text: "Low"
                     enabled: page.store.mp3Allowed
                     checked: page.store.quality === "low"
@@ -231,10 +247,11 @@ Page {
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "Streaming quality. Now: " + Quality.describe(page.store.streamChoice)
                       + (page.store.quality === "auto" ? " Auto plays PCM on your WLAN and MP3 over the internet." : "")
@@ -247,11 +264,13 @@ Page {
                 exclusive: true
 
                 Button {
+                    platformInverted: skin.light
                     text: "WLAN buffer"
                     checked: page.store.bufferPreset === "wlan"
                     onClicked: page.store.setBufferPreset("wlan")
                 }
                 Button {
+                    platformInverted: skin.light
                     text: "Mobile buffer"
                     checked: page.store.bufferPreset === "mobile"
                     onClicked: page.store.setBufferPreset("mobile")
@@ -259,10 +278,11 @@ Page {
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.store.bufferPreset === "wlan"
                       ? "Short buffer: skips feel quick. Use Mobile if music cuts out on 3G."
@@ -270,25 +290,50 @@ Page {
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
                 visible: page.store.playFormat === "pcm" && pcm.underruns > 0
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "The connection dropped out " + pcm.underruns + (pcm.underruns === 1 ? " time" : " times")
                       + ", so Symspot now buffers " + (pcm.targetBufferMs / 1000).toFixed(1) + " s before playing."
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
                 visible: page.store.hasNowPlaying
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "On the rest of the phone" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "On the rest of the phone" }
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Look and feel" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "Look and feel" }
+            }
+
+            Item {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                height: Math.max(themeLabel.height, themeSwitch.height)
+
+                Label {
+                    platformInverted: skin.light
+                    id: themeLabel
+                    anchors { left: parent.left; right: themeSwitch.left; rightMargin: platformStyle.paddingMedium
+                              verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Light theme"
+                }
+                Switch {
+                    platformInverted: skin.light
+                    id: themeSwitch
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    checked: page.store.lightTheme
+                    onCheckedChanged: if (checked !== page.store.lightTheme) page.store.setLightTheme(checked)
+                }
             }
 
             Item {
@@ -297,6 +342,7 @@ Page {
                 height: Math.max(liteLabel.height, liteSwitch.height)
 
                 Label {
+                    platformInverted: skin.light
                     id: liteLabel
                     anchors { left: parent.left; right: liteSwitch.left; rightMargin: platformStyle.paddingMedium
                               verticalCenter: parent.verticalCenter }
@@ -304,6 +350,7 @@ Page {
                     text: "Lite mode: less motion (no backdrop fade, scrolling titles or breathing cover)"
                 }
                 Switch {
+                    platformInverted: skin.light
                     id: liteSwitch
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     checked: page.store.lite
@@ -317,6 +364,7 @@ Page {
                 height: Math.max(lyricsLabel.height, lyricsSwitch.height)
 
                 Label {
+                    platformInverted: skin.light
                     id: lyricsLabel
                     anchors { left: parent.left; right: lyricsSwitch.left; rightMargin: platformStyle.paddingMedium
                               verticalCenter: parent.verticalCenter }
@@ -324,6 +372,7 @@ Page {
                     text: "Large lyrics: easier to read in daylight"
                 }
                 Switch {
+                    platformInverted: skin.light
                     id: lyricsSwitch
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     checked: page.store.lyricsScale > 1
@@ -332,10 +381,11 @@ Page {
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "On until a test on the N8 shows the full effects keep up (Phone test → Motion)."
             }
@@ -347,6 +397,7 @@ Page {
                 visible: page.store.hasNowPlaying
 
                 Label {
+                    platformInverted: skin.light
                     id: popupLabel
                     anchors { left: parent.left; right: popupSwitch.left; rightMargin: platformStyle.paddingMedium
                               verticalCenter: parent.verticalCenter }
@@ -354,6 +405,7 @@ Page {
                     text: "Show each new song in a popup while Symspot is in the background"
                 }
                 Switch {
+                    platformInverted: skin.light
                     id: popupSwitch
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     checked: page.store.hasNowPlaying && nowPlaying.popups
@@ -362,11 +414,12 @@ Page {
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
                 visible: page.store.hasNowPlaying
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: !page.store.hasNowPlaying ? ""
                       : (nowPlaying.widgetAvailable
@@ -378,15 +431,17 @@ Page {
             }
 
             ListHeading {
+                platformInverted: skin.light
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "About" }
+                ListItemText { platformInverted: skin.light; anchors.fill: parent.paddingItem; role: "Heading"; text: "About" }
             }
 
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
-                color: platformStyle.colorNormalMid
+                color: skin.textDim
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: "Symspot " + appVersion + " · Qt " + qtVersion
                       + (typeof buildFeatures !== "undefined" && buildFeatures !== "full" ? " · " + buildFeatures : "")
@@ -396,12 +451,13 @@ Page {
 
             // What the start-up guard left out after a launch that closed by itself (startupguard.h).
             Label {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 visible: text !== ""
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
-                color: platformStyle.colorNormalLight
+                color: skin.text
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: typeof startupNotes !== "undefined" ? startupNotes : ""
             }
@@ -409,6 +465,7 @@ Page {
             Item { width: 1; height: platformStyle.paddingMedium }
 
             Button {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 text: "Phone test"
@@ -416,6 +473,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 text: "Unpair this phone"
@@ -423,6 +481,7 @@ Page {
             }
 
             Button {
+                platformInverted: skin.light
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 text: "Exit Symspot"
@@ -432,10 +491,12 @@ Page {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: flick
     }
 
     QueryDialog {
+        platformInverted: skin.light
         id: unpairDialog
         titleText: "Unpair this phone?"
         message: "You'll need to pair it again to use Symspot."
@@ -445,6 +506,7 @@ Page {
     }
 
     QueryDialog {
+        platformInverted: skin.light
         id: codeDialog
         titleText: "Sign in on a computer"
         acceptButtonText: "Done"

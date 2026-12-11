@@ -99,6 +99,14 @@ Item {
         settings.setValue("ui/lyricsLarge", on ? "true" : "false");
     }
 
+    // Settings → Light theme. components/Skin.qml turns it into colours.
+    property bool lightTheme: settings.value("ui/theme", "") === "light"
+
+    function setLightTheme(on) {
+        lightTheme = !!on;
+        settings.setValue("ui/theme", lightTheme ? "light" : "dark");
+    }
+
     // Streaming quality (js/quality.js): auto | high | low. The older
     // audio/format setting (pcm | mp3) seeds it once.
     property string quality: Quality.fromOldFormat(settings.value("audio/quality", ""),
@@ -153,7 +161,9 @@ Item {
     function header(imageUrl, w, h) {
         if (!base || !imageUrl || imageUrl.indexOf("file:") === 0)
             return "";
-        return base + "/v1/header?w=" + w + "&h=" + h + "&u=" + encodeURIComponent(imageUrl);
+        // In the light theme it dissolves into the light page (Skin.qml bg).
+        return base + "/v1/header?w=" + w + "&h=" + h + (lightTheme ? "&bg=f1f1f1" : "")
+               + "&u=" + encodeURIComponent(imageUrl);
     }
 
     // Plain-data entry points for other components. Anything that needs a

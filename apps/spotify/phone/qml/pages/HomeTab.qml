@@ -93,7 +93,7 @@ Item {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             y: -height - 16
-            color: platformStyle.colorNormalMid
+            color: skin.textDim
             font.family: platformStyle.fontFamilyRegular
             font.pixelSize: platformStyle.fontSizeSmall
             text: flick.pulled ? "Release to refresh" : "Pull to refresh"
@@ -113,7 +113,7 @@ Item {
                     anchors.left: parent.left
                     anchors.leftMargin: platformStyle.paddingLarge
                     anchors.bottom: parent.bottom
-                    color: platformStyle.colorNormalLight
+                    color: skin.text
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: 30
                     font.bold: true
@@ -161,7 +161,7 @@ Item {
                         x: platformStyle.paddingLarge
                         width: parent.width - 2 * x
                         elide: Text.ElideRight
-                        color: platformStyle.colorNormalLight
+                        color: skin.text
                         font.family: platformStyle.fontFamilyRegular
                         font.pixelSize: platformStyle.fontSizeLarge
                         font.bold: true
@@ -205,6 +205,7 @@ Item {
     }
 
     ScrollDecorator {
+        platformInverted: skin.light
         flickableItem: flick
     }
 

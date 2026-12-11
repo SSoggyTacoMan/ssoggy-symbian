@@ -12,7 +12,7 @@ JS errors and layout mistakes early, and shows what every screen looks like. Scr
 are "rendered (UI harness)", never "verified on N8".
 
   cd relay && uv run --extra dev --with PySide6-Essentials python ../tools/uiharness/run.py \
-      [--scenario welcome|main|offline|all] [--out DIR]
+      [--scenario welcome|main|offline|all] [--light] [--out DIR]
 """
 
 from __future__ import annotations
@@ -366,7 +366,8 @@ class Harness(HarnessBase):
             os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
         main = prepare_qml(self.tmp / "app", base.split("://", 1)[1])
         paired = scenario != "welcome"
-        self.settings = Settings({"audio/format": "mp3"})
+        light = {"ui/theme": "light"} if os.environ.get("HARNESS_LIGHT") else {}
+        self.settings = Settings({"audio/format": "mp3", **light})
         self.relay = Relay(self.log, base if paired else "", token if paired else "")
         self.objs = [self.settings, self.relay, Pcm(self.log), MediaKeys(), NowPlaying(self.log), StreamProxy(),
                      LocalLibrary()]
@@ -500,7 +501,7 @@ class Harness(HarnessBase):
             step(600, lambda: self.shot("07d-duet-lyrics-large"))
             step(100, lambda: self.js("appStore.setLyricsLarge(false)"))
             step(100, lambda: self.pjs("lyricsMode = false"))
-            step(100, lambda: self.js("appStore.command('previous', {})"))
+            step(100, lambda: self.js("appStore.command('prev', {})"))
             step(100, lambda: self.js("appStore.command('pause', {})"))
             step(1500, lambda: self.shot("08-now-playing-paused"))
             step(100, lambda: self.js(POP_PAGE))
@@ -526,6 +527,14 @@ class Harness(HarnessBase):
                                        "quality Low asks for MP3 128"))
             step(100, lambda: self.js("appStore.setQuality('low')"))
             step(100, lambda: self.pjs("liteSwitch.checked = true"))
+            # The theme switch repaints the open app at once and is remembered.
+            step(100, lambda: self.pjs("themeSwitch.checked = true"))
+            step(500, lambda: self.shot("11c-switched-to-light"))
+            step(0, lambda: self.check(self.js("appStore.lightTheme") and self.js("window.platformInverted")
+                                       and self.settings.value("ui/theme") == "light",
+                                       "Light theme switch applies and is saved"))
+            step(100, lambda: self.pjs("themeSwitch.checked = false"))
+            step(0, lambda: self.check(self.settings.value("ui/theme") == "dark", "and switches back"))
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("Replay", {}))
             step(1800, lambda: self.shot("12-replay"))
@@ -599,7 +608,10 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
     ap.add_argument("--scenario", default="all", choices=["all", *SCENARIOS])
     ap.add_argument("--size", default="360x640", help="window size, WIDTHxHEIGHT")
+    ap.add_argument("--light", action="store_true", help="start in the light theme")
     a = ap.parse_args()
+    if a.light:  # an environment variable, so the per-scenario processes get it too
+        os.environ["HARNESS_LIGHT"] = "1"
     size = tuple(int(v) for v in a.size.lower().split("x"))
     out = Path(a.out).resolve()
     if ROOT not in out.parents:

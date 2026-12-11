@@ -10,6 +10,7 @@ import "js/relay.js" as Relay
 import "js/haptic.js" as Haptic
 
 PageStackWindow {
+    platformInverted: skin.light
     id: window
     showStatusBar: true
     showToolBar: true
@@ -17,6 +18,12 @@ PageStackWindow {
     property variant current: pageStack.currentPage
     property bool unpairedByUser: false
     property bool miniAllowed: current !== null && current !== undefined && current.showMiniPlayer === true
+
+    // Colours for every page and component (components/Skin.qml).
+    Skin {
+        id: skin
+        light: appStore.lightTheme
+    }
 
     Store {
         id: appStore
@@ -148,7 +155,7 @@ PageStackWindow {
         y: miniPlayer.y - height
         visible: miniPlayer.visible
         property color base: window.current && window.current.pageColor !== undefined
-                             ? window.current.pageColor : "#000000"
+                             ? window.current.pageColor : skin.bg
         gradient: Gradient {
             GradientStop { position: 0; color: Qt.rgba(scrim.base.r, scrim.base.g, scrim.base.b, 0) }
             GradientStop { position: 0.6; color: Qt.rgba(scrim.base.r, scrim.base.g, scrim.base.b, 0.6) }
@@ -243,11 +250,13 @@ PageStackWindow {
     }
 
     InfoBanner {
+        platformInverted: skin.light
         id: banner
         timeout: 3000
     }
 
     QueryDialog {
+        platformInverted: skin.light
         id: exitDialog
         titleText: "Exit Symspot?"
         message: "Music playing on this phone will stop."

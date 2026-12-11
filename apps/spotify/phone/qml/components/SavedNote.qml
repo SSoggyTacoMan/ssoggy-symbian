@@ -18,7 +18,7 @@ Item {
         anchors.rightMargin: platformStyle.paddingLarge
         anchors.verticalCenter: parent.verticalCenter
         wrapMode: Text.WordWrap
-        color: "#e8a33d"
+        color: skin.saved
         font.family: platformStyle.fontFamilyRegular
         font.pixelSize: platformStyle.fontSizeSmall
         text: root.text

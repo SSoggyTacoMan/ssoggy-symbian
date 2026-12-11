@@ -15,24 +15,29 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: page.backRequested()
         }
         ButtonRow {
             TabButton {
+                platformInverted: skin.light
                 iconSource: "toolbar-home"
                 tab: homeTab
             }
             TabButton {
+                platformInverted: skin.light
                 iconSource: "toolbar-search"
                 tab: searchTab
             }
             TabButton {
+                platformInverted: skin.light
                 iconSource: "toolbar-list"
                 tab: libraryTab
             }
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-menu"
             onClicked: menu.open()
         }
@@ -59,21 +64,26 @@ Page {
     }
 
     Menu {
+        platformInverted: skin.light
         id: menu
         content: MenuLayout {
             MenuItem {
+                platformInverted: skin.light
                 text: "Devices"
                 onClicked: page.store.navigate("Devices", {})
             }
             MenuItem {
+                platformInverted: skin.light
                 text: "Queue"
                 onClicked: page.store.navigate("Queue", {})
             }
             MenuItem {
+                platformInverted: skin.light
                 text: "Settings"
                 onClicked: page.store.navigate("Settings", {})
             }
             MenuItem {
+                platformInverted: skin.light
                 text: "Exit"
                 onClicked: page.exitRequested()
             }

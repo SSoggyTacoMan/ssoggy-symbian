@@ -26,9 +26,9 @@ Item {
         anchors.bottomMargin: bar.gap
         radius: height / 2
         // A hint of green while the music plays on this phone.
-        color: store.onPhone ? "#1f2b24" : "#262626"
+        color: store.onPhone ? skin.surfaceHere : skin.surface
         border.width: 1
-        border.color: "#14ffffff"
+        border.color: skin.hairline
     }
 
     property bool waiting: store.onPhone && store.playing
@@ -68,7 +68,7 @@ Item {
         y: pill.y + pill.height - 3
         height: 2
         radius: 1
-        color: "#1db954"
+        color: skin.accent
         property real run: pill.width - 2 * pill.radius
         width: store.durationMs > 0 ? run * Math.min(1, store.positionMs / store.durationMs) : 0
     }
@@ -103,7 +103,7 @@ Item {
             Text {
                 width: parent.width
                 elide: Text.ElideRight
-                color: platformStyle.colorNormalLight
+                color: skin.text
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeMedium
                 font.bold: true
@@ -135,7 +135,7 @@ Item {
                     width: parent.width - (phoneIcon.visible ? phoneIcon.width + parent.spacing : 0)
                            - (miniBadge.visible ? miniBadge.width + parent.spacing : 0)
                     elide: Text.ElideRight
-                    color: bar.elsewhere ? "#1db954" : platformStyle.colorNormalMid
+                    color: bar.elsewhere ? skin.accent : skin.textDim
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeSmall
                     text: bar.elsewhere ? "Playing on " + store.device.name
@@ -149,12 +149,13 @@ Item {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             visible: !bar.waiting
-            source: store.playing ? "../images/pause.png" : "../images/play.png"
+            source: skin.icon(store.playing ? "pause" : "play")
             haptic: store.playing ? "pause" : "resume"
             onClicked: store.togglePlay()
         }
 
         BusyIndicator {
+            platformInverted: skin.light
             anchors.centerIn: button
             width: 32
             height: 32

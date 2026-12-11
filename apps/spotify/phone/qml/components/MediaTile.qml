@@ -25,7 +25,7 @@ Item {
         anchors.topMargin: 6
         width: tile.width
         elide: Text.ElideRight
-        color: platformStyle.colorNormalLight
+        color: skin.text
         font.family: platformStyle.fontFamilyRegular
         font.pixelSize: platformStyle.fontSizeSmall + 1
         font.bold: true
@@ -37,7 +37,7 @@ Item {
         anchors.topMargin: 2
         width: tile.width
         elide: Text.ElideRight
-        color: platformStyle.colorNormalMid
+        color: skin.textDim
         font.family: platformStyle.fontFamilyRegular
         font.pixelSize: platformStyle.fontSizeSmall
         text: {

@@ -114,25 +114,30 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-back"
             onClicked: pageStack.pop()
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: page.store.onPhone ? Qt.resolvedUrl("../images/devices_on.png")
-                                                 : Qt.resolvedUrl("../images/devices.png")
+                                                 : Qt.resolvedUrl(skin.icon("devices"))
             onClicked: page.store.navigate("Devices", {})
         }
         ToolButton {
-            iconSource: Qt.resolvedUrl("../images/queue.png")
+            platformInverted: skin.light
+            iconSource: Qt.resolvedUrl(skin.icon("queue"))
             onClicked: page.store.navigate("Queue", {})
         }
         ToolButton {
+            platformInverted: skin.light
             iconSource: page.lyricsMode ? Qt.resolvedUrl("../images/lyrics_on.png")
-                                        : Qt.resolvedUrl("../images/lyrics.png")
+                                        : Qt.resolvedUrl(skin.icon("lyrics"))
             onClicked: page.setLyricsMode(!page.lyricsMode)
         }
         // This song: add to a playlist, queue, album, artist.
         ToolButton {
+            platformInverted: skin.light
             iconSource: "toolbar-menu"
             enabled: page.track !== null && !page.local
             onClicked: trackMenu.show(page.track)
@@ -384,6 +389,7 @@ Page {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: page.track !== null && !!page.track.explicit
                         tint: page.chromeDim
+                        letter: "#000000"
                         size: 17
                     }
 
