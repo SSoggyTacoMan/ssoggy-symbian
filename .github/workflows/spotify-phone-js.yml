@@ -1,0 +1,50 @@
+name: spotify / phone-js
+
+# Symspot's QML syntax check and every Node test of the phone's JavaScript, on Linux. The
+# Windows .sis build ran only four of the Node tests; this runs all of them (tools/test_*.js
+# and tests/*.test.cjs) on any phone QML/JS change. Builds nothing, deploys nothing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/spotify/phone/qml/**"
+      - "apps/spotify/phone/tools/**"
+      - "apps/spotify/phone/tests/**"
+      - ".github/workflows/spotify-phone-js.yml"
+  pull_request:
+    paths:
+      - "apps/spotify/phone/qml/**"
+      - "apps/spotify/phone/tools/**"
+      - "apps/spotify/phone/tests/**"
+      - ".github/workflows/spotify-phone-js.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/spotify/phone
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: QML/JS syntax
+        run: python3 tools/qmlcheck.py qml
+      - name: Node tests (tools/test_*.js)
+        run: |
+          set -e
+          for t in tools/test_*.js; do
+            echo "== $t"
+            node "$t"
+          done
+      - name: Node tests (tests/*.test.cjs)
+        run: node --test tests/*.test.cjs
