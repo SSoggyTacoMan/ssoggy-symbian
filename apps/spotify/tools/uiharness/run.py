@@ -477,8 +477,15 @@ class Harness(HarnessBase):
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("NowPlaying", {}))
             step(1800, lambda: self.shot("07-now-playing"))
+            step(0, lambda: self.check(self.js("appStore.lite") is True, "Lite mode is on by default"))
             step(100, lambda: self.js("appStore.command('pause', {})"))
             step(1500, lambda: self.shot("08-now-playing-paused"))
+            step(0, lambda: self.check(self.pjs("!store.playing && backdrop.fadeMs === 0 && artBox.breathe === 1"),
+                                       "Lite mode cuts backdrop fades and keeps the paused cover full size"))
+            step(0, lambda: self.js("appStore.setLite(false)"))
+            step(0, lambda: self.check(self.pjs("backdrop.fadeMs > 0 && artBox.breathe < 1"),
+                                       "Now Playing restores fading and cover breathing without reopening"))
+            step(0, lambda: self.js("appStore.setLite(true)"))
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("Queue", {}))
             step(1500, lambda: self.shot("09-queue"))
@@ -488,7 +495,7 @@ class Harness(HarnessBase):
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("Settings", {}))
             step(1200, lambda: self.shot("11-settings"))
-            step(0, lambda: self.check(self.js("appStore.lite") is True, "Lite mode is on by default"))
+            step(0, lambda: self.check(self.pjs("liteSwitch.checked") is True, "Lite switch reflects the store"))
             # The harness seeds the old audio/format = mp3: it must come back as quality Low.
             step(0, lambda: self.check(self.js("appStore.quality") == "low", "old MP3 setting becomes quality Low"))
             step(100, lambda: self.js("appStore.setQuality('auto')"))
@@ -496,12 +503,14 @@ class Harness(HarnessBase):
                                          f"quality Auto plays PCM on the LAN (got {self.js('appStore.playFormat')})"))
             step(100, lambda: self.pjs("liteSwitch.checked = false"))
             step(300, lambda: self.check(self.js("appStore.lite") is False, "Lite switch turns full motion on"))
+            step(0, lambda: self.check(self.settings.value("ui/lite") == "false", "Lite switch saves full motion"))
             step(100, lambda: self.js("appStore.setQuality('low')"))
             step(300, lambda: self.shot("11b-settings-low-full-motion"))
             step(0, lambda: self.check(self.js("appStore.playFormat") == "mp3" and "br=128" in self.js("appStore.streamUrl('mp3')"),
                                        "quality Low asks for MP3 128"))
             step(100, lambda: self.js("appStore.setQuality('low')"))
             step(100, lambda: self.pjs("liteSwitch.checked = true"))
+            step(0, lambda: self.check(self.settings.value("ui/lite") == "true", "Lite switch saves Lite mode again"))
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("Replay", {}))
             step(1800, lambda: self.shot("12-replay"))
@@ -515,11 +524,23 @@ class Harness(HarnessBase):
             step(200, lambda: self.js("window.pageStack.push(Qt.resolvedUrl('pages/PhoneTestPage.qml'), {store: appStore})"))
             step(1200, lambda: self.shot("15-phone-test"))
             step(0, lambda: self.check("Sound: not tested" in str(self.pjs("summary.text")), "phone test summary shown"))
+            step(0, lambda: self.check(self.pjs("report().frames === null"), "report has no frames before measuring"))
             step(100, lambda: self.pjs("frameMeter.start()"))
+            step(0, lambda: self.check(self.pjs("frameMeter.measuring"), "frame meter enters measuring state"))
             step(3800, lambda: self.check(self.pjs("framesJson") != "null", "frame meter finished and reported"))
+            step(0, lambda: self.check(
+                self.pjs("!frameMeter.measuring && report().frames && report().frames.samples >= 2"
+                         " && report().frames.lite === true"),
+                "completed report includes samples tagged as Lite mode"))
             step(0, lambda: self.check("Frames: " in str(self.pjs("summary.text")) and "not measured" not in str(self.pjs("summary.text")),
                                        "summary carries the frame line"))
             step(100, lambda: self.shot("16-phone-test-motion"))
+            step(0, lambda: self.js("appStore.setLite(false)"))
+            step(0, lambda: self.pjs("frameMeter.start()"))
+            step(3800, lambda: self.check(
+                self.pjs("!frameMeter.measuring && report().frames && report().frames.samples >= 2"
+                         " && report().frames.lite === false"),
+                "a second measurement replaces the Lite result with full motion samples"))
             step(100, lambda: self.js(POP_PAGE))
         elif s == "offline":
             # The relay goes away after the first state: reconnecting, then the failure screen.
