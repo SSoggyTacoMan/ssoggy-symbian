@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__, art, card, diag, qr, quality, shapes
+from . import API_VERSION, __version__, art, card, diag, health, qr, quality, shapes
 from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClosed
 from .commands import CommandError
@@ -26,7 +26,7 @@ from .images import clamp_size, is_allowed_image_url, resize_to_jpeg
 from .lyrics import LyricsUnavailable, Query
 from .replay import PERIODS as REPLAY_PERIODS
 from .setup import is_local
-from .webapi import ApiError
+from .webapi import ApiError, error_body, phone_error
 
 log = logging.getLogger(__name__)
 
@@ -88,9 +88,17 @@ class UpstreamError(Exception):
     pass
 
 
+# How long an expired answer is kept for when Spotify fails (S5), and how many.
+STALE_KEEP_S = 24 * 3600
+STALE_MAX = 200
+
+
 @dataclass
 class TtlCache:
     entries: dict[str, tuple[float, Any]] = field(default_factory=dict)
+    # Last good answer per key, with its wall-clock time, served (marked
+    # stale) when Spotify is out of quota or unreachable. Bounded.
+    last_good: dict[str, tuple[float, Any]] = field(default_factory=dict)
 
     def get(self, key: str) -> Any | None:
         hit = self.entries.get(key)
@@ -107,9 +115,66 @@ class TtlCache:
                 for k, _ in sorted(self.entries.items(), key=lambda kv: kv[1][0])[: len(self.entries) - 299]:
                     del self.entries[k]
         self.entries[key] = (now + ttl, value)
+        self.last_good.pop(key, None)  # re-insert: newest last, oldest dropped first
+        self.last_good[key] = (time.time(), value)
+        while len(self.last_good) > STALE_MAX:
+            self.last_good.pop(next(iter(self.last_good)))
+
+    def stale(self, key: str) -> tuple[float, Any] | None:
+        """The last good answer for `key` if it is under STALE_KEEP_S old."""
+        hit = self.last_good.get(key)
+        if hit and time.time() - hit[0] < STALE_KEEP_S:
+            return hit
+        return None
 
     def clear(self) -> None:
+        # A change the phone made (save, playlist edit): old copies are wrong now.
         self.entries.clear()
+        self.last_good.clear()
+
+
+def _stale_or_error(cache: TtlCache, key: str, exc: ApiError) -> web.Response:
+    """When Spotify fails for a reason that will pass, answer with the last
+    good copy and say how old it is; otherwise the error."""
+    code, _ = phone_error(exc)
+    hit = cache.stale(key) if code in _STALE_OK else None
+    if hit is None:
+        return _error(exc)
+    saved_at, body = hit
+    if isinstance(body, dict):
+        body = dict(body, stale=True, saved_ms=int(saved_at * 1000), stale_reason=code)
+    return web.json_response(body, headers={"Cache-Control": "no-store"})
+
+
+def _cache_key(request: web.Request) -> str:
+    """Path and query without `fresh`, so a forced reload refreshes the same
+    copy a normal load reads."""
+    rest = sorted((k, v) for k, v in request.query.items() if k != "fresh")
+    return request.path + "?" + "&".join(f"{k}={v}" for k, v in rest)
+
+
+async def _same_playlist(request: web.Request, a, old: Any) -> bool:
+    """True when the playlist's snapshot_id is still the one in `old`."""
+    snap = old.get("snapshot_id") if isinstance(old, dict) else None
+    if not snap:
+        return False
+    return await a.api.playlist_snapshot(_spotify_id(request)) == snap
+
+
+async def _revalidated(cache: TtlCache, key: str, kind: str, request, revalidate) -> Any | None:
+    """An expired copy that Spotify says is unchanged, put back for another
+    TTL; None when there is none, it changed, or the check failed."""
+    hit = cache.stale(key)
+    if hit is None:
+        return None
+    try:
+        same = await revalidate(request, request[ACCOUNT_KEY], hit[1])
+    except ApiError:
+        return None  # the full fetch decides (and may serve the stale copy)
+    if not same:
+        return None
+    cache.put(key, TTL[kind], hit[1])
+    return hit[1]
 
 
 def token_of(request: web.Request) -> str | None:
@@ -147,15 +212,14 @@ def _spotify_id(request: web.Request) -> str:
 
 
 def _error(exc: ApiError) -> web.Response:
-    if exc.status == 401:
-        code, status = "not_signed_in", 503
-    elif exc.status == 429:
-        code, status = "rate_limited", 503
-    elif exc.status == 404:
-        code, status = "not_found", 404
-    else:
-        code, status = "spotify_error", 502
-    return web.json_response({"error": code, "message": exc.message}, status=status)
+    _, status = phone_error(exc)
+    headers = {"Retry-After": str(round(exc.retry_after))} if exc.retry_after is not None else None
+    return web.json_response(error_body(exc), status=status, headers=headers)
+
+
+# Errors after which an older copy is better than nothing (S5): Spotify is
+# slow, out of quota or unreachable. Not after "not found" or "signed out".
+_STALE_OK = {"rate_limited", "quota_exceeded", "spotify_unreachable", "spotify_error"}
 
 
 class PhoneApi:
@@ -172,6 +236,8 @@ class PhoneApi:
         # Upstream searches per account: 1 per 2 s (cache hits are free). A
         # search-as-you-type loop with unique prefixes must not hammer the API.
         self.search_limit = diag.RateLimits(count=1, window=2.0)
+        self.tools = health.ToolVersions()
+        self.canaries: dict[str, health.Canary] = {}
 
     def add_to(self, app: web.Application) -> None:
         r = app.router
@@ -186,7 +252,11 @@ class PhoneApi:
         r.add_get("/v1/playlists", self.browse("playlists", lambda q, a: a.api.my_playlists(_offset(q))))
         r.add_get(
             "/v1/playlist/{id}",
-            self.browse("playlist", lambda q, a: a.api.playlist(_spotify_id(q), _offset(q))),
+            self.browse(
+                "playlist",
+                lambda q, a: a.api.playlist(_spotify_id(q), _offset(q)),
+                revalidate=_same_playlist,
+            ),
         )
         r.add_get("/v1/album/{id}", self.browse("album", lambda q, a: a.api.album(_spotify_id(q))))
         r.add_get("/v1/artist/{id}", self.browse("artist", lambda q, a: a.api.artist(_spotify_id(q))))
@@ -216,6 +286,7 @@ class PhoneApi:
         r.add_get("/v1/lyrics-card/{id}/qr", self.lyrics_card_qr)
         r.add_get("/card/{id}", self.card_image)
         r.add_get("/v1/scrobble/status", self.scrobble_status)
+        r.add_get("/v1/status", self.status)
         r.add_get("/v1/quality", self.quality_get)
         r.add_post("/v1/quality", self.quality_set)
         r.add_post("/internal/event", self.librespot_event)
@@ -234,6 +305,35 @@ class PhoneApi:
                 # What this connection negotiated, for the phone test (S6).
                 "tls": _tls_of(request),
             }
+        )
+
+    async def status(self, request: web.Request) -> web.Response:
+        """Relay health for a paired phone (S5): tools, limits, disk, canary."""
+        a = request[ACCOUNT_KEY]
+        c = self.s.config
+        librespot_v, ffmpeg_v = await asyncio.gather(
+            self.tools.version("librespot", c.librespot), self.tools.version("ffmpeg", c.ffmpeg)
+        )
+        device = a.hub.state.get("device") or {}
+        playing_here = bool(a.hub.state.get("playing") and device.get("is_phone"))
+        canary = self.canaries.setdefault(a.id, health.Canary()).check(
+            installed=bool(c.librespot) and bool(librespot_v),
+            status=a.librespot.status,
+            playing_here=playing_here,
+            flowing=a.audio.flowing,
+        )
+        return web.json_response(
+            {
+                "version": __version__,
+                "api": API_VERSION,
+                **health.runtime(),
+                "tools": {"librespot": librespot_v, "ffmpeg": ffmpeg_v},
+                "canary": canary,
+                "quota": health.quota_hint(a.api.last_limited_ms, a.api.last_limited_reason, a.api.calls),
+                "disk_free_mb": health.free_mb(c.cache_dir),
+                "signed_in": a.auth.signed_in,
+            },
+            headers={"Cache-Control": "no-store"},
         )
 
     async def pair_request(self, request: web.Request) -> web.Response:
@@ -333,18 +433,20 @@ class PhoneApi:
         return web.json_response(result)
 
     # --- browse ------------------------------------------------------------
-    def browse(self, kind: str, fetch):
+    def browse(self, kind: str, fetch, revalidate=None):
         async def handler(request: web.Request) -> web.Response:
-            key = f"{request.path}?{request.query_string}"
             fresh = request.query.get("fresh") == "1"
+            key = _cache_key(request)
             a = request[ACCOUNT_KEY]
-            body = None if fresh else a.cache.get(key.replace("&fresh=1", ""))
+            body = None if fresh else a.cache.get(key)
+            if body is None and not fresh and revalidate is not None:
+                body = await _revalidated(a.cache, key, kind, request, revalidate)
             if body is None:
                 try:
                     body = await fetch(request, a)
                 except ApiError as exc:
-                    return _error(exc)
-                a.cache.put(key.replace("&fresh=1", ""), TTL[kind], body)
+                    return _stale_or_error(a.cache, key, exc)
+                a.cache.put(key, TTL[kind], body)
             return web.json_response(body)
 
         return handler
@@ -370,7 +472,7 @@ class PhoneApi:
             try:
                 body = await a.api.search(q, kind, _offset(request))
             except ApiError as exc:
-                return _error(exc)
+                return _stale_or_error(a.cache, key, exc)
             a.cache.put(key, TTL["search"], body)
         return web.json_response(body)
 
