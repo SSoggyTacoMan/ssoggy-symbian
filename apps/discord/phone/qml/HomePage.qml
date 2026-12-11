@@ -535,6 +535,59 @@ Page {
                     }
                     ListItem {
                         width: parent.width
+                        onClicked: {
+                            // D7: while the app is hidden — normal / slow (60 s) / off
+                            var order = ["normal", "slow", "off"];
+                            var cur = page.client.hiddenPoll;
+                            var next = order[(order.indexOf(cur) + 1) % order.length];
+                            page.client.hiddenPoll = next;
+                            page.client.setSetting("hiddenPoll", next);
+                            page.app.toast("While hidden: " + (next === "normal" ? "Normal polling"
+                                                  : next === "slow" ? "Slow (about once a minute)"
+                                                  : "Off (no polling while hidden)"));
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "While hidden: " + (page.client && page.client.hiddenPoll === "slow" ? "Slow"
+                                                       : page.client && page.client.hiddenPoll === "off" ? "Off"
+                                                       : "Normal")
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            role: "SubTitle"
+                            width: parent.width
+                            text: "Slow polls about once a minute, off stops polling while the app is in the background — saves battery"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
+                        onClicked: {
+                            // D7: repeat unread-mention pop-ups at most 3 times, 5 min apart
+                            var on = !page.client.remindMentions;
+                            page.client.remindMentions = on;
+                            page.client.setSetting("remindMentions", on ? "1" : "0");
+                            page.app.toast(on ? "Will remind about unread mentions (up to 3 times)"
+                                             : "Reminders off");
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "Remind about unread mentions: " + (page.client && page.client.remindMentions ? "On" : "Off")
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            role: "SubTitle"
+                            width: parent.width
+                            text: "While the app is hidden, repeat the pop-up at most 3 times, 5 minutes apart"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
                         subItemIndicator: true
                         onClicked: page.app.openDeviceCheck()
                         ListItemText {

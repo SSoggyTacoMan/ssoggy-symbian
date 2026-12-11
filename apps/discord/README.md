@@ -142,7 +142,8 @@ Discord-synced mute settings.
   downloads and profile lookups are new Discord calls, so they get their own token bucket
   (burst 2, then 1 per 2 s → `429 rate_limited`), same as sends. **Search is stricter: 1 per 2 s
   with no burst**, the most scraper-like call this app makes. Opening a DM counts against the
-  send limit.
+  send limit. Mute changes made on the phone are written back to Discord through the same
+  bucket.
 - If Discord ever ends the session (password change, "log out all devices", a ban), the relay deletes
   the token and the app asks you to sign in again.
 
@@ -229,7 +230,7 @@ password.
 | M4 packaging | Done: the `.sis` builds in CI on a Windows runner; each successful build of a `phone/` change on `main` becomes a [release](../../releases) (a newer push cancels an older build) |
 | Direct mode | Built: in-app relay (`phone/qml/js/direct.js`) + native layer; 74 direct mode tests incl. render, emoji, server emoji, forward, GIF and voice parity with the relay. Not yet run on an N8 |
 | Startup recovery | If the phone UI fails to load, the app shows the error and the path to the startup log when saved. Shared by both modes; protocol unchanged. |
-| Quality plan D0–D3 (`quality/discord`, 2026-12-11) | D0 baseline docs done; D1 desktop UI harness (14 scenarios, rendered, PNGs in `dist/ui/`) done; D2 SHA-256 cert pinning + trust dialog + device check page compile-checked, rendered in harness, not verified on N8; D3 render fidelity (markdown headers/lists/subtext, embed thumbnails, read-only polls, sticker images, mark-as-unread via `POST /unread-from`) compile-checked + rendered (UI harness), not verified on N8. D4 threads/forums (routes, thread rows, ForumPage, parity tests, harness `thread`/`forum` scenarios) compile-checked + rendered (UI harness), not verified on N8. D5 attachments/media (`/attachment` download to `E:\\Downloads\\Symbiscord` with a 25 MiB cap and CDN allow-list, attachment rows, pinch-zoom image viewer, GIF quality setting, custom emoji as static PNG images, harness `media` scenario) compile-checked + rendered (UI harness), not verified on N8. D6 search/profiles/DMs (`GET /search` with its own 1-per-2 s bucket, `GET /user` profile card on avatar tap, `POST /dm/open`, harness `search`/`profile` scenarios) compile-checked + rendered (UI harness), not verified on N8. D7–D9 pending |
+| Quality plan D0–D3 (`quality/discord`, 2026-12-11) | D0 baseline docs done; D1 desktop UI harness (14 scenarios, rendered, PNGs in `dist/ui/`) done; D2 SHA-256 cert pinning + trust dialog + device check page compile-checked, rendered in harness, not verified on N8; D3 render fidelity (markdown headers/lists/subtext, embed thumbnails, read-only polls, sticker images, mark-as-unread via `POST /unread-from`) compile-checked + rendered (UI harness), not verified on N8. D4 threads/forums (routes, thread rows, ForumPage, parity tests, harness `thread`/`forum` scenarios) compile-checked + rendered (UI harness), not verified on N8. D5 attachments/media (`/attachment` download to `E:\\Downloads\\Symbiscord` with a 25 MiB cap and CDN allow-list, attachment rows, pinch-zoom image viewer, GIF quality setting, custom emoji as static PNG images, harness `media` scenario) compile-checked + rendered (UI harness), not verified on N8. D6 search/profiles/DMs (`GET /search` with its own 1-per-2 s bucket, `GET /user` profile card on avatar tap, `POST /dm/open`, harness `search`/`profile` scenarios) compile-checked + rendered (UI harness), not verified on N8. D7 notification sync + alerts (`/settings/mutes` read on bootstrap, `/settings/mute` write-back send-limited, quick-action ping banner with Open / Mark read / n-of-m, remind-about-mentions option, while-hidden polling normal/slow/off) compile-checked + rendered (UI harness), not verified on N8. D8–D9 pending |
 
 The full phone suite has 112 Node tests, including the direct mode tests and setup behavior checks.
 
@@ -241,7 +242,7 @@ table in [docs/HARDWARE.md](docs/HARDWARE.md). Baseline re-run on `quality/disco
 relay 87 pytest, phone 106 Node tests, native C `slim`/`ws` suites pass. After D3 (2026-12-11):
 relay 93 pytest, phone 112 Node tests, harness 16 scenarios 0 errors (after D4). After D5
 (2026-12-11): relay 95 pytest, phone 114 Node tests, harness 17 scenarios 0 errors. After D6
-(2026-12-11): relay 96 pytest, phone 116 Node tests, harness 19 scenarios 0 errors.
+(2026-12-11): relay 96 pytest, phone 116 Node tests, harness 19 scenarios 0 errors. After D7 (2026-12-11): relay 97 pytest, phone 117 Node tests.
 
 **Status words used everywhere in this app:** *compile-checked* = the CI `.sis` build + `qml4check`
 (Qt 4.8) compiled it; *rendered* = the desktop harness (`tools/uiharness/run.py`, Qt 6) drew the

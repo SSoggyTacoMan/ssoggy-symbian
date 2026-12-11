@@ -29,7 +29,7 @@ fails CI on any QML error — that is "rendered", not hardware.
   D0 baseline, D1 UI harness, D2 trust+TLS, D3 render fidelity (headers/lists, embed thumbs,
   polls read-only, stickers, mark-as-unread) done 2026-12-11 on `quality/discord`. Remaining:
   D4 threads/forums done, D5 attachments/media done, D6 search+profiles+DMs done,
-  D7 notification sync, D8 Opus spike, D9 performance/errors/theme/wipe + relay hygiene.
+  D7 notification sync + alerts done, D8 Opus spike, D9 performance/errors/theme/wipe + relay hygiene.
 
 - **Several people on one relay**, safely: invites, a session secret per phone, tokens encrypted
   with a key only the phone holds. Plan, not built: [MULTI-USER.md](MULTI-USER.md).
@@ -46,8 +46,11 @@ fails CI on any QML error — that is "rendered", not hardware.
   (`GET /search`, own rate bucket 1 per 2 s, no burst). Direct mode searches its local cache.
 - **New DMs from the phone** landed 2026-12-11 (quality plan D6) via a profile's Message button
   (`POST /dm/open`, send-limited). **Friend requests are not built** (ban risk).
-- **Notification settings synced with Discord**: read your Discord mutes (so what you muted in the
-  official app stays quiet here) and change them from the phone. Phone-only mute landed 2026-12-07.
+- **Notification settings synced with Discord**: landed 2026-12-11 (quality plan D7) — Discord's
+  user-guild-settings mutes (guild + per-channel) are read on bootstrap and shown here, and muting
+  on the phone writes back to Discord (send-limited). Phone-only mute landed 2026-12-07.
+  Also D7: quick-action ping banner (Open / Mark read / "n of m"), remind-about-unread-mentions option
+  (≤ 3, 5 min apart, default off), and a while-hidden polling setting (normal / slow / off).
 
 ## Later: polish and platform
 

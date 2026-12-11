@@ -51,12 +51,13 @@ const OTHER = "1100000000000000002";
 function clientFixture(initialSettings = {}) {
     const settings = new Map(Object.entries(initialSettings));
     const pings = [];
+    const requests = [];
     const S = lib("state.js");
     const chatModel = listModel();
     const ctx = methods("Client.qml",
         "chatOpens noteChatOpen rankChats guildOf chatRow syncChats prefixFor " +
         "handleEvents applyUnread dmTotals updateDmRow moveDmToTop guildTotals " +
-        "loadSettings isMuted channelMuted setMuted clearMutes pingAllowedIn react emojiUses noteEmoji", {
+        "loadSettings isMuted channelMuted setMuted clearMutes pingAllowedIn react emojiUses noteEmoji syncMutes", {
             S, chatModel, dmModel: listModel(), guildModel: listModel(), channelModel: listModel(),
             Mute: lib("mute.js"), EB: lib("emojibar.js"),
             dmGuild: "0", meId: ACCOUNT, muteRev: 0, chatsDirty: false,
@@ -65,8 +66,11 @@ function clientFixture(initialSettings = {}) {
             setting: (key, fallback) => settings.get(key) ?? fallback,
             setSetting: (key, value) => settings.set(key, value),
             ping: (...args) => pings.push(args),
+            // D7: setMuted/syncMutes now talk to the relay; the fixture just records it
+            request: (method, path, body, cb) => { requests.push([method, path, body]); if (cb) cb(200, method === "GET" ? { guilds: {}, channels: {} } : {}); },
+            note: () => {},
         });
-    return { ctx, S, settings, chatModel, pings };
+    return { ctx, S, settings, chatModel, pings, requests };
 }
 
 const unread = (channel, count, mentions, extra = {}) => ({
@@ -267,9 +271,14 @@ test("mention alerts follow the profile and app visibility, with a fallback when
     const profile = { status: "ready", item: methods("Profile.qml", "toneAllowed", { info, DeviceInfo }) };
     const Qt = { application: { active: true } };
     const pageStack = { currentPage: { objectName: "chat" } };
-    const client = { currentChannel: "10", viewerAtBottom: false };
+    const client = { currentChannel: "10", viewerAtBottom: false, remindMentions: false };
+    // D7: pings queue up for the quick-action banner instead of a plain toast
+    const pingState = { pingQueue: [], pingIndex: 0, pingBanner: { visible: false }, remindCount: 0 };
+    const remindTimer = { running: false, start() { this.running = true; }, stop() { this.running = false; } };
     const ctx = methods("main.qml", "mentioned", {
         profile, Qt, pageStack, client, Loader: { Ready: "ready" },
+        pingQueue: pingState.pingQueue, pingIndex: 0, pingBanner: pingState.pingBanner,
+        remindTimer, remindCount: 0,
         sound: { status: "ready", item: { ping: () => calls.push("sound") } },
         buzz: () => calls.push("buzz"), tap: () => calls.push("tap"),
         toast: (message) => calls.push(["banner", message]),
@@ -277,13 +286,22 @@ test("mention alerts follow the profile and app visibility, with a fallback when
     });
 
     ctx.mentioned("Kai", "Hello", "#help", "10");
-    assert.deepEqual(calls.splice(0), ["buzz", ["banner", "Kai in #help: Hello"]]);
+    assert.deepEqual(calls.splice(0), ["buzz"]);
+    assert.equal(pingState.pingQueue.length, 1, "ping queued for the quick-action banner");
+    assert.equal(pingState.pingQueue[0].text, "Hello");
+    assert.equal(pingState.pingBanner.visible, true);
 
     Qt.application.active = false;
     client.viewerAtBottom = true;
     info.currentProfile = DeviceInfo.VibProfile;
     ctx.mentioned("Kai", "Hello", "Kai", "10");
     assert.deepEqual(calls.splice(0), ["buzz", ["system", "Kai", "Hello", "10"]]);
+    assert.equal(remindTimer.running, false, "reminders off by default");
+    client.remindMentions = true;
+    ctx.mentioned("Kai", "Hello", "Kai", "11");
+    assert.deepEqual(calls.splice(0), ["buzz", ["system", "Kai", "Hello", "11"]]);
+    assert.equal(remindTimer.running, true, "reminders start when the setting is on");
+    assert.equal(pingState.pingQueue.length, 2, "hidden pings also queue for the reminder");
 
     info.currentProfile = 99;
     ctx.mentioned("Kai", "Hello", "Study group", "10");
@@ -293,7 +311,8 @@ test("mention alerts follow the profile and app visibility, with a fallback when
     profile.item = null;
     Qt.application.active = true;
     ctx.mentioned("Kai", "Hello", "#help", "20");
-    assert.deepEqual(calls.splice(0), ["sound", "buzz", ["banner", "Kai in #help: Hello"]]);
+    assert.deepEqual(calls.splice(0), ["sound", "buzz"]);
+    assert.equal(pingState.pingQueue.length, 4);
     ctx.mentioned("Kai", "Hello", "#help", "10");
     assert.deepEqual(calls, ["tap"]);
 });
@@ -307,7 +326,8 @@ test("a tapped pop-up comes forward on that chat over Home, but never over sign-
         pop: () => stack.pop(),
     };
     const known = new Set(["10", "20", "30"]);
-    const client = { signedIn: true, currentChannel: "10", hasChannel: (cid) => known.has(cid) };
+    const client = { signedIn: true, currentChannel: "10", appActive: false,
+                     hasChannel: (cid) => known.has(cid), restartPoll: () => calls.push("poll") };
     const ctx = methods("main.qml", "openFromPopup", {
         pageStack, client, toast: (message) => calls.push(["banner", message]),
         nativeApi: { bringToForeground: () => calls.push("front") },
@@ -315,39 +335,43 @@ test("a tapped pop-up comes forward on that chat over Home, but never over sign-
     });
 
     ctx.openFromPopup("10");                       // already reading it: just come forward
-    assert.deepEqual(calls.splice(0), ["front"]);
+    assert.deepEqual(calls.splice(0), ["front", "poll"]);   // D7: foregrounding resumes polling
+    assert.equal(client.appActive, true);
     assert.equal(stack.length, 3);
 
     ctx.openFromPopup("20");                       // another chat: Home underneath, chat on top
-    assert.deepEqual(calls.splice(0), ["front", ["open", "20"]]);
+    assert.deepEqual(calls.splice(0), ["front", "poll", ["open", "20"]]);
     assert.deepEqual(stack.map((p) => p.objectName), ["home", "chat"]);
 
     stack.push({ objectName: "pins" });            // unknown channel: pages stay as they are
     ctx.openFromPopup("99");
-    assert.deepEqual(calls.splice(0), ["front", ["banner", "That conversation isn't available."]]);
+    assert.deepEqual(calls.splice(0), ["front", "poll", ["banner", "That conversation isn't available."]]);
     assert.deepEqual(stack.map((p) => p.objectName), ["home", "chat", "pins"]);
 
     stack.splice(0, stack.length, { objectName: "login" });
     ctx.openFromPopup("30");
-    assert.deepEqual(calls.splice(0), ["front"]);
+    assert.deepEqual(calls.splice(0), ["front", "poll"]);
     stack.splice(0, stack.length, { objectName: "setup" });
     ctx.openFromPopup("30");
-    assert.deepEqual(calls.splice(0), ["front"]);
+    assert.deepEqual(calls.splice(0), ["front", "poll"]);
 
     stack.splice(0, stack.length, { objectName: "home" });
     client.signedIn = false;
     ctx.openFromPopup("30");
-    assert.deepEqual(calls.splice(0), ["front"]);
+    assert.deepEqual(calls.splice(0), ["front", "poll"]);
 });
 
 test("Back on Home hides like Messaging unless backAtHome says quit", () => {
     const calls = [];
+    const client = { appActive: true };
     const ctx = methods("main.qml", "backAtHome leaveHome", {
         Qt: { quit: () => calls.push("quit") },
         nativeApi: { sendToBackground: () => calls.push("hide") },
+        client,
     });
     ctx.leaveHome();
     assert.deepEqual(calls.splice(0), ["hide"]);
+    assert.equal(client.appActive, false, "D7: hiding the app marks it inactive (background cadence)");
     ctx.backAtHome = () => "quit";
     ctx.leaveHome();
     assert.deepEqual(calls, ["quit"]);

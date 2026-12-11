@@ -2031,3 +2031,48 @@ test("D6 /user profile + POST /dm/open: shapes, dm channel row, send-bucket limi
     d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
     assert.equal(d.run("POST", "/dm/open", {}).status, 400);
 });
+
+test("D7 /settings/mutes + /settings/mute: per-guild settings, channel overrides, write bucket", () => {
+    const d = boot();
+    d.env.routes.push((r) => r.method === "GET" && r.url.endsWith("/users/@me/guilds/" + GUILD + "/settings")
+        ? [200, { muted: true, mute_config: { end_time: "2026-12-12T00:00:00.000+00:00" },
+                  channel_overrides: [{ channel_id: GENERAL, muted: true, mute_config: null }] }]
+        : undefined);
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    let r = d.run("GET", "/settings/mutes");
+    assert.equal(r.status, 200);
+    assert.deepEqual(JSON.parse(JSON.stringify(r.data.guilds[GUILD])),
+                     { muted: true, until: "2026-12-12T00:00:00.000+00:00" });
+    assert.equal(r.data.channels[GENERAL].muted, true);
+    assert.equal(r.data.channels[GENERAL].until, null);
+    // write: channel override -> PATCH channel_overrides; guild mute -> PATCH {muted}
+    let patchBody = null;
+    d.env.routes.push((req) => req.method === "PATCH" && req.url.endsWith("/users/@me/guilds/" + GUILD + "/settings")
+        ? (patchBody = req.body, [200, {}]) : undefined);
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    r = d.run("POST", "/settings/mute", { id: GENERAL, kind: "channel", guild: GUILD, on: true });
+    assert.equal(r.status, 200);
+    assert.deepEqual(JSON.parse(JSON.stringify(patchBody)),
+                     { channel_overrides: [{ channel_id: GENERAL, muted: true }] });
+    assert.equal(r.data.kind, "channel");
+    assert.equal(r.data.muted, true);
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    r = d.run("POST", "/settings/mute", { id: GUILD, kind: "guild", on: false });
+    assert.equal(r.status, 200);
+    assert.deepEqual(JSON.parse(JSON.stringify(patchBody)), { muted: false });
+    // validation
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    assert.equal(d.run("POST", "/settings/mute", { id: GUILD, kind: "weird", on: true }).status, 400);
+    assert.equal(d.run("POST", "/settings/mute", { kind: "guild", on: true }).status, 400);
+    assert.equal(d.run("POST", "/settings/mute", { id: "424242", kind: "channel", guild: GUILD, on: true }).status, 404);
+    // write uses the send bucket
+    d.ctx.bucket.tokens = 0; d.ctx.bucket.updated = d.env.t;
+    r = d.run("POST", "/settings/mute", { id: GUILD, kind: "guild", on: true });
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    // read uses the read bucket (burst 2, then 429)
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    assert.equal(d.run("GET", "/settings/mutes").status, 200);
+    assert.equal(d.run("GET", "/settings/mutes").status, 200);
+    assert.equal(d.run("GET", "/settings/mutes").status, 429);
+});

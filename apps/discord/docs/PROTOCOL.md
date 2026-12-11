@@ -55,6 +55,8 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 | GET | `/search?q=TEXT[&channel=ID│guild=ID][&author=ID][&has=link,…][&cursor=N]` | Message search, 25 per page, newest first: `{q, channel|guild, messages:[…], total, next}` (`next` = cursor for the next page or null). Own rate bucket: **1 per 2 s, no burst** (`429 rate_limited`) — search is the most scraper-like call this app makes. Relay mode asks Discord's search API; direct mode searches its local cache (see DIRECT-MODE.md). |
 | GET | `/user?id=USER[&guild=GUILD]` | A profile card: `{id, name, username, avatar, bio, bot, status, roles:[{id,name,color}], mutual:[{id,name}], guild}` — roles capped at 12, mutual servers at 10. Read-rate-limited like listings. |
 | POST | `/dm/open` | `{"user": ID}` → `{"channel": channel row}` — opens the existing DM or creates one. Counts against the send bucket (`429 rate_limited`); `404 unknown_user`. |
+| GET | `/settings/mutes` | Synced notification mutes (D7): `{"guilds": {gid: {"muted", "until"}}, "channels": {cid: {"muted", "until"}}}` — from Discord's user-guild-settings (≤ 30 guilds). Read-rate-limited. |
+| POST | `/settings/mute` | Write a mute back to Discord (D7): `{"id": ID, "kind": "guild"|"channel", "guild"?: ID, "on": bool}` → `{"kind", "id", "muted"}`. Counts against the send bucket. |
 | GET | `/avatar?name=X&s=N` | Generated round letter avatar (JPEG) |
 | GET | `/login` | `{signed_in, ready, user, qr:{state, serial, user?, error?, expires_in?}}`. QR states: `idle starting qr scanned done expired cancelled failed` |
 | POST | `/login/qr` | Start a QR sign-in (no-op if one is running; `409` when already signed in) |
