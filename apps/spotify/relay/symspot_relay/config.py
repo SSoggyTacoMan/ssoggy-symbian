@@ -68,6 +68,9 @@ class Config:
     public_port: int = 8802
     # Accounts people may make on the public setup site (each runs a player).
     max_accounts: int = 10
+    # librespot --autoplay: "on" keeps playing similar songs when a list ends
+    # (like the Spotify apps), "off" stops; "" follows Spotify's own setting.
+    autoplay: str = "on"
     # Covers on disk are trimmed to this size (oldest first).
     image_cache_bytes: int = 200 * 1024 * 1024
 
@@ -105,4 +108,5 @@ class Config:
             max_accounts=_env_int("SYMSPOT_MAX_ACCOUNTS", base.max_accounts),
             lrclib_base=env("SYMSPOT_LRCLIB_BASE", base.lrclib_base),
             word_lyrics=env("SYMSPOT_WORD_LYRICS", "") == "1",
+            autoplay=env("SYMSPOT_AUTOPLAY", base.autoplay).strip().lower(),
         )
