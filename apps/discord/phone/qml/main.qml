@@ -3,12 +3,13 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import com.nokia.extras 1.1
+import "js/theme.js" as T
 
 PageStackWindow {
     id: app
     showStatusBar: true      // native Belle status bar + pull-down notification shade
     showToolBar: true        // native bottom toolbar (Back / Options), no hamburger
-    platformInverted: false  // dark
+    platformInverted: client.lightTheme  // D9: light theme flips the Belle platform style too
 
     Client {
         id: client
@@ -314,6 +315,24 @@ PageStackWindow {
     function openDeviceCheck() {
         pageStack.push(Qt.resolvedUrl("DeviceCheckPage.qml"), pages({}));
     }
+    function openDiagnostics() {
+        pageStack.push(Qt.resolvedUrl("DiagnosticsPage.qml"), pages({}));
+    }
+
+    // D9: sign out AND wipe everything stored on this phone (token in direct mode, relay
+    // address/key, settings, drafts, mutes, caches, voice files).
+    QueryDialog {
+        id: wipeDialog
+        titleText: "Sign out and wipe?"
+        message: "Signs out of Discord and deletes everything Symbiscord stored on this phone: the token (direct mode), relay address and key, settings, drafts, mutes, caches and downloaded voice files. You start from setup next time."
+        acceptButtonText: "Wipe"
+        rejectButtonText: "Cancel"
+        onAccepted: client.wipeAll(function (ok) {
+            if (!ok) { app.toast("Couldn't wipe. Try again."); return; }
+            app.openSetup(true);
+        })
+    }
+    function confirmWipe() { wipeDialog.open(); }
     function openSetup(firstRun) { pageStack.push(Qt.resolvedUrl("SetupPage.qml"), pages({ firstRun: firstRun })); }
     function confirmSignOut() { signOutDialog.open(); }
     function channelGone() {
@@ -359,6 +378,8 @@ PageStackWindow {
 
     Component.onCompleted: {
         client.loadSettings();
+        // D9: apply theme + font scale before any page is created (bindings don't re-evaluate)
+        T.apply(client.lightTheme, client.fontScale);
         if (!client.configured) {
             pageStack.push(Qt.resolvedUrl("SetupPage.qml"), pages({ firstRun: true }), true);
             return;

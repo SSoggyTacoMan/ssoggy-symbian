@@ -22,11 +22,13 @@ class Hub:
     def __init__(self, maxlen: int = 2000):
         self.epoch = secrets.token_hex(4)
         self.seq = 0
+        self.last_publish_at = time.time()   # for /health last_event_age (D9)
         self._log: deque[dict] = deque(maxlen=maxlen)
         self._changed = asyncio.Event()
 
     def publish(self, etype: str, **fields) -> dict:
         self.seq += 1
+        self.last_publish_at = time.time()
         event = {"seq": self.seq, "type": etype, **fields}
         self._log.append(event)
         # Wake every waiter, then arm a fresh Event for the next round.

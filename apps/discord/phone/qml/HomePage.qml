@@ -63,9 +63,32 @@ Page {
         client: page.client
     }
 
+    // D9: outbox banner — "N waiting to send" with a tap to retry all
+    Rectangle {
+        id: waitingBanner
+        anchors.top: header.bottom
+        width: parent.width
+        height: visible ? 40 : 0
+        color: T.bgRaised
+        border.color: T.line
+        visible: page.client && page.client.pendingRev >= 0 && page.client.waitingCount() > 0
+        clip: true
+        Text {
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            color: T.orange
+            font.pixelSize: T.fontSmall
+            text: page.client ? (page.client.waitingCount() + " waiting to send — tap to retry all") : ""
+        }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: if (page.client) { page.client.retryAll(); page.app.toast("Retrying…"); }
+        }
+    }
+
     TabBar {
         id: tabBar
-        anchors.top: header.bottom
+        anchors.top: waitingBanner.bottom
         width: parent.width
         TabButton {
             tab: dmsTab
@@ -596,6 +619,92 @@ Page {
                             role: "Title"
                             width: parent.width
                             text: "Device check"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
+                        onClicked: {
+                            // D9: dark/light; applies at startup (bindings don't re-evaluate)
+                            var on = !page.client.lightTheme;
+                            page.client.lightTheme = on;
+                            page.client.setSetting("lightTheme", on ? "1" : "0");
+                            page.app.toast(on ? "Light theme (applies on next start)"
+                                             : "Dark theme (applies on next start)");
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "Theme: " + (page.client && page.client.lightTheme ? "Light" : "Dark")
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            role: "SubTitle"
+                            width: parent.width
+                            text: "Light also flips the phone's Belle style; applies on next start"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
+                        onClicked: {
+                            // D9: font scale Small 0.9 / Normal 1 / Large 1.15, next start
+                            var order = [0.9, 1, 1.15];
+                            var cur = page.client.fontScale;
+                            var next = order[(order.indexOf(cur) + 1) % order.length];
+                            page.client.fontScale = next;
+                            page.client.setSetting("fontScale", String(next));
+                            page.app.toast("Font size: " + (next === 0.9 ? "Small" : next === 1.15 ? "Large" : "Normal")
+                                           + " (applies on next start)");
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "Font size: " + (page.client && page.client.fontScale === 0.9 ? "Small"
+                                                  : page.client && page.client.fontScale === 1.15 ? "Large" : "Normal")
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            role: "SubTitle"
+                            width: parent.width
+                            text: "Scales all text; applies on next start"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
+                        subItemIndicator: true
+                        onClicked: page.app.openDiagnostics()
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "Diagnostics"
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            role: "SubTitle"
+                            width: parent.width
+                            text: "Last 50 connection events (no tokens, no message text); copyable"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
+                        onClicked: page.app.confirmWipe()
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            text: "Sign out and wipe"
+                            color: T.red
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            role: "SubTitle"
+                            width: parent.width
+                            text: "Signs out and deletes the token, settings, drafts, mutes and caches on this phone"
                         }
                     }
                     ListItem {

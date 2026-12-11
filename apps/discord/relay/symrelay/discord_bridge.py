@@ -44,6 +44,7 @@ class Bridge:
         self.allow = guild_allowlist or set()
         self.relay: Relay | None = None
         self.ready = False
+        self.gateway_connected = False   # D9: for /health
         self.on_fatal = None  # set by account.Account: called if Discord rejects the token
         self._wire()
 
@@ -73,7 +74,12 @@ class Bridge:
             self.relay.tree_changed()
 
         @c.event
+        async def on_connect():
+            self.gateway_connected = True
+
+        @c.event
         async def on_disconnect():
+            self.gateway_connected = False
             if self.ready:
                 self.ready = False
                 self.relay.set_ready(False)
