@@ -19,6 +19,7 @@ from tools.uiharness.run import CREW, Harness, MILA, OLD, QTest, QUrl, Qt, m
     "message-tone-setting", "message-tone-eligibility", "native-links", "outbox", "expired-media",
     "link-gate", "reconnect", "server-rename",
     "archived-navigation", "archived-events", "archived-cache",
+    "archive-search-moves", "archive-search-stale", "archive-search-refresh",
 ])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
@@ -566,6 +567,117 @@ def check_archived_cache(ui):
     ]
 
 
+# Hold only the requests involved in these cases. Tests deliver the replies in
+# a chosen order while the actual QML search and chat models run unchanged.
+REQUEST_LINE = "    function request(method, path, body, cb, base) {"
+HOLD_ARCHIVE_REQUESTS = (
+    f"main.qml|{REQUEST_LINE}|"
+    "    property var heldArchiveRequests: null\n"
+    f"{REQUEST_LINE}\n"
+    """        if (heldArchiveRequests !== null && ["/chats", "/search"].indexOf(path.split("?")[0]) >= 0) {
+            var pending = {path: path, reply: cb, abort: function () {}};
+            heldArchiveRequests.push(pending);
+            return pending;
+        }
+"""
+)
+
+
+def hold_archive_requests(ui):
+    wait_until(ui, "app.chats.count > 0")
+    ui.js("app.stopPolling(); app.heldArchiveRequests = []")
+
+
+def archive_reply(ui, index, status=200, **data):
+    ui.js(f"app.heldArchiveRequests[{index}].reply({status}, {json.dumps(data)})")
+
+
+def archive_hit(chat, **fields):
+    return {"id": chat + "-hit", "chat": chat, "chat_name": chat, "type": "text",
+            "body": "pizza tonight", "ts": 20, "unread": 2, **fields}
+
+
+def visible_archive_hits(ui):
+    return json.loads(ui.pjs("""(function () {
+        var ids = [];
+        for (var i = 0; i < view.count; i++)
+            if (view.get(i).section === 'Messages') ids.push(view.get(i).msgId);
+        return JSON.stringify(ids);
+    })()"""))
+
+
+def check_archive_search_moves(ui):
+    hold_archive_requests(ui)
+    ui.js("""app.chats.clear(); app.archived.clear();
+        app.upsertChat({id:'moving', name:'Moving', group:true, ts:20, unread:3, muted:true,
+                        snippet:'Photo', snippet_me:true, snippet_type:'image'});
+        app.upsertChat({id:'returning', name:'Returning', ts:10, unread:2, archived:true});
+        app.upsertChat({id:'newer', name:'Newer', ts:30, archived:true});
+        app.upsertChat({id:'older', name:'Older', ts:5, archived:true});
+        app.setChatField('moving', 'typing', 'typing'); app.setChatField('moving', 'typingUntil', 123);
+        app.saveChats()
+    """)
+    ui.pjs("filter = 'unread'; query = 'pizza'")
+    wait_until(ui, "app.heldArchiveRequests.length === 1")
+    archive_reply(ui, 0, messages=[
+        archive_hit("moving", archived=True), archive_hit("returning", archived=False),
+        archive_hit("older"), archive_hit("unlisted", archived=True),
+    ])
+    assert ui.js("app.chats.count === 1 && app.chats.get(0).chatId === 'returning'") is True
+    assert ui.js("app.archived.count === 3 && app.archived.get(0).chatId === 'newer' && "
+                 "app.archived.get(1).chatId === 'moving' && app.archived.get(2).chatId === 'older'") is True
+    assert ui.js("""(function (chat) {
+        return chat.name === 'Moving' && chat.group && chat.unread === 3 && chat.muted &&
+               chat.snippet === 'Photo' && chat.snippetMe && chat.snippetType === 'image' &&
+               chat.typing === 'typing' && chat.typingUntil === 123;
+    })(app.chatById('moving'))""") is True
+    assert visible_archive_hits(ui) == ["returning-hit"]
+    assert ui.js("""(function () {
+        var cached = Store.getJson('chats:' + config.relayUrl, []);
+        return cached.some(function (c) { return c.id === 'moving' && c.archived; }) &&
+               cached.some(function (c) { return c.id === 'returning' && !c.archived; });
+    })()""") is True
+
+
+def check_archive_search_stale(ui):
+    hold_archive_requests(ui)
+    chat = {"id": "racing", "name": "Racing", "ts": 20, "unread": 2}
+    ui.js(f"app.upsertChat({json.dumps(chat)})")
+    ui.pjs("filter = 'unread'; query = 'pizza'")
+    wait_until(ui, "app.heldArchiveRequests.length === 1")
+    ui.js(f"app.handleEvent({json.dumps({'kind': 'chat', 'data': dict(chat, archived=True)})})")
+    archive_reply(ui, 0, messages=[archive_hit("racing", archived=False)])
+    assert ui.js("app.modelOf('racing') === app.archived") is True
+    assert visible_archive_hits(ui) == []
+    ui.pjs("filter = 'all'")
+    assert visible_archive_hits(ui) == ["racing-hit"]
+
+
+def check_archive_search_refresh(ui):
+    hold_archive_requests(ui)
+    ui.pjs("filter = 'unread'; query = 'pizza'")
+    wait_until(ui, "app.heldArchiveRequests.length === 1")
+    archive_reply(ui, 0, messages=[archive_hit("unlisted", archived=False)])
+    assert visible_archive_hits(ui) == ["unlisted-hit"]
+
+    ui.js("app.loadChats()")
+    archive_reply(ui, 1, status=503)
+    assert ui.js("app.heldArchiveRequests.length") == 2
+
+    ui.js("app.loadChats()")
+    archive_reply(ui, 2, chats=[], archived=[])
+    assert ui.js("app.heldArchiveRequests.length") == 4
+    assert ui.js("app.heldArchiveRequests[3].path") == "/search?q=pizza"
+    archive_reply(ui, 3, messages=[archive_hit("unlisted", archived=True)])
+    assert ui.js("app.modelOf('unlisted') === null") is True
+    assert visible_archive_hits(ui) == []
+
+    ui.pjs("query = 'p'")
+    ui.js("app.loadChats()")
+    archive_reply(ui, 4, chats=[], archived=[])
+    assert ui.js("app.heldArchiveRequests.length") == 5
+
+
 def check_native_links_and_calls(ui):
     def opened(action):
         start = len(ui.log)
@@ -748,6 +860,9 @@ if __name__ == "__main__":
              "archived-navigation": ("main", check_archived_navigation),
              "archived-events": ("main", check_archived_events),
              "archived-cache": ("main", check_archived_cache),
+             "archive-search-moves": ("main", check_archive_search_moves),
+             "archive-search-stale": ("main", check_archive_search_stale),
+             "archive-search-refresh": ("main", check_archive_search_refresh),
              "native-links": ("main", check_native_links_and_calls),
              "outbox": ("main", check_outbox),
              "link-gate": ("main", check_link_gate),
@@ -758,6 +873,8 @@ if __name__ == "__main__":
     os.environ["HARNESS_LIVE"] = "1"
     if sys.argv[1] == "jump":
         os.environ["HARNESS_PATCH"] = ";;".join(filter(None, [os.environ.get("HARNESS_PATCH"), WATCH_BUBBLE_HEIGHT]))
+    elif sys.argv[1].startswith("archive-search-"):
+        os.environ["HARNESS_PATCH"] = ";;".join(filter(None, [os.environ.get("HARNESS_PATCH"), HOLD_ARCHIVE_REQUESTS]))
     with tempfile.TemporaryDirectory(prefix="belle-ui-test-") as out:
         ui = Harness(Path(out), scenario)
         try:
