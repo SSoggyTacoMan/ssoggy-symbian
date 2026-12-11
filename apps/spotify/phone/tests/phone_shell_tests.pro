@@ -8,10 +8,12 @@ SOURCES += tst_phone_shell.cpp \
     ../shell/src/locallibrary.cpp \
     ../shell/src/nowplaying.cpp \
     ../shell/src/mediakeys.cpp \
-    ../shell/src/settings.cpp
+    ../shell/src/settings.cpp \
+    ../shell/src/sha256.cpp
 HEADERS += ../shell/src/locallibrary.h \
     ../shell/src/nowplaying.h \
     ../shell/src/mediakeys.h \
     ../shell/src/settings.h \
+    ../shell/src/sha256.h \
     ../shell/src/startuplog.h \
     ../shell/src/startupguard.h

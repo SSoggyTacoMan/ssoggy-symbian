@@ -184,6 +184,8 @@ class SetupRoutes:
             "tls": {
                 "port": c.config.tls_port or None,
                 "fingerprint": tls.short_fingerprint(c.tls_fingerprint) if c.tls_fingerprint else "",
+                # What an older Symspot build shows instead.
+                "fingerprint_sha1": tls.short_fingerprint(c.tls_fingerprint_sha1) if c.tls_fingerprint_sha1 else "",
             },
         }
 
@@ -584,7 +586,7 @@ PAGE = r"""<!doctype html>
 
 <section id="s4"><h2><span class="n"><span>4</span></span> Pair your phone</h2>
   <p id="s4text">Open Symspot on the phone. It finds this relay on the same WLAN (or type its address) and shows a code. Approve the same code here, and only if it's your phone: check the address it comes from.</p>
-  <p id="tlsnote" class="muted" hidden>The phone connects with HTTPS. It also shows a fingerprint: check it reads <b id="tlsfp"></b>. If it doesn't, deny the request: something is between the phone and this relay.</p>
+  <p id="tlsnote" class="muted" hidden>The phone connects with HTTPS. It also shows a fingerprint: check it reads <b id="tlsfp"></b><span id="tlsold"></span>. If it doesn't, deny the request: something is between the phone and this relay.</p>
   <div id="pending"></div>
   <div id="phones"></div>
 </section>
@@ -748,6 +750,8 @@ async function refresh() {
     + (lb.error ? " Last try: " + lb.error : "");
   document.getElementById("tlsnote").hidden = !s.tls.fingerprint || s.public;
   document.getElementById("tlsfp").textContent = s.tls.fingerprint;
+  document.getElementById("tlsold").textContent = s.tls.fingerprint_sha1
+    ? " (an older Symspot shows " + s.tls.fingerprint_sha1 + ")" : "";
   document.getElementById("pairkey").hidden = !s.tls.fingerprint;
   const pend = document.getElementById("pending"); pend.replaceChildren(); pend.hidden = s.public;
   for (const r of s.pending) {

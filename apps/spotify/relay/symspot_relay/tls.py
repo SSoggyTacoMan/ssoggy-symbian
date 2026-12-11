@@ -67,11 +67,20 @@ def ensure_certificate(directory: Path) -> tuple[Path, Path]:
     return cert_path, key_path
 
 
+def _der(cert_path: Path) -> bytes:
+    return x509.load_pem_x509_certificate(cert_path.read_bytes()).public_bytes(serialization.Encoding.DER)
+
+
 def fingerprint(cert_path: Path) -> str:
-    """SHA-1 of the certificate (DER), uppercase hex: what the phone pins.
-    (Qt 4.7 can only compute MD5 and SHA-1 digests.)"""
-    cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
-    return hashlib.sha1(cert.public_bytes(serialization.Encoding.DER)).hexdigest().upper()
+    """SHA-256 of the certificate (DER), uppercase hex: what the phone pins
+    (S9; the shell carries its own SHA-256, since Qt 4.7 has none)."""
+    return hashlib.sha256(_der(cert_path)).hexdigest().upper()
+
+
+def fingerprint_sha1(cert_path: Path) -> str:
+    """SHA-1 of the same certificate: what Symspot builds before S9 show
+    while pairing, and what their pins hold until the phone moves them over."""
+    return hashlib.sha1(_der(cert_path)).hexdigest().upper()
 
 
 def short_fingerprint(fp: str) -> str:

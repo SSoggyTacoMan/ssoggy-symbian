@@ -1,6 +1,7 @@
 #include "locallibrary.h"
 #include "nowplaying.h"
 #include "settings.h"
+#include "sha256.h"
 #include "startupguard.h"
 
 #include <QCoreApplication>
@@ -84,6 +85,24 @@ class PhoneShellTest : public QObject
     Q_OBJECT
 
 private slots:
+    // S9: the relay certificate pin is SHA-256, which Qt 4.7 can't compute.
+    void sha256MatchesFipsVectors()
+    {
+        QCOMPARE(sha256Hex(QByteArray()),
+                 QByteArray("E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"));
+        QCOMPARE(sha256Hex(QByteArray("abc")),
+                 QByteArray("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"));
+        QCOMPARE(sha256Hex(QByteArray("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
+                 QByteArray("248D6A61D20638B8E5C026930C3E6039A33CE45964FF2167F6ECEDD419DB06C1"));
+        // Padding edges: 55 bytes fit one block, 56 need a second.
+        QCOMPARE(sha256Hex(QByteArray(55, 'x')),
+                 QByteArray("D5E285683CD4EFC02D021A5C62014694958901005D6F71E89E0989FAC77E4072"));
+        QCOMPARE(sha256Hex(QByteArray(56, 'x')),
+                 QByteArray("04C26261370EE7541549D16DEE320C723E3FD14671E66A099AFE0A377C16888E"));
+        QCOMPARE(sha256Hex(QByteArray(1000000, 'a')),
+                 QByteArray("CDC76E5C9914FB9281A1C7E284D73E67F1809A48A497200E046D39CCC7112CD0"));
+    }
+
     void scannerReadsTags_data()
     {
         QTest::addColumn<int>("version");

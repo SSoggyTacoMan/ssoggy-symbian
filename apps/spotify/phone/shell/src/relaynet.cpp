@@ -1,4 +1,5 @@
 #include "relaynet.h"
+#include "sha256.h"
 
 #include <QDir>
 #include <QHostAddress>
@@ -43,29 +44,40 @@ void RelayConfig::set(const QUrl &base, const QByteArray &token, const QByteArra
     m_host = base.host();
     m_port = base.port(base.scheme() == QLatin1String("https") ? 443 : 80);
     m_token = token;
-    if (pin != m_pin)
+    if (pin != m_pin) {
         m_mismatch = false;
+        m_upgrade.clear();
+    }
     m_pin = pin;
 }
 
-bool RelayConfig::acceptCertificate(const QUrl &url, const QByteArray &fingerprint)
+bool RelayConfig::acceptCertificate(const QUrl &url, const QByteArray &sha1, const QByteArray &sha256)
 {
     QMutexLocker locker(&m_lock);
     QString k = key(url);
     if (!m_pairing.isEmpty() && k == m_pairing) {
         // Pairing: the phone shows this fingerprint for you to compare, and
         // pins it once you approve.
-        m_seen.insert(k, fingerprint);
+        m_seen.insert(k, sha256);
         return true;
     }
     bool pairedRelay = url.scheme() == QLatin1String("https")
                        && url.host() == m_host && url.port(443) == m_port;
     if (!pairedRelay || m_pin.isEmpty())
         return false;
-    if (fingerprint == m_pin)
+    if (m_pin.size() == 64 ? m_pin == sha256 : (m_pin.size() == 40 && m_pin == sha1)) {
+        if (m_pin.size() == 40)
+            m_upgrade = sha256;
         return true;
+    }
     m_mismatch = true;
     return false;
+}
+
+QByteArray RelayConfig::upgradedPin() const
+{
+    QMutexLocker locker(&m_lock);
+    return m_pin.size() == 40 ? m_upgrade : QByteArray();
 }
 
 void RelayConfig::setPairingTarget(const QUrl &url)
@@ -119,8 +131,9 @@ void RelayNam::onSslErrors(QNetworkReply *reply, const QList<QSslError> &errors)
         cert = errors.at(i).certificate();
     if (cert.isNull())
         return;
-    QByteArray fingerprint = cert.digest(QCryptographicHash::Sha1).toHex().toUpper();
-    if (RelayConfig::instance().acceptCertificate(reply->url(), fingerprint))
+    QByteArray sha1 = cert.digest(QCryptographicHash::Sha1).toHex().toUpper();
+    QByteArray sha256 = sha256Hex(cert.toDer());
+    if (RelayConfig::instance().acceptCertificate(reply->url(), sha1, sha256))
         reply->ignoreSslErrors();
 #else
     Q_UNUSED(reply);
@@ -212,6 +225,11 @@ QString RelayNet::fingerprintFor(const QString &base) const
 bool RelayNet::pinMismatch() const
 {
     return RelayConfig::instance().pinMismatch();
+}
+
+QString RelayNet::upgradedPin() const
+{
+    return QString::fromLatin1(RelayConfig::instance().upgradedPin());
 }
 
 void RelayNet::setPairingTarget(const QString &base)

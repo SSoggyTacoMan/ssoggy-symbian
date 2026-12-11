@@ -125,10 +125,18 @@ Page {
                 color: page.store.certChanged ? "#e57373" : platformStyle.colorNormalMid
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.store.certChanged
-                      ? "The relay showed a different certificate than when you paired, so Symspot won't talk to it. If you reinstalled the relay, unpair and pair again."
+                      ? "The relay's key changed since you paired, so Symspot won't talk to it: someone may be between this phone and the relay. If you reinstalled the relay yourself, forget its key below and pair again."
                       : page.store.secure
                         ? (relay.pin !== "" ? "Encrypted (HTTPS). Relay key " + Util.shortFp(relay.pin) + "." : "Encrypted (HTTPS).")
                         : "Not encrypted (HTTP). Fine on your own WLAN only."
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                visible: page.store.certChanged || (page.store.secure && relay.pin !== "")
+                text: "Forget relay key and pair again"
+                onClicked: unpairDialog.open()
             }
 
             TextField {

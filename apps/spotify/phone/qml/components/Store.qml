@@ -315,6 +315,7 @@ Item {
             failures = 0;
             certChanged = false;
             connected = true;
+            upgradePin();
             reconnecting = false;
             apply(body);
             // Ask again at once; the relay holds the request until something changes.
@@ -361,6 +362,18 @@ Item {
                                 track.img ? cover(track.img, 120) : "");
         else
             nowPlaying.clear();
+    }
+
+    // A pin from before S9 is the certificate's SHA-1; once the same
+    // certificate has answered, keep its SHA-256 instead (no re-pairing).
+    function upgradePin() {
+        if (relay.pin.length !== 40)
+            return;
+        var stronger = relay.upgradedPin();
+        if (stronger.length === 64) {
+            relay.pin = stronger;
+            settings.setValue("relay/pin", stronger);
+        }
     }
 
     function handleUnpaired() {

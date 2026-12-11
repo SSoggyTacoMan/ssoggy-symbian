@@ -133,6 +133,8 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | F8 | Podcast resume (S6) | Library → Podcasts → a show; play an episode you stopped halfway on another device | Starts at that point; the row said "nn min left" | | | |
 | F9 | Device volume (S6, U5) | Devices page: move the slider of a device that is not playing | That device's volume changes; the playing one keeps its volume | | | |
 | F10 | Autoplay (S6) | Play the last song of an album on the phone | Similar songs follow (relay `SYMSPOT_AUTOPLAY=on`, the default); `off` stops | | | |
+| F11 | Pin upgrade (S9) | Pair over HTTPS with a build from before S9, install this build, open Symspot | Still connects; Settings shows a relay key matching the setup page's SHA-256 | | | |
+| F12 | Changed relay key (S9) | Reinstall the relay (new certificate), open Symspot | Settings says the key changed; "Forget relay key and pair again" goes back to pairing | | | |
 | F7 | Quota message (S5, only if reachable) | When Spotify answers 429 QUOTA_EXCEEDED | Toast names the quota and the wait; lists show their saved copy | | | |
 
 ## 7. Public relay

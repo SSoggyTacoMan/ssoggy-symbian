@@ -119,6 +119,7 @@ class Services:
     # The HTTPS certificate's files and SHA-1 fingerprint (empty without TLS).
     tls_files: tuple[Path, Path] | None = field(init=False, default=None)
     tls_fingerprint: str = field(init=False, default="")
+    tls_fingerprint_sha1: str = field(init=False, default="")
     _started: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
@@ -126,6 +127,7 @@ class Services:
         if c.tls_port:
             self.tls_files = tls.ensure_certificate(c.tls_dir)
             self.tls_fingerprint = tls.fingerprint(self.tls_files[0])
+            self.tls_fingerprint_sha1 = tls.fingerprint_sha1(self.tls_files[0])
         self.pairing = Pairing(JsonStore(c.config_dir / "phones.json"))
         self.accounts = Accounts(JsonStore(c.config_dir / "accounts.json"), c.max_accounts)
         if not c.public_url:

@@ -11,7 +11,11 @@ only, **not verified on N8**).
 ## Transport and auth
 
 - Plain HTTP on port 8800 (home WLAN) and HTTPS on 8801 with the relay's self-signed certificate. The phone pins
-  the certificate's SHA-1 at pairing (`phone/shell/src/relaynet.cpp`); the setup page shows the same fingerprint.
+  the certificate's SHA-256 at pairing (`phone/shell/src/relaynet.cpp`, its own `sha256.cpp` since Qt 4.7 has no
+  SHA-256); the setup page shows the same fingerprint. A pin from before S9 is SHA-1: it still matches, and after
+  the first good reply the phone replaces it with the same certificate's SHA-256 (`Store.upgradePin`). The setup page
+  also shows the SHA-1 for older builds. Pairing audit (S9): one open request per address, at most `MAX_PENDING`,
+  10 min to live, codes compared in constant time and used once, wrong codes on the public site blocked per address.
 - Every `/v1/*` route except `health`, `pair`, `pair/<id>`, `pair/<id>/qr`, `browser-code` needs a paired phone:
   header `X-Symspot-Token: <token>` (or `?t=<token>` where a header can't be set, e.g. the MP3 stream through the
   phone's media player). Unknown or revoked token: `401 {"error": "unpaired", "message": "…"}`.
