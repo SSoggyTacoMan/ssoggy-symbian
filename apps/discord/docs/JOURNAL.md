@@ -3,6 +3,26 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-11 — Quality plan D6: search, profiles, new DMs (branch `quality/discord`)
+
+- New routes, both modes, parity-tested: `GET /search?q&channel|guild[&author][&has][&cursor]`
+  (25/page, `{q, scope, messages, total, next}`), `GET /user?id[&guild]` (profile card: name,
+  avatar, bio, status, roles ≤ 12, mutual guilds ≤ 10), `POST /dm/open {user}` → `{channel}`.
+  Discord endpoints verified against userdoccers (channel/guild messages/search params
+  content/author_id/has/limit 1–25/offset ≤ 9975; users profile mutual_guilds; create DM
+  `POST /users/@me/channels`) — `docs/VERIFY-LIVE.md`.
+- Rate limits (README ban-risk updated): search has its **own bucket, 1 per 2 s, no burst**
+  (`Relay.search_bucket` / `direct.js searchBucket`); profiles use the read bucket; `dm/open`
+  counts against the send bucket. Friend requests deliberately not built (plan decision D2).
+- Deliberate direct-mode differences, documented in `docs/DIRECT-MODE.md`: search runs over the
+  local message cache instead of Discord's search endpoint; profiles lack bio/status (not
+  cached from the gateway); dm/open is identical.
+- UI: chat menu "Search in channel…" → `SearchPage.qml` (results open the chat at the message);
+  avatar tap → `UserProfilePage.qml` with a Message button that opens/creates the DM.
+  Harness scenarios `search` and `profile` cover both.
+- Tests: relay 96 pytest, phone 116 Node, harness 19 scenarios 0 errors. Compile-checked +
+  rendered (UI harness); not verified on N8.
+
 ## 2026-12-11 — Quality plan D5: attachments and media (branch `quality/discord`)
 
 - New route, both modes, parity-tested: `GET /attachment?channel&msg[&idx]`. Relay mode streams

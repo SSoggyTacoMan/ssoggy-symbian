@@ -47,6 +47,7 @@ Page {
         content: MenuLayout {
             MenuItem { text: "Jump to latest"; onClicked: page.jumpToEnd() }
             MenuItem { text: "Pinned messages"; onClicked: { page.saveDraft(); page.app.openPins(); } }
+            MenuItem { text: "Search in channel…"; onClicked: page.app.openSearch(page.client.currentChannel, "") }
             MenuItem {
                 text: page.client && page.client.muteRev >= 0 && page.client.isMuted(page.client.currentChannel)
                       ? "Unmute notifications" : "Mute notifications"
@@ -998,6 +999,7 @@ Page {
                 onReplyTapped: page.jumpToMessage(replyId)
                 onImageTapped: page.app.openImageViewer(page.client.mediaUrl(src))
                 onAttachTapped: page.client.openAttachment(mid)
+                onUserTapped: page.app.openUserProfile(uid, page.client.currentGuild)
                 onTouched: page.swipeTouched(index, mapToItem(swiper, 0, 0).y, height)
                 // Only the touched row reads contentX, so only it re-evaluates while swiping.
                 // contentX moves half as far as the finger in the overshoot: x2 follows the finger.

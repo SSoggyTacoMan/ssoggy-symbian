@@ -656,6 +656,34 @@ class Harness:
                                              and self.js("pageStack.currentPage.objectName") != "imageviewer",
                                              "back from viewer failed: depth=" + str(self.js("pageStack.depth"))))
             end = 6400
+        elif s == "search":
+            # D6: channel search — open from the chat scope, run a query, tap a result
+            self.at(2600, lambda: self.js("app.openSearch('" + GENERAL + "', '')"))
+            self.at(3400, lambda: self.check(self.js("pageStack.currentPage.objectName") == "search",
+                                             "search page did not open"))
+            self.at(3600, lambda: self.pjs("field.text = 'nokia'; runSearch()"))
+            self.at(5200, lambda: self.check(self.js("pageStack.currentPage.results.length") > 0,
+                                             "no search results: " + str(self.js("pageStack.currentPage.results.length"))))
+            self.at(5400, lambda: self.shot("01-search"))
+            self.at(5600, lambda: self.pjs("list.currentIndex = 0; list.currentItem.clicked()"))
+            self.at(6600, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat",
+                                             "tapping a result did not open the chat"))
+            end = 7000
+        elif s == "profile":
+            # D6: avatar profile — open Aino's card in the guild, then Message -> DM chat
+            self.at(2600, lambda: self.js("app.openUserProfile('910000000000000001', '920000000000000001')"))
+            self.at(3800, lambda: self.check(self.js("pageStack.currentPage.objectName") == "userprofile",
+                                             "profile page did not open"))
+            self.at(4000, lambda: self.check(self.js("pageStack.currentPage.profile.name") == "Aino",
+                                             "profile did not load: " + str(self.js("pageStack.currentPage.profile.name"))))
+            self.at(4200, lambda: self.shot("01-profile"))
+            self.at(4400, lambda: self.pjs("openDm()"))
+            self.at(6000, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat"
+                                             and self.js("client.currentChannel") == "940000000000000001",
+                                             "Message did not open the DM: channel="
+                                             + str(self.js("client.currentChannel"))))
+            self.at(6200, lambda: self.shot("02-dm"))
+            end = 6600
         elif s == "pins":
             self.at(2600, lambda: self.js("app.openPins()"))
             self.at(4000, lambda: self.shot("01-pins"))
@@ -763,7 +791,8 @@ class Harness:
 
 SCENARIOS = ["setup", "login", "home", "channels", "chat", "chat-long", "pins",
              "photo-picker", "gif-picker", "settings", "offline", "error",
-             "trust-dialog", "device-check", "thread", "forum", "media"]
+             "trust-dialog", "device-check", "thread", "forum", "media",
+             "search", "profile"]
 
 
 def main():

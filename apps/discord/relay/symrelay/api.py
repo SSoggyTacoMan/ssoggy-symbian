@@ -386,6 +386,59 @@ async def get_attachment(request: web.Request) -> web.Response:
     return resp
 
 
+async def get_search(request: web.Request) -> web.Response:
+    """Message search (D6): ?q=…&channel=ID (or guild=ID)[&author=ID][&has=link][&cursor=N].
+    Own rate bucket in Relay.search_messages: 1 per 2 s."""
+    relay = request.app[RELAY]
+    resp = jresp(await relay.search_messages(
+        request.query.get("q") or "",
+        channel_id=_int(request, "channel"),
+        guild_id=_int(request, "guild"),
+        author_id=_int(request, "author"),
+        has=request.query.get("has") or None,
+        offset=_int(request, "cursor") or 0,
+    ))
+    resp.enable_compression()
+    return resp
+
+
+async def get_user(request: web.Request) -> web.Response:
+    """A user's profile card (D6): ?id=USER[&guild=GUILD]. Read-rate-limited."""
+    relay = request.app[RELAY]
+    resp = jresp(await relay.profile(_int(request, "id", required=True), guild_id=_int(request, "guild")))
+    resp.enable_compression()
+    return resp
+
+
+async def post_dm_open(request: web.Request) -> web.Response:
+    """Open or create a DM (D6): body {"user": ID} → {channel: channel row}. Send-rate-limited."""
+    relay = request.app[RELAY]
+    data = await _body(request)
+    return jresp(await relay.open_dm(_body_int(data, "user", required=True)))
+
+
+async def get_mutes(request: web.Request) -> web.Response:
+    """Synced notification mutes (D7): {"guilds": {gid: {"muted", "until"}},
+    "channels": {cid: {"muted"}}}. Read-rate-limited."""
+    relay = request.app[RELAY]
+    resp = jresp(await relay.mutes())
+    resp.enable_compression()
+    return resp
+
+
+async def post_mute(request: web.Request) -> web.Response:
+    """Write a mute back to Discord (D7): {"id": ID, "kind": "guild"|"channel",
+    "guild"?: ID, "on": bool} → {"kind", "id", "muted"}. Send-rate-limited."""
+    relay = request.app[RELAY]
+    data = await _body(request)
+    return jresp(await relay.set_mute(
+        str(data.get("kind") or ""),
+        _body_int(data, "id", required=True),
+        guild_id=_body_int(data, "guild"),
+        on=bool(data.get("on")),
+    ))
+
+
 async def get_pins(request: web.Request) -> web.Response:
     resp = jresp(await request.app[RELAY].pins(_int(request, "channel", required=True)))
     resp.enable_compression()
@@ -452,6 +505,11 @@ async def media(request: web.Request) -> web.Response:
     if not allowed_media_url(url):
         return err(400, "bad_url", "only Discord CDN (and Tenor/Giphy) URLs are proxied")
     size = clamp_size(request.query.get("s"))
+    if getattr(request.app[RELAY].backend, "demo_mode", False) and "/emojis/" in url:
+        # Demo mode has no real CDN: draw a placeholder so custom emoji images render
+        # in the harness without network access (D5).
+        emoji_id = url.rstrip("/").rsplit("/", 1)[-1].split(".")[0]
+        return _image(await request.app[MEDIA].avatar("emoji " + emoji_id, max(size, 32)))
     try:
         data = await request.app[MEDIA].image(url, size, request.query.get("shape") == "circle")
     except Exception as e:
@@ -538,6 +596,11 @@ def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
     r.add_get("/threads", get_threads)
     r.add_get("/forum", get_forum)
     r.add_get("/attachment", get_attachment)
+    r.add_get("/search", get_search)
+    r.add_get("/user", get_user)
+    r.add_post("/dm/open", post_dm_open)
+    r.add_get("/settings/mutes", get_mutes)
+    r.add_post("/settings/mute", post_mute)
     r.add_post("/messages", post_message)
     r.add_post("/upload", post_upload)
     r.add_post("/typing", post_typing)

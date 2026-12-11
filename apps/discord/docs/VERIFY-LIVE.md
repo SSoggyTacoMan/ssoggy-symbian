@@ -22,9 +22,13 @@ verified on N8.
 | Attachment object fields (D5) | `/attachment` route reads `url`/`proxy_url`/`filename`/`size`/`content_type`/`width`/`height`; CDN `https://cdn.discordapp.com/attachments/{channel}/{message}/{id}/{filename}` | developers Message resource, attachment object + docs.discord.food/resources/message | OK: `proxy_url` (media.discordapp.net) exists only for width/height media; plain files download from `url` |
 | Custom emoji CDN image (D5) | no new route: emoji pictures ride the existing `/media?s=32&u=https://cdn.discordapp.com/emojis/{id}.png` proxy (host already allow-listed); direct mode loads the same URL via the image provider (`imageprovider.cpp` allows `cdn.discordapp.com`) | developers Reference (CDN endpoints) + emoji resource | OK: `https://cdn.discordapp.com/emojis/{emoji_id}.png` (static) / `.gif` for animated (`a_` hash) — the phone uses the static PNG only |
 
+| Message search (D6) | `GET /channels/{id}/messages/search` and `GET /guilds/{id}/messages/search` | docs.discord.food/resources/channel (message search) | OK (checked 2026-12-11): query params `content` (the search text), `author_id`, `has` (`image`/`link`/`embed`/`file`/`video`/`audio`/`media`/`pinned`…), `pinned`, `mentions`, `channel_id` (guild scope), `limit` 1–25 (default 25), `offset` (max 9975). Response: `{messages: [[message, context…], …], total_results, …}` — we take entry `[0]` of each hit |
+| User profile (D6) | `GET /users/{id}/profile`; guild member via `GET /guilds/{id}/members/{id}` | docs.discord.food/resources/user | OK (checked 2026-12-11): returns `{user: {…full user object, bio?}, mutual_guilds: [{id, name, …}], premium_type?, …}`; mutual_guilds present when you share a guild |
+| Create DM (D6) | `POST /users/@me/channels` body `{"recipient_id": "<id>"}` | docs.discord.food/resources/channel (create DM) | OK (checked 2026-12-11): returns the DM channel object; returns the **existing** channel if a DM is already open |
+
 ## Endpoints planned for later milestones, checked the same way when coded
 
-(D6 search/profile/DM, D7 notification settings — each gets a row here before its code lands.)
+(D7 notification settings — each gets a row here before its code lands.)
 
 ## Not verified on N8 (needs the owner's hardware + real account)
 

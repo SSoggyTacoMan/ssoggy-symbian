@@ -66,6 +66,7 @@ Item {
     property bool chatVisible: false      // ChatPage is the active page
     property bool appActive: Qt.application.active
     property int muteRev: 0               // bumps when a mute changes: list rows re-read isMuted()
+    property string hiddenPoll: "normal"  // D7: while hidden — "normal" | "slow" (60 s) | "off"
 
     property alias guildModel: guildModel
     property alias channelModel: channelModel
@@ -253,6 +254,8 @@ Item {
         S.muted = Mute.parse(setting("muted", ""));
         muteRev++;
         gifQuality = setting("gifQuality", "0") === "1" ? 1 : 0;
+        var hp = setting("hiddenPoll", "normal");
+        hiddenPoll = (hp === "slow" || hp === "off") ? hp : "normal";
     }
     function saveRelay(url, key) {
         url = U.trim(url);
@@ -474,6 +477,29 @@ Item {
         else note("Download failed" + (name !== "" ? ": " + name : ""));
     }
 
+    // D6: message search, profile card, new DM (all rate-limited server-side;
+    // 429 comes back as "rate_limited" so the page can say when to retry).
+    function search(q, scopeChannel, scopeGuild, cursor, cb) {
+        var path = "/search?q=" + encodeURIComponent(q);
+        if (scopeChannel) path += "&channel=" + scopeChannel;
+        if (scopeGuild) path += "&guild=" + scopeGuild;
+        if (cursor) path += "&cursor=" + cursor;
+        request("GET", path, null, function (st, d) {
+            if (st === 200 && d) cb(null, d);
+            else cb(st === 429 ? "rate_limited" : "error", d);
+        });
+    }
+    function userProfile(uid, gid, cb) {
+        request("GET", "/user?id=" + uid + (gid ? "&guild=" + gid : ""), null,
+                function (st, d) { cb(st === 200 && d ? null : (st === 429 ? "rate_limited" : "error"), d); });
+    }
+    function openDm(uid, cb) {
+        request("POST", "/dm/open", { user: uid }, function (st, d) {
+            if (st === 200 && d && d.channel) cb(null, d.channel);
+            else cb(st === 429 ? "rate_limited" : "error", d);
+        });
+    }
+
     // Onboarding check. cb(ok, message)
     function testRelay(url, key, cb) {
         url = U.trim(url);
@@ -600,6 +626,7 @@ Item {
             if (status === 200 && d) {
                 applyBootstrap(d);
                 setOnline();
+                syncMutes();      // D7: pick up mutes made in the official app
                 if (done) done(true);
             } else {
                 failConnection(status);
@@ -1030,6 +1057,18 @@ Item {
     }
 
     function poll(gen) {
+        // D7 background cadence: while the app is hidden, "slow" polls about once a minute
+        // and "off" stops polling (a 30 s timer re-checks, so foregrounding resumes fast).
+        if (!appActive && hiddenPoll !== "normal") {
+            var wait = hiddenPoll === "slow" ? 60000 : 30000;
+            var t = timerComponent.createObject(client, { interval: wait });
+            t.triggered.connect(function () {
+                t.destroy();
+                if (gen === client.pollGen) client.poll(gen);
+            });
+            t.start();
+            return;
+        }
         var path = "/events?since=" + seq + "&epoch=" + epoch + "&timeout=25" +
                    (currentChannel !== "" ? "&channel=" + currentChannel : "");
         S.pollXhr = request("GET", path, null, function (status, d) {
@@ -1157,6 +1196,39 @@ Item {
         if (!Mute.set(S.muted, id, on)) return;
         setSetting("muted", Mute.serialize(S.muted));
         muteRev++;
+        // D7: write the change back to Discord too (server channels only; DMs have no
+        // user-guild-settings). Fire and forget: the local mute always applies.
+        var ch = S.channels[id];
+        if (ch && ch.guild !== dmGuild) {
+            request("POST", "/settings/mute", { id: id, kind: "channel", guild: ch.guild, on: on },
+                    function (st) {
+                        if (st === 429) note("Discord rate limit: the mute will sync on the next change");
+                        else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
+                    }, 10000);
+        } else if (!ch) {
+            request("POST", "/settings/mute", { id: id, kind: "guild", on: on },
+                    function (st) {
+                        if (st === 429) note("Discord rate limit: the mute will sync on the next change");
+                        else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
+                    }, 10000);
+        }
+    }
+    // D7: merge Discord's own mutes (user-guild-settings) into the local map after
+    // bootstrap, so a mute set in the official app shows up here.
+    function syncMutes() {
+        request("GET", "/settings/mutes", null, function (st, d) {
+            if (st !== 200 || !d) return;
+            var changed = false;
+            var gs = d.guilds || {}, cs = d.channels || {};
+            for (var g in gs)
+                if (gs[g] && gs[g].muted && !Mute.has(S.muted, g)) { Mute.set(S.muted, g, true); changed = true; }
+            for (var c in cs)
+                if (cs[c] && cs[c].muted && !Mute.has(S.muted, c)) { Mute.set(S.muted, c, true); changed = true; }
+            if (changed) {
+                setSetting("muted", Mute.serialize(S.muted));
+                muteRev++;
+            }
+        }, 15000);
     }
     function clearMutes() {
         S.muted = {};

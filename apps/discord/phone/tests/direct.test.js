@@ -1928,3 +1928,106 @@ test("D5 renderMsg exposes custom emoji as static CDN png paths", () => {
     // static PNG even for the animated (a_) emoji (the img path is URL-encoded)
     assert.ok(decodeURIComponent(m.emojis[1].img).indexOf("emojis/940000000000000002.png") > 0);
 });
+
+// ---------------------------------------------------------------- D6: search, profile, dm/open
+
+test("D6 /search: cache search, channel/guild scope, author filter, paging, 1-per-2s limit", () => {
+    const d = boot();
+    const b = d.run("GET", "/bootstrap").data;
+    const mid1 = snow(Date.UTC(2026, 11, 3, 12), 50);
+    const mid2 = snow(Date.UTC(2026, 11, 3, 12), 51);
+    const poll = d.req("GET", "/events?since=" + b.seq + "&epoch=" + b.epoch + "&channel=" + GENERAL + "&timeout=25");
+    d.dispatch("MESSAGE_CREATE", msg(mid1, GENERAL, BOB, "nokia n8 nokia", { guild_id: GUILD }));
+    d.dispatch("MESSAGE_CREATE", msg(mid2, GENERAL, ALICE, "nothing here", { guild_id: GUILD }));
+    d.env.advance(10);
+    assert.ok(poll.done, "events poll did not finish");
+    const top = (p) => { d.ctx.searchBucket.tokens = 1; d.ctx.searchBucket.updated = 0; return d.run("GET", p); };
+    let r = top("/search?q=nokia&channel=" + GENERAL);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.q, "nokia");
+    assert.equal(r.data.channel, GENERAL);
+    assert.equal(r.data.total, 1);
+    assert.equal(r.data.messages.length, 1);
+    assert.equal(r.data.messages[0].id, mid1, "newest first");
+    assert.equal(r.data.next, null);
+    // guild scope
+    r = top("/search?q=here&guild=" + GUILD);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.guild, GUILD);
+    assert.equal(r.data.total, 1);
+    assert.equal(r.data.messages[0].author.id, ALICE);
+    // author filter
+    assert.equal(top("/search?q=nokia&channel=" + GENERAL + "&author=" + ALICE).data.total, 0);
+    assert.equal(top("/search?q=nokia&channel=" + GENERAL + "&author=" + BOB).data.total, 1);
+    // paging: force two hits, page size 1 via cursor
+    d.dispatch("MESSAGE_CREATE", msg(snow(Date.UTC(2026, 11, 3, 12), 52), GENERAL, BOB, "nokia again", { guild_id: GUILD }));
+    d.env.advance(10);
+    r = top("/search?q=nokia&channel=" + GENERAL + "&cursor=0");
+    assert.equal(r.data.total, 2);
+    assert.equal(r.data.messages.length, 2, "page holds both hits (page size 25)");
+    assert.equal(r.data.next, null, "no more pages: next is null");
+    // cursor offsets into the result set
+    r = top("/search?q=nokia&channel=" + GENERAL + "&cursor=1");
+    assert.equal(r.data.messages.length, 1);
+    assert.equal(r.data.messages[0].text, "nokia n8 nokia", "oldest hit at cursor 1");
+    // validation: empty q, no scope, unknown channel, bad has
+    assert.equal(top("/search?q=&channel=" + GENERAL).status, 400);
+    assert.equal(top("/search?q=x").status, 400);
+    assert.equal(top("/search?q=x&channel=424242").status, 404);
+    assert.equal(top("/search?q=x&channel=" + GENERAL + "&has=bad;rm").status, 400);
+    // rate limit: burst 1, then 429 with retry_after (bucket refills only after 2 s)
+    d.ctx.searchBucket.tokens = 1; d.ctx.searchBucket.updated = 0;
+    assert.equal(d.run("GET", "/search?q=nokia&channel=" + GENERAL).status, 200);
+    r = d.run("GET", "/search?q=nokia&channel=" + GENERAL);
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    assert.ok(r.data.retry_after > 0);
+});
+
+test("D6 /user profile + POST /dm/open: shapes, dm channel row, send-bucket limit", () => {
+    const d = boot();
+    const b = d.run("GET", "/bootstrap").data;
+    const poll = d.req("GET", "/events?since=" + b.seq + "&epoch=" + b.epoch + "&channel=" + GENERAL + "&timeout=25");
+    d.dispatch("MESSAGE_CREATE", msg(snow(Date.UTC(2026, 11, 3, 12), 60), GENERAL, BOB, "hi", { guild_id: GUILD }));
+    d.env.advance(10);
+    assert.ok(poll.done);
+    const top = () => { d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0; };
+    // profile of a known user (seen via the message), in the guild scope
+    top();
+    let r = d.run("GET", "/user?id=" + BOB + "&guild=" + GUILD);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.id, BOB);
+    assert.ok(r.data.name && r.data.name.length > 0, "name present");
+    assert.ok(String(r.data.avatar).indexOf("/media?s=80") === 0 || String(r.data.avatar).indexOf("/avatar") === 0,
+              "avatar path: " + r.data.avatar);
+    assert.equal(r.data.guild, GUILD);
+    assert.ok(Array.isArray(r.data.roles) && Array.isArray(r.data.mutual));
+    // unknown user / missing id / read rate limit
+    top();
+    assert.equal(d.run("GET", "/user?id=999999999999999999").status, 404);
+    top();
+    assert.equal(d.run("GET", "/user").status, 400);
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    assert.equal(d.run("GET", "/user?id=" + BOB).status, 200);
+    assert.equal(d.run("GET", "/user?id=" + BOB).status, 200);
+    assert.equal(d.run("GET", "/user?id=" + BOB).status, 429);
+    // dm/open: mock Discord's POST /users/@me/channels
+    d.env.routes.push((req) => req.method === "POST" && req.url.endsWith("/users/@me/channels")
+        ? [200, { id: "555000000000000001", type: 1, recipients: [{ id: BOB, username: "bob", avatar: null }] }]
+        : undefined);
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    r = d.run("POST", "/dm/open", { user: BOB });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.channel.id, "555000000000000001");
+    assert.equal(r.data.channel.kind, "dm");
+    assert.ok("unread" in r.data.channel && !("last_message_id" in r.data.channel),
+              "channel row carries unread state, not raw ids");
+    // dm/open counts against the send bucket
+    d.ctx.bucket.tokens = 0; d.ctx.bucket.updated = d.env.t;
+    r = d.run("POST", "/dm/open", { user: BOB });
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    // missing user
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    assert.equal(d.run("POST", "/dm/open", {}).status, 400);
+});
