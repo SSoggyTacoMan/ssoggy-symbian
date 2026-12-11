@@ -17,7 +17,7 @@ and a "safe" test build; these rows find the cause.
 
 | # | Test | Steps | Expected | N8 result | Date | Firmware |
 |---|---|---|---|---|---|---|
-| L1 | startup.log | Open Symspot once. Read `E:\Data\Symspot\startup.log`. | Last line `running` (good) or a step name. No file = the phone refused to load the program | | | |
+| L1 | startup.log | Rename or delete any existing `E:\Data\Symspot\startup.log` first (an older build's log survives a launch that dies before writing), then open Symspot once and read it. | Last line `running` (good) or a step name. No file = the phone refused to load the program, or the build never reached/wrote the log | | | |
 | L2 | Release build opens | Install `symspot-sis`, open it | The app shows the welcome or home screen and stays open | | | |
 | L3 | Guard | If L2 closed and the log ended in `media keys`, `widget start` or `library`: open again | Opens; Settings → About says what it left out | | | |
 | L4 | Safe build | Install `symspot-safe-sis`, open it | Opens; About says "without widget, keys, pcm" | | | |
