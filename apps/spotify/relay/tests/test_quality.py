@@ -121,6 +121,18 @@ async def test_hub_uses_its_own_lead_and_counts_drops():
     hub.disconnect(fresh)
 
 
+async def test_startup_burst_stays_within_max_behind():
+    t = FakeTime()
+    hub = AudioHub(clock=t.clock, sleep=t.sleep)
+    hub.configure(lead=6.0, max_behind=4.0)
+    second = b"\0" * BYTES_PER_SECOND
+    for _ in range(6):
+        await hub.feed(second)
+    client = hub.connect()
+    assert not client.closed
+    assert client.queued_bytes <= 4 * BYTES_PER_SECOND
+
+
 async def test_no_audio_while_playing_here_is_degraded():
     t = FakeTime()
     hub = AudioHub(clock=t.clock, sleep=t.sleep)

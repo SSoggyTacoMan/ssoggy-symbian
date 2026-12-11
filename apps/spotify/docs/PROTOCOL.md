@@ -16,9 +16,10 @@ only, **not verified on N8**).
   the first good reply the phone replaces it with the same certificate's SHA-256 (`Store.upgradePin`). The setup page
   also shows the SHA-1 for older builds. Pairing audit (S9): one open request per address, at most `MAX_PENDING`,
   10 min to live, codes compared in constant time and used once, wrong codes on the public site blocked per address.
-- Every `/v1/*` route except `health`, `pair`, `pair/<id>`, `pair/<id>/qr`, `browser-code` needs a paired phone:
+- Every `/v1/*` route except `health`, `pair`, `pair/<id>`, `pair/<id>/qr` and `diag` needs a paired phone:
   header `X-Symspot-Token: <token>` (or `?t=<token>` where a header can't be set, e.g. the MP3 stream through the
-  phone's media player). Unknown or revoked token: `401 {"error": "unpaired", "message": "…"}`.
+  phone's media player). Unknown or revoked token: `401 {"error": "unpaired", "message": "…"}`. (`diag` is the
+  exception that proves it: unpaired requests are accepted there only from a LAN address, and are rate-limited.)
 - The relay logs the route pattern only, never ids, tokens or query strings.
 
 ## Routes
@@ -29,7 +30,7 @@ only, **not verified on N8**).
 | `POST /v1/pair` `{name}` | starts pairing → `{id, code, link?, code_link?}` | public; code approved on the setup page |
 | `GET /v1/pair/<id>` | `{state: pending|approved|denied|expired, token?}` | public |
 | `GET /v1/pair/<id>/qr` | PNG of the code link | public |
-| `POST /v1/browser-code` | code for signing in from another browser | public |
+| `POST /v1/browser-code` | code for signing in from another browser | paired token required |
 | `GET /v1/state?since=<rev>&wait=<s≤30>` | long-poll; answers at once if `rev > since`, else after `wait` | see *State* |
 | `POST /v1/cmd {op, …}` | playback and library commands | see *Commands* |
 | `GET /v1/home`, `/v1/playlists?offset=`, `/v1/playlist/<id>?offset=`, `/v1/album/<id>`, `/v1/artist/<id>`, `/v1/liked?offset=`, `/v1/albums?offset=`, `/v1/artists?after=`, `/v1/history` | library pages, already shaped for the phone (`shapes.py`) | Spotify search shows at most 10 per type (Feb 2026 rule) |
@@ -40,7 +41,7 @@ only, **not verified on N8**).
 | `GET /v1/lyrics/<id>` | `{id, source, synced, instrumental, lines:[{t,x}|{t,gap}]}` | 404 unknown track, 502 `lyrics_unavailable` |
 | `GET /v1/replay?period=&tz=` | listening stats | |
 | `GET /v1/stream?fmt=pcm|mp3|aac&epoch=&test=tone&minutes=` | live audio of the "N8" Connect device; header `X-Symspot-Epoch` | MP3/AAC need ffmpeg (503 otherwise) |
-| `POST /v1/diag` | phone test report, saved under `~/.config/symspot/diag/` | no tokens in it |
+| `POST /v1/diag` | phone test report, saved under `~/.config/symspot/diag/` | no tokens in it; unpaired only from a LAN address |
 | `POST /internal/event` | librespot `--onevent` hook | loopback only |
 
 ## State (`GET /v1/state`)
@@ -58,11 +59,12 @@ only, **not verified on N8**).
 
 ## Commands (`POST /v1/cmd`)
 
-`play {uri|context_uri, offset?}`, `resume`, `pause`, `toggle`, `next`, `prev`, `skip_to {uri}`, `seek {ms}`,
-`volume {percent}`, `volume_step {delta}`, `shuffle {on}`, `repeat {mode}`, `transfer {device_id, play?}`,
-`queue {uri}`, `save {ids, on}`, `sleep {minutes|end_of_song|cancel}`, `playlist_add {playlist, uris}`,
+`play {uris|context_uri, offset_uri?|offset?}` (with neither `uris` nor `context_uri`, `play` resumes the current
+playback — a lone `uri` is ignored and also resumes), `resume`, `pause`, `toggle`, `next`, `prev`, `skip_to {uri}`,
+`seek {ms}`, `volume {pct}`, `volume_step {delta}`, `shuffle {on}`, `repeat {mode}`, `transfer {device_id, play?}`,
+`queue {uri}`, `save {uri|uris, on}`, `sleep {minutes|end_of_track|off}`, `playlist_add {playlist, uris}`,
 `playlist_remove {playlist, uris}`, `playlist_create {name, uris?}`.
-Answer: `{ok: true, …}` or `{ok: false, error: "<code>", message}` with an HTTP status that matches.
+Answer: `{ok: true, …}` or `{ok: false, error: "<code>", message: "<one plain sentence>"}` with an HTTP status that matches.
 
 ## Error catalogue (S5)
 

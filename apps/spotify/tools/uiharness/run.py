@@ -357,13 +357,16 @@ class Harness(HarnessBase):
         self.shots: list[str] = []
         self.steps: list[tuple[int, object]] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="symspot-ui-"))
-        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
-        self.qtlog = self.tmp / "qt.log"
+        # Before QGuiApplication exists: initializing it (or the platform plugin) may
+        # format a first message, and Qt reads the pattern only then.
         os.environ["QT_MESSAGE_PATTERN"] = ("%{if-warning}WARN%{endif}%{if-critical}ERROR%{endif}"
                                             "%{if-fatal}FATAL%{endif}%{if-info}INFO%{endif}%{if-debug}INFO%{endif} %{message}")
+        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
+        self.qtlog = self.tmp / "qt.log"
         self._saved_err = os.dup(2)
-        if not os.environ.get("HARNESS_LIVE"):
-            os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
+        # Always capture (HARNESS_LIVE forwards the captured lines to stderr at the
+        # end in HarnessBase._run_steps, instead of losing warning classification).
+        os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
         main = prepare_qml(self.tmp / "app", base.split("://", 1)[1])
         paired = scenario != "welcome"
         light = {"ui/theme": "light"} if os.environ.get("HARNESS_LIGHT") else {}
@@ -431,7 +434,9 @@ class Harness(HarnessBase):
 
     def shot(self, name):
         p = self.out / f"{self.scenario}-{name}.png"
-        self.view.grabWindow().save(str(p))
+        if not self.view.grabWindow().save(str(p)):
+            self.log.append(f"HARNESS-ERROR screenshot save failed: {p}")
+            return
         self.shots.append(str(p))
 
     def check(self, ok, why):

@@ -135,10 +135,11 @@ int main(int argc, char *argv[])
     StreamProxy streamProxy(&proxyNam);
     // Music files on the phone itself, played without the relay.
     const QString libraryFile = dataDir() + QLatin1String("/library.dat");
-    if (guard.skipLibrary)
-        QFile::remove(libraryFile);   // a damaged saved list is the likely culprit: start empty
+    if (guard.skipLibrary && !QFile::remove(libraryFile))
+        // Report it, and don't load the damaged cache below either way.
+        guard.notes << QLatin1String("Symspot couldn't delete the damaged music list, so it started without it this once.");
     startupStep("library");
-    LocalLibrary library(libraryFile, cache + QLatin1String("/art"));
+    LocalLibrary library(guard.skipLibrary ? QString() : libraryFile, cache + QLatin1String("/art"));
     RelayNam artNam;    // the home screen widget's covers
     startupStep("now playing");
     NowPlaying nowPlaying(&artNam, &keys, &settings);

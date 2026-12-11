@@ -275,8 +275,10 @@ def create_app(
     fetch: Fetcher | None = None,
     *,
     background: bool = True,
+    discovery: bool = True,
 ) -> web.Application:
-    """`background=False` skips librespot, the poller and discovery (for tests)."""
+    """`background=False` skips librespot, the poller and discovery (for tests).
+    `discovery=False` alone (demo mode) keeps the poller but answers no LAN probes."""
     config = config or Config.from_env()
     app = web.Application(middlewares=[log_phone_trouble, no_store_for_qml, require_pairing])
     services = Services(config, fetch=fetch, background=background)
@@ -285,9 +287,9 @@ def create_app(
 
     async def lifecycle(app: web.Application):
         services.session = ClientSession(timeout=ClientTimeout(total=15))
-        discovery = None
-        if background:
-            discovery = await start_discovery(config.port, config.discovery_port, config.tls_port)
+        discovery_transport = None
+        if background and discovery:
+            discovery_transport = await start_discovery(config.port, config.discovery_port, config.tls_port)
         services.start()
         sweeper = None
         if background and config.public_url:
@@ -298,8 +300,8 @@ def create_app(
             with contextlib.suppress(asyncio.CancelledError):
                 await sweeper
         await services.stop()
-        if discovery:
-            discovery.close()
+        if discovery_transport:
+            discovery_transport.close()
         await services.session.close()
 
     app.cleanup_ctx.append(lifecycle)

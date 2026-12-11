@@ -106,6 +106,11 @@ class HarnessBase:
         self.view.setSource(QUrl())
         sys.stderr.flush()
         os.dup2(self._saved_err, 2)
-        if self.qtlog.exists():
-            self.log = [ln for ln in self.qtlog.read_text(errors="replace").splitlines() if ln.strip()] + self.log
+        lines = [ln for ln in self.qtlog.read_text(errors="replace").splitlines() if ln.strip()] \
+            if self.qtlog.exists() else []
+        if lines and os.environ.get("HARNESS_LIVE"):
+            for ln in lines:
+                print(ln, file=sys.stderr)
+            sys.stderr.flush()
+        self.log = lines + self.log
         return self.log, self.shots

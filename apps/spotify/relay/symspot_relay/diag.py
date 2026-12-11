@@ -136,7 +136,7 @@ def hardware_excerpt(report: dict[str, Any], stamp: str) -> str:
     tls = report.get("tls")
     if isinstance(tls, dict):
         got = tls.get("error") or f"{tls.get('protocol')} {tls.get('cipher')} {tls.get('ms')} ms"
-        rows.append(("T1 HTTPS to the relay", got))
+        rows.append(("T3 HTTPS to the relay", got))
     for run in report.get("audio") or []:
         if isinstance(run, dict):
             got = (f"{run.get('played_s')} s of {run.get('minutes')} min, {run.get('stalls')} stalls, "

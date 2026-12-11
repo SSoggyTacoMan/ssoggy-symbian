@@ -121,6 +121,9 @@ Item {
     property bool pcmBuilt: typeof pcmAvailable === "undefined" || pcmAvailable
     property variant streamChoice: Quality.choose(quality, remote, pcmBuilt, mp3Allowed)
     property string playFormat: streamChoice.fmt
+    // Neither format playable (no PCM in this build, MP3 not allowed over HTTPS
+    // without the proxy): syncAudio stops and says so once, not on every poll.
+    property bool audioFormatWarned: false
     property string audioStatus: localMode ? localPart.playerStatus
                                  : playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: localMode || playFormat === "mp3" ? 0 : pcm.bufferedMs
@@ -444,6 +447,15 @@ Item {
             stopAudio();
             return;
         }
+        if (!mp3Allowed && !pcmBuilt) {
+            stopAudio();
+            if (!audioFormatWarned) {
+                audioFormatWarned = true;
+                toast("Sound can't play here: this build has no PCM player and MP3 over HTTPS needs the local proxy. Install the full build or use the relay on this WLAN.");
+            }
+            return;
+        }
+        audioFormatWarned = false;
         if (playFormat === "mp3") {
             pcm.stop();
             if (mp3Loader.item)
@@ -474,13 +486,35 @@ Item {
         syncAudio();
     }
 
+    // Relay.attach() has run (Component.onCompleted): before that, Relay.url()
+    // returns a bare path, which would post to a local-file URL.
+    property bool relayReady: false
+
     // Tell the relay this phone's buffer preset (it keeps lead and drop-after per account).
-    function setBufferPreset(preset) {
-        bufferPreset = preset === "mobile" ? "mobile" : "wlan";
-        settings.setValue("audio/buffer", bufferPreset);
+    function postBufferPreset(onFailure) {
+        if (!relayReady || !paired || !base)
+            return;
         Relay.post("/v1/quality", Quality.BUFFERS[bufferPreset], function (error) {
-            if (error && error.code !== "unpaired")
-                toast("Couldn't change the relay's buffer.");
+            if (error && error.code !== "unpaired") {
+                if (onFailure)
+                    onFailure();
+                else
+                    toast("Couldn't change the relay's buffer.");
+            }
+        });
+    }
+
+    function setBufferPreset(preset) {
+        var previous = bufferPreset;
+        var wanted = preset === "mobile" ? "mobile" : "wlan";
+        bufferPreset = wanted;
+        settings.setValue("audio/buffer", wanted);
+        // Not unpaired: the saved choice is applied when pairing completes.
+        // Any other failure restores the preset the relay confirmed.
+        postBufferPreset(function () {
+            bufferPreset = previous;
+            settings.setValue("audio/buffer", previous);
+            toast("Couldn't change the relay's buffer.");
         });
     }
 
@@ -650,17 +684,24 @@ Item {
     Component.onCompleted: {
         Motion.setLite(lite);
         Relay.attach(store);
-        if (paired)
+        relayReady = true;
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
 
     onPairedChanged: {
-        if (paired)
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
     onBaseChanged: {
         rev = 0;
-        if (paired)
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
 }

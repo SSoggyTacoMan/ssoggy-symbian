@@ -88,8 +88,10 @@ LYRICS = [
 
 
 def _id(prefix: str, n: int) -> str:
-    """A 22-character base-62 id, as Spotify's (the relay refuses anything else)."""
-    return "".join(c for c in prefix + str(n) if c.isalnum()).ljust(22, "0")[:22]
+    """A 22-character base-62 id, as Spotify's (the relay refuses anything else).
+    The number is zero-padded to a fixed width first: right-padding alone would
+    make n=1 and n=10 the same id ("tr1" + zeros == "tr10" + zeros)."""
+    return "".join(c for c in prefix + str(n).zfill(6) if c.isalnum()).ljust(22, "0")[:22]
 
 
 def cover_url(key: str) -> str:
@@ -296,7 +298,8 @@ class DemoSpotify:
         words = q.get("q", "").lower().split()
         tracks = [_track(n) for n, s in enumerate(SONGS) if not words or any(w in s[0].lower() for w in words)]
         limit = min(int(q.get("limit", 10)), 10)  # Spotify's Feb 2026 maximum
-        return {"tracks": {"total": len(tracks), "items": tracks[:limit]},
+        offset = max(0, int(q.get("offset", 0)))
+        return {"tracks": {"total": len(tracks), "items": tracks[offset:offset + limit]},
                 "artists": {"total": 3, "items": [_artist(i) for i in range(3)]},
                 "albums": {"total": 3, "items": [_album(i) for i in range(3)]},
                 "playlists": {"total": 3, "items": [_playlist(i) for i in range(3)]},
