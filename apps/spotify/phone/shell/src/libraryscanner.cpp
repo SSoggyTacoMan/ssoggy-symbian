@@ -250,3 +250,4 @@ void LibraryScanner::addFile(const QString &path, const QString &folderArtFile)
     m_result.append(t);
     if (m_result.size() % 25 == 0)
         emit progress(m_result.size());
+}
