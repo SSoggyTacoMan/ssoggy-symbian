@@ -125,12 +125,17 @@ async def test_startup_burst_stays_within_max_behind():
     t = FakeTime()
     hub = AudioHub(clock=t.clock, sleep=t.sleep)
     hub.configure(lead=6.0, max_behind=4.0)
-    second = b"\0" * BYTES_PER_SECOND
-    for _ in range(6):
+    seconds = [bytes([n]) * BYTES_PER_SECOND for n in range(6)]
+    for second in seconds:
         await hub.feed(second)
     client = hub.connect()
     assert not client.closed
     assert client.queued_bytes <= 4 * BYTES_PER_SECOND
+    # The preload is the newest suffix, continuous with the live chunks that follow.
+    parts = []
+    while client.queued_bytes:
+        parts.append(await client.get())
+    assert b"".join(parts) == b"".join(seconds[2:])
 
 
 async def test_no_audio_while_playing_here_is_degraded():

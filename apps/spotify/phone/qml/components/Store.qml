@@ -421,6 +421,9 @@ Item {
     // Relay.attach() has run (Component.onCompleted): before that, Relay.url()
     // returns a bare path, which would post to a local-file URL.
     property bool relayReady: false
+    // Sequence of setBufferPreset calls: a failure callback from an older call
+    // must not revert a newer selection.
+    property int bufferPresetSeq: 0
 
     // Tell the relay this phone's buffer preset (it keeps lead and drop-after per account).
     function postBufferPreset(onFailure) {
@@ -442,8 +445,12 @@ Item {
         bufferPreset = wanted;
         settings.setValue("audio/buffer", wanted);
         // Not unpaired: the saved choice is applied when pairing completes.
-        // Any other failure restores the preset the relay confirmed.
+        // Any other failure restores the preset the relay confirmed — unless a
+        // newer selection has superseded this one in the meantime.
+        var seq = ++bufferPresetSeq;
         postBufferPreset(function () {
+            if (seq !== bufferPresetSeq)
+                return;
             bufferPreset = previous;
             settings.setValue("audio/buffer", previous);
             toast("Couldn't change the relay's buffer.");

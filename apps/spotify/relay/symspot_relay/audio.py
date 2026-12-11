@@ -146,14 +146,20 @@ class AudioHub:
         self.connects += 1
         client.seq = self.connects
         self._trim(self._clock())
-        # Preload at most the lag budget: with a long lead the retained burst can
-        # be longer than max_behind, and put() would close the new client for
-        # "falling behind" before it ever played. Live chunks follow as fed.
+        # Preload the newest suffix that fits the lag budget: with a long lead the
+        # retained burst can exceed max_behind, and put() would close the new
+        # client for "falling behind" before it ever played. Taking the oldest
+        # chunks instead would leave a gap before the live ones that follow.
         budget = self.max_behind * BYTES_PER_SECOND
-        for chunk in self._recent:
-            if client.queued_bytes + len(chunk.data) > budget:
+        suffix: list[bytes] = []
+        total = 0
+        for chunk in reversed(self._recent):
+            if total + len(chunk.data) > budget:
                 break
-            if not client.put(chunk.data):
+            suffix.append(chunk.data)
+            total += len(chunk.data)
+        for data in reversed(suffix):
+            if not client.put(data):
                 break
         self.clients.add(client)
         return client
