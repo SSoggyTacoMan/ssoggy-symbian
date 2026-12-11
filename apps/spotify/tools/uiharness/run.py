@@ -487,6 +487,12 @@ class Harness(HarnessBase):
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("NowPlaying", {}))
             step(1800, lambda: self.shot("07-now-playing"))
+            # S7: the demo's second song is a duet from the word-timed source.
+            step(100, lambda: self.js("appStore.command('next', {})"))
+            step(300, lambda: self.pjs("lyricsMode = true"))
+            step(2200, lambda: self.shot("07c-duet-lyrics"))
+            step(100, lambda: self.pjs("lyricsMode = false"))
+            step(100, lambda: self.js("appStore.command('previous', {})"))
             step(100, lambda: self.js("appStore.command('pause', {})"))
             step(1500, lambda: self.shot("08-now-playing-paused"))
             step(100, lambda: self.js(POP_PAGE))

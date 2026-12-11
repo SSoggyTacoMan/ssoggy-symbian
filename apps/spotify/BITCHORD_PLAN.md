@@ -234,11 +234,11 @@ relay-side work being done once. Those all port. The table says which bucket eac
 ## Phase E roadmap: lyrics, round two
 
 ### E1. Word-timed lyrics on the relay (from `TtmlLyrics.kt`, `BetterLyrics.kt`, `LyricsPlus.kt`, `BiniLyrics.kt`)
-- [ ] Port the TTML parser: words, syllables joined into words, singer (`ttm:agent`), background vocals
-- [ ] Sources ahead of LRCLIB in BitChord's order; all asked at once, word-timed answer wins
+- [x] Port the TTML parser: words, syllables joined into words, singer (`ttm:agent`), background vocals (`relay/symspot_relay/ttml.py`, S7)
+- [~] Sources ahead of LRCLIB in BitChord's order; all asked at once, word-timed answer wins (S7: BetterLyrics only; LyricsPlus and BiniLyrics not ported)
       (the `ask_all` loop already does this)
-- [ ] These hosts are unofficial mirrors of Apple Music lyrics: **off by default**, one switch to turn on
-- [ ] Shape gains `"w": [[startMs, endMs, "word"], ...]` per line; line-only sources unchanged
+- [x] These hosts are unofficial mirrors of Apple Music lyrics: **off by default**, one switch to turn on (`SYMSPOT_WORD_LYRICS=1`)
+- [x] Shape gains `"w": [[startMs, endMs, "word"], ...]` per line; line-only sources unchanged (sent only on `?words=1`)
 
 ### E2. Word-by-word lighting on the phone
 - [ ] Only the sung line is built from words: a `Flow` of `Text`s, each at 0.45 (`UNSUNG_ALPHA`)
@@ -246,8 +246,8 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [ ] Spike: is one `Flow` rebuild per line change smooth on the N8?
 
 ### E3. Duets and background vocals (`LyricAlignments.kt`)
-- [ ] Lines alternate sides when the singer changes; the whole song flips if nearly all of it lands right
-- [ ] Background vocals smaller (0.94) and dimmer (0.72) under their line
+- [~] Lines alternate sides when the singer changes; the whole song flips if nearly all of it lands right (relay `side`, `LyricsView` aligns right; S7)
+- [~] Background vocals smaller (0.94) and dimmer (0.72) under their line (relay `bg`; S7)
 
 ### E4. Lyrics settings
 - [ ] Source list with on/off and order, like BitChord's `LyricsSourcesDialog`

@@ -24,6 +24,7 @@ Three words, never mixed: **compile-checked** (CI builds the `.sis`, `tools/qml4
 | Launch on the N8 | **broken on the owner's phone**; start-up guard and safe build added, not verified on N8 | guard cases in `phone/tests/tst_phone_shell.cpp` (CI workflow added, not run) |
 | Relay (sign-in, Web API, librespot, stream, pairing) | tested against fakes | relay pytest |
 | Phone UI | compile-checked; not verified on N8 | qmlcheck, qml4check, Node tests |
+| Word-timed lyrics source (off by default), duet sides, background vocals (S7) | relay parser tested with fixtures; duet layout rendered (UI harness `main-07c-duet-lyrics`); not verified on N8 | `relay/tests/test_word_lyrics.py`, qmlcheck Item-property rule |
 | Podcasts with resume, autoplay, per-device volume (S6) | tested against fakes; podcast page and device sliders rendered (UI harness); not verified on N8 | `relay/tests/test_podcasts.py`, `test_util.js`, harness `main-05b-podcast` |
 | Spotify errors, old copies, `/v1/status`, librespot canary (S5) | tested against fakes; offline screens rendered (UI harness); not verified on N8 | `relay/tests/test_resilience.py`, `test_snapshot.js`, `test_util.js`, harness `--scenario offline` |
 

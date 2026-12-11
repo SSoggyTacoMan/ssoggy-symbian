@@ -19,6 +19,9 @@ Item {
     property real browsingAlpha: 0.8    // BROWSING_ALPHA
     property real gapDotRest: 0.25      // GAP_DOT_REST
     property real gapRestScale: 0.76    // GAP_REST_SCALE
+    // Background vocals (BitChord LyricLine background, E3): smaller and dimmer.
+    property real backingScale: 0.94
+    property real backingAlpha: 0.72
     property int settleMs: 400          // LYRIC_SETTLE_MS
 
     // A finger is reading ahead: don't pull the list back yet.
@@ -112,8 +115,11 @@ Item {
                     id: row
                     property bool gap: !!modelData.gap
                     property bool current: view.synced && index === view.lyrics.index
+                    // A duet's other voice sings from the right (E3, relay ttml.py).
+                    property bool sungRight: modelData.side === "end"
+                    property string backing: modelData.bg ? modelData.bg : ""
                     width: column.width
-                    height: gap ? 28 : text.paintedHeight + 4
+                    height: gap ? 28 : text.paintedHeight + 4 + (backing !== "" ? bgText.paintedHeight + 2 : 0)
                     // An empty plain-lyrics line is a verse break.
                     visible: gap ? view.synced : true
 
@@ -127,12 +133,29 @@ Item {
                         font.pixelSize: view.synced ? 24 : 20
                         font.bold: view.synced
                         text: row.gap ? "" : modelData.x
-                        transformOrigin: Item.Left
+                        horizontalAlignment: row.sungRight ? Text.AlignRight : Text.AlignLeft
+                        transformOrigin: row.sungRight ? Item.Right : Item.Left
                         opacity: view.alphaFor(index)
                         scale: tap.pressed ? view.pressedScale : row.current || !view.synced ? 1 : view.inactiveScale
 
                         Behavior on opacity { NumberAnimation { duration: view.settleMs } }
                         Behavior on scale { NumberAnimation { duration: 160 } }
+                    }
+
+                    // The answering vocal, under its line; no animation of its own.
+                    Text {
+                        id: bgText
+                        visible: row.backing !== "" && !row.gap
+                        anchors.top: text.bottom
+                        anchors.topMargin: 2
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        color: "#ffffff"
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: Math.round(text.font.pixelSize * view.backingScale)
+                        text: row.backing
+                        horizontalAlignment: text.horizontalAlignment
+                        opacity: text.opacity * view.backingAlpha
                     }
 
                     // An instrumental break, counted out by three dots.
