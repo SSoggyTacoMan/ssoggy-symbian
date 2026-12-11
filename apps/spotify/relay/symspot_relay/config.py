@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,6 +45,10 @@ class Config:
     max_accounts: int = 10
     # Covers on disk are trimmed to this size (oldest first).
     image_cache_bytes: int = 200 * 1024 * 1024
+
+    def with_changes(self, **changes: Any) -> Config:
+        """A copy with some fields changed (dataclasses.replace, but typed as Config)."""
+        return replace(self, **changes)
 
     @property
     def tls_dir(self) -> Path:
