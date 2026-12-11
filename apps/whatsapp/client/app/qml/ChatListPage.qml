@@ -165,10 +165,11 @@ Page {
         }
         searchingServer = true;
         var asked = query;
+        var epoch = app.linkEpoch;
         var listRev = app.chatsRev;
         searchXhr = app.request("GET", "/search?q=" + encodeURIComponent(query), null, function (status, data) {
-            if (asked !== page.query)
-                return;  // typed on meanwhile
+            if (epoch !== app.linkEpoch || asked !== page.query)
+                return;  // account or query changed meanwhile
             page.searchingServer = false;
             page.messageHits = status === 200 && data ? data.messages : [];
             if (listRev === app.chatsRev)
