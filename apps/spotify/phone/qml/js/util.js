@@ -83,6 +83,11 @@ function isPrivateHost(host) {
     var m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host || "");
     if (!m)
         return false;
+    // A leading zero is ambiguous (some parsers read it as octal), so e.g.
+    // 0127.0.0.1 is not safely loopback and 010.0.0.1 is not safely 10.x.
+    if ((m[1].length > 1 && m[1].charAt(0) === "0")
+            || (m[2].length > 1 && m[2].charAt(0) === "0"))
+        return false;
     var a = parseInt(m[1], 10), b = parseInt(m[2], 10);
     return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
 }

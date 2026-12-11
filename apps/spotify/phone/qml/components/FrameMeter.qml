@@ -28,6 +28,12 @@ Item {
     function stop() {
         if (!measuring)
             return;
+        // Closing tick before the Timer stops, unless one just fired in the
+        // same millisecond: the last gap is part of the measurement.
+        var stopped = new Date().getTime();
+        var ticks = Ticks.all();
+        if (ticks.length === 0 || stopped > ticks[ticks.length - 1])
+            Ticks.add(stopped);
         measuring = false;
         slide.stop();
         panel.x = -meter.width;
