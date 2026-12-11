@@ -10,7 +10,10 @@ not verified on N8.
 ## Lite mode
 
 Settings → Look and feel → Lite mode. **On by default** (quality plan 4.4)
-until M1 shows full motion keeps 30 fps. Stored as `ui/lite` in QSettings;
+until measurements of the affected effects below (backdrop crossfade, marquee,
+cover breathing, skeleton pulse) show full motion keeps 30 fps — M1 alone is
+only the limited baseline described at the end, not such a measurement.
+Stored as `ui/lite` in QSettings;
 `Store.lite` drives Now Playing at once, and `js/motion.js` gives other
 components the value when they are created (so a change shows on the next
 screen opened).
