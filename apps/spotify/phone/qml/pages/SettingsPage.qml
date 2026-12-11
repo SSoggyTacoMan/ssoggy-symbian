@@ -149,14 +149,20 @@ Page {
             }
 
             Row {
+                id: addressButtons
                 x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
                 spacing: platformStyle.paddingMedium
 
+                // Two equal halves: Belle's buttons size to their text and
+                // ran off the 360 px screen.
                 Button {
+                    width: (addressButtons.width - addressButtons.spacing) / 2
                     text: "Save address"
                     onClicked: page.saveAddress()
                 }
                 Button {
+                    width: (addressButtons.width - addressButtons.spacing) / 2
                     text: relay.discovering ? "Searching…" : "Find it"
                     enabled: !relay.discovering
                     onClicked: relay.discover()
