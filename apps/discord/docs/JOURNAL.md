@@ -3,6 +3,15 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-11 — Quality plan D8: Opus spike (report only) (branch `quality/discord`)
+
+- `docs/opus-spike.md`: the question (can the N8 decode/encode 21 kbit/s mono Opus voice in
+  realtime), the evidence (TriCord on 3DS ARM11 bundles libopus), what was measured here —
+  `phone/native/tests/opus_bench.c` on this Mac: 1112× realtime decode, 0.9 ms CPU per audio
+  second, avg 21.4 kbit/s payload — **host arm64 numbers, not the N8**. All N8 rows (O1–O3) are
+  "not measured: needs N8", with the decision rule for what gets built if they pass.
+- No Opus code in the app: direct mode stays "recordings as audio files" until the N8 spike.
+
 ## 2026-12-11 — Quality plan D7: notification sync and alerts (branch `quality/discord`)
 
 - Synced mutes, both modes, parity-tested: `GET /settings/mutes` (Discord user-guild-settings per
