@@ -41,5 +41,11 @@ check("private host: home WLAN and loopback", U.isPrivateHost("192.168.1.5") && 
 check("private host: public and names are not", !U.isPrivateHost("203.0.113.9") && !U.isPrivateHost("symspot.ssoggy.com")
       && !U.isPrivateHost("172.32.0.1"));
 
+check("private host: the loopback range includes more than 127.0.0.1",
+      U.isPrivateHost("127.0.0.2") && U.isPrivateHost("127.255.255.254"));
+check("private host: adjacent ranges and lookalike DNS names are not loopback",
+      !U.isPrivateHost("126.255.255.255") && !U.isPrivateHost("128.0.0.1")
+      && !U.isPrivateHost("127.0.0.1.example.test"));
+
 console.log(passed + " passed, " + failures + " failed");
 process.exit(failures ? 1 : 0);
