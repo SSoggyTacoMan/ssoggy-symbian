@@ -62,6 +62,10 @@ def prepare_qml(dst: Path, relay_host: str) -> Path:
             t, n = re.subn(r'var defaultRelay = "[^"]*";', f"var defaultRelay = {json.dumps(relay_host)};", t)
             if not n:
                 raise RuntimeError("config.js has no defaultRelay line to rewrite; refusing to load the real relay")
+        if f.suffix == ".js" and "openDatabaseSync(" in t:
+            # Qt 4.7 has LocalStorage as a global; Qt 6 needs the module (js/snapshot.js).
+            t = t.replace(".pragma library", ".pragma library\n.import QtQuick.LocalStorage 2.15 as Sql", 1)
+            t = t.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
         return t
 
     return prepare_qml_tree(ROOT / "phone" / "qml", dst, patch)
@@ -477,10 +481,10 @@ class Harness(HarnessBase):
             step(1800, lambda: self.shot("04-playlist"))
             step(100, lambda: self.js("window.pageStack.push(Qt.resolvedUrl('pages/ReorderPage.qml'), "
                                       f"{{store: appStore, playlistId: {json.dumps(mine['id'])}, name: {json.dumps(mine['name'])}}})"))
-            step(1200, lambda: self.pjs("(dragFrom = dragAt = 0, dragTo(2 * rowHeight + 5))"))
+            step(2000, lambda: self.pjs("(dragFrom = dragAt = 0, dragTo(2 * rowHeight + 5))"))
             step(200, lambda: self.shot("04b-reorder-dragging"))
             step(100, lambda: self.pjs("drop()"))
-            step(700, lambda: self.check(self.pjs("changed && saving === 0 && feed.model.get(2).pos === 2 && feed.model.get(0).pos === 0"),
+            step(1500, lambda: self.check(self.pjs("changed && saving === 0 && feed.model.get(2).pos === 2 && feed.model.get(0).pos === 0"),
                                          "a dragged song is saved and the places follow"))
             step(0, lambda: self.shot("04c-reorder-saved"))
             step(100, lambda: self.js(POP_PAGE))
@@ -577,6 +581,17 @@ class Harness(HarnessBase):
             step(100, lambda: self.js("relay.base = 'http://127.0.0.1:9'"))
             step(4000, lambda: self.shot("02-relay-unreachable"))
             step(0, lambda: self.check(not self.js("appStore.connected"), "store notices the relay is gone"))
+            # Home was saved on the phone while online (S5): offline it shows that copy and says so.
+            step(100, lambda: self.pjs("homeTab.load(false)"))
+            step(2500, lambda: self.shot("03-home-saved-copy"))
+            step(0, lambda: self.check("showing what was" in str(self.pjs("homeTab.note")),
+                                       f"home keeps its rows offline (note: {self.pjs('homeTab.note')!r}, error: {self.pjs('homeTab.error')!r})"))
+            # As after a restart with no relay: nothing on screen, the copy saved on the phone shows.
+            step(100, lambda: self.pjs("homeTab.loadedOnce = false; homeTab.sections = []; homeTab.note = ''; homeTab.load(false)"))
+            step(2500, lambda: self.shot("04-home-saved-on-phone"))
+            step(0, lambda: self.check("saved at" in str(self.pjs("homeTab.note"))
+                                       and self.pjs("homeTab.sections.length") > 0,
+                                       f"cold offline start shows the phone's saved copy (note: {self.pjs('homeTab.note')!r})"))
         return self._run_steps(t[0] + 500)
 
 

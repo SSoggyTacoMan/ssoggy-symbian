@@ -38,6 +38,7 @@ Item {
     Feed {
         id: feed
         store: tab.store
+        keepOffline: true
     }
 
     Component.onCompleted: applyFilter()
@@ -45,6 +46,8 @@ Item {
     Connections {
         target: tab.store
         onPairedChanged: tab.applyFilter()
+        // Back online after showing a saved copy or an error: load it fresh.
+        onConnectedChanged: if (tab.store.connected && (feed.note !== "" || feed.error !== "")) feed.reload()
     }
 
     ListView {
@@ -97,6 +100,11 @@ Item {
                     onSelected: tab.setFilter(index)
                 }
             }
+            SavedNote {
+                width: parent.width
+                text: feed.note
+            }
+
 
             MediaRow {
                 visible: tab.filter === 0

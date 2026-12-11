@@ -27,3 +27,4 @@ FrameMeter FrameMeter.qml
 PickCard PickCard.qml
 CapsuleButton CapsuleButton.qml
 MenuTile MenuTile.qml
+SavedNote SavedNote.qml

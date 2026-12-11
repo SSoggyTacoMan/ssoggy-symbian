@@ -299,6 +299,7 @@ Page {
                 color: page.store.onPhone ? "#1db954" : page.chromeDim
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
+                textFormat: Text.PlainText   // remote device name
                 text: page.local ? "Playing from this phone"
                       : !page.store.device ? "Not playing on any device"
                       : page.store.phoneIsPlayer ? "Playing on this phone"
@@ -309,6 +310,18 @@ Page {
                     anchors.margins: -8
                     onPressAndHold: songInfo.open()
                 }
+            }
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                visible: text !== ""
+                color: "#e8a33d"
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall - 2
+                textFormat: Text.PlainText
+                text: page.local ? "" : page.store.streamHint
             }
 
             Text {
