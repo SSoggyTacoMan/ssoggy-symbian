@@ -714,7 +714,7 @@ class Harness:
             self.at(2800, lambda: self.js(f"client.saveRelay('http://127.0.0.1:1', '{KEY}'); client.start()"))
             self.at(6000, lambda: self.shot("02-offline-pill"))
             self.at(6200, lambda: self.check(self.js("client.connState") in ("offline", "connecting")
-                                             and "unreachable" in str(self.js("client.connDetail")),
+                                             and "reach the relay" in str(self.js("client.connDetail")),   # D9 catalogue wording
                                              "expected unreachable, got " + str(self.js("client.connState")) + " " + str(self.js("client.connDetail"))))
             # a fresh chat page binds to the new connectionId, so its composer owns the send
             self.at(6400, lambda: self.js("app.openChat('%s')" % GENERAL))
