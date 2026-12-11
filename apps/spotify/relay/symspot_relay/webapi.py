@@ -305,6 +305,24 @@ class WebApi:
         body = await self.get(f"/playlists/{playlist_id}", fields="snapshot_id") or {}
         return body.get("snapshot_id")
 
+    async def saved_shows(self, offset: int = 0, limit: int = 50) -> dict[str, Any]:
+        body = await self.get("/me/shows", limit=limit, offset=offset) or {}
+        items = [s for s in (shapes.show(x.get("show")) for x in body.get("items") or []) if s]
+        return shapes.paging(items, body.get("total"), offset, limit)
+
+    async def show(self, show_id: str, offset: int = 0, limit: int = 50) -> dict[str, Any]:
+        """A podcast and a page of its episodes, newest first. The header
+        is fetched with the first page only (the phone reads it there)."""
+        info = await self.get(f"/shows/{show_id}") if offset == 0 else None
+        head = shapes.show(info) if info else None
+        body = await self.get(f"/shows/{show_id}/episodes", limit=limit, offset=offset) or {}
+        stand_in = info or {"name": "", "images": []}
+        rows = [x for x in (shapes.episode(e, stand_in) for e in body.get("items") or []) if x]
+        out = shapes.paging(rows, body.get("total"), offset, limit)
+        if head:
+            out["show"] = head
+        return out
+
     async def album(self, album_id: str) -> dict[str, Any]:
         body = await self.get(f"/albums/{album_id}") or {}
         head = shapes.album(body) or {"id": album_id}
@@ -376,7 +394,7 @@ class WebApi:
         return {"items": rows, "total": body.get("total", len(rows)), "after": cursor}
 
     async def search(self, query: str, kind: str = "all", offset: int = 0) -> dict[str, Any]:
-        kinds = ["track", "artist", "album", "playlist"] if kind == "all" else [kind]
+        kinds = ["track", "artist", "album", "playlist", "show"] if kind == "all" else [kind]
         body = await self.get(
             "/search", q=query, type=",".join(kinds), limit=SEARCH_PAGE, offset=offset
         ) or {}
@@ -386,6 +404,7 @@ class WebApi:
             "artist": shapes.artist,
             "album": shapes.album,
             "playlist": lambda p: shapes.playlist(p, me_id),
+            "show": shapes.show,
         }
         out: dict[str, Any] = {"query": query, "offset": offset}
         for k in kinds:

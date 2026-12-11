@@ -75,6 +75,7 @@ journalctl -u symspot-relay -f      # its log
    #   [Service]
    #   Environment=SYMSPOT_PUBLIC_URL=https://symspot.example.com
    #   Environment=SYMSPOT_MAX_ACCOUNTS=10
+   #   Environment=SYMSPOT_AUTOPLAY=on    # similar songs after a list ends; off, or "" for Spotify's setting
    sudo systemctl restart symspot-relay
    ```
 
@@ -144,7 +145,8 @@ events, which `librespot.py` reads. Both can break playback (PLAN.md risk R2).
   (checked for 0.8.0 on 2026-12-11: `--backend pipe`, `--format S16`,
   `--cache-size-limit`, `--enable-volume-normalisation`, `--onevent`,
   `--disable-discovery`; gapless is on by default, `--disable-gapless` turns it
-  off; `--autoplay` exists), and the log lines in `_BAD_CREDS`, `_PREMIUM` and
+  off; `--autoplay {on|off}` exists and the relay passes `SYMSPOT_AUTOPLAY`,
+  default `on`), and the log lines in `_BAD_CREDS`, `_PREMIUM` and
   `_UNAVAILABLE` still appear in the binary (`strings $(which librespot) | grep
   "is not available"`). Run the relay tests, play a song on the phone for a
   few minutes, then change the version above and on the server.

@@ -64,6 +64,9 @@ TTL = {
     "albums": 120,
     "artists": 300,
     "search": 120,
+    "shows": 300,
+    # Short: resume points move while you listen.
+    "show": 60,
     # Short: a song just played should be on the list when the page opens.
     "history": 30,
 }
@@ -246,6 +249,8 @@ class PhoneApi:
             "/v1/artists",
             self.browse("artists", lambda q, a: a.api.followed_artists(q.query.get("after") or None)),
         )
+        r.add_get("/v1/shows", self.browse("shows", lambda q, a: a.api.saved_shows(_offset(q))))
+        r.add_get("/v1/show/{id}", self.browse("show", lambda q, a: a.api.show(_spotify_id(q), _offset(q))))
         r.add_get("/v1/search", self.search)
         r.add_get("/v1/devices", self.devices)
         r.add_get("/v1/queue", self.queue)
@@ -420,7 +425,7 @@ class PhoneApi:
     async def search(self, request: web.Request) -> web.Response:
         q = request.query.get("q", "").strip()[:100]
         kind = request.query.get("type", "all")
-        if kind not in ("all", "track", "album", "artist", "playlist"):
+        if kind not in ("all", "track", "album", "artist", "playlist", "show"):
             raise web.HTTPBadRequest(text="bad type")
         if not q:
             return web.json_response({"query": "", "offset": 0})

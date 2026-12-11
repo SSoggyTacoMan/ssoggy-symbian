@@ -36,6 +36,19 @@ def sp_track(n: int, album: str = "alb") -> dict[str, Any]:
     }
 
 
+def sp_show(sid: str = "s" * 22) -> dict[str, Any]:
+    return {"id": sid, "uri": f"spotify:show:{sid}", "name": "Pod", "publisher": "Pod People",
+            "images": [{"url": "https://i.scdn.co/image/s", "width": 300}], "total_episodes": 2,
+            "description": "<p>About</p>"}
+
+
+def sp_episode(n: int, resume_ms: int, done: bool = False) -> dict[str, Any]:
+    # As in a show's episode list: no "show" field.
+    return {"id": f"{n:022d}", "uri": f"spotify:episode:{n:022d}", "name": f"Ep {n}", "type": "episode",
+            "duration_ms": 3_600_000, "release_date": "2026-11-0" + str(n), "images": [],
+            "resume_point": {"resume_position_ms": resume_ms, "fully_played": done}}
+
+
 @dataclass
 class FakeSpotify:
     calls: list[tuple[str, str, dict]] = field(default_factory=list)
@@ -138,9 +151,18 @@ class FakeSpotify:
         if m:
             return web.json_response(sp_track(int(m.group(1))))
         if path == "/search":
-            return web.json_response(
-                {"tracks": {"total": 25, "items": [sp_track(i) for i in range(int(q.get("limit", 5)))]}}
-            )
+            body = {"tracks": {"total": 25, "items": [sp_track(i) for i in range(int(q.get("limit", 5)))]}}
+            if "show" in q.get("type", "").split(","):
+                body["shows"] = {"total": 1, "items": [sp_show()]}
+            return web.json_response(body)
+        if path == "/me/shows":
+            return web.json_response({"total": 1, "items": [{"show": sp_show()}]})
+        m = re.fullmatch(r"/shows/(\w+)", path)
+        if m:
+            return web.json_response(sp_show(m.group(1)))
+        m = re.fullmatch(r"/shows/(\w+)/episodes", path)
+        if m:
+            return web.json_response({"total": 2, "items": [sp_episode(1, 600_000), sp_episode(2, 0, done=True)]})
         if path == "/me/player/recently-played":
             return web.json_response({"items": self.recent})
         if path in ("/me/top/artists", "/me/albums"):

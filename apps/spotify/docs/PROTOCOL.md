@@ -113,3 +113,13 @@ Each row lists relay route, test, phone consumer. Rows are added as the mileston
 | Error body `retry_s`, codes `quota_exceeded`, `signed_out`, `spotify_unreachable`, `not_found` (S5) | `webapi.phone_error` | `tests/test_resilience.py` | `Util.errorWithWait`, `Store.stateError` toast |
 | Library pages and search: `stale`, `saved_ms`, `stale_reason` (S5) | `api._stale_or_error` | `tests/test_resilience.py` | `Feed.note`, `HomeTab.note` |
 | State `error: "track_unavailable"` (S5) | `librespot._UNAVAILABLE` | `tests/test_resilience.py` | `Store.stateError` toast |
+| `GET /v1/shows?offset=` (podcasts you follow) and `GET /v1/show/<id>?offset=` → `{show (first page only), items: [episode], total, offset, next}` (S6) | `webapi.saved_shows`, `webapi.show` | `tests/test_podcasts.py` | Library → Podcasts; `CollectionPage` kind `show` |
+| Episode rows add `resume_ms`, `done`, `date`; shows are `{kind: "show", id, uri, name, owner, img, count, desc}` (S6) | `shapes.episode`, `shapes.show` | `tests/test_podcasts.py` | `MediaRow`, `Util.episodeLine` |
+| `GET /v1/search` also returns `shows`; `type=show` allowed (S6) | `webapi.search` | `tests/test_podcasts.py` | Search → Podcasts |
+| `play` takes `position_ms` (start an episode where you stopped) (S6) | `commands.op_play` | `tests/test_podcasts.py` | `Store.playEpisode`, `Util.resumeFrom` |
+| `volume` takes `device_id` (any device's volume, U5) (S6) | `commands.op_volume` | `tests/test_podcasts.py` | Devices page sliders |
+| Playlists carry `snapshot_id`; an expired copy is revalidated with it (S5) | `api._revalidated` | `tests/test_resilience.py` | — |
+
+Resume points need the `user-read-playback-position` scope. It is asked for at sign-in but kept out of
+`missing_scopes`, so an older sign-in is not told to sign in again; its episodes just have `resume_ms: 0`.
+

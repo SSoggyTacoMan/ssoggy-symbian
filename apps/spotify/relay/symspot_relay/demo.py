@@ -53,6 +53,14 @@ SONGS = [
     ("Pentaband", 2, 188, False),
     ("HDMI Out", 0, 215, False),
 ]
+# A podcast (S6): name, publisher, then episodes (title, minutes, resume
+# minute or None, fully played).
+SHOW = ("Belle Radio", "The Symbian Society")
+EPISODES = [
+    ("Why the N8 still matters", 48, 31, False),
+    ("Qt Quick 1.1, the good parts", 62, None, False),
+    ("Pentaband explained", 37, None, True),
+]
 LYRICS = [
     (0, ""),
     (4000, "Press the green key and the night begins"),
@@ -114,6 +122,21 @@ PLAYLISTS = [
     ("pl_road", "Road trip", ME, [1, 3, 5, 7, 9, 11]),
     ("pl_other", "Belle Classics", "nokia", list(range(12))),
 ]
+
+
+def _show() -> dict[str, Any]:
+    sid = _id("show", 0)
+    return {"id": sid, "uri": f"spotify:show:{sid}", "name": SHOW[0], "publisher": SHOW[1],
+            "images": [{"url": cover_url("show0"), "width": 640}], "total_episodes": len(EPISODES),
+            "description": "Talk about phones that were ahead of their time."}
+
+
+def _episode(k: int) -> dict[str, Any]:
+    title, minutes, resume, done = EPISODES[k]
+    eid = _id("ep", k)
+    return {"id": eid, "uri": f"spotify:episode:{eid}", "name": title, "type": "episode",
+            "duration_ms": minutes * 60_000, "release_date": f"2026-12-0{9 - 3 * k}",
+            "images": [], "resume_point": {"resume_position_ms": (resume or 0) * 60_000, "fully_played": done}}
 
 
 def _playlist(i: int, full: bool = False) -> dict[str, Any]:
@@ -231,6 +254,10 @@ class DemoSpotify:
                                                     "total": len(ARTISTS), "cursors": {"after": None}}}),
             "/me/library/contains": lambda: j(self._contains(q)),
             "/search": lambda: j(self._search(q)),
+            "/me/shows": lambda: j({"total": 1, "items": [{"show": _show()}]}),
+            f"/shows/{_id('show', 0)}": lambda: j(_show()),
+            f"/shows/{_id('show', 0)}/episodes": lambda: j({"total": len(EPISODES),
+                                                            "items": [_episode(k) for k in range(len(EPISODES))]}),
         }
 
     def _queue(self) -> dict[str, Any]:
@@ -257,7 +284,8 @@ class DemoSpotify:
         return {"tracks": {"total": len(tracks), "items": tracks[:limit]},
                 "artists": {"total": 3, "items": [_artist(i) for i in range(3)]},
                 "albums": {"total": 3, "items": [_album(i) for i in range(3)]},
-                "playlists": {"total": 3, "items": [_playlist(i) for i in range(3)]}}
+                "playlists": {"total": 3, "items": [_playlist(i) for i in range(3)]},
+                "shows": {"total": 1, "items": [_show()]}}
 
     def _read_by_id(self, path: str, q) -> web.Response:
         for pattern, handler in (

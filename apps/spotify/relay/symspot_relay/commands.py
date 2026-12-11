@@ -20,6 +20,7 @@ from .webapi import ApiError, WebApi, phone_error
 
 log = logging.getLogger(__name__)
 
+DEVICE_ID = re.compile(r"^[0-9A-Za-z_-]{1,80}$")
 URI = re.compile(r"^spotify:(track|album|playlist|artist|episode|show|user:[^:]+:collection|collection):?[0-9A-Za-z]*$")
 REPEAT_MODES = ("off", "context", "track")
 # Skips one queue tap may make (the phone lists the next 50).
@@ -105,8 +106,12 @@ class Commands:
             body["uris"] = uris[:100]
         if not body:
             return await self.op_resume(args)
+        # An episode picks up where you stopped (S6).
+        start = _int(args["position_ms"], 0, 24 * 3600 * 1000) if args.get("position_ms") else 0
+        if start:
+            body["position_ms"] = start
         self._flush("play")
-        await self.hub.update(playing=True, pos_ms=0, at_ms=now_ms())
+        await self.hub.update(playing=True, pos_ms=start, at_ms=now_ms())
         await self._with_device("PUT", "/me/player/play", None, body)
 
     async def op_resume(self, args: dict[str, Any]) -> None:
@@ -168,11 +173,19 @@ class Commands:
 
     # --- settings ----------------------------------------------------------
     async def op_volume(self, args: dict[str, Any]) -> None:
+        """Volume of the playing device, or of the one named by device_id
+        (the Devices page, U5)."""
         pct = _int(args.get("pct"), 0, 100)
+        target = args.get("device_id")
+        if target is not None and (not isinstance(target, str) or not DEVICE_ID.match(target)):
+            raise CommandError("bad_args", "bad device_id")
         device = self.hub.state.get("device")
-        if device:
+        if device and (not target or device.get("id") == target):
             await self.hub.update(device=dict(device, volume=pct))
-        await self.api.request("PUT", "/me/player/volume", {"volume_percent": pct})
+        params: dict[str, Any] = {"volume_percent": pct}
+        if target:
+            params["device_id"] = target
+        await self.api.request("PUT", "/me/player/volume", params)
 
     async def op_volume_step(self, args: dict[str, Any]) -> dict[str, Any]:
         device = self.hub.state.get("device") or {}

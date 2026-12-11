@@ -300,6 +300,7 @@ class Librespot:
     def _player_args(self) -> list[str]:
         assert self.config.librespot
         self.audio_cache.mkdir(parents=True, exist_ok=True)
+        autoplay = ["--autoplay", self.config.autoplay] if self.config.autoplay in ("on", "off") else []
         return [
             self.config.librespot,
             "--name", self.config.device_name,
@@ -314,6 +315,7 @@ class Librespot:
             "--initial-volume", "80",
             "--enable-volume-normalisation",
             "--onevent", self._hook_command(),
+            *autoplay,
         ]
 
     async def _supervise(self) -> None:
