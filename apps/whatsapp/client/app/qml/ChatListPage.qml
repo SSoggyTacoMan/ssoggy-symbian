@@ -140,6 +140,19 @@ Page {
         }
     }
 
+    // The answer is the newest word on a chat's archiving only if the lists did not change since it was
+    // asked; then a listed chat that disagrees moves, so no stale list outvotes it. Otherwise the lists win.
+    function adoptHitArchiving() {
+        var moved = false;
+        for (var i = 0; i < messageHits.length; i++) {
+            var m = messageHits[i];
+            if (m.archived !== undefined && app.setArchived(m.chat, !!m.archived))
+                moved = true;
+        }
+        if (moved)
+            app.saveChats();
+    }
+
     // Messages are searched on the server (it keeps what was loaded before); chats right here.
     function searchServer() {
         if (searchXhr)
@@ -152,11 +165,14 @@ Page {
         }
         searchingServer = true;
         var asked = query;
+        var listRev = app.chatsRev;
         searchXhr = app.request("GET", "/search?q=" + encodeURIComponent(query), null, function (status, data) {
             if (asked !== page.query)
                 return;  // typed on meanwhile
             page.searchingServer = false;
             page.messageHits = status === 200 && data ? data.messages : [];
+            if (listRev === app.chatsRev)
+                page.adoptHitArchiving();
             page.rebuild();
         });
     }
@@ -174,6 +190,8 @@ Page {
     Connections {
         target: app
         onChatsUpdated: if (page.filtered) rebuildTimer.restart()
+        // hits of chats in neither list keep the archiving they were found with: ask again
+        onChatsLoaded: if (page.query.length >= 2) page.searchServer()
     }
 
     // ------------------------------------------------------------ header

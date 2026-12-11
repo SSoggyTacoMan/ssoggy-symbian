@@ -94,6 +94,8 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         log.warning("recording OpenWA replies and webhooks (redacted) to %s", settings.record_dir)
     hub = Hub()
     send_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+    # Bumped whenever /chats writes chats.archived, so a slower archive check can tell its answer is stale.
+    archive_gen: dict[int, int] = defaultdict(int)
     started_at: dict[int, float] = {}
     background: set[asyncio.Task] = set()
     hooks_checked: set[int] = set()

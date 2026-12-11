@@ -20,6 +20,7 @@ ARCHIVE_CHECK_TIMEOUT = 5  # seconds; the gateway is waiting for the webhook to 
 
 def register(app, c) -> None:
     # shared state and helpers from create_app() in app.py
+    archive_gen = c.archive_gen
     bump_ack = c.bump_ack
     chat_event = c.chat_event
     db = c.db
@@ -89,11 +90,14 @@ def register(app, c) -> None:
         chat = convert.message_row(data)["chat_id"]
         if not db.one("SELECT 1 FROM chats WHERE user_id=? AND id=? AND archived=1", (u["id"], chat)):
             return
+        gen = archive_gen[u["id"]]
         try:
             listed = await asyncio.wait_for(wa.chats(u["session_id"], CHAT_SYNC_LIMIT), ARCHIVE_CHECK_TIMEOUT)
         except (OpenWAError, asyncio.TimeoutError) as e:
             log.warning("archive check failed: %s", type(e).__name__)
             return
+        if archive_gen[u["id"]] != gen:
+            return  # a /chats sync wrote chats.archived while this answer was on its way; that one is newer
         if any(x.get("id") == chat and not x.get("archived") for x in listed):
             db.x("UPDATE chats SET archived=0 WHERE user_id=? AND id=?", (u["id"], chat))
 

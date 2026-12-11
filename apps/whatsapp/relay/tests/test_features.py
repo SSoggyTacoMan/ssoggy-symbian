@@ -490,6 +490,30 @@ async def test_a_message_after_unarchiving_is_not_marked_archived_before_the_pho
     assert [e["data"]["archived"] for e in events if e["kind"] == "chat" and e["data"]["id"] == ALICE][-1] is False
 
 
+async def test_a_slow_archive_check_cannot_undo_a_newer_chats_sync(env, monkeypatch):
+    a = env.user("ann")
+    await a.link()
+    alice = env.fake.chats[a.sid][0]
+    alice["archived"] = True
+    await a.get("/chats")
+    alice["archived"] = False  # the hook's check will read this ...
+
+    real, calls = env.wa.chats, []
+
+    async def chats_then_a_sync_lands(sid, limit):
+        calls.append(1)
+        snapshot = [dict(c) for c in await real(sid, limit)]
+        if len(calls) == 1:  # ... but the chat is archived again, and /chats stores that, before it answers
+            alice["archived"] = True
+            await a.get("/chats")
+        return snapshot
+
+    monkeypatch.setattr(env.wa, "chats", chats_then_a_sync_lands)
+    await a.hook("message.received", wa_msg("race1", ALICE, "hello", 1_700_000_900))
+    row = env.db.one("SELECT archived FROM chats WHERE id=?", (ALICE,))
+    assert row["archived"] == 1
+
+
 async def test_a_cached_picture_swept_while_being_read_is_fetched_again(env, monkeypatch):
     a = env.user("ann")
     await a.link()
