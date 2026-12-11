@@ -90,6 +90,38 @@ def test_to_item_roles_are_flat_and_typed(js):
         assert not isinstance(v, (dict, list)), "roles must be flat"
 
 
+def test_to_item_attachment_fields_and_gif_quality(js):
+    # a photo (thumb) opens in the viewer; a file (no thumb) gets a download row
+    m = {
+        "id": "1", "channel": "1", "guild": "2", "author": "bob", "text": "", "html": "",
+        "ts": 1, "edited": False, "mine": False, "highlight": False, "system": False,
+        "nonce": None, "reply": None,
+        "attachments": [
+            {"name": "cat.jpg", "size": 1000, "image": True, "w": 800, "h": 600,
+             "thumb": "/media?s=240&u=x", "url": "https://cdn.discordapp.com/a/cat.jpg"},
+            {"name": "notes.txt", "size": 20, "image": False, "w": None, "h": None, "thumb": None,
+             "url": "https://cdn.discordapp.com/a/notes.txt"},
+        ],
+        "embeds": [], "reactions": [], "gif": None, "voice": None,
+    }
+    item = js("toItem", m)
+    assert item["attachLabel"] == "+1 more"          # the photo takes the thumbnail slot
+    assert item["attachName"] == "notes.txt"          # the file row names the first non-image
+    assert item["attachUrl"] == "https://cdn.discordapp.com/a/notes.txt"
+    file_only = js("toItem", dict(m, attachments=[m["attachments"][1]]))
+    assert file_only["attachLabel"] == "notes.txt (20 B)"
+    assert file_only["attachName"] == "notes.txt"
+    photo = js("toItem", dict(m, attachments=[m["attachments"][0]]))
+    assert photo["attachLabel"] == ""
+    assert photo["attachName"] == ""
+    assert photo["attachUrl"] == ""
+    # D5 GIF quality setting: Low caps the relay proxy size at 120 px
+    assert js("gifSrc", "/gif?s=200&u=x", 1) == "/gif?s=120&u=x"
+    assert js("gifSrc", "/gif?s=200&u=x", 0) == "/gif?s=200&u=x"
+    assert js("gifSrc", "/media?s=40&u=x", 1) == "/media?s=40&u=x"   # not a gif: untouched
+    assert js("gifSrc", "", 1) == ""
+
+
 # ---------------------------------------------------------------- mute.js
 
 
@@ -102,3 +134,18 @@ def test_mute_parse_and_ping_allowed(js):
     assert js("pingAllowed", False, True, False) is False
     assert js("pingAllowed", False, False, True) is True   # a DM always pings
     assert js("pingAllowed", False, False, False) is True
+
+
+def test_to_item_emojis_json(js):
+    m = {
+        "id": "1", "channel": "1", "guild": "2", "author": "bob", "text": "x", "html": "x",
+        "ts": 1, "edited": False, "mine": False, "highlight": False, "system": False,
+        "nonce": None, "reply": None, "attachments": [], "embeds": [], "reactions": [],
+        "gif": None, "voice": None,
+        "emojis": [{"id": "940000000000000001", "name": "symbian",
+                    "img": "/media?s=32&u=https%3A%2F%2Fcdn.discordapp.com%2Femojis%2F940000000000000001.png"}],
+    }
+    item = js("toItem", m)
+    assert json.loads(item["emojisJson"])[0]["name"] == "symbian"
+    assert js("toItem", dict(m, emojis=[]))["emojisJson"] == ""
+    assert js("toItem", {k: v for k, v in m.items() if k != "emojis"})["emojisJson"] == ""

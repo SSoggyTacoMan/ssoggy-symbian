@@ -28,19 +28,18 @@ fails CI on any QML error — that is "rendered", not hardware.
 - **Quality plan** [DISCORD-QUALITY-PLAN.md](../../docs/quality-plans/DISCORD-QUALITY-PLAN.md):
   D0 baseline, D1 UI harness, D2 trust+TLS, D3 render fidelity (headers/lists, embed thumbs,
   polls read-only, stickers, mark-as-unread) done 2026-12-11 on `quality/discord`. Remaining:
-  D4 threads/forums done, D5 attachments/media, D6 search+profiles+DMs, D7 notification sync,
-  D8 Opus spike, D9 performance/errors/theme/wipe + relay hygiene.
+  D4 threads/forums done, D5 attachments/media done, D6 search+profiles+DMs,
+  D7 notification sync, D8 Opus spike, D9 performance/errors/theme/wipe + relay hygiene.
 
 - **Several people on one relay**, safely: invites, a session secret per phone, tokens encrypted
   with a key only the phone holds. Plan, not built: [MULTI-USER.md](MULTI-USER.md).
 
 - **Threads and forum channels**: read + reply landed 2026-12-11 (quality plan D4); creating a
   thread/post from the phone is not built.
-- **Files other than photos and recordings**: show any attachment with name and size; download
-  to `E:\Downloads` through the relay.
-- **Custom server emoji** as small images instead of `:name:` text (reacting with a server's
-  emoji works since 2026-12-06, picked by name; message stickers render as images since the
-  quality plan's D3, 2026-12-11).
+- **Files other than photos and recordings**: landed 2026-12-11 (quality plan D5) — any attachment shows as a name+size row, and tapping it downloads it through the relay (direct mode: from the CDN URL itself), ≤ 25 MiB, Discord CDN only, into
+  `E:\Downloads\Symbiscord`.
+- **Custom server emoji as small images** in messages landed 2026-12-11 (quality plan D5, static PNG via the `/media` proxy, max 8 per message). Reacting with a server's emoji works since 2026-12-06, picked by name; message stickers render as images since the quality plan's D3.
+- **Image viewer** with pinch zoom and a **GIF quality** setting (Normal/Low) landed 2026-12-11 (quality plan D5).
 - **Profiles**: tap an avatar for name, status, roles and "Message" for a DM.
 - **Search** within a channel (relay-side, using Discord's search endpoint, rate-limited).
 - **Friend requests and new DMs** started from the phone.

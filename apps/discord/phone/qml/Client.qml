@@ -115,6 +115,7 @@ Item {
     signal channelOpened(string cid)
     signal channelGone()
     signal ping(string author, string text, string channelName, string channelId)
+    signal note(string text)   // one-line notice for the app's banner
     signal notice(string text)
     signal signInNeeded()
 
@@ -251,6 +252,7 @@ Item {
         try { S.drafts = d ? (JSON.parse(d) || {}) : {}; } catch (e) { S.drafts = {}; }
         S.muted = Mute.parse(setting("muted", ""));
         muteRev++;
+        gifQuality = setting("gifQuality", "0") === "1" ? 1 : 0;
     }
     function saveRelay(url, key) {
         url = U.trim(url);
@@ -429,11 +431,47 @@ Item {
     }
 
     // Absolute URL for a relay-relative media path (Image can't send headers: key goes in the query).
+    property int gifQuality: 0    // 0 = normal (proxy s<=200), 1 = low (s<=120), from Settings
     function mediaUrl(path) {
         if (!path) return "";
         if (path.indexOf("file:") === 0) return path;   // a local photo (being sent)
+        path = U.gifSrc(path, gifQuality === 1);
         if (direct) return directLoader.item ? directLoader.item.imageUrl(path) : "";
         return relayUrl + path + "&key=" + encodeURIComponent(relayKey);
+    }
+
+    // Tap on a file attachment: download it to E:\\Downloads\\Symbiscord (relay streams it,
+    // direct mode downloads the attachment's own CDN URL). downloadDone() reports back.
+    property var pendingSaves: ({})
+    function openAttachment(mid) {
+        var name = "", url = "";
+        for (var i = 0; i < messageModel.count; i++) {
+            var m = messageModel.get(i);
+            if (m.mid === mid) { name = m.attachName; url = m.attachUrl; break; }
+        }
+        if (name === "") return;
+        if (direct) {
+            request("GET", "/attachment?channel=" + currentChannel + "&msg=" + mid + "&idx=0", null,
+                    function (st, d) {
+                        if (st === 200 && d && d.url)
+                            noteSave(nativeApi.saveAttachment(d.url, {}, d.name), d.name);
+                        else
+                            note("Couldn't download " + name);
+                    });
+        } else {
+            noteSave(nativeApi.saveAttachment(
+                relayUrl + "/attachment?channel=" + currentChannel + "&msg=" + mid + "&idx=0",
+                { "X-Relay-Key": relayKey }, name), name);
+        }
+    }
+    function noteSave(id, name) {
+        if (id > 0) pendingSaves[String(id)] = name;
+    }
+    function saveDone(id, path) {
+        var name = pendingSaves[String(id)] || "";
+        delete pendingSaves[String(id)];
+        if (path !== "") note("Saved " + (name !== "" ? name : "file") + " to Downloads/Symbiscord");
+        else note("Download failed" + (name !== "" ? ": " + name : ""));
     }
 
     // Onboarding check. cb(ok, message)

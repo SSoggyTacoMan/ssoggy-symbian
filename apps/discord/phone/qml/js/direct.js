@@ -299,6 +299,23 @@ var USER_RE = /<@!?(\d+)>/g;
 var ROLE_RE = /<@&(\d+)>/g;
 var CHANNEL_RE = /<#(\d+)>/g;
 var CUSTOM_EMOJI_RE = /<a?:(\w+):\d+>/g;
+var CUSTOM_EMOJI_ID_RE = /<a?:(\w+):(\d{1,20})>/g;
+var MAX_MSG_EMOJIS = 8;
+
+// The custom emoji a message uses, as small static PNGs on Discord's CDN (D5).
+// Mirrors render.py emoji_view; parity-tested.
+function emojiView(raw) {
+    var out = [], seen = {};
+    var m;
+    CUSTOM_EMOJI_ID_RE.lastIndex = 0;
+    while ((m = CUSTOM_EMOJI_ID_RE.exec(raw || "")) !== null && out.length < MAX_MSG_EMOJIS) {
+        if (seen[m[2]]) continue;
+        seen[m[2]] = true;
+        out.push({ id: m[2], name: m[1],
+                   img: mediaPath("https://cdn.discordapp.com/emojis/" + m[2] + ".png", 32) });
+    }
+    return out;
+}
 var TIMESTAMP_RE = /<t:(-?\d+)(?::[tTdDfFR])?>/g;
 var URL_RE = /https?:\/\/[^\s<]+/g;
 
@@ -1334,7 +1351,8 @@ function renderMsg(m) {
         var isImg = String(a.content_type || "").indexOf("image/") === 0;
         attachments.push({ name: a.filename, size: a.size, image: isImg,
                            w: a.width === undefined ? null : a.width, h: a.height === undefined ? null : a.height,
-                           thumb: isImg ? mediaPath(a.proxy_url || a.url, 240) : null });
+                           thumb: isImg ? mediaPath(a.proxy_url || a.url, 240) : null,
+                           url: a.url ? String(a.url) : null });   // /attachment downloads from it
     }
     var embeds = [];
     var em = src.embeds || [];
@@ -1411,6 +1429,7 @@ function renderMsg(m) {
         gif: gif,
         voice: voice,
         reactions: renderReactions(m.reactions),
+        emojis: emojiView(raw),   // custom emoji as small static images (D5)
         poll: pollView(src.poll, r),
         stickers: stickerView(src.sticker_items || m.sticker_items)
     };
@@ -3128,6 +3147,32 @@ function route(method, p, body, done) {
                 done(null, { guild: tgid, threads: rows2 });
             });
         }
+        return null;
+    case "GET /attachment":
+        // Direct mode has no relay to proxy the bytes: answer with the attachment's own
+        // CDN URL (allow-listed in native saveAttachment) and let the phone download it.
+        // Deliberate mode difference, documented in docs/DIRECT-MODE.md.
+        needSignIn();
+        var acid = intParam(q.channel), amsg = intParam(q.msg);
+        if (acid === null || amsg === null) throw new BackendError(400, "missing_param", "channel or msg");
+        var aidx = intParam(q.idx) || 0;
+        var await_ = readBucket.take();
+        if (await_) {
+            var ae = new BackendError(429, "rate_limited");
+            ae.retryAfter = await_;
+            return done(ae);
+        }
+        if (!channelInfo(acid)) throw new BackendError(404, "unknown_channel");
+        var am = store.get(acid, amsg);
+        var aatts = (am && am.attachments) || [];
+        if (aidx < 0 || aidx >= aatts.length) throw new BackendError(404, "unknown_attachment");
+        var aa = aatts[aidx];
+        if (!aa.url || !/^https:\/\/cdn\.discordapp\.com\//.test(aa.url))
+            throw new BackendError(400, "bad_url", "only Discord CDN attachment URLs are downloadable");
+        if ((aa.size || 0) > 25 * 1024 * 1024) throw new BackendError(413, "too_big", "max 25 MiB");
+        done(null, { channel: acid, msg: amsg, idx: aidx, url: aa.url,
+                     name: aa.name || "file", size: aa.size || 0,
+                     content_type: "application/octet-stream" });
         return null;
     case "GET /forum":
         needSignIn();

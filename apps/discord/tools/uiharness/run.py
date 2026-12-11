@@ -172,6 +172,7 @@ class NativeApi(QObject):
 
     def __init__(self, log, tmp: Path):
         super().__init__()
+        self.saves = []          # saveAttachment calls: (url, fileName)
         self.log = log
         self.tmp = tmp
         self.relay_url = ""
@@ -332,8 +333,16 @@ class NativeApi(QObject):
     def uploadVoice(self, url, headers, fields, file_field, path):
         return self._upload(url, headers, fields, file_field, path)
 
-    # ---- voice download for playback ----
-    @Slot(str, "QVariantMap", result=int)
+    # ---- voice download for playback + attachment saving (E:/Downloads/Symbiscord) ----
+    @Slot(str, "QVariantMap", str, result=int)
+    def saveAttachment(self, url, headers, fileName):
+        self._next += 1
+        rid = self._next
+        self.saves.append((url, fileName))
+        # pretend the relay stream worked; the real download lands in E:/Downloads/Symbiscord
+        QTimer.singleShot(300, lambda: self.downloadDone.emit(rid, "E:/Downloads/Symbiscord/" + fileName))
+        return rid
+
     def download(self, url, headers):
         self._next += 1
         rid = self._next
@@ -432,7 +441,7 @@ class Harness:
         if scenario == "error":
             return {"mode": "relay", "relayUrl": f"http://127.0.0.1:1", "relayKey": "wrong-key-0000000000000"}
         kv = {"mode": "relay", "relayUrl": BASE, "relayKey": KEY}
-        if scenario in ("channels", "chat", "chat-long", "pins", "offline",
+        if scenario in ("channels", "chat", "chat-long", "pins", "offline", "media",
                         "photo-picker", "gif-picker"):
             kv["lastGuild"] = "920000000000000001"
             kv["lastChannel"] = GENERAL
@@ -621,6 +630,32 @@ class Harness:
             self.at(8800, lambda: self.check(self.js("client.messageModel.count") == 8, "post messages not loaded: " + str(self.js("client.messageModel.count"))))
             self.at(9000, lambda: self.shot("02-post-chat"))
             end = 9400
+        elif s == "media":
+            # D5: tap the PDF attachment -> saveAttachment to Downloads; tap a photo -> viewer
+            self.at(2600, lambda: (self.shot("01-chat"),
+                                    setattr(self, "_depth", self.js("pageStack.depth")),
+                                    self.check(self.js("pageStack.currentPage.objectName") == "chat", "chat page did not open")))
+            self.at(2800, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
+                                                        "if(m.attachLabel.indexOf('changelog.pdf')>=0) return true} return false})()") is True,
+                                             "pdf attachment row missing"))
+            self.at(3000, lambda: self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
+                                          "if(m.attachLabel.indexOf('changelog.pdf')>=0){ client.openAttachment(m.mid); return true }} return false})()"))
+            self.at(3600, lambda: self.check(len(self.native.saves) == 1 and "/attachment?" in self.native.saves[0][0]
+                                             and self.native.saves[0][1] == "changelog.pdf",
+                                             "saveAttachment not called: " + str(self.native.saves)))
+            self.at(4200, lambda: self.shot("02-downloading"))
+            # photo/gif still -> image viewer
+            self.at(4400, lambda: self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
+                                          "if(m.thumb!==''){ app.openImageViewer(client.mediaUrl(m.thumb)); return true }} return false})()"))
+            self.at(5200, lambda: self.check(self.js("pageStack.currentPage.objectName") == "imageviewer",
+                                             "image viewer did not open"))
+            self.at(5400, lambda: self.shot("03-viewer"))
+            self.at(5600, lambda: self.js("pageStack.pop()"))
+            # pjs() above renamed the chat page, so compare depth + objectName instead of "chat"
+            self.at(6000, lambda: self.check(self.js("pageStack.depth") == getattr(self, "_depth", -1)
+                                             and self.js("pageStack.currentPage.objectName") != "imageviewer",
+                                             "back from viewer failed: depth=" + str(self.js("pageStack.depth"))))
+            end = 6400
         elif s == "pins":
             self.at(2600, lambda: self.js("app.openPins()"))
             self.at(4000, lambda: self.shot("01-pins"))
@@ -728,7 +763,7 @@ class Harness:
 
 SCENARIOS = ["setup", "login", "home", "channels", "chat", "chat-long", "pins",
              "photo-picker", "gif-picker", "settings", "offline", "error",
-             "trust-dialog", "device-check", "thread", "forum"]
+             "trust-dialog", "device-check", "thread", "forum", "media"]
 
 
 def main():
@@ -750,7 +785,9 @@ def main():
                   "Populating font family aliases",
                   "Injection of parameters into signal handlers is deprecated",
                   # the offline scenario kills the relay on purpose: image reloads then fail
-                  "QML Image: Connection refused")
+                  "QML Image: Connection refused",
+                  # Qt 6 quirk of PinchArea (ImageViewerPage); Qt 4.7 has no such member clash
+                  "QQuickPinchArea overrides a member of the base object")
     errors = [l for l in log if l.startswith(("ERROR", "FATAL", "HARNESS-ERROR")) or
               (l.startswith("WARN") and not any(a in l for a in warn_allow)) or
               re.search(r"(TypeError|ReferenceError|is not defined|Cannot assign|Unable to assign|is not a function|Cannot read)", l)]

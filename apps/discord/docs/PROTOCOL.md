@@ -50,7 +50,8 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 | GET | `/forum?channel=ID[&sort=0|1][&tag=ID][&cursor=N]` | A forum channel's posts: `{channel, tags:[{id,name}], posts:[thread with kind "forum_post"], more, next}`. `sort`: 0 = latest activity, 1 = newest. Same rate limit |
 | GET | `/thread/messages?channel=ID[&before&after&limit]` | Same shape as `/messages`, addressed to a thread id |
 | GET | `/events?since=SEQ&epoch=E[&channel=ID][&timeout=0..30]` | Long-poll, see below |
-| GET | `/media?u=<discord cdn url>&s=16..360[&shape=circle]` | Downscaled JPEG (q60 ≤160 px, q70 above; first frame of a GIF). Only Discord CDN hosts, Tenor/Giphy media for GIF stills, and one pinned Twemoji release's 72x72 PNGs (`https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/72x72/<code points>.png`, for the reaction bar's emoji the `.sis` doesn't bundle) are proxied. |
+| GET | `/media?u=<discord cdn url>&s=16..360[&shape=circle]` | Downscaled JPEG (q60 ≤160 px, q70 above; first frame of a GIF). Only Discord CDN hosts, Tenor/Giphy media for GIF stills, and one pinned Twemoji release's 72x72 PNGs (`https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/72x72/<code points>.png`, for the reaction bar's emoji the `.sis` doesn't bundle) are proxied. Discord CDN `emojis/<id>.png` URLs ride this too (custom emoji pictures, D5). |
+| GET | `/attachment?channel=ID&msg=ID[&idx=0]` | One attachment's bytes (binary body, `X-File-Name` header carries the original name). Relay mode: the relay streams it from Discord's CDN (allow-listed) to the phone, which saves it to `E:\\Downloads\\Symbiscord`. ≤ 25 MiB (`413 too_big`), `400 bad_url` off the CDN, rate-limited like the listing routes. Direct mode answers JSON `{channel, msg, idx, url, name, size, content_type}` instead — no bytes — and the phone downloads the CDN URL itself (same allow-list in `native.cpp`). |
 | GET | `/avatar?name=X&s=N` | Generated round letter avatar (JPEG) |
 | GET | `/login` | `{signed_in, ready, user, qr:{state, serial, user?, error?, expires_in?}}`. QR states: `idle starting qr scanned done expired cancelled failed` |
 | POST | `/login/qr` | Start a QR sign-in (no-op if one is running; `409` when already signed in) |
@@ -90,11 +91,12 @@ Differences:
   "ts": 1796240989, "edited": false, "mine": false, "highlight": false, "system": false,
   "nonce": null,
   "reply": {"id": "…", "author": "Ville", "text": "snippet"} | null,
-  "attachments": [{"name": "img.jpg", "size": 12345, "image": true, "w": 800, "h": 600, "thumb": "/media?s=240&u=…"}],
+  "attachments": [{"name": "img.jpg", "size": 12345, "image": true, "w": 800, "h": 600, "thumb": "/media?s=240&u=…", "url": "https://cdn.discordapp.com/attachments/…"}],  // url = CDN source for /attachment (D5)
   "embeds": [{"title": "…", "text": "…", "color": "#5865f2", "thumb": "/media?s=200&u=…" | null}],
   "reactions": [{"key": "👍", "label": ":thumbs_up:", "n": 3, "me": true}],
   "gif": {"src": "/gif?s=200&u=…", "thumb": "/media?s=240&u=…", "w": 498, "h": 280} | null,
   "voice": {"src": "/voice?u=…", "secs": 7, "wave": "1359753124…", "opus": true} | null,
+  "emojis": [{"id": "940000000000000001", "name": "symbian", "img": "/media?s=32&u=…/emojis/ID.png"}],  // custom emoji in the text as static PNGs (D5); ≤ 8, deduped
   "poll": {"question": "…", "answers": [{"text": "…", "n": 3, "me": true}], "ends": "ISO time", "multi": false} | null,
   "stickers": [{"name": "happy", "thumb": "/media?s=160&u=…/stickers/ID.png" | null}],  // Lottie stickers: name only
   "raw": ":thumbs_up: content as sent, for the edit box (your own messages only)"

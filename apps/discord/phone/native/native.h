@@ -136,6 +136,10 @@ public:
     // Save a voice message for playback: the relay's /voice (MP3) or, in direct mode, an
     // audio file on Discord's CDN. Answered by downloadDone(id, path) ("" = failed).
     Q_INVOKABLE int download(const QString &url, const QVariantMap &headers);
+    // Save a message attachment to E:\Downloads\Symbiscord (relay's /attachment stream, or
+    // in direct mode the attachment's own Discord CDN URL). Answered by downloadDone(id, path).
+    Q_INVOKABLE int saveAttachment(const QString &url, const QVariantMap &headers, const QString &fileName);
+    static QString downloadsFolder();      // E:/Downloads/Symbiscord on the phone
     Q_INVOKABLE QString voiceDir() const { return voiceFolder(); }
     static QString voiceFolder();           // where recordings and downloads live
     Q_INVOKABLE void clearVoiceCache();

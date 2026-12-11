@@ -794,3 +794,35 @@ async def test_threads_and_forum_are_rate_limited(env):
     assert r.status == 429 and (await r.json())["error"] == "rate_limited"
     r = await client.get("/forum?channel=930000000000000015", headers=H)
     assert r.status == 429
+
+
+async def test_attachment_download_streams_with_name_and_limits(env):
+    client, relay, backend = env
+    relay.read_bucket.interval = 0.001
+    await client.get(f"/messages?channel={GENERAL}", headers=H)
+    pdf = next(m for m in backend._history[int(GENERAL)] if m.get("attachments"))
+    r = await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)
+    assert r.status == 200
+    assert r.headers["Content-Type"] == "application/pdf"
+    assert "changelog.pdf" in r.headers["X-File-Name"]
+    assert b"%PDF-1.4" in await r.read()
+    # unknown message / attachment index
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg=424242&idx=0", headers=H)).status == 404
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=9", headers=H)).status == 404
+    # declared size over the 25 MiB cap -> 413; off-CDN url -> 400
+    big = backend._make(int(GENERAL), 910000000000000003, "big", ts=None, extra={"attachments": [
+        {"name": "huge.zip", "size": 30 * 1024 * 1024, "image": False, "w": None, "h": None, "thumb": None,
+         "url": "https://cdn.discordapp.com/attachments/9/9/huge.zip"}]})
+    backend._post(int(GENERAL), big)
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={big['id']}&idx=0", headers=H)).status == 413
+    evil = backend._make(int(GENERAL), 910000000000000003, "evil", ts=None, extra={"attachments": [
+        {"name": "x.txt", "size": 10, "image": False, "w": None, "h": None, "thumb": None,
+         "url": "https://evil.example/x.txt"}]})
+    backend._post(int(GENERAL), evil)
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={evil['id']}&idx=0", headers=H)).status == 400
+    # rate limited like the other listing calls
+    relay.read_bucket.interval = 2.0
+    relay.read_bucket.tokens = 2
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)).status == 200
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)).status == 200
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)).status == 429

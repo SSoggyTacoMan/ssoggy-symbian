@@ -16,6 +16,8 @@ Item {
     property variant client
     signal longPressed()
     signal replyTapped()
+    signal imageTapped(string src)     // photo/GIF still/sticker: open the viewer
+    signal attachTapped(string mid)    // file attachment row: download it
     signal touched()            // finger down: the chat's swipe acts on this row
     signal untouched()          // finger up without a swipe (a swipe cancels the press instead)
     property real slide: 0      // how far a swipe has pulled this row left (0 for every other row)
@@ -139,6 +141,24 @@ Item {
             opacity: sendState !== "" ? 0.55 : 1
         }
 
+        // Custom emoji used in the message, as small static images (D5). StyledText
+        // cannot show images inline on Qt 4.7, so they sit in a row under the text.
+        Flow {
+            visible: emojisJson !== ""
+            width: parent.width
+            spacing: 4
+            Repeater {
+                model: emojisJson !== "" ? JSON.parse(emojisJson) : []
+                Image {
+                    width: 20; height: 20
+                    source: modelData.img && client ? client.mediaUrl(modelData.img) : ""
+                    sourceSize.width: 20; sourceSize.height: 20
+                    asynchronous: true; smooth: false; fillMode: Image.PreserveAspectFit
+                    Rectangle { anchors.fill: parent; color: T.skeleton; visible: parent.status !== Image.Ready }
+                }
+            }
+        }
+
         Image {
             id: thumbImg
             visible: thumb !== ""
@@ -150,6 +170,10 @@ Item {
             asynchronous: true
             smooth: false
             Rectangle { anchors.fill: parent; color: T.skeleton; visible: thumbImg.status !== Image.Ready }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: row.imageTapped(thumb.replace(/([?&])s=\d+/, "$1s=360"))
+            }
 
             Loader {
                 id: anim
@@ -237,13 +261,19 @@ Item {
         }
 
         Text {
+            id: attachText
             textFormat: Text.PlainText  // remote strings: never auto-detect rich text
             visible: attachLabel !== ""
             width: parent.width
+            height: visible ? implicitHeight : 0
             text: "[file] " + attachLabel
             elide: Text.ElideMiddle
             color: T.link
             font.pixelSize: T.fontSmall
+            MouseArea {
+                anchors.fill: parent
+                onClicked: row.attachTapped(mid)
+            }
         }
 
         Item {

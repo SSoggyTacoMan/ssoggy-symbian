@@ -30,6 +30,8 @@ USER_RE = re.compile(r"<@!?(\d+)>")
 ROLE_RE = re.compile(r"<@&(\d+)>")
 CHANNEL_RE = re.compile(r"<#(\d+)>")
 CUSTOM_EMOJI_RE = re.compile(r"<a?:(\w+):\d+>")
+CUSTOM_EMOJI_ID_RE = re.compile(r"<a?:(\w+):(\d{1,20})>")
+MAX_MSG_EMOJIS = 8  # custom emoji pictures shown under a message (D5)
 TIMESTAMP_RE = re.compile(r"<t:(-?\d+)(?::[tTdDfFR])?>")
 URL_RE = re.compile(r"https?://[^\s<]+")
 
@@ -153,6 +155,23 @@ def media_path(url: str | None, size: int, circle: bool = False) -> str | None:
 
     path = "/media?s=" + str(size) + "&u=" + quote(url, safe="")
     return path + "&shape=circle" if circle else path
+
+
+def emoji_view(content: str | None) -> list[dict]:
+    """The custom emoji a message uses, as small static PNGs on Discord's CDN (D5).
+    Animated emoji (a_ hash) get their static PNG: the phone cannot animate them
+    inline. Mirrors direct.js emojiView; parity-tested."""
+    out, seen = [], set()
+    for m in CUSTOM_EMOJI_ID_RE.finditer(content or ""):
+        eid = m.group(2)
+        if eid in seen:
+            continue
+        seen.add(eid)
+        out.append({"id": eid, "name": m.group(1),
+                    "img": media_path("https://cdn.discordapp.com/emojis/" + eid + ".png", 32)})
+        if len(out) >= MAX_MSG_EMOJIS:
+            break
+    return out
 
 
 # ---------------------------------------------------------------------- GIFs

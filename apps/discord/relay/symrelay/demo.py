@@ -13,8 +13,8 @@ import time
 
 from .core import BackendError, MentionsPage, Relay
 from .highlight import HighlightInput
-from .render import (Resolvers, apply_reaction, avatar_path, editable, forwarded_html, poll_view, reaction,
-                     sticker_view, to_html, to_text)
+from .render import (Resolvers, apply_reaction, avatar_path, editable, emoji_view, forwarded_html, poll_view,
+                     reaction, sticker_view, to_html, to_text)
 
 DISCORD_EPOCH_MS = 1420070400000
 ME_ID = 900000000000000001
@@ -159,6 +159,22 @@ class DemoBackend:
         rows.sort(key=lambda r: int(r["last_message_id"] or 0), reverse=True)
         return rows
 
+    async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict:
+        """Demo: the curated PDF's bytes are generated (there is no real CDN here)."""
+        msg = next((m for m in self._history.get(channel_id, []) if m["id"] == str(message_id)), None)
+        if msg is None:
+            raise BackendError(404, "unknown_message")
+        atts = msg.get("attachments") or []
+        if idx < 0 or idx >= len(atts):
+            raise BackendError(404, "unknown_attachment")
+        a = atts[idx]
+        content = None
+        if a.get("name", "").endswith(".pdf"):
+            content = b"%PDF-1.4\ndemo attachment: " + a["name"].encode() + b"\n%%EOF\n"
+        return {"url": a.get("url"), "name": a.get("name"), "size": a.get("size") or 0,
+                "content_type": "application/pdf" if content else "application/octet-stream",
+                "content": content}
+
     async def guild_threads(self, guild_id: int) -> list[dict]:
         # channel-list rows: active threads only, never forum posts or archived ones
         if str(guild_id) != "920000000000000001":
@@ -214,7 +230,7 @@ class DemoBackend:
             "author": {"id": str(author_id), "name": name, "avatar": avatar_path(name), "color": color, "bot": False},
             "text": text, "html": to_html(raw, r), "ts": int((ts or time.time())), "edited": False,
             "mine": mine, "highlight": highlight, "nonce": nonce, "reply": reply,
-            "attachments": [], "embeds": [], "reactions": [],
+            "attachments": [], "embeds": [], "reactions": [], "emojis": emoji_view(raw),
             **({"raw": editable(raw)} if mine else {}),
         }
         if extra:
@@ -279,6 +295,8 @@ class DemoBackend:
                                          "secs": 7, "wave": "5937153915937159357", "opus": True}}),
             self._make(general, kaisa, "good point, agreed", ts=base + 70, reply_to=None),
             self._make(general, aino, "hey <@" + str(ME_ID) + "> quick question", ts=base + 80),
+            self._make(general, ville, "nice <:symbian:940000000000000001> <a:spin:940000000000000002> ship it",
+                       ts=base + 82),
             self._make(general, ville,
                        "## Release checklist\n1. flash the image\n2. run the tests\n- signed build\n-# only on Fridays",
                        ts=base + 85),

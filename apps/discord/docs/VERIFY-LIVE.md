@@ -19,10 +19,12 @@ verified on N8.
 | Thread listing (D4) | `GET /threads?channel&archived`, `GET /forum?channel&sort&tag&cursor`, `GET /thread/messages` | docs.discord.food/topics/threads + resources/channel | OK: `GET /channels/{id}/threads/active` (no pagination, id desc), `GET /channels/{id}/threads/search` (`limit` max 100, `offset`, `query`, `sort_order` 0=latest activity 1=creation date, `tags[]` up to 20, `archived`), `GET /guilds/{id}/threads/active`, archived via `/channels/{id}/threads/archived/{public,private}` (`before` cursor); forum posts = threads search on the forum channel; `available_tags` on the forum channel for the tag picker; messages in a thread = plain `GET /channels/{id}/messages` |
 | Thread/forum object fields (D4) | `thread_view` in bridge + `direct.js threadView` | developers Channels resource | OK: thread channel `type` 11=public 12=private 15=forum; `thread_metadata{archived,archive_timestamp,auto_archive_duration,locked}`, `message_count`, `member_count`, `total_message_sent`, `applied_tags[]`, `parent_id`, `name` (post title in forums) |
 
+| Attachment object fields (D5) | `/attachment` route reads `url`/`proxy_url`/`filename`/`size`/`content_type`/`width`/`height`; CDN `https://cdn.discordapp.com/attachments/{channel}/{message}/{id}/{filename}` | developers Message resource, attachment object + docs.discord.food/resources/message | OK: `proxy_url` (media.discordapp.net) exists only for width/height media; plain files download from `url` |
+| Custom emoji CDN image (D5) | no new route: emoji pictures ride the existing `/media?s=32&u=https://cdn.discordapp.com/emojis/{id}.png` proxy (host already allow-listed); direct mode loads the same URL via the image provider (`imageprovider.cpp` allows `cdn.discordapp.com`) | developers Reference (CDN endpoints) + emoji resource | OK: `https://cdn.discordapp.com/emojis/{emoji_id}.png` (static) / `.gif` for animated (`a_` hash) — the phone uses the static PNG only |
+
 ## Endpoints planned for later milestones, checked the same way when coded
 
-(D5 attachments, D6 search/profile/DM, D7 notification settings —
-each gets a row here before its code lands.)
+(D6 search/profile/DM, D7 notification settings — each gets a row here before its code lands.)
 
 ## Not verified on N8 (needs the owner's hardware + real account)
 

@@ -513,6 +513,28 @@ Page {
                     }
                     ListItem {
                         width: parent.width
+                        onClicked: {
+                            page.client.gifQuality = page.client.gifQuality === 1 ? 0 : 1;
+                            page.client.setSetting("gifQuality", page.client.gifQuality === 1 ? "1" : "0");
+                            page.app.toast(page.client.gifQuality === 1 ? "GIF quality: Low (smaller downloads)"
+                                                                     : "GIF quality: Normal");
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "GIF quality: " + (page.client && page.client.gifQuality === 1 ? "Low" : "Normal")
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            role: "SubTitle"
+                            width: parent.width
+                            text: "Low plays GIFs at 120 px instead of 200 px, to save data"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
                         subItemIndicator: true
                         onClicked: page.app.openDeviceCheck()
                         ListItemText {

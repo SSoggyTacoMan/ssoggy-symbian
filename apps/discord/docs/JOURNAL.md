@@ -3,6 +3,26 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-11 — Quality plan D5: attachments and media (branch `quality/discord`)
+
+- New route, both modes, parity-tested: `GET /attachment?channel&msg[&idx]`. Relay mode streams
+  the bytes (Discord CDN allow-list, ≤ 25 MiB → `413 too_big`, `400 bad_url` off the CDN, rate
+  limited like other listings, `X-File-Name` header); the phone's `native.saveAttachment` saves
+  to `E:\\Downloads\\Symbiscord` with a sanitised name and aborts mid-stream over the cap. Direct
+  mode answers JSON `{url, name, size, ...}` instead (no relay to proxy bytes) and the phone
+  downloads the CDN URL itself with the same allow-list in `native.cpp`. The mode difference is in
+  `docs/DIRECT-MODE.md`; README ban-risk covers the new call type.
+- Message JSON: attachments gained `url` (CDN source), messages gained `emojis`
+  (`render.emoji_view` / `direct.js emojiView`, parity via `render_parity.py`): custom emoji render
+  as small static PNGs (`/media?s=32&u=…/emojis/<id>.png`, ≤ 8, deduped) in a row under the text —
+  StyledText can't do inline images on Qt 4.7. Animated (`a_`) emoji get the static PNG.
+- UI: attachment rows are tappable (`[file] name (size)` → download + toast), photos/GIF
+  stills/stickers open the new pinch-zoom `ImageViewerPage.qml`, Settings gained GIF quality
+  (Normal 200 px / Low 120 px stills, `util.gifSrc`). Harness `media` scenario covers download +
+  viewer; demo data gained a PDF attachment and a custom-emoji message.
+- Tests: relay 95 pytest, phone 114 Node, harness 17 scenarios 0 errors. All compile-checked +
+  rendered (UI harness); not verified on N8.
+
 ## 2026-12-11 — Quality plan D4: threads and forums (branch `quality/discord`)
 
 - New routes, both modes, parity-tested: `GET /threads?guild|channel[&archived]`,
