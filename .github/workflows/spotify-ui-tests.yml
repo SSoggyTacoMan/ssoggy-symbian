@@ -9,12 +9,14 @@ on:
     paths:
       - "apps/spotify/phone/qml/**"
       - "apps/spotify/tools/uiharness/**"
+      - "tools/uiharness/**"
       - "apps/spotify/relay/**"
       - ".github/workflows/spotify-ui-tests.yml"
   pull_request:
     paths:
       - "apps/spotify/phone/qml/**"
       - "apps/spotify/tools/uiharness/**"
+      - "tools/uiharness/**"
       - "apps/spotify/relay/**"
       - ".github/workflows/spotify-ui-tests.yml"
   workflow_dispatch:
