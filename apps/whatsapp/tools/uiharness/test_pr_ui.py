@@ -495,6 +495,7 @@ def check_archived_navigation(ui):
     assert ui.js("app.openChat") == ""
 
     # Losing the last archived chat while this page is open reveals its empty state.
+    ui.js("app.stopPolling()")  # a poll would bring the fixture chat straight back
     ui.js(f"app.removeChat({old})")
     assert ui.pjs("list.count") == 0
     wait_until(ui, """(function visibleEmptyState(item) {
@@ -523,7 +524,7 @@ def check_archived_events(ui):
     ui.js(f"app.setChatField({old}, 'typingUntil', 1)")
     wait_until(ui, f"app.chatById({old}).typing === '' && app.typingActive === 0")
 
-    assert deliver_message(ui, "Archived incoming", chat=OLD) == []
+    assert deliver_message(ui, "Archived incoming", chat=OLD, archived=True) == []
     assert deliver_message(ui, "Active incoming") == [
         "NOTIFY Mila Jansen: Active incoming", "TONE", "VIBRATE 250",
     ]
