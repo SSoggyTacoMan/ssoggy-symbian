@@ -47,7 +47,7 @@ Page {
         cursor: page.cursor
         path: page.ready ? page.path : ""
         // Your own library lists are worth keeping offline; search results are not.
-        keepOffline: page.path === "/v1/liked" || page.path === "/v1/history"
+        keepOffline: page.path === "/v1/liked" || page.path === "/v1/history" || page.path === "/v1/shows"
     }
 
     tools: ToolBarLayout {

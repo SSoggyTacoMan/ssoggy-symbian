@@ -127,6 +127,16 @@ Item {
                 subItemIndicator: true
                 onClicked: tab.store.navigate("List", {title: "Recently played", path: "/v1/history"})
             }
+            // Podcasts you follow; each opens its episodes (S6).
+            MediaRow {
+                visible: tab.filter === 0
+                store: tab.store
+                entry: ({kind: "link", name: "Podcasts", sub: "Shows you follow"})
+                icon: Qt.resolvedUrl("../images/podcast.png")
+                iconColor: "#20304a"
+                subItemIndicator: true
+                onClicked: tab.store.navigate("List", {title: "Podcasts", path: "/v1/shows"})
+            }
             MediaRow {
                 store: tab.store
                 entry: ({kind: "link", name: "On this phone",

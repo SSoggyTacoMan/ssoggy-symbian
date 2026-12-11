@@ -36,7 +36,10 @@ Page {
                 devices.append({
                     did: d.id, name: d.name, type: d.type || "",
                     active: !!d.active, is_phone: !!d.is_phone,
-                    offline: !!d.offline, restricted: !!d.restricted
+                    offline: !!d.offline, restricted: !!d.restricted,
+                    // -1: Spotify can't set this device's volume (U5).
+                    volume: d.can_volume !== false && !d.restricted && d.volume !== null
+                            && d.volume !== undefined ? d.volume : -1
                 });
             }
         }));
@@ -60,6 +63,21 @@ Page {
             else
                 page.load();
         });
+    }
+
+    // Each device's own volume (U5). The playing one goes through the store,
+    // so Now Playing and the side keys agree with it.
+    function setVolume(index, pct) {
+        var d = devices.get(index);
+        pct = Math.round(pct);
+        devices.setProperty(index, "volume", pct);
+        if (d.active)
+            store.setVolume(pct);
+        else
+            Relay.command("volume", {pct: pct, device_id: d.did}, function (err) {
+                if (err)
+                    page.store.toast(Util.errorText(err.code, err.message));
+            });
     }
 
     function describe(d) {
@@ -122,9 +140,8 @@ Page {
 
         delegate: ListItem {
             id: item
-            // The playing device is lit and carries its volume (BitChord's AudioOutputSheet.kt).
-            property bool loud: model.active && page.store.shownVolume >= 0
-            height: loud ? 124 : 72
+            // The playing device is lit (BitChord's AudioOutputSheet.kt).
+            height: model.volume >= 0 ? 120 : 72
             onClicked: page.pick(index)
 
             Rectangle {
@@ -133,32 +150,11 @@ Page {
                 color: "#241db954"
             }
 
-            Slider {
-                id: volume
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.margins: platformStyle.paddingMedium
-                visible: item.loud
-                minimumValue: 0
-                maximumValue: 100
-                stepSize: 1
-                valueIndicatorVisible: true
-                valueIndicatorText: Math.round(value) + "%"
-                onPressedChanged: if (!pressed && item.loud) page.store.setVolume(value)
-                Component.onCompleted: value = Math.max(0, page.store.shownVolume)
-
-                Connections {
-                    target: page.store
-                    onShownVolumeChanged: if (!volume.pressed) volume.value = Math.max(0, page.store.shownVolume)
-                }
-            }
-
             Item {
                 anchors.left: item.paddingItem.left
                 anchors.right: item.paddingItem.right
                 anchors.top: item.paddingItem.top
-                height: 72 - 2 * platformStyle.paddingLarge
+                height: 72 - 2 * platformStyle.paddingMedium
 
                 Image {
                     id: icon
@@ -198,6 +194,33 @@ Page {
                     height: 32
                     running: page.switching === model.did
                     visible: running
+                }
+            }
+
+            Slider {
+                id: deviceVolume
+                visible: model.volume >= 0
+                anchors.left: item.paddingItem.left
+                anchors.right: item.paddingItem.right
+                anchors.bottom: item.paddingItem.bottom
+                minimumValue: 0
+                maximumValue: 100
+                stepSize: 1
+                valueIndicatorVisible: true
+                valueIndicatorText: Math.round(value) + "%"
+                value: Math.max(0, model.volume)
+                onPressedChanged: {
+                    if (!pressed)
+                        page.setVolume(index, value);
+                }
+
+                // The playing one follows the side keys and Now Playing.
+                Connections {
+                    target: page.store
+                    onShownVolumeChanged: {
+                        if (model.active && !deviceVolume.pressed && page.store.shownVolume >= 0)
+                            deviceVolume.value = page.store.shownVolume;
+                    }
                 }
             }
         }
