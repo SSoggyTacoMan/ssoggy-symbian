@@ -17,6 +17,8 @@
     "src/mediakeys.cpp",
     "src/streamproxy.cpp",
     "src/locallibrary.cpp",
+    "src/libraryscanner.cpp",
+    "src/id3tags.cpp",
     "src/nowplaying.cpp"
   ],
   "moc_headers": [
@@ -29,6 +31,8 @@
     "src/startuplog.h",
     "src/streamproxy.h",
     "src/locallibrary.h",
+    "src/libraryscanner.h",
+    "src/id3tags.h",
     "src/nowplaying.h"
   ],
   "qt_modules": [

@@ -8,9 +8,9 @@ VERSION = 0.3.0
 QT += core gui network declarative multimedia
 
 SOURCES += src/main.cpp src/settings.cpp src/relaynet.cpp src/sha256.cpp src/pcmplayer.cpp src/mediakeys.cpp \
-           src/streamproxy.cpp src/locallibrary.cpp src/nowplaying.cpp
+           src/streamproxy.cpp src/locallibrary.cpp src/libraryscanner.cpp src/id3tags.cpp src/nowplaying.cpp
 HEADERS += src/settings.h src/relaynet.h src/sha256.h src/pcmplayer.h src/mediakeys.h src/loader.h src/startuplog.h src/startupguard.h \
-           src/streamproxy.h src/locallibrary.h src/nowplaying.h
+           src/streamproxy.h src/locallibrary.h src/libraryscanner.h src/id3tags.h src/nowplaying.h
 RESOURCES += qml.qrc
 # No home screen widget here (see nowplaying.cpp): its SDK header needs GCC 4.6, and this build
 # then also shows whether hswidgetpublisher.dll is what stops Symspot from starting.
