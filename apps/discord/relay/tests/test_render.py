@@ -1,5 +1,6 @@
 from symrelay.media import shrink
-from symrelay.render import Resolvers, emoji_choices, emojize, forwarded_html, to_html, to_text
+from symrelay.render import (Resolvers, emoji_choices, emojize, forwarded_html, poll_view, sticker_view,
+                             to_html, to_text)
 
 R = Resolvers(user=lambda i: {1: "Aino"}.get(i), role=lambda i: "mods", channel=lambda i: "general")
 
@@ -112,3 +113,42 @@ def test_emoji_choices_sorts_and_filters_before_capping():
         [{"key": "A" * 32 + ":" + "1" * 20, "label": ":" + "A" * 32 + ":", "animated": True}]
         + [{"key": f"emoji_{i:03}:{i + 1}", "label": f":emoji_{i:03}:", "animated": False} for i in range(499)]
     )
+
+
+def test_html_headers_lists_and_subtext():
+    out = to_html("# Big\n## Mid\n### Small\n1. one\n2) two\n- a\n* b\n-# subtext note", R)
+    assert "<b>Big</b>" in out and "<b>Mid</b>" in out and "<b>Small</b>" in out
+    assert "1. one" in out and "2) two" in out          # ordered numbers kept as written
+    assert "• a" in out and "• b" in out                # unordered bullets
+    assert '<font color="#949ba4">subtext note</font>' in out
+
+
+def test_poll_view_reads_question_answers_and_counts():
+    poll = {
+        "question": {"text": "Which build?"},
+        "answers": [{"answer_id": 1, "poll_media": {"text": "Belle"}},
+                    {"answer_id": 2, "poll_media": {"text": "Anna"}}],
+        "expiry": "2030-01-01T00:00:00+00:00",
+        "allow_multiselect": True,
+        "results": {"answer_counts": [{"id": 1, "count": 3, "me_voted": True},
+                                      {"id": 2, "count": 1, "me_voted": False}]},
+    }
+    v = poll_view(poll, R)
+    assert v["question"] == "Which build?"
+    assert v["answers"] == [{"text": "Belle", "n": 3, "me": True},
+                            {"text": "Anna", "n": 1, "me": False}]
+    assert v["ends"] == "2030-01-01T00:00:00+00:00" and v["multi"] is True
+    assert poll_view(None, R) is None
+    assert poll_view({"question": {}, "answers": []}, R) is None
+
+
+def test_sticker_view_thumbs_png_and_name_only_lottie():
+    v = sticker_view([{"id": "123", "name": "happy", "format_type": 1},
+                      {"id": "456", "name": "lottie", "format_type": 3},
+                      {"id": "789", "name": "gif", "format_type": 4},
+                      {"id": "abc", "name": "bad"},          # non-numeric id dropped
+                      {"id": "999", "name": "fourth"}])      # capped at 3
+    assert [s["name"] for s in v] == ["happy", "lottie", "gif"]
+    assert v[0]["thumb"].startswith("/media?s=160&u=https%3A%2F%2Fcdn.discordapp.com%2Fstickers%2F123.png")
+    assert v[1]["thumb"] is None                              # Lottie has no still
+    assert sticker_view(None) == []

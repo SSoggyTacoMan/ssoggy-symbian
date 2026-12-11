@@ -84,6 +84,7 @@ class Backend(Protocol):
         self, channel_id: int, content: str, nonce: str | None, reply_to: int | None, data: bytes, filename: str
     ) -> dict: ...
     async def set_status(self, status: str) -> None: ...
+    async def mark_unread(self, channel_id: int, target_ack_id: int) -> None: ...
     async def mentions(self, before: int | None, limit: int) -> MentionsPage: ...
     async def pins(self, channel_id: int) -> list[dict]: ...
     async def emojis(self, guild_id: int) -> list[dict]: ...  # Discord's raw emoji objects
@@ -243,6 +244,26 @@ class Relay:
                 "ack failed: %r", t.exception())))
         self._publish_unread(channel_id)
         info = self.backend.channel_info(channel_id) or {}
+        return self.unread_state(channel_id, info.get("last_message_id"), info.get("acked_id"))
+
+    def mark_unread(self, channel_id: int, message_id: int | None) -> dict:
+        """Discord's "mark as unread": the channel counts as unread from `message_id` on.
+        Locally that means the read marker moves to the message before it; Discord gets the
+        same via read-states/ack with manual=true (moving the marker backwards)."""
+        info = self.backend.channel_info(channel_id)
+        if info is None:
+            raise BackendError(404, "unknown_channel")
+        if message_id is None:
+            message_id = max(info.get("last_message_id") or 0, self.store.newest_id(channel_id))
+        target = message_id - 1
+        if target > 0:
+            self.store.set_last_read(channel_id, target, force=True)  # mark-as-unread moves it back
+        mu = getattr(self.backend, "mark_unread", None)
+        if mu and target > 0:
+            task = asyncio.get_running_loop().create_task(mu(channel_id, target))
+            task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.warning(
+                "mark-unread ack failed: %r", t.exception())))
+        self._publish_unread(channel_id)
         return self.unread_state(channel_id, info.get("last_message_id"), info.get("acked_id"))
 
     def read_elsewhere(self, channel_id: int, message_id: int) -> None:

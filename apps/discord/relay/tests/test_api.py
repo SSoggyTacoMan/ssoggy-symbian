@@ -716,3 +716,26 @@ def test_voice_mapping():
     m4a = message_voice([{"filename": "v.m4a", "content_type": "audio/mp4", "url": "https://cdn.discordapp.com/v.m4a"}])
     assert m4a["opus"] is False and m4a["wave"] == ""
     assert message_voice([{"filename": "a.png", "content_type": "image/png", "url": "https://cdn.discordapp.com/a"}]) is None
+
+
+async def test_mark_unread_from_rewinds_marker_and_acks_discord(env):
+    client, relay, backend = env
+    g = int(GENERAL)
+    await client.get(f"/messages?channel={GENERAL}", headers=H)
+    for _ in range(4):
+        backend._post(g, backend._make(g, 910000000000000003, "unread one"))
+    r = await client.post("/read", json={"channel": GENERAL}, headers=H)
+    assert (await r.json())["unread"] == 0
+    newest = max(int(m["id"]) for m in backend._history[g])
+    r = await client.post("/unread-from", json={"channel": GENERAL, "message_id": newest}, headers=H)
+    body = await r.json()
+    assert r.status == 200 and body["channel"] == GENERAL
+    assert body["unread"] == 1 and body["has_unread"] is True
+    # the marker moved to the message before `newest`, and Discord got the same ack
+    assert relay.store.last_read(g) == newest - 1
+    assert backend.last_unread_ack == (g, newest - 1)
+    # without a message_id it marks from the newest known message
+    r = await client.post("/unread-from", json={"channel": GENERAL}, headers=H)
+    assert r.status == 200
+    r = await client.post("/unread-from", json={"channel": 424242}, headers=H)
+    assert r.status == 404

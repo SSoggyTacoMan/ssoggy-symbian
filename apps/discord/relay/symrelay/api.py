@@ -364,6 +364,14 @@ async def post_read(request: web.Request) -> web.Response:
     return jresp({"channel": str(ch), **state})
 
 
+async def post_unread_from(request: web.Request) -> web.Response:
+    """Mark a channel unread from a message (Discord's own "mark as unread")."""
+    data = await _body(request)
+    ch = _body_int(data, "channel", required=True)
+    state = request.app[RELAY].mark_unread(ch, _body_int(data, "message_id"))
+    return jresp({"channel": str(ch), **state})
+
+
 async def events(request: web.Request) -> web.Response:
     relay = request.app[RELAY]
     timeout = request.query.get("timeout")
@@ -481,6 +489,7 @@ def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
     r.add_post("/react", post_react)
     r.add_post("/forward", post_forward)
     r.add_post("/read", post_read)
+    r.add_post("/unread-from", post_unread_from)
     r.add_post("/status", post_status)
     r.add_get("/mentions", get_mentions)
     r.add_get("/pins", get_pins)
