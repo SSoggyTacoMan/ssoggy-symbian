@@ -168,6 +168,7 @@ class NativeApi(QObject):
     galleryReady = Signal("QStringList", arguments=["paths"])
     uploadProgress = Signal(int, int, int, arguments=["id", "sent", "total"])
     notificationTapped = Signal(str, arguments=["tag"])
+    certificateSeen = Signal()
 
     def __init__(self, log, tmp: Path):
         super().__init__()
@@ -176,6 +177,8 @@ class NativeApi(QObject):
         self.relay_url = ""
         self.cert_changed = False
         self._next = 0
+        self._pending = None      # what pinning.h would have recorded
+        self._pins = {}           # host_port -> sha256 hex
         self.gallery = tmp / "gallery"
         self.gallery.mkdir(parents=True, exist_ok=True)
 
@@ -190,7 +193,51 @@ class NativeApi(QObject):
     def relayCertChanged(self): return self.cert_changed
 
     @Slot(str)
-    def forgetRelayCert(self, url): self.cert_changed = False
+    def forgetRelayCert(self, url):
+        self.cert_changed = False
+        if self._pending and self._pending["host"] == url.split("//")[-1].split(":")[0]:
+            self._pending = None
+        self._pins.pop(self._pin_key(url), None)
+
+    def _pin_key(self, url):
+        u = url.split("//")[-1]
+        host, _, port = u.partition(":")
+        return f"{host.lower()}_{port or '443'}"
+
+    def show_certificate(self, problem):
+        """What pinning.h does when the relay presents an unpinned (new) or different (changed) cert."""
+        self._pending = {"host": BASE.split("//")[1].split(":")[0], "port": PORT,
+                       "cn": "harness-relay", "issuer": "Harness CA",
+                       "sha256": "ab" * 32, "problem": problem}
+        if problem == "changed":
+            self.cert_changed = True
+        self.certificateSeen.emit()
+
+    @Slot(result=str)
+    def pendingCertInfo(self):
+        return json.dumps(self._pending) if self._pending else ""
+
+    @Slot()
+    def trustPendingCert(self):
+        if self._pending:
+            self._pins[f"{self._pending['host'].lower()}_{self._pending['port']}"] = self._pending["sha256"]
+            self._pending = None
+            self.cert_changed = False
+
+    @Slot(result=str)
+    def pinnedCertInfo(self):
+        pin = self._pins.get(self._pin_key(self.relay_url)) if self.relay_url else None
+        if not pin:
+            return ""
+        u = self.relay_url.split("//")[-1]
+        host, _, port = u.partition(":")
+        return json.dumps({"host": host.lower(), "port": int(port or 443), "sha256": pin})
+
+    @Slot(str, result="qint64")
+    def freeDiskMb(self, drive): return 1234
+
+    @Slot(result="qint64")
+    def freeRamMb(self): return 512
 
     @Slot(result=bool)
     def sslSupported(self): return True
@@ -569,6 +616,32 @@ class Harness:
             self.at(7600, lambda: self.shot("03-outbox-waiting"))
             self.at(7800, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i); if(m.sendState==='queued'||m.sendNote!=='') return true} return false})()") is True, "no waiting outbox row"))
             end = 8200
+        elif s == "trust-dialog":
+            # first contact with an unpinned certificate: the dialog, then Trust pins it
+            self.at(2400, lambda: self.native.show_certificate("new"))
+            self.at(3200, lambda: self.shot("01-trust-dialog"))
+            self.at(3400, lambda: self.check(self.js("trustDialog.visible") is True, "trust dialog did not open"))
+            self.at(3600, lambda: self.js("trustDialog.accept()"))
+            self.at(4000, lambda: self.shot("02-after-trust"))
+            self.at(4200, lambda: self.check(self.native.pinnedCertInfo() != "", "Trust should pin the certificate"))
+            self.at(4400, lambda: self.native.show_certificate("changed"))
+            self.at(5000, lambda: self.shot("03-cert-changed"))
+            self.at(5200, lambda: self.js("trustDialog.reject()"))
+            self.at(5400, lambda: self.check(self.js("trustDialog.visible") is not True, "Cancel should close the dialog"))
+            end = 5800
+        elif s == "device-check":
+            self.at(2400, lambda: self.js("app.openDeviceCheck()"))
+            self.at(3200, lambda: self.shot("01-running"))
+            self.at(16000, lambda: self.shot("02-results"))
+            self.at(16200, lambda: self.check(self.pjs("running") is not True, "device check never finished"))
+            self.at(16400, lambda: self.check(self.pjs("rows.count") == 14, "expected 14 rows, got " + str(self.pjs("rows.count"))))
+            self.at(16600, lambda: self.pjs("optionsMenu.open()"))
+            self.at(17000, lambda: self.shot("03-menu"))
+            self.at(17400, lambda: self.pjs("app.copy(report())"))
+            self.at(17600, lambda: self.log.append("REPORT " + str(self.pjs("report()"))))
+            self.at(17800, lambda: self.check("Symbiscord device check" in str(self.pjs("report()")), "report text missing"))
+            self.at(18000, lambda: self.check(KEY not in str(self.pjs("report()")), "report must not contain the relay key"))
+            end = 18200
         elif s == "error":
             self.at(2500, lambda: self.shot("01-unreachable"))
             self.at(2700, lambda: self.check(self.js("client.connState") in ("offline", "auth"), "expected failure state"))
@@ -611,7 +684,8 @@ class Harness:
 
 
 SCENARIOS = ["setup", "login", "home", "channels", "chat", "chat-long", "pins",
-             "photo-picker", "gif-picker", "settings", "offline", "error"]
+             "photo-picker", "gif-picker", "settings", "offline", "error",
+             "trust-dialog", "device-check"]
 
 
 def main():

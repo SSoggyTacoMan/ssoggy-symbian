@@ -37,7 +37,9 @@ Both modes have the same features; you pick one in Connection settings.
 
 ## What v1 does
 
-- **Install and go.** The first launch checks what works on this phone: if it can reach Discord
+- **Install and go.** The first launch checks what works on this phone (Setup probes, and the
+  **Device check** page — You tab or Setup — measures TLS, the relay, storage, disk and audio,
+  with a copyable report): if it can reach Discord
   itself (TLS 1.2 firmware such as Reborn) it picks **direct** mode, otherwise your **relay**
   (its address is built in, `phone/qml/js/config.js`; you only type its key). Both stay selectable.
 - Signs in as **your own account** three ways, like Discord-WearOS: scan a **QR code** with the
@@ -109,6 +111,10 @@ Both modes have the same features; you pick one in Connection settings.
 - Skeleton rows while loading, "No messages yet, say hi!", "N new messages ↓" when scrolled up,
   a small reconnecting/offline pill (never a dialog), and a clear "can't reach relay" screen with retry and change-relay buttons on launch.
 - Avatars, server icons and image thumbnails, shrunk to exact display size by the relay.
+- **Relay certificate trust is explicit:** the first HTTPS connection to your relay shows a
+  trust dialog with the certificate's host, name/issuer and SHA-256 fingerprint; only your
+  Trust pins it, a changed certificate stops the app with a clear message, and Connection
+  settings shows the pinned fingerprint with a Forget action.
 
 Not in v1: files other than photos and recordings, threads/forums, voice *calls* (never), Belle notification-shade
 entries and a status-bar icon (those need a Symbian indicator plug-in; the tone + system pop-up cover it for now),

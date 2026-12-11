@@ -513,6 +513,18 @@ Page {
                     }
                     ListItem {
                         width: parent.width
+                        subItemIndicator: true
+                        onClicked: page.app.openDeviceCheck()
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "Device check"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
                         onClicked: page.app.confirmSignOut()
                         ListItemText {
                             anchors.left: parent.paddingItem.left

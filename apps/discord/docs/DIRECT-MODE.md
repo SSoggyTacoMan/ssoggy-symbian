@@ -6,8 +6,11 @@
 
 Status: **built, not yet run on an N8.** The `.sis` builds in CI; the core is tested on the
 host (`node --test phone/tests/*.test.js` from `apps/discord`, including byte-for-byte render
-parity with the relay). Phase 0 (a TLS probe) was skipped at the owner's call: Reborn's TLS 1.2 patch for
-Qt apps is known to work on their phone.
+parity with the relay). The TLS probe is no longer skipped: the **Device check** page
+(`DeviceCheckPage.qml`, Setup / You) measures `QSslSocket::supportsSsl()` and a real TLS 1.2
+handshake to `discord.com` and `gateway.discord.gg`, plus the relay, storage, disk, audio and
+image rows, with a copyable report (no key, no token). On the owner's phone, Reborn's TLS 1.2
+patch for Qt apps is known to work.
 
 Both modes show the same [startup error screen](../phone/README.md#startup-recovery) if the UI fails to load. The screen and log do not change the protocol.
 

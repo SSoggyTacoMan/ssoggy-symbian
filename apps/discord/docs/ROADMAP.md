@@ -6,6 +6,9 @@ but has not run on an N8.
 
 ## Now: get it onto the phone
 
+(Trust/TLS and the device check landed on `quality/discord` 2026-12-09: SHA-256 relay pins with
+a trust dialog, and a Device check page — rendered in the harness, untested on hardware.)
+
 The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet. The desktop harness
 (`tools/uiharness/run.py`, scenarios + screenshots in `dist/ui/`) renders every screen on Qt 6 and
 fails CI on any QML error — that is "rendered", not hardware.

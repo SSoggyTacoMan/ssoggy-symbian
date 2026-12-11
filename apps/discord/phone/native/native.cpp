@@ -22,11 +22,15 @@
 #ifdef Q_OS_SYMBIAN
 #include <e32base.h>
 #include <random.h>
+#include <f32file.h>            // RFs: free disk space
+#include <hal.h>                // HAL: free RAM
 #include <akndiscreetpopup.h>   // avkon: system pop-ups (Symbian^3 and later)
 #include <aknsconstants.h>      // KAknsIIDNone
 #include <eikcmobs.h>           // MEikCommandObserver: told when a pop-up is tapped
 #include <eikenv.h>
 #include <apgtask.h>            // TApaTask: send to background / bring to front
+#else
+#include <sys/statvfs.h>        // host build (tests): free disk space
 #endif
 #include <QtGui/QApplication>
 #include <QtGui/QWidget>
@@ -74,6 +78,7 @@ Native::Native(QObject *parent)
     : QObject(parent), m_thread(0), m_key(0), m_nam(0), m_nextHttp(0), m_gallery(0),
       m_popupObserver(0), m_nextPopup(0)
 {
+    g_nativeInstance = this;
 }
 
 // A worker still running at exit: wait briefly (photo work is short), then let the
@@ -149,6 +154,17 @@ bool Native::isDiscordCdn(const QString &host)
 
 static bool g_pinMismatch = false;   // guarded by g_lock, like the relay host it belongs to
 
+// The certificate the relay just presented, waiting for the trust dialog. Guarded by
+// g_lock. `problem` is "new" (no pin yet) or "changed" (differs from the pin).
+struct PendingCert {
+    QString host, cn, issuer, sha256, problem;
+    int port;
+    bool any;
+    PendingCert() : port(-1), any(false) {}
+};
+static PendingCert g_pendingCert;
+static Native *g_nativeInstance = 0;   // set in the constructor; used to emit certificateSeen()
+
 void Native::setRelayUrl(const QString &url)
 {
     QMutexLocker lock(&g_lock);
@@ -173,6 +189,117 @@ bool Native::relayCertChanged() const
     return g_pinMismatch;
 }
 
+// The pin key, shared with PinningNetworkAccessManager::checkPin() and forgetRelayCert().
+static QString pinKey(const QString &host, int port)
+{
+    return QLatin1String("pins/") + host.toLower() + QLatin1Char('_') + QString::number(port);
+}
+
+void Native::noteCertSeen(const QString &host, int port, const QString &cn, const QString &issuer,
+                         const QByteArray &sha256hex, const QString &problem)
+{
+    {
+        QMutexLocker lock(&g_lock);
+        g_pendingCert.host = host.toLower();
+        g_pendingCert.port = port;
+        g_pendingCert.cn = cn;
+        g_pendingCert.issuer = issuer;
+        g_pendingCert.sha256 = QString::fromLatin1(sha256hex);
+        g_pendingCert.problem = problem;
+        g_pendingCert.any = true;
+    }
+    if (g_nativeInstance)
+        emit g_nativeInstance->certificateSeen();
+}
+
+static QString jsonEscape(const QString &s)
+{
+    QString out = s;
+    out.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
+    out.replace(QLatin1Char('"'), QLatin1String("\\\""));
+    return out;
+}
+
+QString Native::pendingCertInfo() const
+{
+    QMutexLocker lock(&g_lock);
+    if (!g_pendingCert.any)
+        return QString();
+    return QLatin1String("{\"host\":\"") + jsonEscape(g_pendingCert.host)
+           + QLatin1String("\",\"port\":") + QString::number(g_pendingCert.port)
+           + QLatin1String(",\"cn\":\"") + jsonEscape(g_pendingCert.cn)
+           + QLatin1String("\",\"issuer\":\"") + jsonEscape(g_pendingCert.issuer)
+           + QLatin1String("\",\"sha256\":\"") + g_pendingCert.sha256
+           + QLatin1String("\",\"problem\":\"") + g_pendingCert.problem + QLatin1String("\"}");
+}
+
+void Native::trustPendingCert()
+{
+    QString host, sha256;
+    int port;
+    {
+        QMutexLocker lock(&g_lock);
+        if (!g_pendingCert.any)
+            return;
+        host = g_pendingCert.host;
+        port = g_pendingCert.port;
+        sha256 = g_pendingCert.sha256;
+        g_pendingCert = PendingCert();
+        if (host == g_relayHost && port == g_relayPort)
+            g_pinMismatch = false;
+    }
+    // SHA-256 of the certificate's DER, hex: Qt 4's QCryptographicHash has no SHA-256, so
+    // pinning.h hashed it with the vendored mbedtls (ra_sha256) and hands us the result.
+    QSettings().setValue(pinKey(host, port), sha256);
+}
+
+QString Native::pinnedCertInfo() const
+{
+    QMutexLocker lock(&g_lock);
+    if (g_relayHost.isEmpty())
+        return QString();
+    const QString pin = QSettings().value(pinKey(g_relayHost, g_relayPort)).toString();
+    if (pin.isEmpty())
+        return QString();
+    return QLatin1String("{\"host\":\"") + jsonEscape(g_relayHost)
+           + QLatin1String("\",\"port\":") + QString::number(g_relayPort)
+           + QLatin1String(",\"sha256\":\"") + pin + QLatin1String("\"}");
+}
+
+qint64 Native::freeDiskMb(const QString &drive) const
+{
+#ifdef Q_OS_SYMBIAN
+    RFs fs;
+    if (fs.Connect() != KErrNone)
+        return -1;
+    TDriveInfo info;
+    const TInt drv = drive.isEmpty() ? EDriveE : drive.at(0).toUpper().unicode() - 'A';
+    const TInt err = fs.GetDriveInfo(info, drv);
+    fs.Close();
+    if (err != KErrNone)
+        return -1;
+    return (qint64)(info.iFreeSpace / (1024 * 1024));
+#else
+    Q_UNUSED(drive);
+    struct statvfs st;
+    if (statvfs("/", &st) != 0)
+        return -1;
+    return (qint64)((unsigned long long)st.f_bavail * st.f_frsize / (1024 * 1024));
+#endif
+}
+
+qint64 Native::freeRamMb() const
+{
+#ifdef Q_OS_SYMBIAN
+    TInt v = 0;
+    if (HAL::Get(HALData::EMemoryFree, v) != KErrNone)
+        return -1;
+    return (qint64)(v / (1024 * 1024));
+#else
+    return -1;   // no portable host API in Qt 4; the device check row shows "unknown"
+#endif
+}
+
 void Native::forgetRelayCert(const QString &url)
 {
     QString full = url.trimmed();
@@ -182,10 +309,14 @@ void Native::forgetRelayCert(const QString &url)
     if (u.host().isEmpty())
         return;
     // Same key as PinningNetworkAccessManager::checkPin().
-    QSettings().remove(QLatin1String("pins/") + u.host() + QLatin1Char('_') + QString::number(u.port(443)));
-    QMutexLocker lock(&g_lock);
-    if (u.host().toLower() == g_relayHost && u.port(443) == g_relayPort)
-        g_pinMismatch = false;
+    QSettings().remove(pinKey(u.host(), u.port(443)));
+    {
+        QMutexLocker lock(&g_lock);
+        if (u.host().toLower() == g_relayHost && u.port(443) == g_relayPort) {
+            g_pinMismatch = false;
+            g_pendingCert = PendingCert();   // a forgotten relay's pending cert no longer counts
+        }
+    }
 }
 
 bool Native::sslSupported() const
