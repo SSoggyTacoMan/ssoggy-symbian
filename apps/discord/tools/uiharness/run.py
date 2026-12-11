@@ -554,12 +554,15 @@ class Harness:
             if s == "chat-long":
                 self.at(3200, lambda: self.check(self.js("client.messageModel.count") >= 50, "long history not loaded"))
             self.at(3400, lambda: self.shot("02-messages"))
-            # the curated shapes must be in the model: embed, attachment, edited, gif, voice, reply, reaction
-            shapes = ("(function(){var s={embed:0,att:0,edited:0,gif:0,voice:0,reply:0,react:0};"
+            # the curated shapes must be in the model: embed, attachment, edited, gif, voice, reply,
+            # reaction, poll, sticker and the header/list message
+            shapes = ("(function(){var s={embed:0,att:0,edited:0,gif:0,voice:0,reply:0,react:0,poll:0,sticker:0,head:0};"
                       "for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
                       "if(m.embedTitle!=='')s.embed++; if(m.attachLabel!=='')s.att++; if(m.edited)s.edited++;"
                       "if(m.gif!=='')s.gif++; if(m.voice!=='')s.voice++; if(m.replyAuthor!=='')s.reply++;"
-                      "if(m.reactLine!=='')s.react++} return JSON.stringify(s)})()")
+                      "if(m.reactLine!=='')s.react++; if(m.pollJson!=='')s.poll++; if(m.stickerName!=='')s.sticker++;"
+                      "if(m.bodyHtml.indexOf('<b>Release checklist</b>')>=0 && m.bodyHtml.indexOf('• signed build')>=0)s.head++}"
+                      " return JSON.stringify(s)})()")
             self.at(3600, lambda: self.check(all(v > 0 for v in json.loads(self.pjs(shapes) or "{}").values()),
                                              "curated message shapes missing: " + str(self.pjs(shapes))))
             self.at(3800, lambda: self.pjs("setComposerText('hello from the harness')"))
@@ -704,7 +707,10 @@ def main():
     log, shots = Harness(out, scenarios[0]).run()
     # Qt 6-only noise that Qt 4.7 (the phone) does not emit; everything else fails the run.
     warn_allow = ("Implicitly defined onFoo properties in Connections are deprecated",
-                  "Populating font family aliases")
+                  "Populating font family aliases",
+                  "Injection of parameters into signal handlers is deprecated",
+                  # the offline scenario kills the relay on purpose: image reloads then fail
+                  "QML Image: Connection refused")
     errors = [l for l in log if l.startswith(("ERROR", "FATAL", "HARNESS-ERROR")) or
               (l.startswith("WARN") and not any(a in l for a in warn_allow)) or
               re.search(r"(TypeError|ReferenceError|is not defined|Cannot assign|Unable to assign|is not a function|Cannot read)", l)]

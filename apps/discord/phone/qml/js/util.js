@@ -95,6 +95,7 @@ function toItem(m) {
     var emb = (m.embeds && m.embeds.length) ? m.embeds[0] : null;
     var gif = m.gif || null;   // {src (animated), thumb (still), w, h}
     var voice = m.voice || null; // {src, secs, wave, opus}
+    var stk = (m.stickers && m.stickers.length) ? m.stickers[0] : null;
     var label = "";
     if (att && !att.thumb && !voice) label = att.name + " (" + humanSize(att.size) + ")";
     if (m.attachments && m.attachments.length > 1) {
@@ -132,6 +133,10 @@ function toItem(m) {
         embedTitle: emb && emb.title ? emb.title : "",
         embedText: emb && emb.text ? emb.text : "",
         embedColor: emb && emb.color ? emb.color : "",
+        embedThumb: emb && emb.thumb ? emb.thumb : "",
+        pollJson: m.poll ? JSON.stringify(m.poll) : "",
+        stickerName: stk ? stk.name : "",
+        stickerThumb: stk && stk.thumb ? stk.thumb : "",
         // ListModel roles must be flat: the list as JSON (for the React menu) and one
         // StyledText line for the bubble, yours in the accent colour.
         reactions: m.reactions && m.reactions.length ? JSON.stringify(m.reactions) : "",
