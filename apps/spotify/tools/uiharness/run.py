@@ -21,8 +21,6 @@ import argparse
 import json
 import os
 import re
-import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -34,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]  # apps/spotify
 POP_PAGE = "window.pageStack.pop()"
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
+sys.path.insert(0, str(ROOT.parents[1] / "tools" / "uiharness"))
 
 from PySide6.QtCore import (
     Property,
@@ -50,41 +49,20 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from PySide6.QtQml import QQmlEngine, QQmlExpression, QQmlNetworkAccessManagerFactory
 from PySide6.QtQuick import QQuickView
+from qt6 import HarnessBase, free_port, prepare_qml_tree  # noqa: E402
 
 SCENARIOS = ["welcome", "main", "offline"]
 
 
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 # ----------------------------------------------------------------------------- QML preprocessing
 
-ENUMS = {
-    "PageStatus.Inactive": "0", "PageStatus.Activating": "1", "PageStatus.Active": "2", "PageStatus.Deactivating": "3",
-    "PageOrientation.Automatic": "0", "PageOrientation.LockPortrait": "1", "PageOrientation.LockLandscape": "2",
-    "DialogStatus.Closed": "0", "DialogStatus.Opening": "1", "DialogStatus.Open": "2", "DialogStatus.Closing": "3",
-}
-
-
 def prepare_qml(dst: Path, relay_host: str) -> Path:
-    shutil.copytree(ROOT / "phone" / "qml", dst / "qml")
-    for f in (dst / "qml").rglob("*"):
-        if f.suffix not in (".qml", ".js"):
-            continue
-        t = f.read_text()
-        t = t.replace("import QtQuick 1.1", "import QtQuick 2.15")
-        for k, v in ENUMS.items():
-            t = t.replace(k, v)
-        t = t.replace("Qt.application.active", "(Qt.application.state === Qt.ApplicationActive)")
-        t = re.sub(r"\b(?:\w+\.)+openSoftwareInputPanel\(\)", "Qt.inputMethod.show()", t)
-        t = re.sub(r"\b(?:\w+\.)+closeSoftwareInputPanel\(\)", "Qt.inputMethod.hide()", t)
+    def patch(f: Path, t: str) -> str:
         if f.name == "config.js":  # never the real public relay: the demo one on loopback
             t = re.sub(r'var defaultRelay = "[^"]*";', f"var defaultRelay = {json.dumps(relay_host)};", t)
-        f.write_text(t)
-    return dst / "qml" / "main.qml"
+        return t
+
+    return prepare_qml_tree(ROOT / "phone" / "qml", dst, patch)
 
 
 # ----------------------------------------------------------------------------- C++ shell stand-ins
@@ -363,7 +341,7 @@ class LocalLibrary(QAbstractListModel):
 
 # ----------------------------------------------------------------------------- scenarios
 
-class Harness:
+class Harness(HarnessBase):
     def __init__(self, out: Path, scenario: str, base: str, token: str, size=(360, 640)):
         self.out, self.scenario, self.base, self.size = out, scenario, base, size
         self.log: list[str] = []
@@ -407,24 +385,6 @@ class Harness:
         self.view.resize(*size)
         self.view.setSource(QUrl.fromLocalFile(str(main)))
         self.view.show()
-
-    def root(self):
-        return self.view.rootObject()
-
-    def js(self, expr, obj=None):
-        obj = obj or self.root()
-        if obj is None:
-            self.log.append(f"HARNESS-ERROR no root object for {expr!r}")
-            return None
-        e = QQmlExpression(QQmlEngine.contextForObject(obj), obj, expr)
-        v = e.evaluate()
-        if isinstance(v, tuple):
-            v = v[0]
-        if e.hasError():
-            self.log.append(f"HARNESS-ERROR js {expr!r}: {e.error().toString()}")
-        if hasattr(v, "toVariant"):
-            v = v.toVariant()
-        return v
 
     def pjs(self, expr):
         """Evaluate in the current page's scope (its ids and functions)."""
@@ -544,25 +504,7 @@ class Harness:
             step(100, lambda: self.js("relay.base = 'http://127.0.0.1:9'"))
             step(4000, lambda: self.shot("02-relay-unreachable"))
             step(0, lambda: self.check(not self.js("appStore.connected"), "store notices the relay is gone"))
-        end = t[0] + 500
-        for ms, fn in self.steps:
-            QTimer.singleShot(ms, self._safe(fn))
-        QTimer.singleShot(end, self.app.quit)
-        self.app.exec()
-        self.view.setSource(QUrl())
-        sys.stderr.flush()
-        os.dup2(self._saved_err, 2)
-        if self.qtlog.exists():
-            self.log = [ln for ln in self.qtlog.read_text(errors="replace").splitlines() if ln.strip()] + self.log
-        return self.log, self.shots
-
-    def _safe(self, fn):
-        def go():
-            try:
-                fn()
-            except Exception as e:  # noqa: BLE001 - report and keep going
-                self.log.append(f"HARNESS-ERROR {type(e).__name__}: {e}")
-        return go
+        return self._run_steps(t[0] + 500)
 
 
 def start_relay(port: int, tmp: Path) -> tuple[subprocess.Popen, str]:
