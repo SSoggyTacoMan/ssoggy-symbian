@@ -384,7 +384,7 @@ Page {
                     height: titleText.paintedHeight
                     clip: true
                     property bool overflows: titleText.paintedWidth > width + 1
-                    property bool run: overflows && page.status === PageStatus.Active
+                    property bool run: overflows && !page.store.lite && page.status === PageStatus.Active
                                        && Qt.application.active && artBox.offset === 0
                     onRunChanged: if (!run) titleText.x = 0
 
@@ -405,7 +405,7 @@ Page {
 
                     SequentialAnimation {
                         id: marquee
-                        running: titleClip.run && !page.store.lite
+                        running: titleClip.run
                         loops: Animation.Infinite
                         PauseAnimation { duration: 1500 }
                         NumberAnimation {

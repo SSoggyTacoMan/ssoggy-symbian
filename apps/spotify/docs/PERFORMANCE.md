@@ -68,6 +68,8 @@ order and measure again. Each is one place in the code:
 ## Not started until the owner's numbers exist
 
 Quality plan 4.4 and the goal rules: **D2** (page slide), **D4** (conveyor
-motion), **E2** (word-by-word lyrics `Flow`), and any new animation. The frame
-meter's slide is the same motion D2 would use, so M1 answers D2's question
-directly.
+motion), **E2** (word-by-word lyrics `Flow`), and any new animation. M1 is
+only a limited baseline: PhoneTestPage's meter is 120 px high and
+FrameMeter's panel is rectangle stand-ins, not a representative page, so it
+is not a full-page D2 measurement. D2 still needs a representative full-page
+slide measured on the N8 as its own prerequisite.

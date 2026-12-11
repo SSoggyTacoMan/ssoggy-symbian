@@ -40,6 +40,8 @@ check("private host: home WLAN and loopback", U.isPrivateHost("192.168.1.5") && 
       && U.isPrivateHost("10.0.0.2") && U.isPrivateHost("172.20.1.1"));
 check("private host: public and names are not", !U.isPrivateHost("203.0.113.9") && !U.isPrivateHost("symspot.ssoggy.com")
       && !U.isPrivateHost("172.32.0.1"));
+check("private host: leading zeros in first two octets are not", !U.isPrivateHost("0127.0.0.1")
+      && !U.isPrivateHost("010.0.0.1") && !U.isPrivateHost("172.016.1.1"));
 
 console.log(passed + " passed, " + failures + " failed");
 process.exit(failures ? 1 : 0);
