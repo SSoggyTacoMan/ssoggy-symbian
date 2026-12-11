@@ -223,7 +223,9 @@ The full phone suite has 106 Node tests, including the direct mode tests and set
 <!-- /coderabbit-ai-generated:v1 -->
 
 **Not verified on a real N8 yet:** everything under `phone/`. See the hardware checklist in
-[phone/README.md](phone/README.md#things-that-only-hardware-can-confirm).
+[phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) and the owner-run results
+table in [docs/HARDWARE.md](docs/HARDWARE.md). Baseline re-run on `quality/discord` (2026-12-09):
+relay 87 pytest, phone 106 Node tests, native C `slim`/`ws` suites pass.
 
 ## License
 

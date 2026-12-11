@@ -11,7 +11,7 @@ The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet.
 1. **Run the CI `.sis` build** on the current branch and fix compile errors. QtMobility
    multimedia (voice recording and playback) is the most likely gap in the community SDK.
 2. **Install ffmpeg on the relay server**, deploy the relay, and check `/health`.
-3. **Hardware pass, relay mode**, using the checklist in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm):
+3. **Hardware pass, relay mode**, using the checklist in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm) and the results table [HARDWARE.md](HARDWARE.md):
    first-run mode probe, all three sign-in methods, live chat, unread badges, mention tone,
    photos, GIF picker and playback, voice record → send → play, swipe to reply / edit / go back, the split-screen keyboard.
 4. **Hardware pass, direct mode** on Reborn CFW: TLS 1.2 to Discord and Tenor, the zlib gateway
