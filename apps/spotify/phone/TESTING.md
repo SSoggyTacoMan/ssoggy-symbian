@@ -148,6 +148,6 @@ QML warning or error. CI runs it (`spotify / ui-tests`) and keeps the screenshot
 
     cd relay && uv run --extra dev --extra ui python ../tools/uiharness/run.py --scenario main
 
-Scenarios: `welcome` (unpaired: pairs with the demo relay), `main` (every page), `offline` (relay
+Scenarios: `welcome` (unpaired: renders the welcome and pairing screens with fields set directly — no pairing is completed), `main` (every page), `offline` (relay
 goes away). What it shows is "rendered (UI harness)": fonts, the Belle theme and Qt 4.7 differ, so
 it never stands in for the N8.

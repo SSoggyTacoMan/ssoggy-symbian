@@ -11,6 +11,7 @@ Row {
     property bool platformInverted: false
     onWidthChanged: layout()
     onChildrenChanged: layout()
+    onVisibleChildrenChanged: layout()
     function layout() {
         var n = 0, i;
         for (i = 0; i < children.length; i++) if (children[i].visible !== false) n++;

@@ -56,7 +56,7 @@ def prepare_qml_tree(src: Path, dst: Path, patch: Callable[[Path, str], str]) ->
     shutil.copytree(src, dst / "qml")
     for f in (dst / "qml").rglob("*"):
         if f.suffix in (".qml", ".js"):
-            f.write_text(patch(f, qt6_qml(f.read_text())))
+            f.write_text(patch(f, qt6_qml(f.read_text(encoding="utf-8"))), encoding="utf-8")
     return dst / "qml" / "main.qml"
 
 

@@ -59,7 +59,9 @@ SCENARIOS = ["welcome", "main", "offline"]
 def prepare_qml(dst: Path, relay_host: str) -> Path:
     def patch(f: Path, t: str) -> str:
         if f.name == "config.js":  # never the real public relay: the demo one on loopback
-            t = re.sub(r'var defaultRelay = "[^"]*";', f"var defaultRelay = {json.dumps(relay_host)};", t)
+            t, n = re.subn(r'var defaultRelay = "[^"]*";', f"var defaultRelay = {json.dumps(relay_host)};", t)
+            if not n:
+                raise RuntimeError("config.js has no defaultRelay line to rewrite; refusing to load the real relay")
         return t
 
     return prepare_qml_tree(ROOT / "phone" / "qml", dst, patch)

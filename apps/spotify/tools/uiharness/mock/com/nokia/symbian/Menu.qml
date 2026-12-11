@@ -9,7 +9,10 @@ Item {
     visible: false
     z: 2000
     function open() {
-        var r = m; while (r.parent) r = r.parent;
+        var r = m.parent;
+        if (!r)
+            return;
+        while (r.parent) r = r.parent;
         parent = r; anchors.fill = r; visible = true;
     }
     function close() { visible = false }
