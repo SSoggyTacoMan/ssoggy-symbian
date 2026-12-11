@@ -417,9 +417,13 @@ Item {
         syncAudio();
     }
 
+    // Relay.attach() has run (Component.onCompleted): before that, Relay.url()
+    // returns a bare path, which would post to a local-file URL.
+    property bool relayReady: false
+
     // Tell the relay this phone's buffer preset (it keeps lead and drop-after per account).
     function postBufferPreset(onFailure) {
-        if (!paired || !base)
+        if (!relayReady || !paired || !base)
             return;
         Relay.post("/v1/quality", Quality.BUFFERS[bufferPreset], function (error) {
             if (error && error.code !== "unpaired") {
@@ -881,8 +885,11 @@ Item {
 
     Component.onCompleted: {
         Relay.attach(store);
-        if (paired)
+        relayReady = true;
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
 
     onPairedChanged: {
