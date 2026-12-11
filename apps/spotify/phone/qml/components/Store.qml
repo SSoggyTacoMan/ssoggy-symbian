@@ -418,12 +418,28 @@ Item {
     }
 
     // Tell the relay this phone's buffer preset (it keeps lead and drop-after per account).
-    function setBufferPreset(preset) {
-        bufferPreset = preset === "mobile" ? "mobile" : "wlan";
-        settings.setValue("audio/buffer", bufferPreset);
+    function postBufferPreset(onFailure) {
         Relay.post("/v1/quality", Quality.BUFFERS[bufferPreset], function (error) {
-            if (error && error.code !== "unpaired")
-                toast("Couldn't change the relay's buffer.");
+            if (error && error.code !== "unpaired") {
+                if (onFailure)
+                    onFailure();
+                else
+                    toast("Couldn't change the relay's buffer.");
+            }
+        });
+    }
+
+    function setBufferPreset(preset) {
+        var previous = bufferPreset;
+        var wanted = preset === "mobile" ? "mobile" : "wlan";
+        bufferPreset = wanted;
+        settings.setValue("audio/buffer", wanted);
+        // Not unpaired: the saved choice is applied when pairing completes.
+        // Any other failure restores the preset the relay confirmed.
+        postBufferPreset(function () {
+            bufferPreset = previous;
+            settings.setValue("audio/buffer", previous);
+            toast("Couldn't change the relay's buffer.");
         });
     }
 
@@ -868,12 +884,16 @@ Item {
     }
 
     onPairedChanged: {
-        if (paired)
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
     onBaseChanged: {
         rev = 0;
-        if (paired)
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
 }
