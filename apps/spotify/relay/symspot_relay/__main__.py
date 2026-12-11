@@ -123,7 +123,7 @@ async def serve_demo(config: Config) -> None:
     with tempfile.TemporaryDirectory(prefix="symspot-demo-") as state_dir:
         config = demo.demo_config(config, base, state_dir)
         try:
-            await serve(config, fetch=demo.demo_fetch, prepare=_demo_prepare)
+            await serve(config, fetch=demo.demo_fetch, prepare=_demo_prepare, discovery=False)
         finally:
             await upstream.cleanup()
 
@@ -137,8 +137,8 @@ def _demo_prepare(services) -> None:
     print(f"  Demo mode: made-up library. Phone token: {token}", flush=True)
 
 
-async def serve(config: Config, fetch=None, prepare=None) -> None:
-    app = create_app(config, fetch=fetch)
+async def serve(config: Config, fetch=None, prepare=None, *, discovery: bool = True) -> None:
+    app = create_app(config, fetch=fetch, discovery=discovery)
     services = app[SERVICES_KEY]
     if prepare:
         prepare(services)

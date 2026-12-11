@@ -79,6 +79,19 @@ async def test_search_is_capped_at_ten(relay):
             assert len(body[key].get("items", body[key])) <= 10
 
 
+async def test_search_offset_returns_the_rest(relay):
+    first = demo.DemoSpotify._search({"q": "e i", "limit": "10", "offset": "0"})["tracks"]
+    rest = demo.DemoSpotify._search({"q": "e i", "limit": "10", "offset": "10"})["tracks"]
+    assert first["total"] > 10
+    assert len(rest["items"]) == first["total"] - 10
+    assert {t["id"] for t in rest["items"]}.isdisjoint(t["id"] for t in first["items"])
+
+
+def test_track_ids_are_distinct():
+    assert demo._id("tr", 1) != demo._id("tr", 10)
+    assert demo.DemoSpotify._index_of(len(demo.SONGS), demo._id("tr", 10), lambda k: demo._id("tr", k)) == 10
+
+
 async def test_needs_the_pairing_token(relay):
     _fake, client, _headers = relay
     resp = await client.get("/v1/state")

@@ -213,13 +213,12 @@ class Harness(HarnessBase):
         self.shots: list[str] = []
         self.steps: list[tuple[int, callable]] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="symbslack-ui-"))
-        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
-        self.qtlog = self.tmp / "qt.log"
         os.environ["QT_MESSAGE_PATTERN"] = ("%{if-warning}WARN%{endif}%{if-critical}ERROR%{endif}"
                                             "%{if-fatal}FATAL%{endif}%{if-info}INFO%{endif}%{if-debug}INFO%{endif} %{message}")
+        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
+        self.qtlog = self.tmp / "qt.log"
         self._saved_err = os.dup(2)
-        if not os.environ.get("HARNESS_LIVE"):
-            os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
+        os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
         main = prepare_qml(self.tmp / "app", slack)
         self.view = QQuickView()
         eng = self.view.engine()
@@ -307,7 +306,9 @@ class Harness(HarnessBase):
     def shot(self, name):
         img = self.view.grabWindow()
         p = self.out / f"{self.scenario}-{name}.png"
-        img.save(str(p))
+        if not img.save(str(p)):
+            self.log.append(f"HARNESS-ERROR screenshot save failed: {p}")
+            return
         self.shots.append(str(p))
 
     def mouse(self, kind, x, y):

@@ -17,6 +17,7 @@ Item {
     function reject() { close(); rejected() }
     Rectangle { anchors.fill: parent; color: "#AA000000"; MouseArea { anchors.fill: parent; onClicked: d.reject() } }
     Rectangle { anchors.centerIn: parent; width: parent.width - 32; height: c.height + 24; color: d.platformInverted ? "#F4F4F4" : "#2B2B2B"; radius: 6
+        MouseArea { anchors.fill: parent }
         Column { id: c; x: 12; y: 12; width: parent.width - 24; spacing: 12
             Text { text: d.titleText; color: d.platformInverted ? "black" : "white"; font.pixelSize: 22; font.bold: true }
             Item { id: holder; width: parent.width; height: childrenRect.height }
