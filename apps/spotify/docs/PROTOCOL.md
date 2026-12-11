@@ -36,7 +36,7 @@ only, **not verified on N8**).
 | `GET /v1/search?q=&type=` | songs, artists, albums, playlists | |
 | `GET /v1/devices`, `/v1/queue`, `/v1/saved?uris=` (≤ 40) | Connect devices, queue (read only: the Web API can't remove or reorder), liked flags | |
 | `GET /v1/img?u=&s=` | cover resized to a baseline JPEG, disk-cached | Spotify CDN hosts only |
-| `GET /v1/mesh?u=&w=&h=`, `/v1/palette?u=`, `/v1/header?u=&w=&h=&fade=` | BitChord-style backdrop, colours, header (`art.py`) | |
+| `GET /v1/mesh?u=&w=&h=`, `/v1/palette?u=`, `/v1/header?u=&w=&h=&fade=&bg=` (`bg=rrggbb`: dissolve into it, for the light theme) | BitChord-style backdrop, colours, header (`art.py`) | |
 | `GET /v1/lyrics/<id>` | `{id, source, synced, instrumental, lines:[{t,x}|{t,gap}]}` | 404 unknown track, 502 `lyrics_unavailable` |
 | `GET /v1/replay?period=&tz=` | listening stats | |
 | `GET /v1/stream?fmt=pcm|mp3|aac&epoch=&test=tone&minutes=` | live audio of the "N8" Connect device; header `X-Symspot-Epoch` | MP3/AAC need ffmpeg (503 otherwise) |

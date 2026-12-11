@@ -235,7 +235,18 @@ async def test_header_endpoint_matches_the_palette(client, auth_headers, fetch_c
     assert len(fetch_calls) == calls  # cached
 
 
+async def test_header_endpoint_dissolves_into_a_given_colour(client, auth_headers):
+    dark = await (await client.get(f"/v1/header?u={COVER}&w=90&h=99", headers=auth_headers)).read()
+    resp = await client.get(f"/v1/header?u={COVER}&w=90&h=99&bg=F1F1F1", headers=auth_headers)
+    assert resp.status == 200
+    light = await resp.read()
+    assert light != dark  # its own cache entry, not the tinted one
+    with Image.open(io.BytesIO(light)) as img:
+        assert all(abs(c - 0xF1) <= 3 for c in img.getpixel((45, 98)))
+
+
 async def test_header_endpoint_checks_its_input(client, auth_headers):
+    assert (await client.get(f"/v1/header?u={COVER}&bg=red", headers=auth_headers)).status == 400
     assert (await client.get(f"/v1/header?u={COVER}")).status == 401
     assert (await client.get("/v1/header?u=https://evil.example/x.jpg", headers=auth_headers)).status == 400
     assert (await client.get(f"/v1/header?u={COVER}&w=wide", headers=auth_headers)).status == 400

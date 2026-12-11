@@ -613,20 +613,24 @@ class PhoneApi:
     async def header(self, request: web.Request) -> web.Response:
         """A page header: the cover at `w` x `h`, its foot dissolving into the
         page colour `/v1/palette` gives for the same cover (`bg`), so the
-        page painted in that colour continues it without a seam."""
+        page painted in that colour continues it without a seam. `bg=rrggbb`
+        dissolves into that colour instead (the phone's light theme)."""
         url = request.query.get("u", "")
+        want = request.query.get("bg", "").lower()
+        if want and not re.fullmatch(r"[0-9a-f]{6}", want):
+            raise web.HTTPBadRequest(text="bg is a colour as rrggbb")
         try:
             width = int(request.query.get("w", "360"))
             height = int(request.query.get("h", "360"))
             fade = float(request.query.get("fade", str(art.HEADER_FADE)))
         except ValueError:
             raise web.HTTPBadRequest(text="w, h and fade must be numbers") from None
-        key = f"header:{width}x{height}:{fade:.2f}:{url}"
+        key = f"header:{width}x{height}:{fade:.2f}:{want}:{url}"
         body = self.art.get(key)
         if body is None:
             # The same palette the phone paints the page with, not one worked
             # out afresh from the bigger picture: they must match exactly.
-            bg = (await self._palette(url))["bg"]
+            bg = f"#{want}" if want else (await self._palette(url))["bg"]
             cover = await self._cover(url, art.HEADER_PX)
             try:
                 body = await asyncio.to_thread(art.header_jpeg, cover, width, height, bg, fade)
