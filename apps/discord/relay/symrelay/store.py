@@ -138,10 +138,10 @@ class Store:
         ).fetchone()
         return row[0] if row else None
 
-    def set_last_read(self, channel_id: int, message_id: int) -> None:
+    def set_last_read(self, channel_id: int, message_id: int, force: bool = False) -> None:
         cur = self.last_read(channel_id) or 0
-        if message_id <= cur:
-            return
+        if message_id <= cur and not force:
+            return  # normal reads only move the marker forwards
         self.db.execute(
             "INSERT OR REPLACE INTO read_state(channel_id, last_read_id) VALUES (?, ?)",
             (channel_id, message_id),

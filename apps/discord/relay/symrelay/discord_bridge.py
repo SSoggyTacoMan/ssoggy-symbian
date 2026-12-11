@@ -18,7 +18,7 @@ import discord
 from .core import BackendError, MentionsPage, Relay
 from .highlight import HighlightInput
 from .render import (MAX_REACTIONS, Resolvers, avatar_path, editable, media_path, message_gif, message_voice,
-                     forwarded_html, reaction, snippet, to_html, to_text)
+                     forwarded_html, poll_view, reaction, snippet, sticker_view, to_html, to_text)
 
 log = logging.getLogger("symrelay.discord")
 
@@ -208,10 +208,18 @@ class Bridge:
             title = e.title or (e.author.name if e.author else None)
             desc = e.description or ""
             if title or desc:
+                thumb_url = None
+                try:
+                    th = e.thumbnail
+                    if th is not None:
+                        thumb_url = th.proxy_url or th.url
+                except Exception:
+                    thumb_url = None
                 embeds.append({
                     "title": to_text(title or "", r),
                     "text": snippet(to_text(desc, r), 280),
                     "color": str(e.colour) if e.colour else None,
+                    "thumb": media_path(thumb_url, 200) if thumb_url else None,
                 })
         att_dicts = []
         for a in src_attachments:
@@ -258,6 +266,15 @@ class Bridge:
             is_mine=mine,
         ), guild.id if guild else None) or (dm and not mine)  # a DM to you always counts
 
+        # Poll: discord.py doesn't parse it, so read the raw payload when the lib has none.
+        poll_raw = getattr(m, "poll", None)
+        if poll_raw is None and hasattr(m, "_data"):
+            poll_raw = m._data.get("poll")  # type: ignore[attr-defined]
+        stickers_raw = getattr(m, "stickers", None) or []
+        if hasattr(m, "_data"):
+            raw_stickers = m._data.get("sticker_items")  # type: ignore[attr-defined]
+            if raw_stickers and not stickers_raw:
+                stickers_raw = raw_stickers
         return {
             "id": str(m.id),
             "channel": str(m.channel.id),
@@ -284,6 +301,11 @@ class Bridge:
             "gif": gif,
             "voice": voice,
             "reactions": reactions,
+            # Views: in relay mode the phone shows these directly; in direct mode the
+            # phone renders the raw gateway payload itself (direct.js pollView/stickerView,
+            # mirrors of render.poll_view/sticker_view, kept in parity tests).
+            "poll": poll_view(poll_raw, r),
+            "stickers": sticker_view(stickers_raw),
             # Discord can't edit a forward.
             **({"raw": editable(raw)} if mine and not sys_text and fwd is None else {}),
         }
@@ -582,6 +604,21 @@ class Bridge:
         ch = self.client.get_channel(channel_id)
         if ch is not None and self._readable(ch):
             await ch.read_state.ack(message_id)
+
+    async def mark_unread(self, channel_id: int, target_ack_id: int) -> None:
+        """Read-states ack with manual=true: moves the read marker backwards, so the
+        channel shows unread from that point (verified: userdoccers read-state docs)."""
+        from discord.http import Route
+
+        if self.client.get_channel(channel_id) is None or not self._readable(self.client.get_channel(channel_id)):
+            raise BackendError(404, "unknown_channel")
+        try:
+            await self.client.http.request(
+                Route("POST", "/channels/{channel_id}/read-states/ack", channel_id=channel_id),
+                json={"message_id": str(target_ack_id), "manual": True},
+            )
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
 
     async def typing(self, channel_id: int) -> None:
         ch = self._channel(channel_id)

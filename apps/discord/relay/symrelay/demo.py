@@ -13,7 +13,8 @@ import time
 
 from .core import BackendError, MentionsPage, Relay
 from .highlight import HighlightInput
-from .render import Resolvers, apply_reaction, avatar_path, editable, forwarded_html, reaction, to_html, to_text
+from .render import (Resolvers, apply_reaction, avatar_path, editable, forwarded_html, poll_view, reaction,
+                     sticker_view, to_html, to_text)
 
 DISCORD_EPOCH_MS = 1420070400000
 ME_ID = 900000000000000001
@@ -170,7 +171,9 @@ class DemoBackend:
             self._make(general, aino, "have you seen the new Nokia N8 firmware leak?", ts=base),
             self._make(general, ville, "yes yes, link: https://example.org/n8-firmware", ts=base + 10,
                        extra={"embeds": [{"title": "N8 firmware leak", "text": "Mirror of the Belle FP2 drop, with notes.",
-                                          "color": "#5865f2"}]}),
+                                          "color": "#5865f2",
+                                          "thumbnail": {"proxy_url": "https://cdn.discordapp.com/embed/avatars/3.png",
+                                                        "url": "https://cdn.discordapp.com/embed/avatars/3.png"}}]}),
             self._make(general, kaisa, "here is the full changelog", ts=base + 20,
                        extra={"attachments": [{"name": "changelog.pdf", "size": 241_000, "image": False,
                                                "w": None, "h": None, "thumb": None,
@@ -179,13 +182,30 @@ class DemoBackend:
             self._make(general, aino, "fixed it, see section 3", ts=base + 40, extra={"edited": True}),
             self._make(general, petteri, "https://tenor.com/view/demo-cat-0", ts=base + 50,
                        extra={"gif": {"src": "/gif?s=200&u=https%3A%2F%2Fmedia.tenor.com%2Fdemo0abcdeAAAAC%2Fdemo-cat.gif",
-                                      "thumb": "/media?s=240&u=https%3A%2F%2Fmedia.tenor.com%2Fdemo0abcdeAAAAe%2Fdemo-cat.png",
+                                      "thumb": "/media?s=240&u=https%3A%2F%2Fcdn.discordapp.com%2Fembed%2Favatars%2F0.png",
                                       "w": 220, "h": 160}}),
             self._make(general, ville, "", ts=base + 60,
                        extra={"voice": {"src": "/voice?u=https%3A%2F%2Fcdn.discordapp.com%2Fdemo%2Fvoice-message.ogg",
                                          "secs": 7, "wave": "5937153915937159357", "opus": True}}),
             self._make(general, kaisa, "good point, agreed", ts=base + 70, reply_to=None),
             self._make(general, aino, "hey <@" + str(ME_ID) + "> quick question", ts=base + 80),
+            self._make(general, ville,
+                       "## Release checklist\n1. flash the image\n2. run the tests\n- signed build\n-# only on Fridays",
+                       ts=base + 85),
+            self._make(general, aino, "quick poll", ts=base + 90,
+                       extra={"poll": {
+                           "question": {"text": "Which build do we flash tonight?"},
+                           "answers": [{"answer_id": 1, "poll_media": {"text": "Belle FP2"}},
+                                       {"answer_id": 2, "poll_media": {"text": "Anna"}}],
+                           "expiry": "2030-01-01T00:00:00.000000+00:00",
+                           "allow_multiselect": False,
+                           "results": {"answer_counts": [
+                               {"id": 1, "count": 3, "me_voted": True},
+                               {"id": 2, "count": 1, "me_voted": False}]}}}),
+            self._make(general, kaisa, "", ts=base + 95,
+                       extra={"sticker_items": [
+                           {"id": "950000000000000010", "name": "nokia_happy", "format_type": 1},
+                           {"id": "950000000000000011", "name": "nokia_lottie", "format_type": 3}]}),
         ]
         # a reply to the first message, and a custom-emoji reaction on it
         first = msgs[0]
@@ -199,7 +219,17 @@ class DemoBackend:
             msgs[0]["reactions"] = apply_reaction(msgs[0]["reactions"], entry, 1, False)
         # Seeding runs before the relay exists, so _make() leaves highlight off; the
         # mention must be a ping for the Mentions inbox to have data.
-        msgs[-1]["highlight"] = True
+        msgs[8]["highlight"] = True
+        # The demo speaks the relay's wire format directly: poll/stickers go out as views.
+        for m in msgs:
+            if "poll" in m:
+                m["poll"] = poll_view(m["poll"], self._resolvers())
+            if "sticker_items" in m:
+                m["stickers"] = sticker_view(m.pop("sticker_items"))
+                for st in m["stickers"]:
+                    # the demo has no real CDN: render a generated still instead of a 404
+                    if st.get("thumb"):
+                        st["thumb"] = avatar_path("sticker " + st["name"], 160)
         for m in msgs:
             self._history[general].append(m)
         self._channels[general]["last_message_id"] = int(msgs[-1]["id"])
@@ -306,6 +336,9 @@ class DemoBackend:
     async def set_status(self, status: str) -> None:
         self._status = status
 
+    async def mark_unread(self, channel_id: int, target_ack_id: int) -> None:
+        self.last_unread_ack = (channel_id, target_ack_id)  # observable in tests/harness
+
     async def mentions(self, before: int | None, limit: int) -> MentionsPage:
         found = [m for msgs in self._history.values() for m in msgs
                  if m["highlight"] and not m["mine"] and (before is None or int(m["id"]) < before)]
@@ -354,7 +387,8 @@ class DemoBackend:
         return [{"id": str(i), "title": w, "url": "https://tenor.com/view/" + w + "-" + str(i),
                  "src": "https://media.tenor.com/demo" + str(i) + "abcdeAAAPo/" + w + ".mp4",
                  "gif_src": "https://media.tenor.com/demo" + str(i) + "abcdeAAAAC/" + w + ".gif",
-                 "preview": "https://media.tenor.com/demo" + str(i) + "abcdeAAAAe/" + w + ".png",
+                 # a real CDN still, so the harness's media proxy can actually fetch it
+                 "preview": "https://cdn.discordapp.com/embed/avatars/" + str(i % 5) + ".png",
                  "width": 220, "height": 160} for i, w in enumerate(words)]
 
     # ---------------------------------------------------------------- fake activity

@@ -130,6 +130,11 @@ def to_html(raw: str, r: Resolvers) -> str:
     s = re.sub(r"(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])", r"<i>\1</i>", s)
     s = re.sub(r"~~(.+?)~~", lambda m: _font(DIM_COLOR, m.group(1)), s)
     s = re.sub(r"^&gt; ?(.*)$", lambda m: _font(DIM_COLOR, "| " + m.group(1)), s, flags=re.M)
+    # Line-level constructs (headers, lists, subtext) come after inline, per line.
+    s = re.sub(r"^#{1,3}\s+(.*)$", r"<b>\1</b>", s, flags=re.M)
+    s = re.sub(r"^\s*(\d+[.)])\s+(.*)$", r"\1 \2", s, flags=re.M)
+    s = re.sub(r"^\s*[-*+]\s+(.*)$", "• \\1", s, flags=re.M)
+    s = re.sub(r"^-#\s+(.*)$", lambda m: _font(DIM_COLOR, m.group(1)), s, flags=re.M)
     s = s.replace("\n", "<br>")
     # 4) Put the stashed fragments back.
     return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], s)
@@ -287,6 +292,66 @@ def forwarded_html(body: str) -> str:
     """A forwarded message: a dim label line above the original's text."""
     label = _font(DIM_COLOR, "<i>Forwarded</i>")
     return label + "<br>" + body if body else label
+
+
+# ---------------------------------------------------------------------- polls (read-only)
+# Discord user-API poll object (verified against discord-userdoccers message docs):
+#   poll.question.text, poll.answers[] = {answer_id, poll_media: {text, emoji?}},
+#   poll.expiry, poll.allow_multiselect, poll.results = {is_finalized, answer_counts:
+#   [{id, count, me_voted}]}. `results` can be missing (e.g. in gateway payloads before the
+#   first vote): counts then read 0. Mirrored in direct.js (pollView): keep in step.
+
+
+def poll_view(poll: dict | None, r: Resolvers) -> dict | None:
+    """A message's poll as the phone shows it (read-only): question, answers with counts."""
+    if not isinstance(poll, dict):
+        return None
+    q = poll.get("question") or {}
+    question = to_text(str(q.get("text") or ""), r)
+    counts: dict[int, dict] = {}
+    results = poll.get("results") or {}
+    for ac in results.get("answer_counts") or []:
+        try:
+            counts[int(ac.get("id"))] = {"n": int(ac.get("count") or 0), "me": bool(ac.get("me_voted"))}
+        except (TypeError, ValueError):
+            continue
+    answers = []
+    for a in poll.get("answers") or []:
+        pm = a.get("poll_media") or {}
+        try:
+            aid = int(a.get("answer_id"))
+        except (TypeError, ValueError):
+            continue
+        c = counts.get(aid, {"n": 0, "me": False})
+        answers.append({"text": to_text(str(pm.get("text") or ""), r), "n": c["n"], "me": c["me"]})
+    if not question and not answers:
+        return None
+    return {
+        "question": question,
+        "answers": answers,
+        "ends": str(poll.get("expiry") or ""),
+        "multi": bool(poll.get("allow_multiselect")),
+    }
+
+
+# ---------------------------------------------------------------------- stickers
+# Sticker object: {id, name, format_type}: 1=PNG, 2=APNG, 3=Lottie, 4=GIF. The phone shows a
+# still (PNG rendition) for 1/2/4, and just the name for Lottie (never animated).
+# CDN: https://cdn.discordapp.com/stickers/<id>.png. Mirrored in direct.js (stickerView).
+STICKER_CDN = "https://cdn.discordapp.com/stickers/"
+
+
+def sticker_view(stickers: list | None) -> list[dict]:
+    out = []
+    for s in (stickers or [])[:3]:  # a message carries at most a few
+        sid = str((s or {}).get("id") or "")
+        name = str((s or {}).get("name") or "sticker")
+        if not sid.isdigit():
+            continue
+        fmt = (s or {}).get("format_type")
+        thumb = media_path(STICKER_CDN + sid + ".png", 160) if fmt in (1, 2, 4, None) else None
+        out.append({"name": name, "thumb": thumb})
+    return out
 
 
 # ---------------------------------------------------------------------- reactions
