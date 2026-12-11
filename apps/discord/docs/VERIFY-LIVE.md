@@ -1,0 +1,29 @@
+# VERIFY-LIVE: endpoint/field checks against discord-userdoccers + what still needs a live N8
+
+Discord endpoint names and payload fields used by this app were checked against
+discord-userdoccers (github.com/discord-userdoccers/discord-userdoccers,
+docs.discord.food) before coding them. "Live" rows still need a real account on a
+real N8 (see HARDWARE.md) — this file records what is checked on paper and what is not
+verified on N8.
+
+## Checked against discord-userdoccers (paper check, date 2026-… see JOURNAL)
+
+| Item | Used as | Source | Result |
+|---|---|---|---|
+| `POST /channels/{id}/read-states/ack` body `{message_id, manual}` | mark-as-unread (`POST /unread-from`, `Bridge.mark_unread`, direct.js `markUnread`) | docs.discord.food/topics/read-state | OK: `manual:true` is **required** when acking an id older than the latest acked (backwards marker = "mark as unread"); without it clients may ignore the ack |
+| Poll object on a message | `render.poll_view` / `direct.js pollView` | docs.discord.food/resources/message + developers Poll resource | OK: `question`/`answers[].poll_media.text`, `answers[].answer_id`, `results.answer_counts[].{id,count,me_voted}`, `expiry` (ISO8601), `allow_multiselect` |
+| `sticker_items` on a message | `render.sticker_view` / `direct.js stickerView` | developers Sticker resource + message `sticker_items` (partial sticker) | OK: `{id, name, format_type}` with `format_type` 1=PNG 2=APNG 3=LOTTIE 4=GIF; sticker CDN still `https://cdn.discordapp.com/stickers/{id}.png` for 1/2/4, Lottie (3) has no still |
+| Embed `thumbnail` | embed `thumb` in bridge + direct.js | developers Message resource, embed object | OK: `thumbnail.proxy_url` (read-only, API-generated) preferred over `url` |
+| Markdown subset is our own | `render.to_html` / `direct.js toHtml` | n/a (client-side rendering choice) | n/a: headers `#`–`###`, bullets, ordered lists, `-#` subtext are a deliberate subset, parity-tested between relay and phone |
+
+## Endpoints planned for later milestones, checked the same way when coded
+
+(D4 threads/forums, D5 attachments, D6 search/profile/DM, D7 notification settings —
+each gets a row here before its code lands.)
+
+## Not verified on N8 (needs the owner's hardware + real account)
+
+- Real TLS handshake against `discord.com` with the SHA-256 pins (D2 pins are compile-checked; first-contact pinning flow is rendered in the harness only) — HARDWARE.md rows.
+- `read-states/ack` with `manual:true` against the live API — the call shape is paper-verified above, the live behaviour is not verified on N8.
+- Poll rendering of a live poll (demo data only, rendered in the harness).
+- Sticker image fetch from the real CDN (demo uses generated stills).

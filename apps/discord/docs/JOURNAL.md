@@ -3,6 +3,26 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-11 — Quality plan D3: render fidelity (branch `quality/discord`)
+
+- `render.to_html` (and its `direct.js toHtml` port, parity-tested) now renders per-line
+  markdown: `#`–`###` headers as bold, `-/*/+` bullets as `• `, ordered lists keep their
+  number, `-# ` subtext dimmed. Caught by the parity corpus: a line starting with `* ` used
+  to be emphasis-ish, now it's a bullet — same on both sides.
+- Message object gains `poll` (read-only view: `render.poll_view` / `direct.js pollView`,
+  parity-tested against the userdoccers-verified poll shape) and `stickers`
+  (`render.sticker_view`: CDN still for PNG/APNG/GIF, name only for Lottie; max 3), and
+  embeds gain `thumb` (thumbnail `proxy_url` preferred). MessageDelegate renders all three.
+- **Mark as unread**: `POST /unread-from` on the relay (marker rewinds, forced —
+  `Store.set_last_read(force=True)`; Discord gets `read-states/ack` `{message_id,
+  manual:true}`, paper-verified against discord-userdoccers read-state docs, recorded in
+  `docs/VERIFY-LIVE.md`). Phone: long-press a chat → "Mark as unread"; direct mode mirrors
+  it (`direct.js markUnread` + parity route). Node + pytest cover both sides.
+- Harness: chat/chat-long scenarios now assert all curated shapes incl. poll/sticker/header;
+  14 scenarios, 0 errors. Demo sticker stills are generated avatars (no real CDN in demo).
+- Relay 91 pytest, phone 110 Node tests. All of it compile-checked / rendered (UI harness);
+  **not verified on N8**.
+
 ## 2026-12-09 — Quality plan D2: trust and TLS
 
 - **Relay certificate pinning is SHA-256 now**, computed with the vendored mbedtls

@@ -44,6 +44,7 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 | GET | `/pins?channel=ID` | `{channel, messages:[...]}`: the channel's pinned messages, most recently pinned first |
 | POST | `/typing` | `{channel}`: shows "you are typing" on Discord for ~10 s |
 | POST | `/read` | `{channel, message_id?}`: move the read marker (default: newest) → `{unread, mentions, has_unread}` |
+| POST | `/unread-from` | `{channel, message_id?}`: Discord's "mark as unread" — the marker moves **back** to just before `message_id` (default: newest), and Discord gets the same via `read-states/ack` with `manual:true` → `{channel, unread, mentions, has_unread}` |
 | GET | `/events?since=SEQ&epoch=E[&channel=ID][&timeout=0..30]` | Long-poll, see below |
 | GET | `/media?u=<discord cdn url>&s=16..360[&shape=circle]` | Downscaled JPEG (q60 ≤160 px, q70 above; first frame of a GIF). Only Discord CDN hosts, Tenor/Giphy media for GIF stills, and one pinned Twemoji release's 72x72 PNGs (`https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/72x72/<code points>.png`, for the reaction bar's emoji the `.sis` doesn't bundle) are proxied. |
 | GET | `/avatar?name=X&s=N` | Generated round letter avatar (JPEG) |
@@ -86,13 +87,21 @@ Differences:
   "nonce": null,
   "reply": {"id": "…", "author": "Ville", "text": "snippet"} | null,
   "attachments": [{"name": "img.jpg", "size": 12345, "image": true, "w": 800, "h": 600, "thumb": "/media?s=240&u=…"}],
-  "embeds": [{"title": "…", "text": "…", "color": "#5865f2"}],
+  "embeds": [{"title": "…", "text": "…", "color": "#5865f2", "thumb": "/media?s=200&u=…" | null}],
   "reactions": [{"key": "👍", "label": ":thumbs_up:", "n": 3, "me": true}],
   "gif": {"src": "/gif?s=200&u=…", "thumb": "/media?s=240&u=…", "w": 498, "h": 280} | null,
   "voice": {"src": "/voice?u=…", "secs": 7, "wave": "1359753124…", "opus": true} | null,
+  "poll": {"question": "…", "answers": [{"text": "…", "n": 3, "me": true}], "ends": "ISO time", "multi": false} | null,
+  "stickers": [{"name": "happy", "thumb": "/media?s=160&u=…/stickers/ID.png" | null}],  // Lottie stickers: name only
   "raw": ":thumbs_up: content as sent, for the edit box (your own messages only)"
 }
 ```
+
+`html` renders a small markdown subset per line: `#`–`###` headers become `<b>`, `- `/`* `/`+ ` bullets
+become `• `, ordered lists keep their number, and `-# ` subtext is dimmed (`render.to_html`; direct mode
+mirrors it in `direct.js toHtml`, kept equal by a parity test). Polls are read-only on the phone:
+`poll` is `render.poll_view` of the raw poll (`question`, `answers` with `answer_id`/`poll_media.text`,
+`results.answer_counts` `id`/`count`/`me_voted`, `expiry`, `allow_multiselect`).
 
 `gif` is the message's first GIF (a `.gif` attachment, or a Tenor/Giphy embed mapped to a small
 real GIF); a message that is only the GIF's link has empty `text`/`html`, like Discord shows it.
@@ -136,4 +145,4 @@ The relay keeps a numbered log (last 2000 events). The phone holds one `/events`
 
 ## Unread semantics
 
-The relay keeps a per-channel read marker (SQLite) and follows Discord's read state: a channel read on another device (`MESSAGE_ACK`) moves the marker and emits `unread`, and `POST /read` acks the channel on Discord too. On first sight of a channel, existing history counts as read. `unread`/`mentions` count cached messages newer than the marker (excluding your own); `has_unread` also uses Discord's `last_message_id`, so the dot is right even for history the relay never cached.
+The relay keeps a per-channel read marker (SQLite) and follows Discord's read state: a channel read on another device (`MESSAGE_ACK`) moves the marker (forwards only) and emits `unread`, and `POST /read` acks the channel on Discord too. `POST /unread-from` is the explicit exception: it moves the marker **backwards** (forced) and acks Discord with `manual:true`, so "mark as unread" works from the phone. On first sight of a channel, existing history counts as read. `unread`/`mentions` count cached messages newer than the marker (excluding your own); `has_unread` also uses Discord's `last_message_id`, so the dot is right even for history the relay never cached.

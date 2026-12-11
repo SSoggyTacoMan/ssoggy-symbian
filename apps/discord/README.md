@@ -224,15 +224,17 @@ password.
 | M4 packaging | Done: the `.sis` builds in CI on a Windows runner; each successful build of a `phone/` change on `main` becomes a [release](../../releases) (a newer push cancels an older build) |
 | Direct mode | Built: in-app relay (`phone/qml/js/direct.js`) + native layer; 74 direct mode tests incl. render, emoji, server emoji, forward, GIF and voice parity with the relay. Not yet run on an N8 |
 | Startup recovery | If the phone UI fails to load, the app shows the error and the path to the startup log when saved. Shared by both modes; protocol unchanged. |
+| Quality plan D0–D3 (`quality/discord`, 2026-12-11) | D0 baseline docs done; D1 desktop UI harness (14 scenarios, rendered, PNGs in `dist/ui/`) done; D2 SHA-256 cert pinning + trust dialog + device check page compile-checked, rendered in harness, not verified on N8; D3 render fidelity (markdown headers/lists/subtext, embed thumbnails, read-only polls, sticker images, mark-as-unread via `POST /unread-from`) compile-checked + rendered (UI harness), not verified on N8. D4–D9 pending |
 
-The full phone suite has 106 Node tests, including the direct mode tests and setup behavior checks.
+The full phone suite has 110 Node tests, including the direct mode tests and setup behavior checks.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
 **Not verified on a real N8 yet:** everything under `phone/`. See the hardware checklist in
 [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) and the owner-run results
 table in [docs/HARDWARE.md](docs/HARDWARE.md). Baseline re-run on `quality/discord` (2026-12-09):
-relay 87 pytest, phone 106 Node tests, native C `slim`/`ws` suites pass.
+relay 87 pytest, phone 106 Node tests, native C `slim`/`ws` suites pass. After D3 (2026-12-11):
+relay 91 pytest, phone 110 Node tests, harness 14 scenarios 0 errors.
 
 **Status words used everywhere in this app:** *compile-checked* = the CI `.sis` build + `qml4check`
 (Qt 4.8) compiled it; *rendered* = the desktop harness (`tools/uiharness/run.py`, Qt 6) drew the
