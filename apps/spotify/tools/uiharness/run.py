@@ -165,6 +165,11 @@ class Relay(QObject):
     def pinMismatch(self):
         return False
 
+    @Slot(result=str)
+    def upgradedPin(self):
+        # Stand-in for relaynet's SHA-1 to SHA-256 pin upgrade (S9): nothing to move.
+        return ""
+
     @Slot(str)
     def setPairingTarget(self, base):
         # Stand-in for the phone's native part; the harness has nothing to do here.

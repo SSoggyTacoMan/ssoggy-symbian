@@ -194,77 +194,15 @@ Page {
         active: page.status === PageStatus.Active
     }
 
-    // Soft dark backdrop
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0; color: "#2e2e2e" }
-            GradientStop { position: 0.6; color: "#121212" }
-            GradientStop { position: 1; color: "#000000" }
-        }
-    }
-
-    // The cover's colours behind everything: a mesh the relay averages out of
-    // the cover (BitChord's ArtworkMeshBackdrop), made at this page's size so
-    // the N8 doesn't have to scale it. A new song's mesh fades in over the
-    // last one rather than cutting through black.
-    Item {
+    // The cover's colours behind everything, at this page's size (rounded so
+    // small layout changes don't fetch a new image): components/MeshBackdrop.qml.
+    MeshBackdrop {
         id: backdrop
         anchors.fill: parent
-        // Rounded so small layout changes don't fetch a new image.
         property int w: page.width > 0 ? Math.round(page.width / 8) * 8 : 360
         property int h: page.height > 0 ? Math.round(page.height / 8) * 8 : 640
-        property string want: page.track && page.track.img ? page.store.mesh(page.track.img, w, h) : ""
-        property bool aOnTop: true
-        property int fadeMs: page.store.lite ? 0 : 900   // MESH_FADE_MS; Lite mode cuts
-
-        function arrived(img) {
-            if (img.wanted !== want || img.status !== Image.Ready)
-                return;
-            aOnTop = img === meshA;
-        }
-
-        onWantChanged: {
-            if (want === "")
-                return;
-            var next = aOnTop ? meshB : meshA;
-            next.wanted = want;
-            next.source = want;
-            arrived(next);   // already cached: no status change will come
-        }
-
-        Image {
-            id: meshA
-            property string wanted: ""
-            anchors.fill: parent
-            asynchronous: true
-            fillMode: Image.Stretch
-            opacity: backdrop.aOnTop && status === Image.Ready ? 1 : 0
-            onStatusChanged: backdrop.arrived(meshA)
-            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
-        }
-
-        Image {
-            id: meshB
-            property string wanted: ""
-            anchors.fill: parent
-            asynchronous: true
-            fillMode: Image.Stretch
-            opacity: !backdrop.aOnTop && status === Image.Ready ? 1 : 0
-            onStatusChanged: backdrop.arrived(meshB)
-            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
-        }
-    }
-
-    // The shade over it, deepening towards the controls (BitChord's
-    // FullArtworkScrim, a little darker at the foot for white text).
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0; color: "#57000000" }
-            GradientStop { position: 0.55; color: "#7a000000" }
-            GradientStop { position: 1; color: "#b8000000" }
-        }
+        meshSource: page.track && page.track.img ? page.store.mesh(page.track.img, w, h) : ""
+        fadeMs: page.store.lite ? 0 : 900   // MESH_FADE_MS; Lite mode cuts
     }
 
     Column {
@@ -521,87 +459,15 @@ Page {
         }
 
         // Controls
-        Item {
+        TransportRow {
             width: parent.width
-            height: 76
-
+            store: page.store
+            waiting: page.waiting
+            onRepeatClicked: page.cycleRepeat()
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
             Behavior on opacity { NumberAnimation { duration: 250 } }
-
-            IconButton {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                source: page.store.shuffle ? "../images/shuffle_on.png" : "../images/shuffle.png"
-                haptic: page.store.shuffle ? "toggleOff" : "toggleOn"
-                onClicked: page.store.command("shuffle", {"on": !page.store.shuffle})
-            }
-
-            IconButton {
-                anchors.right: playPause.left
-                anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                source: "../images/prev.png"
-                haptic: "skipPrev"
-                onClicked: page.store.skip(-1)
-            }
-
-            Item {
-                id: playPause
-                anchors.centerIn: parent
-                width: 76
-                height: 76
-                scale: bigPlay.pressed ? 0.9 : 1
-                Behavior on scale {
-                    enabled: !page.store.lite
-                    SpringAnimation { spring: 4; damping: 0.25; epsilon: 0.002 }
-                }
-
-                IconButton {
-                    id: bigPlay
-                    anchors.fill: parent
-                    pressScale: 1
-                    visible: !page.waiting
-                    source: page.store.playing ? "../images/big_pause.png" : "../images/big_play.png"
-                    haptic: page.store.playing ? "pause" : "resume"
-                    onClicked: page.store.togglePlay()
-                }
-
-                BusyIndicator {
-                    anchors.centerIn: parent
-                    width: 56
-                    height: 56
-                    running: page.waiting
-                    visible: page.waiting
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: page.waiting
-                    onClicked: page.store.togglePlay()
-                }
-            }
-
-            IconButton {
-                anchors.left: playPause.right
-                anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                source: "../images/next.png"
-                haptic: "skipNext"
-                onClicked: page.store.skip(1)
-            }
-
-            IconButton {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                source: page.store.repeat === "track" ? "../images/repeat_one.png"
-                        : page.store.repeat === "context" ? "../images/repeat_on.png"
-                        : "../images/repeat.png"
-                // Off → all → one → off: only the last step turns it off.
-                haptic: page.store.repeat === "track" ? "toggleOff" : "toggleOn"
-                onClicked: page.cycleRepeat()
-            }
         }
 
         // Volume of whatever device is playing; the side keys do the same.

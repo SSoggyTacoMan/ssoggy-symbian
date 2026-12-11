@@ -24,6 +24,7 @@ Three words, never mixed: **compile-checked** (CI builds the `.sis`, `tools/qml4
 | Launch on the N8 | **broken on the owner's phone**; start-up guard and safe build added, not verified on N8 | guard cases in `phone/tests/tst_phone_shell.cpp` (CI workflow added, not run) |
 | Relay (sign-in, Web API, librespot, stream, pairing) | tested against fakes | relay pytest |
 | Phone UI | compile-checked; not verified on N8 | qmlcheck, qml4check, Node tests |
+| Now Playing split: `MeshBackdrop`, `TransportRow` components (S9) | rendered (UI harness, pixel-identical apart from the moving playhead); not verified on N8 | qmlcheck, harness `main-07*`, `main-08` |
 | ListenBrainz scrobbling on the relay (S8); Pigler shade spike (notes only) | relay tested against a fake ListenBrainz; setup page section not rendered; not verified on N8 | `relay/tests/test_scrobble.py`, `docs/pigler-spike.md` |
 | Word-timed lyrics source (off by default), duet sides, background vocals (S7) | relay parser tested with fixtures; duet layout rendered (UI harness `main-07c-duet-lyrics`); not verified on N8 | `relay/tests/test_word_lyrics.py`, qmlcheck Item-property rule |
 | Podcasts with resume, autoplay, per-device volume (S6) | tested against fakes; podcast page and device sliders rendered (UI harness); not verified on N8 | `relay/tests/test_podcasts.py`, `test_util.js`, harness `main-05b-podcast` |
