@@ -18,7 +18,7 @@ FFMPEG = shutil.which("ffmpeg") is not None
 
 
 def register(app, c) -> None:
-    # shared state and helpers from create_app() in app.py
+    # shared state and helpers: the Relay in app.py
     db = c.db
     ensure_hook = c.ensure_hook
     ensure_session = c.ensure_session

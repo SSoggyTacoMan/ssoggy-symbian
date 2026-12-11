@@ -21,7 +21,7 @@ CHAT_SYNC_LIMIT = 500          # the gateway counts archived chats here too, and
 
 
 def register(app, c) -> None:
-    # shared state and helpers from create_app() in app.py
+    # shared state and helpers: the Relay in app.py
     archive_gen = c.archive_gen
     chat_event = c.chat_event
     db = c.db
