@@ -419,6 +419,8 @@ Item {
 
     // Tell the relay this phone's buffer preset (it keeps lead and drop-after per account).
     function postBufferPreset(onFailure) {
+        if (!paired || !base)
+            return;
         Relay.post("/v1/quality", Quality.BUFFERS[bufferPreset], function (error) {
             if (error && error.code !== "unpaired") {
                 if (onFailure)
