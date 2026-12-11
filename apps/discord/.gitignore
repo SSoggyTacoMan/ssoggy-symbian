@@ -11,3 +11,7 @@ phone/build*/
 
 # Your Discord token (QR sign-in / --set-token). Never commit.
 *.token*
+
+# UI harness (desktop Qt 6 render loop)
+tools/.venv/
+dist/

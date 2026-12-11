@@ -19,6 +19,7 @@ Both modes have the same features; you pick one in Connection settings.
 | [`relay/`](relay/README.md) | The relay. Sign-in, config, demo mode, tests |
 | [`phone/`](phone/README.md) | The QML app, launcher, `.pro` for the `.sis`, dev loop |
 | [`pys60/`](pys60/symbiscord_pipe.py) | PyS60 pipe test: proves phone → relay → Discord in 2 minutes, no SDK |
+| [`tools/uiharness/`](tools/uiharness/run.py) | Desktop UI harness: renders the real QML on Qt 6 against the demo relay, fails on any QML error |
 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | The phone ⇄ relay API |
 | [`docs/DIRECT-MODE.md`](docs/DIRECT-MODE.md) | Direct mode: the relay, inside the app |
 
@@ -226,6 +227,12 @@ The full phone suite has 106 Node tests, including the direct mode tests and set
 [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) and the owner-run results
 table in [docs/HARDWARE.md](docs/HARDWARE.md). Baseline re-run on `quality/discord` (2026-12-09):
 relay 87 pytest, phone 106 Node tests, native C `slim`/`ws` suites pass.
+
+**Status words used everywhere in this app:** *compile-checked* = the CI `.sis` build + `qml4check`
+(Qt 4.8) compiled it; *rendered* = the desktop harness (`tools/uiharness/run.py`, Qt 6) drew the
+screen with no QML error and saved a PNG to `dist/ui/`; *not verified on N8* = nothing under `phone/`
+has run on the phone. The harness is not the phone: Belle theme, fonts and Qt 4.7 quirks differ;
+it catches script errors, broken bindings, layout overlap and missing images.
 
 ## License
 

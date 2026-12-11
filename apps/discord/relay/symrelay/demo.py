@@ -89,9 +89,8 @@ class DemoBackend:
         }
         self._history: dict[int, list[dict]] = {cid: [] for cid in self._channels}
         self._status = "online"
-        self._seed_history()
-        general = self._history[930000000000000001]
-        self._pinned = {930000000000000001: [general[0]["id"], general[3]["id"]]}
+        self._pinned: dict[int, list[int]] = {}
+        self._seed_history()  # also sets self._pinned (curated messages)
 
     # ---------------------------------------------------------------- rendering
     def _resolvers(self) -> Resolvers:
@@ -101,7 +100,7 @@ class DemoBackend:
         )
 
     def _make(self, cid: int, author_id: int, raw: str, ts: float | None = None,
-              nonce: str | None = None, reply_to: int | None = None) -> dict:
+              nonce: str | None = None, reply_to: int | None = None, extra: dict | None = None) -> dict:
         r = self._resolvers()
         mine = author_id == ME_ID
         name, color = ("you", None) if mine else USERS[author_id]
@@ -120,7 +119,7 @@ class DemoBackend:
                 text=text, author_id=author_id, mentioned_user_ids=mentioned, mentioned_role_ids=set(),
                 mentions_everyone="@everyone" in raw, reply_to_mine=self.relay.replies_to_mine(reply_to),
                 is_mine=mine), guild_id or None) or (guild_id == DM_GUILD and not mine)
-        return {
+        msg = {
             "id": str(mid), "channel": str(cid), "guild": str(guild_id),
             "author": {"id": str(author_id), "name": name, "avatar": avatar_path(name), "color": color, "bot": False},
             "text": text, "html": to_html(raw, r), "ts": int((ts or time.time())), "edited": False,
@@ -128,6 +127,9 @@ class DemoBackend:
             "attachments": [], "embeds": [], "reactions": [],
             **({"raw": editable(raw)} if mine else {}),
         }
+        if extra:
+            msg.update(extra)
+        return msg
 
     def _author_for(self, cid: int, seeding: bool = False) -> int:
         """Anyone in a server channel; in a DM only the other person (or you, in history)."""
@@ -137,11 +139,15 @@ class DemoBackend:
         return self.rng.choice([partner, ME_ID]) if seeding else partner
 
     def _seed_history(self) -> None:
+        import os
+
         now = time.time()
+        long = os.environ.get("SYMRELAY_DEMO_LONG", "") not in ("", "0")
         for cid in self._channels:
             t = now - 3600 * 3
-            for i in range(self.rng.randint(25, 70)):
-                t += self.rng.randint(20, 240)
+            count = 200 if (long and cid == 930000000000000001) else self.rng.randint(25, 70)
+            for i in range(count):
+                t = min(t + self.rng.randint(20, 240), now - 120)  # leave the newest ids to the curated set
                 author = self._author_for(cid, seeding=True)
                 msg = self._make(cid, author, self.rng.choice(LINES), ts=t)
                 self._history[cid].append(msg)
@@ -149,6 +155,55 @@ class DemoBackend:
         # Leave one channel empty to exercise the "say hi" state.
         self._history[930000000000000012] = []
         self._channels[930000000000000012]["last_message_id"] = None
+        self._seed_curated()
+
+    def _seed_curated(self) -> None:
+        """A few fixed messages so UI scenarios have every shape to render: an embed,
+        a PDF attachment, an edited message, a GIF, a voice message, a reply, a custom-emoji
+        reaction and a mention."""
+        general = 930000000000000001
+        now = time.time()
+        base = now - 600
+        aino, ville, kaisa, petteri = (910000000000000001, 910000000000000002,
+                                      910000000000000003, 910000000000000004)
+        msgs = [
+            self._make(general, aino, "have you seen the new Nokia N8 firmware leak?", ts=base),
+            self._make(general, ville, "yes yes, link: https://example.org/n8-firmware", ts=base + 10,
+                       extra={"embeds": [{"title": "N8 firmware leak", "text": "Mirror of the Belle FP2 drop, with notes.",
+                                          "color": "#5865f2"}]}),
+            self._make(general, kaisa, "here is the full changelog", ts=base + 20,
+                       extra={"attachments": [{"name": "changelog.pdf", "size": 241_000, "image": False,
+                                               "w": None, "h": None, "thumb": None,
+                                               "url": "https://cdn.discordapp.com/attachments/9/9/changelog.pdf"}]}),
+            self._make(general, aino, "typo in section 3", ts=base + 30),
+            self._make(general, aino, "fixed it, see section 3", ts=base + 40, extra={"edited": True}),
+            self._make(general, petteri, "https://tenor.com/view/demo-cat-0", ts=base + 50,
+                       extra={"gif": {"src": "/gif?s=200&u=https%3A%2F%2Fmedia.tenor.com%2Fdemo0abcdeAAAAC%2Fdemo-cat.gif",
+                                      "thumb": "/media?s=240&u=https%3A%2F%2Fmedia.tenor.com%2Fdemo0abcdeAAAAe%2Fdemo-cat.png",
+                                      "w": 220, "h": 160}}),
+            self._make(general, ville, "", ts=base + 60,
+                       extra={"voice": {"src": "/voice?u=https%3A%2F%2Fcdn.discordapp.com%2Fdemo%2Fvoice-message.ogg",
+                                         "secs": 7, "wave": "5937153915937159357", "opus": True}}),
+            self._make(general, kaisa, "good point, agreed", ts=base + 70, reply_to=None),
+            self._make(general, aino, "hey <@" + str(ME_ID) + "> quick question", ts=base + 80),
+        ]
+        # a reply to the first message, and a custom-emoji reaction on it
+        first = msgs[0]
+        reply = self._make(general, kaisa, "what does it change?", ts=base + 65)
+        # _make() looks the reply up in history, which doesn't hold `first` yet: set it directly.
+        reply["reply"] = {"id": first["id"], "author": first["author"]["name"], "text": first["text"][:80]}
+        msgs.append(reply)
+        entry = reaction("nokia_tune", 950000000000000001, 2, False)
+        if entry:
+            msgs[0]["reactions"] = apply_reaction([], entry, 1, False)
+            msgs[0]["reactions"] = apply_reaction(msgs[0]["reactions"], entry, 1, False)
+        # Seeding runs before the relay exists, so _make() leaves highlight off; the
+        # mention must be a ping for the Mentions inbox to have data.
+        msgs[-1]["highlight"] = True
+        for m in msgs:
+            self._history[general].append(m)
+        self._channels[general]["last_message_id"] = int(msgs[-1]["id"])
+        self._pinned = {general: [msgs[0]["id"], msgs[3]["id"]]}
 
     # ---------------------------------------------------------------- Backend API
     async def start(self, relay: Relay) -> None:

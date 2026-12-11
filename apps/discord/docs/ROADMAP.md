@@ -6,7 +6,9 @@ but has not run on an N8.
 
 ## Now: get it onto the phone
 
-The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet.
+The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet. The desktop harness
+(`tools/uiharness/run.py`, scenarios + screenshots in `dist/ui/`) renders every screen on Qt 6 and
+fails CI on any QML error — that is "rendered", not hardware.
 
 1. **Run the CI `.sis` build** on the current branch and fix compile errors. QtMobility
    multimedia (voice recording and playback) is the most likely gap in the community SDK.

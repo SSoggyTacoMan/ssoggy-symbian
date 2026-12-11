@@ -1,0 +1,10 @@
+# What the ui-tests workflow installs. Lock it with:
+#   uv pip compile tools/uiharness/requirements-ci.in --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_39 -o tools/uiharness/requirements-ci.txt
+# The demo relay runs in-process, so its runtime deps are here too (no discord.py-self:
+# demo mode never imports the Discord bridge).
+PySide6-Essentials==6.12.1
+pytest==8.3.5
+aiohttp>=3.9
+pillow>=10.1
+emoji>=2.8
