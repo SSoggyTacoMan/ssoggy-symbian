@@ -12,6 +12,7 @@
     "src/main.cpp",
     "src/settings.cpp",
     "src/relaynet.cpp",
+    "src/sha256.cpp",
     "src/pcmplayer.cpp",
     "src/mediakeys.cpp",
     "src/streamproxy.cpp",
@@ -21,6 +22,7 @@
   "moc_headers": [
     "src/settings.h",
     "src/relaynet.h",
+    "src/sha256.h",
     "src/pcmplayer.h",
     "src/mediakeys.h",
     "src/loader.h",
