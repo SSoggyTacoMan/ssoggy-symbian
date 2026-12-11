@@ -41,5 +41,6 @@ jobs:
         working-directory: apps/spotify/relay
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv run --python 3.13 --extra dev pytest -q ../phone/tests
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      # Locked by uv.lock; wheels only, so no dependency's build script runs.
+      - run: uv run --locked --no-build --python 3.13 --extra dev pytest -q ../phone/tests

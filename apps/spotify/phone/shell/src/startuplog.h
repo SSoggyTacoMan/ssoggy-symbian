@@ -37,7 +37,7 @@ class StartupMarker : public QObject
 public:
     explicit StartupMarker(const char *what) : m_what(what) {}
 public slots:
-    void write() { startupStep(m_what); }
+    void write() const { startupStep(m_what); }
 private:
     const char *m_what;
 };
