@@ -60,6 +60,10 @@ def prepare_qml(dst: Path, relay_host: str) -> Path:
     def patch(f: Path, t: str) -> str:
         if f.name == "config.js":  # never the real public relay: the demo one on loopback
             t = re.sub(r'var defaultRelay = "[^"]*";', f"var defaultRelay = {json.dumps(relay_host)};", t)
+        if f.suffix == ".js" and "openDatabaseSync(" in t:
+            # Qt 4.7 has LocalStorage as a global; Qt 6 needs the module (js/snapshot.js).
+            t = t.replace(".pragma library", ".pragma library\n.import QtQuick.LocalStorage 2.15 as Sql", 1)
+            t = t.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
         return t
 
     return prepare_qml_tree(ROOT / "phone" / "qml", dst, patch)
@@ -527,6 +531,17 @@ class Harness(HarnessBase):
             step(100, lambda: self.js("relay.base = 'http://127.0.0.1:9'"))
             step(4000, lambda: self.shot("02-relay-unreachable"))
             step(0, lambda: self.check(not self.js("appStore.connected"), "store notices the relay is gone"))
+            # Home was saved on the phone while online (S5): offline it shows that copy and says so.
+            step(100, lambda: self.pjs("homeTab.load(false)"))
+            step(2500, lambda: self.shot("03-home-saved-copy"))
+            step(0, lambda: self.check("showing what was" in str(self.pjs("homeTab.note")),
+                                       f"home keeps its rows offline (note: {self.pjs('homeTab.note')!r}, error: {self.pjs('homeTab.error')!r})"))
+            # As after a restart with no relay: nothing on screen, the copy saved on the phone shows.
+            step(100, lambda: self.pjs("homeTab.loadedOnce = false; homeTab.sections = []; homeTab.note = ''; homeTab.load(false)"))
+            step(2500, lambda: self.shot("04-home-saved-on-phone"))
+            step(0, lambda: self.check("saved at" in str(self.pjs("homeTab.note"))
+                                       and self.pjs("homeTab.sections.length") > 0,
+                                       f"cold offline start shows the phone's saved copy (note: {self.pjs('homeTab.note')!r})"))
         return self._run_steps(t[0] + 500)
 
 

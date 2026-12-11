@@ -5,6 +5,7 @@ import "../components"
 import "../js/util.js" as Util
 import "../js/relay.js" as Relay
 import "../js/pending.js" as Pending
+import "../js/snapshot.js" as Snapshot
 
 Item {
     id: tab
@@ -13,6 +14,9 @@ Item {
     property bool loading: false
     property string error: ""
     property bool loadedOnce: false
+    // "Can't reach relay: showing what was saved at 14:02" (S5), or "".
+    property string note: ""
+    property real loadedAt: 0
     // Shortcuts at the top: Liked Songs and the first few recent items.
     property variant quick
     quick: {
@@ -35,12 +39,39 @@ Item {
             Pending.clear();
             loading = false;
             if (err) {
-                error = Util.errorText(err.code, err.message);
+                if (Snapshot.worthFallback(err.code) && showOlder(err.code))
+                    return;
+                error = Util.errorWithWait(err.code, err.message, err.retry);
                 return;
             }
             loadedOnce = true;
+            loadedAt = new Date().getTime();
             sections = body.sections || [];
+            if (body.stale) {
+                note = "Spotify is busy: showing what was saved at " + Util.savedAt(body.saved_ms);
+            } else {
+                note = "";
+                Snapshot.save("/v1/home", body);
+            }
         }));
+    }
+
+    // Offline or Spotify busy: keep what is on screen, else the copy saved
+    // on the phone, and say how old it is. False when there is nothing.
+    function showOlder(code) {
+        var why = code === "network" ? "Can't reach relay" : "Spotify is busy";
+        if (loadedOnce && sections.length > 0 && loadedAt > 0) {
+            note = why + ": showing what was loaded at " + Util.savedAt(loadedAt);
+            return true;
+        }
+        var saved = Snapshot.load("/v1/home");
+        if (!saved)
+            return false;
+        loadedOnce = true;
+        loadedAt = 0;
+        sections = saved.body.sections || [];
+        note = why + ": showing what was saved at " + Util.savedAt(saved.at);
+        return true;
     }
 
     Flickable {
@@ -88,6 +119,11 @@ Item {
                     font.bold: true
                     text: Util.greeting(new Date())
                 }
+            }
+
+            SavedNote {
+                width: parent.width
+                text: tab.note
             }
 
             SetupNotice {
@@ -177,6 +213,6 @@ Item {
     Connections {
         target: tab.store
         onSignedInChanged: if (tab.store.signedIn) tab.load(true)
-        onConnectedChanged: if (tab.store.connected && (tab.error !== "" || !tab.loadedOnce)) tab.load(false)
+        onConnectedChanged: if (tab.store.connected && (tab.error !== "" || tab.note !== "" || !tab.loadedOnce)) tab.load(false)
     }
 }

@@ -312,6 +312,17 @@ Page {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
+                visible: text !== ""
+                color: "#e8a33d"
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeSmall - 2
+                text: page.local ? "" : page.store.streamHint
+            }
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 visible: page.store.sleep !== null
                 color: page.chromeDim
                 font.family: platformStyle.fontFamilyRegular

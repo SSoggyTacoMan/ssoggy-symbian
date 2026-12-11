@@ -24,3 +24,4 @@ PillSegmented PillSegmented.qml
 HeroHeader HeroHeader.qml
 PlayActions PlayActions.qml
 FrameMeter FrameMeter.qml
+SavedNote SavedNote.qml

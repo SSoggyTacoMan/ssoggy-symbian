@@ -43,5 +43,23 @@ check("private host: public and names are not", !U.isPrivateHost("203.0.113.9") 
 check("private host: leading zeros in first two octets are not", !U.isPrivateHost("0127.0.0.1")
       && !U.isPrivateHost("010.0.0.1") && !U.isPrivateHost("172.016.1.1"));
 
+// S5: error catalogue texts, waits, stream hints, "saved at".
+check("every relay error code has its own sentence", ["quota_exceeded", "signed_out", "spotify_unreachable",
+      "track_unavailable", "not_found", "spotify_error"].every(function (c) {
+          return U.errorText(c, "") !== U.errorText("zzz", "");
+      }));
+check("wait in seconds", /wait 42 s/.test(U.errorWithWait("rate_limited", "", 42)));
+check("wait in minutes", /wait 5 min/.test(U.errorWithWait("quota_exceeded", "", 300)));
+check("no wait for other errors", U.errorWithWait("not_found", "", 30) === U.errorText("not_found", ""));
+check("stream hint only when the phone plays", U.streamHint({degraded: "no_audio"}, false) === ""
+      && U.streamHint({degraded: "no_audio"}, true) !== "" && U.streamHint({degraded: ""}, true) === ""
+      && U.streamHint(undefined, true) === "");
+check("no hint for a missing listener (the phone reconnects by itself)",
+      U.streamHint({degraded: "no_listener"}, true) === "");
+var at = new Date(2026, 11, 11, 9, 5).getTime();
+check("saved at today", U.savedAt(at, at + 3600000) === "09:05");
+check("saved at days ago", U.savedAt(at, at + 2 * 86400000 + 1) === "09:05, 2 days ago");
+check("saved at nothing", U.savedAt(0) === "");
+
 console.log(passed + " passed, " + failures + " failed");
 process.exit(failures ? 1 : 0);

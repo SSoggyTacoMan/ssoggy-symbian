@@ -51,7 +51,8 @@ function request(method, fullUrl, body, callback) {
             finish({
                 code: (data && data.error) || "http_" + status,
                 message: (data && data.message) || "",
-                status: status
+                status: status,
+                retry: (data && data.retry_s) || 0
             }, data);
         }
     };

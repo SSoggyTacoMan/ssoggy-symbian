@@ -11,6 +11,7 @@ import "../js/haptic.js" as Haptic
 import "../js/localqueue.js" as LocalQueue
 import "../js/quality.js" as Quality
 import "../js/motion.js" as Motion
+import "../js/snapshot.js" as Snapshot
 
 Item {
     id: store
@@ -56,6 +57,17 @@ Item {
     // clock)} or {mode: "track"}; null when none runs.
     property variant sleep: player.sleep ? player.sleep : null
     property bool signedIn: !!(player.setup && player.setup.signed_in)
+    // A problem the relay reports with Spotify (quota, sign-out, a song it
+    // can't play): shown once as a toast when it appears (S5).
+    property string stateError: player.error ? player.error : ""
+    property string shownError: ""
+    onStateErrorChanged: {
+        if (stateError !== "" && stateError !== shownError)
+            toast(Util.errorText(stateError, ""));
+        shownError = stateError;
+    }
+    // One line on Now Playing when the stream from the relay has trouble.
+    property string streamHint: Util.streamHint(player.stream, phoneIsPlayer)
     property bool phoneIsPlayer: !!(device && device.is_phone)
     // Sound comes out of this phone: Spotify through the relay, or a file.
     property bool onPhone: localMode || phoneIsPlayer
@@ -349,6 +361,7 @@ Item {
         certChanged = false;
         settings.remove("relay/token");
         settings.remove("relay/pin");
+        Snapshot.clear();   // the saved lists were that account's library
         unpaired();
     }
 

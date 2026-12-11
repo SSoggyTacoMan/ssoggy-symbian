@@ -46,6 +46,8 @@ Page {
         pageKey: page.pageKey
         cursor: page.cursor
         path: page.ready ? page.path : ""
+        // Your own library lists are worth keeping offline; search results are not.
+        keepOffline: page.path === "/v1/liked" || page.path === "/v1/history"
     }
 
     tools: ToolBarLayout {
@@ -68,22 +70,31 @@ Page {
         cacheBuffer: 600
         onAtYEndChanged: if (atYEnd) feed.more()
 
-        header: Item {
+        header: Column {
             width: list.width
-            height: 64
 
-            Text {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: platformStyle.paddingLarge
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: platformStyle.paddingMedium
-                elide: Text.ElideRight
-                color: platformStyle.colorNormalLight
-                font.family: platformStyle.fontFamilyRegular
-                font.pixelSize: 28
-                font.bold: true
-                text: page.title
+            Item {
+                width: list.width
+                height: 64
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: platformStyle.paddingLarge
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: platformStyle.paddingMedium
+                    elide: Text.ElideRight
+                    color: platformStyle.colorNormalLight
+                    font.family: platformStyle.fontFamilyRegular
+                    font.pixelSize: 28
+                    font.bold: true
+                    text: page.title
+                }
+            }
+
+            SavedNote {
+                width: list.width
+                text: feed.note
             }
         }
 

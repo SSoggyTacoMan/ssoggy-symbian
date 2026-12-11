@@ -10,6 +10,7 @@ import QtQuick 1.1
 import "../js/util.js" as Util
 import "../js/relay.js" as Relay
 import "../js/pending.js" as Pending
+import "../js/snapshot.js" as Snapshot
 
 Item {
     id: feed
@@ -24,6 +25,11 @@ Item {
     property int total: 0
     property variant nextPage: null
     property bool fresh: false      // next load bypasses the relay's cache
+    // Keep the first page on the phone and show it when the relay can't be
+    // reached (S5). Off for lists that change by the second (search, queue).
+    property bool keepOffline: false
+    // "Can't reach relay: showing what was saved at 14:02", or "" (S5).
+    property string note: ""
 
     signal loaded(variant body, bool first)
 
@@ -35,6 +41,7 @@ Item {
         nextPage = null;
         finished = false;
         error = "";
+        note = "";
         total = 0;
         load(true);
     }
@@ -67,18 +74,42 @@ Item {
             Pending.clear();
             loading = false;
             if (err) {
-                error = Util.errorText(err.code, err.message);
+                if (first && keepOffline && Snapshot.worthFallback(err.code) && showSaved(err.code))
+                    return;
+                error = Util.errorWithWait(err.code, err.message, err.retry);
                 return;
             }
-            var page = pageKey ? (body[pageKey] || {}) : body;
-            var items = page.items || [];
-            for (var i = 0; i < items.length; ++i)
-                rows.append(items[i]);
-            total = page.total !== undefined ? page.total : rows.count;
-            nextPage = cursor ? (page.after || null) : (page.next !== undefined ? page.next : null);
-            finished = nextPage === null || items.length === 0;
-            loaded(body, first);
+            if (first) {
+                if (body.stale)
+                    note = "Spotify is busy: showing what was saved at " + Util.savedAt(body.saved_ms);
+                else if (keepOffline)
+                    Snapshot.save(path, body);
+            }
+            fill(body, first);
         }));
+    }
+
+    // The copy saved on the phone, if any; true when one was shown.
+    function showSaved(code) {
+        var saved = Snapshot.load(path);
+        if (!saved)
+            return false;
+        note = (code === "network" ? "Can't reach relay" : "Spotify is busy")
+               + ": showing what was saved at " + Util.savedAt(saved.at);
+        fill(saved.body, true);
+        finished = true;    // no more pages offline
+        return true;
+    }
+
+    function fill(body, first) {
+        var page = pageKey ? (body[pageKey] || {}) : body;
+        var items = page.items || [];
+        for (var i = 0; i < items.length; ++i)
+            rows.append(items[i]);
+        total = page.total !== undefined ? page.total : rows.count;
+        nextPage = cursor ? (page.after || null) : (page.next !== undefined ? page.next : null);
+        finished = nextPage === null || items.length === 0;
+        loaded(body, first);
     }
 
     onPathChanged: if (path) reload()

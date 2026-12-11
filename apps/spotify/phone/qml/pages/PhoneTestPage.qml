@@ -9,6 +9,7 @@ import "../components"
 import "../js/util.js" as Util
 import "../js/phonetest.js" as PhoneTest
 import "../js/framestats.js" as FrameStats
+import "../js/relay.js" as Relay
 
 Page {
     id: page
@@ -20,6 +21,7 @@ Page {
     property string runsJson: "[]"
     property string eventsJson: "[]"
     property string framesJson: "null"   // the frame meter's last result (Lite mode section)
+    property string statusJson: "null"   // the relay's /v1/status (S5)
     property int keyUp: 0
     property int keyDown: 0
     property int keyPlay: 0
@@ -312,11 +314,21 @@ Page {
             tls: JSON.parse(tlsJson),
             audio: JSON.parse(runsJson),
             frames: JSON.parse(framesJson),
+            relay_status: JSON.parse(statusJson),
             keys: {available: mediaKeys.available, volume_up: keyUp, volume_down: keyDown,
                    play_pause: keyPlay, next: keyNext, previous: keyPrev},
             notes: notes.text,
             sent: new Date().toString()
         };
+    }
+
+    // The relay's health (S5): tools, Spotify limits, the librespot canary.
+    function checkRelay() {
+        busy = "status";
+        Relay.get("/v1/status", function (err, body) {
+            busy = "";
+            statusJson = JSON.stringify(err ? {error: Util.errorText(err.code, err.message)} : body);
+        });
     }
 
     function send() {
@@ -409,6 +421,27 @@ Page {
                       + "\nSSL in Qt: " + (sslSupported ? "yes" : "no")
                       + " · media keys: " + (mediaKeys.available ? "yes" : "no")
                       + "\nRelay: " + (page.store.base || "none") + (page.store.paired ? " (paired)" : " (not paired)")
+            }
+
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Relay health" }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: PhoneTest.relayLines(JSON.parse(page.statusJson)).join("\n")
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                enabled: page.busy === "" && page.store.paired
+                text: page.busy === "status" ? "Checking…" : "Check relay"
+                onClicked: page.checkRelay()
             }
 
             ListHeading {

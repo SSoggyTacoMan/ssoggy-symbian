@@ -58,6 +58,26 @@ function frameLine(frames) {
             + (frames.lite ? "Lite mode" : "full motion") + ")";
 }
 
+// The relay's GET /v1/status (S5) as short lines; "not checked" before.
+function relayLines(status) {
+    if (!status)
+        return ["Relay: not checked"];
+    if (status.error)
+        return ["Relay: " + status.error];
+    var c = status.canary || {};
+    var tools = status.tools || {};
+    var q = status.quota || {};
+    var lines = ["Relay " + (status.version || "?") + " · player " + (c.librespot || "?")
+                 + (c.detail ? " (" + c.detail + ")" : "")];
+    lines.push("librespot: " + (tools.librespot || "missing") + " · ffmpeg: " + (tools.ffmpeg ? "yes" : "no"));
+    var limited = q.last_limited_ms ? "last limited " + new Date(q.last_limited_ms).toString().substr(16, 5)
+                  + (q.last_limited_reason === "QUOTA_EXCEEDED" ? " (quota used up)" : "") : "never limited";
+    lines.push("Spotify: " + (q.web_api_calls || 0) + " calls · " + limited);
+    if (status.disk_free_mb !== null && status.disk_free_mb !== undefined)
+        lines.push("Relay disk free: " + status.disk_free_mb + " MB");
+    return lines;
+}
+
 // report: what PhoneTestPage.report() returns.
 function summaryLines(report) {
     var lines = ["Symspot " + (report.app || "?") + " · Qt " + (report.qt || "?") + " · SSL " + (report.ssl ? "yes" : "no")];
@@ -69,5 +89,7 @@ function summaryLines(report) {
         lines.push(runLine(runs[i]));
     lines.push(keysLine(report.keys));
     lines.push(frameLine(report.frames));
+    if (report.relay_status)
+        lines.push(relayLines(report.relay_status)[0]);
     return lines;
 }

@@ -127,6 +127,10 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | F1 | Library scan | Library → On this phone, 2000 files | Note time and whether memory warnings appear | | | |
 | F2 | Local playback | Play, next, previous, seek, auto-advance | All work; seek in C++ (no `Audio.position` write) | | | |
 | F3 | Offline open | Relay off, open Symspot | Last library shows with "Can't reach relay: showing what was saved at hh:mm" | | | |
+| F4 | Offline while open (S5) | Home loaded; stop the relay; pull down to reload | The rows stay, with the "saved at" line; nothing goes blank | | | |
+| F5 | Relay health (S5) | Settings → Phone test → *Check relay* | One line: relay version and `player ok`/`idle`; librespot version; Spotify calls; disk free | | | |
+| F6 | Unplayable song (S5) | Play a song that is not available in your country | Toast "Spotify won't play that song here, so it was skipped.", and the next song starts (no silence) | | | |
+| F7 | Quota message (S5, only if reachable) | When Spotify answers 429 QUOTA_EXCEEDED | Toast names the quota and the wait; lists show their saved copy | | | |
 
 ## 7. Public relay
 

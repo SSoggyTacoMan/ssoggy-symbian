@@ -60,6 +60,12 @@ function errorText(code, message) {
     case "premium_required": return "Spotify Premium is needed for this.";
     case "not_signed_in": return "Sign in on your computer's Symspot setup page.";
     case "rate_limited": return "Spotify asked us to slow down. Try again in a moment.";
+    case "quota_exceeded": return "Spotify's daily limit for your app is used up. Playing still works; lists come back later.";
+    case "signed_out": return "Spotify signed Symspot out. Sign in again on the setup page.";
+    case "spotify_unreachable": return "The relay can't reach Spotify right now. Try again soon.";
+    case "spotify_error": return "Spotify had a problem with that. Try again.";
+    case "not_found": return "Spotify doesn't have that any more.";
+    case "track_unavailable": return "Spotify won't play that song here, so it was skipped.";
     case "phone_offline": return "The phone player isn't running on your computer yet.";
     case "unpaired": return "This phone isn't paired any more.";
     case "network": return "Can't reach the relay. Check the connection and try again.";
@@ -69,6 +75,39 @@ function errorText(code, message) {
     case "needs_new_sign_in": return "To edit playlists, sign in with Spotify again on the setup site.";
     default: return message || "Something went wrong. Try again.";
     }
+}
+
+// errorText plus Spotify's wait, when the relay passed one on (retry_s).
+function errorWithWait(code, message, retrySeconds) {
+    var text = errorText(code, message);
+    if (retrySeconds > 0 && (code === "rate_limited" || code === "quota_exceeded"))
+        text += " (wait " + (retrySeconds >= 120 ? Math.round(retrySeconds / 60) + " min" : retrySeconds + " s") + ")";
+    return text;
+}
+
+// One line under "Playing on this phone" when the stream has trouble
+// (relay state.stream.degraded, S3). "" when all is well or it isn't ours.
+function streamHint(stream, phoneIsPlayer) {
+    if (!phoneIsPlayer || !stream)
+        return "";
+    switch (stream.degraded) {
+    case "no_audio": return "Waiting for sound from the relay...";
+    case "fell_behind": return "Slow connection: the music skipped ahead.";
+    default: return "";
+    }
+}
+
+// "Saved at 14:02" text for a list shown from an older copy (S5).
+function savedAt(ms, now) {
+    if (!ms)
+        return "";
+    var d = new Date(ms);
+    var hh = d.getHours(), mm = d.getMinutes();
+    var clock = (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm;
+    var days = Math.floor(((now || new Date().getTime()) - ms) / 86400000);
+    if (days >= 1)
+        return clock + ", " + days + (days === 1 ? " day" : " days") + " ago";
+    return clock;
 }
 
 // "A1B2C3D4E5F6..." (40 hex digits) -> "A1B2 C3D4 E5F6 7890", as the relay's
