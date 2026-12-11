@@ -5,6 +5,7 @@ FrameMeter FrameMeter.qml
 Haptic Haptic.qml
 HeroHeader HeroHeader.qml
 IconButton IconButton.qml
+LocalMode LocalMode.qml
 LocalPlayer LocalPlayer.qml
 Lyrics Lyrics.qml
 LyricsView LyricsView.qml

@@ -10,6 +10,7 @@ function qmlSource(relativePath) {
 
 const queueSource = qmlSource("js/localqueue.js").replace(/^\.pragma library\r?\n/, "");
 const storeSource = qmlSource("components/Store.qml");
+const localSource = qmlSource("components/LocalMode.qml");
 const song = (name, file = name) => ({ name, uri: "file:///" + file + ".mp3", ms: 42000 });
 
 function newQueue() {
@@ -61,13 +62,16 @@ function newStore(queue, overrides = {}) {
         updatePosition: spy("relay position"), syncAudio: spy("sync relay audio"),
         ...overrides,
     });
-    const names = [
-        "command", "cover", "publishNowPlaying", "localPlayer", "playLocal", "localLoad",
-        "localGo", "localNextIndex", "localSkip", "localEnded", "localFailed", "localSeek",
-        "updateLocalPosition", "localCommand", "localSong", "localEnqueue", "localUpcoming",
-        "localJump", "leaveLocal",
-    ];
-    loadRootFunctions(storeSource, "Store.qml", store, names);
+    // Store and its LocalMode part share one flat scope here: `host` (the
+    // part's way back to Store) and `localPart` (Store's way in) are it.
+    store.host = store;
+    store.localPart = store;
+    loadRootFunctions(storeSource, "Store.qml", store, ["command", "cover", "publishNowPlaying"]);
+    loadRootFunctions(localSource, "LocalMode.qml", store, [
+        "localPlayer", "playLocal", "localLoad", "localGo", "localNextIndex", "localSkip",
+        "localEnded", "localFailed", "localSeek", "updateLocalPosition", "localCommand",
+        "localSong", "localEnqueue", "localUpcoming", "localJump", "leaveLocal",
+    ]);
     return { store, player, calls };
 }
 
