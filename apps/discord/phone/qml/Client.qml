@@ -50,7 +50,8 @@ Item {
     property string currentGuildName: ""
     property string currentChannel: ""
     property string currentChannelName: ""
-    property string currentChannelPrefix: "#"   // "#" channel, "@" DM, "" group DM
+    property string currentChannelPrefix: "#"   // "#" channel, "@" DM, "" group DM, "└" thread
+    property string currentChannelParent: ""       // for threads: the parent channel id
     property string currentTopic: ""
 
     // ---- conversation ------------------------------------------------------
@@ -99,6 +100,10 @@ Item {
     property int mentionsGen: 0
     property string pinsChannel: ""
     property bool pinsLoading: false
+    property alias forumModel: forumModel
+    property var forumTags: []
+    property bool forumLoading: false
+    property string forumChannel: ""
     property bool pinsFailed: false
     property int pinsGen: 0
     property int emojiGen: 0              // bumped when the emoji cache is reset: late answers are dropped
@@ -129,6 +134,7 @@ Item {
     ListModel { id: chatModel }       // cid, name, sub, icon, unread, mentions, hasUnread: Home's Chats tab (syncChats)
     ListModel { id: mentionModel }    // U.toItem() + cid, where
     ListModel { id: pinModel }        // U.toItem()
+    ListModel { id: forumModel }      // cid, name, replies, tags, locked, archived, unread, mentions, hasUnread
 
     // ---- voice messages: one plays at a time. The file is downloaded first (relay:
     // MP3 made from Discord's Opus; direct: plain audio files only), then played.
@@ -324,6 +330,7 @@ Item {
         currentChannel = "";
         currentChannelName = "";
         currentChannelPrefix = "#";
+        currentChannelParent = "";
         currentTopic = "";
         typingText = "";
         rateNote = "";
@@ -618,6 +625,7 @@ Item {
             currentChannel = "";
             currentChannelName = "";
             currentChannelPrefix = "#";
+            currentChannelParent = "";
             currentTopic = "";
             typingText = "";
             rateNote = "";
@@ -643,7 +651,8 @@ Item {
             for (var j = 0; j < g.channels.length; j++) {
                 var c = g.channels[j];
                 S.channels[c.id] = { id: c.id, name: c.name, guild: g.id, category: c.category || "",
-                                     topic: c.topic || "", kind: c.kind || "text", icon: c.icon || "" };
+                                     topic: c.topic || "", kind: c.kind || "text", icon: c.icon || "",
+                                     parent: c.parent || "" };
                 S.unread[c.id] = { unread: c.unread, mentions: c.mentions, has_unread: c.has_unread };
                 S.order[g.id].push(c.id);
             }
@@ -656,6 +665,7 @@ Item {
             currentChannel = "";
             currentChannelName = "";
             currentChannelPrefix = "#";
+            currentChannelParent = "";
             currentTopic = "";
             messageModel.clear();
             loadingMessages = false;
@@ -711,9 +721,40 @@ Item {
             var c = S.channels[ids[i]];
             var u = S.unread[c.id] || { unread: 0, mentions: 0, has_unread: false };
             channelModel.append({ cid: c.id, name: c.name, category: c.category, topic: c.topic,
-                                  prefix: prefixFor(c.kind),
+                                  prefix: prefixFor(c.kind), kind: c.kind,
                                   unread: u.unread, mentions: u.mentions, hasUnread: u.has_unread });
         }
+        loadThreads(gid);
+    }
+
+    // Active threads of the guild, as rows under their parent channel (D4).
+    property var threadGuilds: ({})
+    function loadThreads(gid) {
+        if (threadGuilds[gid]) return;
+        threadGuilds[gid] = true;
+        request("GET", "/threads?guild=" + gid, null, function (st, d) {
+            if (st !== 200 || !d || !d.threads) return;
+            for (var i = 0; i < d.threads.length; i++) {
+                var t = d.threads[i];
+                if (!t.id || S.channels[t.id]) continue;
+                S.channels[t.id] = { id: t.id, name: t.name, guild: gid, category: "",
+                                    topic: "", kind: "thread", icon: "", parent: t.parent || "" };
+                S.unread[t.id] = { unread: t.unread || 0, mentions: t.mentions || 0,
+                                   has_unread: !!t.has_unread };
+                if (currentGuild === gid) insertThreadRow(t);
+            }
+        });
+    }
+    function insertThreadRow(t) {
+        // right after the parent row (or at the end when the parent isn't listed)
+        var at = channelModel.count;
+        for (var i = 0; i < channelModel.count; i++) {
+            if (channelModel.get(i).cid === (t.parent || "")) { at = i + 1; break; }
+        }
+        channelModel.insert(at, { cid: t.id, name: t.name, category: "", topic: "",
+                                   prefix: "└", kind: "thread",
+                                   unread: t.unread || 0, mentions: t.mentions || 0,
+                                   hasUnread: !!t.has_unread, replies: t.replies || 0 });
     }
 
     function rebuildDmModel() {
@@ -859,7 +900,15 @@ Item {
         dmTotals();
     }
 
-    function prefixFor(kind) { return kind === "dm" ? "@" : kind === "group" ? "" : "#"; }
+    function channelName(cid) { var c = S.channels[cid]; return c ? c.name : ""; }
+    function forumChannelGuild(fid) { var c = S.channels[fid]; return c ? c.guild : ""; }
+    function prefixFor(kind) {
+        if (kind === "dm") return "@";
+        if (kind === "group") return "";
+        if (kind === "thread" || kind === "forum_post") return "└";
+        if (kind === "forum") return "▤";
+        return "#";
+    }
 
     function openGuild(gid) {
         currentGuild = gid;
@@ -1246,6 +1295,7 @@ Item {
         currentChannel = cid;
         currentChannelName = c.name;
         currentChannelPrefix = prefixFor(c.kind);
+        currentChannelParent = c.parent || "";
         currentTopic = c.topic;
         S.typing = {};
         typingText = "";
@@ -1706,6 +1756,39 @@ Item {
             if (d.messages.length === 0 && client.mentionsMore && (hops || 0) < 3)
                 client.loadMentions(true, (hops || 0) + 1);
         }, 20000);
+    }
+
+    // Forum post list (D4): GET /forum?channel=ID[&sort][&tag][&cursor]
+    property int forumGen: 0
+    function loadForum(cid, cursor, tag, sort) {
+        var gen = ++forumGen, conn = connectionId;
+        if (cid !== forumChannel) { forumModel.clear(); forumTags = []; }
+        forumChannel = cid;
+        forumLoading = true;
+        var path = "/forum?channel=" + cid + "&sort=" + (sort ? 1 : 0) +
+                   "&cursor=" + (cursor || 0) + (tag ? "&tag=" + encodeURIComponent(tag) : "");
+        request("GET", path, null, function (status, d) {
+            if (gen !== client.forumGen || conn !== client.connectionId) return;
+            client.forumLoading = false;
+            if (status !== 200 || !d || !d.posts) return;
+            if (!cursor) forumModel.clear();
+            client.forumTags = d.tags || [];
+            for (var i = 0; i < d.posts.length; i++) {
+                var p = d.posts[i];
+                if (p.id && !S.channels[p.id]) {
+                    // a post opens like a channel: register it so openChannel can find it
+                    S.channels[p.id] = { id: p.id, name: p.name, guild: forumChannelGuild(cid),
+                                        category: "", topic: "", kind: "forum_post", icon: "",
+                                        parent: cid };
+                }
+                var tagNames = [];
+                for (var j = 0; j < (p.tags || []).length; j++) tagNames.push(p.tags[j].name);
+                forumModel.append({ cid: p.id, name: p.name, replies: p.replies || 0,
+                                    tags: tagNames.join(", "), locked: !!p.locked, archived: !!p.archived,
+                                    unread: p.unread || 0, mentions: p.mentions || 0,
+                                    hasUnread: !!p.has_unread });
+            }
+        });
     }
 
     function loadPins(cid) {

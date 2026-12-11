@@ -67,7 +67,7 @@ Page {
             id: item
             // Muted here, or the whole server is: dim, no unread dot (mentions still count).
             property bool muted: page.client && page.client.muteRev >= 0 && page.client.channelMuted(cid)
-            onClicked: page.app.openChat(cid)
+            onClicked: model.kind === "forum" ? page.app.openForum(cid) : page.app.openChat(cid)
             onPressAndHold: page.app.muteMenuFor(cid)
 
             ListItemText {
@@ -90,6 +90,18 @@ Page {
                 color: item.mode === "pressed" ? platformStyle.colorPressed
                      : item.muted ? platformStyle.colorNormalDark
                      : hasUnread ? platformStyle.colorNormalLight : platformStyle.colorNormalMid
+            }
+            ListItemText {
+                visible: model.kind === "thread" || model.kind === "forum"
+                role: "SubTitle"
+                anchors.left: hash.right; anchors.leftMargin: platformStyle.paddingSmall
+                anchors.right: badge.left; anchors.rightMargin: platformStyle.paddingMedium
+                anchors.bottom: item.paddingItem.bottom
+                textFormat: Text.PlainText
+                text: model.kind === "forum" ? "Forum — posts live in threads"
+                     : (model.replies || 0) + " replies"
+                color: platformStyle.colorNormalMid
+                font.pixelSize: T.fontTiny
             }
             Badge {
                 id: badge
