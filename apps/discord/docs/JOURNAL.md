@@ -3,6 +3,23 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-09 — Quality plan D1: UI harness
+
+- New `tools/uiharness/`: the phone's real QML rendered on desktop Qt 6 (PySide6, offscreen) with
+  stand-ins for `com.nokia.symbian`/`com.nokia.extras`/`Symbiscord 1.0`/QtMobility (`mock/`), a Python
+  `nativeApi`, and the **real relay in `--demo` mode, in-process**, so scenarios inject live gateway
+  messages. Fails on any QML error or warning (Qt 6-only deprecation noise excepted). 12 scenarios,
+  33 screenshots to `dist/ui/`: setup, login, home (4 tabs + live message), channels, chat, chat-long
+  (200 messages), pins, photo-picker, gif-picker, settings, offline (pill + queued outbox), error.
+- `relay/symrelay/demo.py` seeds curated messages (embed, PDF attachment, edited, GIF, voice, reply,
+  custom-emoji reaction, mention) so the scenarios have every shape; `SYMRELAY_DEMO_LONG=1` seeds 200
+  in #general. Harness drives it per scenario.
+- `tools/uiharness/test_util_js.py`: util.js/mute.js unit tests in Qt 6's QJSEngine (6 tests).
+- CI: `.github/workflows/discord-ui-tests.yml` (unit + harness + screenshot artifact), locked deps
+  in `tools/uiharness/requirements-ci.in/.txt`.
+- **Rendered, not verified on N8:** every screen above. qml4check still not run locally (needs the
+  ubuntu:18.04 docker image; no container runtime on this machine — CI runs it).
+
 ## 2026-12-09 — Quality plan D0: baseline on quality/discord
 
 - Branched `quality/discord` from a clean `main`; the quality plans under `docs/quality-plans/`
