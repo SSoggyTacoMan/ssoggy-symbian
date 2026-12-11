@@ -406,3 +406,42 @@ def apply_reaction(reactions: list[dict] | None, entry: dict, delta: int, mine: 
         hit["me"] = delta > 0
     hit["n"] = max(0, hit["n"] + (1 if delta > 0 else -1))
     return [r for r in out if r["n"] > 0]
+
+
+# ---------------------------------------------------------------------- threads/forums
+def thread_view(raw: dict, tag_names: dict | None = None, post: bool = False) -> dict:
+    """A thread (or forum post) channel as the phone lists it. `raw` is the Discord channel
+    object (type 11/12); `post=True` marks a forum post (parent is a forum channel, type 15).
+    Mirrored by direct.js threadView and parity-tested."""
+    if not isinstance(raw, dict):
+        return None
+    meta = raw.get("thread_metadata") or {}
+    names = tag_names or {}
+    tags = []
+    for t in raw.get("applied_tags") or []:
+        tid = str(t)
+        tags.append({"id": tid, "name": names.get(tid, tid)})
+    kind = "forum_post" if post else "thread"
+    try:
+        replies = int(raw.get("message_count") or 0)
+    except (TypeError, ValueError):
+        replies = 0
+    try:
+        members = int(raw.get("member_count") or 0)
+    except (TypeError, ValueError):
+        members = 0
+    lmi = raw.get("last_message_id")
+    lmi = str(lmi) if lmi else None   # snowflakes stay strings: qreal on Symbian is 32-bit
+    return {
+        "id": str(raw.get("id") or ""),
+        "name": str(raw.get("name") or "thread"),
+        "kind": kind,
+        "parent": str(raw.get("parent_id") or "") or None,
+        "guild": str(raw.get("guild_id") or "") or None,
+        "replies": replies,
+        "members": members,
+        "last_message_id": lmi,
+        "archived": bool(meta.get("archived")),
+        "locked": bool(meta.get("locked")),
+        "tags": tags,
+    }

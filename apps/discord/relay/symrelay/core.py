@@ -18,7 +18,8 @@ from .highlight import HighlightInput, HighlightRules, is_highlight
 from .hub import Hub
 from .media import clean_photo
 from .ratelimit import TokenBucket
-from .render import EMOJI_KEY_RE, apply_reaction, emoji_choices, emojize, gif_result, snippet
+from .render import (EMOJI_KEY_RE, apply_reaction, emoji_choices, emojize, gif_result, snippet,
+                     thread_view)
 from .store import Store
 
 log = logging.getLogger("symrelay")
@@ -89,6 +90,9 @@ class Backend(Protocol):
     async def pins(self, channel_id: int) -> list[dict]: ...
     async def emojis(self, guild_id: int) -> list[dict]: ...  # Discord's raw emoji objects
     async def gifs(self, query: str) -> list[dict]: ...  # Discord's raw GIF search entries
+    async def guild_threads(self, guild_id: int) -> list[dict]: ...  # active threads (raw channel dicts)
+    async def channel_threads(self, channel_id: int, archived: bool) -> list[dict]: ...
+    async def forum_posts(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict: ...
     async def send_voice(
         self, channel_id: int, nonce: str | None, reply_to: int | None, ogg: bytes, secs: float, waveform: str
     ) -> dict: ...
@@ -101,6 +105,7 @@ class Relay:
         self.backend = backend
         self.hub = Hub()
         self.bucket = TokenBucket(config.send_burst, config.send_interval)
+        self.read_bucket = TokenBucket(2, 2.0)  # thread/forum listing: burst 2, then 1 per 2 s
         self.started_at = time.time()
         self._synced: set[int] = set()       # channels whose latest page we fetched this run
         self._floor: dict[int, int] = {}     # oldest id from which the cache is gap-free
@@ -551,6 +556,52 @@ class Relay:
         query = " ".join((query or "").split())[:80]
         raw = await self.backend.gifs(query)
         return {"query": query, "gifs": [g for g in (gif_result(x) for x in raw[:30]) if g]}
+
+    async def threads(self, channel_id: int | None = None, guild_id: int | None = None,
+                      archived: bool = False) -> dict:
+        """Thread rows for the channel list / a channel's thread list. Read-rate-limited:
+        listing calls are a new call type, so they get a bucket like sends (1 per 2 s)."""
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        if channel_id is not None:
+            info = self.backend.channel_info(channel_id)
+            if info is None:
+                raise BackendError(404, "unknown_channel")
+            raw = await self.backend.channel_threads(channel_id, archived)
+            return {"channel": str(channel_id), "threads": [self._thread_row(t) for t in raw]}
+        if guild_id is not None:
+            raw = await self.backend.guild_threads(guild_id)
+            return {"guild": str(guild_id), "threads": [self._thread_row(t) for t in raw]}
+        raise BackendError(400, "missing_param", "channel or guild")
+
+    def _thread_row(self, raw: dict, tag_names: dict | None = None, post: bool = False) -> dict:
+        """thread_view plus this relay's unread state for the thread channel."""
+        row = thread_view(raw, tag_names, post=post)
+        info = self.backend.channel_info(int(row["id"])) or {}
+        lmi = int(row["last_message_id"]) if row.get("last_message_id") else None
+        st = self.unread_state(int(row["id"]), lmi, info.get("acked_id"))
+        row.update(st)
+        return row
+
+    async def forum(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict:
+        """A forum channel's post list (title, tags, replies, last activity). Rate-limited
+        like /threads: forum browsing is a new call type against Discord's search API."""
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        info = self.backend.channel_info(channel_id)
+        if info is None or info.get("kind") != "forum":
+            raise BackendError(404, "unknown_channel")
+        page = await self.backend.forum_posts(channel_id, sort, tag, cursor)
+        tag_names = {t["id"]: t["name"] for t in page["tags"]}
+        return {
+            "channel": str(channel_id),
+            "tags": page["tags"],
+            "posts": [self._thread_row(t, tag_names, post=True) for t in page["threads"]],
+            "more": page["more"],
+            "next": page["next"],
+        }
 
     async def typing(self, channel_id: int) -> None:
         if self.backend.channel_info(channel_id) is None:

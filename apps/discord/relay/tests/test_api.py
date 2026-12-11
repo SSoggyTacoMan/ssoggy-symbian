@@ -739,3 +739,58 @@ async def test_mark_unread_from_rewinds_marker_and_acks_discord(env):
     assert r.status == 200
     r = await client.post("/unread-from", json={"channel": 424242}, headers=H)
     assert r.status == 404
+
+
+async def test_threads_listing_and_forum_posts(env):
+    client, relay, backend = env
+    relay.read_bucket.interval = 0.001  # this test exercises content, not the limiter
+    # guild-wide: active threads only, with unread merged in
+    r = await client.get("/threads?guild=920000000000000001", headers=H)
+    body = await r.json()
+    assert r.status == 200 and body["guild"] == "920000000000000001"
+    assert {t["kind"] for t in body["threads"]} == {"thread"}
+    t0 = body["threads"][0]
+    assert t0["parent"] == "930000000000000001" and t0["replies"] > 0
+    assert "unread" in t0 and "has_unread" in t0
+    # per-channel: active vs archived
+    r = await client.get("/threads?channel=930000000000000001", headers=H)
+    assert [t["name"] for t in (await r.json())["threads"]] == ["N8 firmware leak discussion"]
+    r = await client.get("/threads?channel=930000000000000001&archived=1", headers=H)
+    # archived view lists the archived thread (like Discord's /threads/archived/public)
+    assert [t["name"] for t in (await r.json())["threads"]] == ["old Belle vs Anna"]
+    # forum posts with tags, filter, paging fields
+    r = await client.get("/forum?channel=930000000000000015", headers=H)
+    body = await r.json()
+    assert r.status == 200 and len(body["posts"]) == 3
+    assert all(p["kind"] == "forum_post" for p in body["posts"])
+    names = {t["id"]: t["name"] for t in body["tags"]}
+    assert names["960000000000000001"] == "announcement"
+    assert body["posts"][0]["tags"][0]["name"] in ("announcement", "bug", "showcase")
+    assert body["more"] is False and body["next"] is None
+    r = await client.get("/forum?channel=930000000000000015&tag=960000000000000002", headers=H)
+    posts = (await r.json())["posts"]
+    assert len(posts) == 1 and posts[0]["name"] == "Anna update bricked my N8"
+    assert (await client.get("/forum?channel=930000000000000001", headers=H)).status == 404
+    # thread messages: same shape as /messages
+    tid = 935000000000000001
+    r = await client.get(f"/thread/messages?channel={tid}", headers=H)
+    body = await r.json()
+    assert body["channel"] == str(tid) and len(body["messages"]) == 12
+    # unread works on a thread channel: new message -> unread, read -> clear
+    backend._post(tid, backend._make(tid, 910000000000000003, "thread ping"))
+    r = await client.get(f"/thread/messages?channel={tid}", headers=H)
+    r = await client.get("/threads?channel=930000000000000001", headers=H)
+    row = next(t for t in (await r.json())["threads"] if t["id"] == str(tid))
+    assert row["unread"] == 1 and row["has_unread"] is True
+    r = await client.post("/read", json={"channel": tid}, headers=H)
+    assert (await r.json())["unread"] == 0
+
+
+async def test_threads_and_forum_are_rate_limited(env):
+    client, *_ = env
+    assert (await client.get("/threads?guild=920000000000000001", headers=H)).status == 200
+    assert (await client.get("/threads?guild=920000000000000001", headers=H)).status == 200
+    r = await client.get("/threads?guild=920000000000000001", headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    r = await client.get("/forum?channel=930000000000000015", headers=H)
+    assert r.status == 429

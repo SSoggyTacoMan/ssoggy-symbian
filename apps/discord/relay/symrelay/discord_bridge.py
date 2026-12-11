@@ -22,7 +22,7 @@ from .render import (MAX_REACTIONS, Resolvers, avatar_path, editable, media_path
 
 log = logging.getLogger("symrelay.discord")
 
-TEXTUAL = (discord.TextChannel,)  # includes announcement/news channels
+TEXTUAL = (discord.TextChannel, discord.ForumChannel, discord.Thread)  # + announcement/news
 PRIVATE = (discord.DMChannel, discord.GroupChannel)
 DM_GUILD = 0
 DM_LIMIT = 40  # most recent DM conversations shown on the phone
@@ -366,13 +366,21 @@ class Bridge:
                 "last_message_id": ch.last_message_id,
                 "acked_id": self._acked(ch),
             }
+        if isinstance(ch, discord.Thread):
+            kind, parent = "thread", str(ch.parent_id)
+        elif isinstance(ch, discord.ForumChannel):
+            kind, parent = "forum", None
+        else:
+            kind, parent = "text", None
+        cat = getattr(ch, "category", None)
         return {
             "id": str(ch.id),
             "name": ch.name,
-            "kind": "text",
-            "category": ch.category.name if ch.category else None,
-            "position": (ch.category.position if ch.category else -1) * 10000 + ch.position,
-            "topic": snippet(ch.topic or "", 120),
+            "kind": kind,
+            "parent": parent,
+            "category": cat.name if cat else None,
+            "position": (cat.position if cat else -1) * 10000 + getattr(ch, "position", 0),
+            "topic": snippet(getattr(ch, "topic", "") or "", 120),
             "guild": str(ch.guild.id),
             "last_message_id": ch.last_message_id,
             "acked_id": self._acked(ch),
@@ -385,7 +393,7 @@ class Bridge:
         g = self.client.get_guild(guild_id)
         if not self._guild_ok(g):
             return []
-        chans = [self._chan(ch) for ch in g.text_channels if self._readable(ch)]
+        chans = [self._chan(ch) for ch in g.channels if self._readable(ch)]  # text + forums
         return sorted(chans, key=lambda c: c["position"])
 
     def channel_info(self, channel_id: int) -> dict | None:
@@ -599,6 +607,63 @@ class Bridge:
         except discord.HTTPException as e:
             raise BackendError(502, "discord_error", str(e.text or e)[:200])
         return data if isinstance(data, list) else []
+
+    async def guild_threads(self, guild_id: int) -> list[dict]:
+        """Active threads of a guild: GET /guilds/{id}/threads/active (no pagination, id desc).
+        Verified against discord-userdoccers threads/channel docs (docs/VERIFY-LIVE.md)."""
+        from discord.http import Route
+
+        if not self._guild_ok(self.client.get_guild(guild_id)):
+            return []
+        try:
+            data = await self.client.http.request(
+                Route("GET", "/guilds/{guild_id}/threads/active", guild_id=guild_id))
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        return [t for t in (data.get("threads") or []) if isinstance(t, dict)]
+
+    async def channel_threads(self, channel_id: int, archived: bool) -> list[dict]:
+        """Threads of one channel: /threads/active, or /threads/archived/public when archived."""
+        from discord.http import Route
+
+        ch = self.client.get_channel(channel_id)
+        if ch is None or not self._readable(ch):
+            raise BackendError(404, "unknown_channel")
+        try:
+            if not archived:
+                data = await self.client.http.request(
+                    Route("GET", "/channels/{channel_id}/threads/active", channel_id=channel_id))
+            else:
+                data = await self.client.http.request(
+                    Route("GET", "/channels/{channel_id}/threads/archived/public", channel_id=channel_id),
+                    params={"limit": 50})
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        return [t for t in (data.get("threads") or []) if isinstance(t, dict)]
+
+    async def forum_posts(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict:
+        """A forum channel's posts: GET /channels/{id}/threads/search with sort_order
+        (0 = latest activity, 1 = creation date), optional tags filter, offset paging.
+        Also returns the forum's available_tags so the phone can name applied tags."""
+        from discord.http import Route
+
+        ch = self.client.get_channel(channel_id)
+        if ch is None or not self._readable(ch) or not isinstance(ch, discord.ForumChannel):
+            raise BackendError(404, "unknown_channel")
+        qs = "sort_order=" + ("0" if not sort else "1") + "&limit=25&offset=" + str(max(0, cursor))
+        if tag:
+            qs += "&tags=" + str(tag)
+        try:
+            data = await self.client.http.request(
+                Route("GET", "/channels/{channel_id}/threads/search?" + qs, channel_id=channel_id))
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        threads = [t for t in (data.get("threads") or []) if isinstance(t, dict)]
+        tags = [{"id": str(t.get("id")), "name": str(t.get("name") or t.get("id"))}
+                for t in (getattr(ch, "available_tags", None) or [])]
+        has_more = bool(data.get("has_more"))
+        return {"tags": tags, "threads": threads, "more": has_more,
+                "next": max(0, cursor) + len(threads) if has_more else None}
 
     async def ack(self, channel_id: int, message_id: int) -> None:
         ch = self.client.get_channel(channel_id)

@@ -333,6 +333,39 @@ async def get_mentions(request: web.Request) -> web.Response:
     return resp
 
 
+async def get_threads(request: web.Request) -> web.Response:
+    """Thread rows: ?guild=ID for the channel list (active), ?channel=ID[&archived=1] for one
+    channel. Read-rate-limited in Relay.threads (1 per 2 s)."""
+    relay = request.app[RELAY]
+    resp = jresp(await relay.threads(
+        channel_id=_int(request, "channel"),
+        guild_id=_int(request, "guild"),
+        archived=(request.query.get("archived") or "") in ("1", "true"),
+    ))
+    resp.enable_compression()
+    return resp
+
+
+async def get_forum(request: web.Request) -> web.Response:
+    """A forum channel's posts: ?channel=ID[&sort=0|1][&tag=ID][&cursor=N]. Rate-limited."""
+    relay = request.app[RELAY]
+    ch = _int(request, "channel", required=True)
+    resp = jresp(await relay.forum(
+        ch,
+        sort=1 if (request.query.get("sort") or "") == "1" else 0,
+        tag=request.query.get("tag") or None,
+        cursor=_int(request, "cursor") or 0,
+    ))
+    resp.enable_compression()
+    return resp
+
+
+async def get_thread_messages(request: web.Request) -> web.Response:
+    """Same shape as /messages, for a thread id (kept as its own route so both modes answer
+    the same paths)."""
+    return await get_messages(request)
+
+
 async def get_pins(request: web.Request) -> web.Response:
     resp = jresp(await request.app[RELAY].pins(_int(request, "channel", required=True)))
     resp.enable_compression()
@@ -481,6 +514,9 @@ def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
     r.add_get("/guilds", guilds)
     r.add_get("/channels", channels)
     r.add_get("/messages", get_messages)
+    r.add_get("/thread/messages", get_thread_messages)
+    r.add_get("/threads", get_threads)
+    r.add_get("/forum", get_forum)
     r.add_post("/messages", post_message)
     r.add_post("/upload", post_upload)
     r.add_post("/typing", post_typing)

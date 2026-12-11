@@ -1751,3 +1751,113 @@ test("unread-from: marker rewinds, Discord acked with manual=true, state returne
     // unknown channel
     assert.equal(d.run("POST", "/unread-from", { channel: "424242" }).status, 404);
 });
+
+// ---------------------------------------------------------------- D4: threads and forums
+
+test("threadView: same mapping as relay/symrelay/render.py thread_view", { skip: !fs.existsSync(PY) && "relay venv missing" }, () => {
+    const { ctx } = load();
+    const names = { "960000000000000001": "announcement" };
+    const raws = [
+        { id: "935000000000000001", name: "N8 leak discussion", type: 11, parent_id: "930000000000000001",
+          guild_id: "920000000000000001", message_count: 12, member_count: 5,
+          last_message_id: "936000000000000001", applied_tags: [],
+          thread_metadata: { archived: false, locked: false, archive_timestamp: "2026-12-01", auto_archive_duration: 10080 } },
+        { id: "935000000000000010", name: "Belle FP2 is out", type: 11, parent_id: "930000000000000015",
+          guild_id: "920000000000000001", message_count: "8", member_count: "4",
+          last_message_id: null, applied_tags: ["960000000000000001", 42],
+          thread_metadata: { archived: true, locked: true } },
+        null,
+        { id: 935000000000000011, name: 7, message_count: "x" },   // junk tolerated
+    ];
+    const posts = raws.map((r) => !!(r && String(r.parent_id) === "930000000000000015"));
+    const js = raws.map((r, i) => ctx.threadView(r, names, posts[i]));
+    const script = [
+        "import json, sys",
+        "sys.path.insert(0, " + JSON.stringify(path.join(ROOT, "relay")) + ")",
+        "from symrelay.render import thread_view",
+        "d = json.load(sys.stdin)",
+        "json.dump([thread_view(r, d['names'], p) for r, p in zip(d['raws'], d['posts'])], sys.stdout)"
+    ].join("\n");
+    const py = spawnSync(PY, ["-c", script], { input: JSON.stringify({ raws, names, posts }), encoding: "utf8" });
+    assert.equal(py.status, 0, py.stderr);
+    assert.deepEqual(JSON.parse(JSON.stringify(js)), JSON.parse(py.stdout));
+});
+
+test("D4 routes: /threads, /forum, /thread/messages + read rate limit", () => {
+    const FORUM = "300000000000000099";
+    const T_ACTIVE = { id: "935000000000000001", name: "N8 leak discussion", type: 11,
+        parent_id: GENERAL, guild_id: GUILD, message_count: 12, member_count: 5,
+        last_message_id: snow(Date.UTC(2026, 11, 3, 12), 0), applied_tags: [],
+        thread_metadata: { archived: false, locked: false } };
+    const T_ARCHIVED = { id: "935000000000000002", name: "old Belle vs Anna", type: 11,
+        parent_id: GENERAL, guild_id: GUILD, message_count: 34, member_count: 9,
+        last_message_id: snow(Date.UTC(2026, 11, 1, 12), 0), applied_tags: [],
+        thread_metadata: { archived: true, locked: false } };
+    const POST = { id: "935000000000000010", name: "Belle FP2 is out", type: 11,
+        parent_id: FORUM, guild_id: GUILD, message_count: 8, member_count: 4,
+        last_message_id: snow(Date.UTC(2026, 11, 3, 13), 0), applied_tags: ["960000000000000001"],
+        thread_metadata: { archived: false, locked: false } };
+    const calls = [];
+    const d = boot({ routes: [(r) => {
+        calls.push(r.url);
+        const base = "https://discord.com/api/v9";
+        if (r.url === base + "/guilds/" + GUILD + "/threads/active")
+            return [200, JSON.stringify({ threads: [T_ACTIVE, T_ARCHIVED] })];
+        if (r.url.startsWith(base + "/channels/" + GENERAL + "/threads/active"))
+            return [200, JSON.stringify({ threads: [T_ACTIVE] })];
+        if (r.url.startsWith(base + "/channels/" + GENERAL + "/threads/archived/public"))
+            return [200, JSON.stringify({ threads: [T_ARCHIVED] })];
+        if (r.url.startsWith(base + "/channels/" + FORUM + "/threads/search"))
+            return [200, JSON.stringify({ threads: [POST], has_more: false, total: 1 })];
+        if (r.url.startsWith(base + "/channels/" + T_ACTIVE.id + "/messages"))
+            return [200, JSON.stringify([msg(snow(Date.UTC(2026, 11, 3, 12, 1), 0), T_ACTIVE.id, BOB, "in thread", { guild_id: GUILD })])];
+        return undefined;
+    }] });
+    d.dispatch("CHANNEL_CREATE", { id: FORUM, type: 15, name: "releases", guild_id: GUILD, position: 9,
+        available_tags: [{ id: "960000000000000001", name: "announcement" }] });
+    // the forum channel lists as kind "forum"
+    let b = d.run("GET", "/bootstrap").data;
+    const g = b.guilds.find((x) => x.id === GUILD);
+    assert.ok(g.channels.some((c) => c.id === FORUM && c.kind === "forum"), "forum channel in list");
+    // guild threads: active only (archived filtered), unread merged in
+    let r = d.run("GET", "/threads?guild=" + GUILD);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.threads.length, 1, "archived thread not in the active list");
+    assert.equal(r.data.threads[0].kind, "thread");
+    assert.equal(r.data.threads[0].parent, GENERAL);
+    assert.ok("unread" in r.data.threads[0] && "has_unread" in r.data.threads[0]);
+    // per-channel active vs archived hit the right Discord endpoints
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = d.env.now ? d.env.now() : 0;
+    r = d.run("GET", "/threads?channel=" + GENERAL);
+    assert.equal(r.data.threads.length, 1);
+    assert.ok(calls.some((u) => u.endsWith("/channels/" + GENERAL + "/threads/active")));
+    d.ctx.readBucket.tokens = 2;
+    r = d.run("GET", "/threads?channel=" + GENERAL + "&archived=1");
+    assert.equal(r.data.threads[0].name, "old Belle vs Anna");
+    assert.ok(calls.some((u) => u.indexOf("/threads/archived/public") >= 0));
+    // forum posts: post rows with resolved tag names + tags list
+    d.ctx.readBucket.tokens = 2;
+    r = d.run("GET", "/forum?channel=" + FORUM);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.posts.length, 1);
+    assert.equal(r.data.posts[0].kind, "forum_post");
+    assert.equal(r.data.posts[0].tags[0].name, "announcement");
+    assert.deepEqual(r.data.tags, [{ id: "960000000000000001", name: "announcement" }]);
+    assert.ok(calls.some((u) => u.indexOf("/channels/" + FORUM + "/threads/search?sort_order=0&limit=25&offset=0") >= 0));
+    assert.equal(d.run("GET", "/forum?channel=" + GENERAL).status, 404, "not a forum");
+    // /thread/messages answers like /messages for a thread id
+    d.ctx.readBucket.tokens = 2;
+    r = d.run("GET", "/thread/messages?channel=" + T_ACTIVE.id);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.channel, T_ACTIVE.id);
+    assert.equal(r.data.messages.length, 1);
+    assert.equal(r.data.messages[0].text, "in thread");
+    // read rate limit: burst 2, then 429 rate_limited
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    assert.equal(d.run("GET", "/threads?guild=" + GUILD).status, 200);
+    assert.equal(d.run("GET", "/threads?guild=" + GUILD).status, 200);
+    r = d.run("GET", "/threads?guild=" + GUILD);
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    assert.ok(r.data.retry_after > 0);
+});

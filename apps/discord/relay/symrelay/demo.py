@@ -36,6 +36,7 @@ GUILDS = [
         (930000000000000001, "general", "Text"),
         (930000000000000002, "symbian-dev", "Text"),
         (930000000000000003, "n8-photos", "Media"),
+        (930000000000000015, "releases", "Forum"),   # forum channel (type 15)
     ]),
     (920000000000000002, "Night Owls", [
         (930000000000000011, "lounge", None),
@@ -88,10 +89,98 @@ class DemoBackend:
             for gid, _, chans in GUILDS
             for i, (cid, name, cat) in enumerate(chans)
         }
+        self._base_channels = set(self._channels)  # GUILDS channels only; threads get added later
         self._history: dict[int, list[dict]] = {cid: [] for cid in self._channels}
         self._status = "online"
         self._pinned: dict[int, list[int]] = {}
         self._seed_history()  # also sets self._pinned (curated messages)
+
+    # Threads of #general and posts of the #releases forum, for the thread/forum scenarios.
+    THREADS = [
+        # (thread id, parent, name, archived, locked, message_count, member_count, tags)
+        (935000000000000001, 930000000000000001, "N8 firmware leak discussion", False, False, 12, 5, []),
+        (935000000000000002, 930000000000000001, "old Belle vs Anna", True, False, 34, 9, []),
+        (935000000000000010, 930000000000000015, "Belle FP2 is out", False, False, 8, 4, ["960000000000000001"]),
+        (935000000000000011, 930000000000000015, "Anna update bricked my N8", False, False, 21, 7, ["960000000000000002"]),
+        (935000000000000012, 930000000000000015, "Post your N8 homescreens", False, True, 56, 18, ["960000000000000001", "960000000000000003"]),
+    ]
+    FORUM_TAGS = [  # available_tags of the #releases forum
+        {"id": "960000000000000001", "name": "announcement"},
+        {"id": "960000000000000002", "name": "bug"},
+        {"id": "960000000000000003", "name": "showcase"},
+    ]
+
+    def _seed_threads(self) -> None:
+        from .render import thread_view
+        now = time.time()
+        for tid, parent, name, archived, locked, mcount, memcount, tags in self.THREADS:
+            is_post = parent == 930000000000000015
+            self._channels[tid] = {
+                "id": str(tid), "name": name, "kind": "forum_post" if is_post else "thread",
+                "parent": str(parent), "category": None, "position": 0, "topic": "",
+                "guild": str(self._channels[parent]["guild"]),
+                "last_message_id": None, "archived": archived, "locked": locked,
+                "replies": mcount, "members": memcount, "tags": tags,
+            }
+            self._history[tid] = []
+            t = now - 1800
+            for i in range(mcount):
+                t += 60
+                self._history[tid].append(self._make(tid, self._author_for(parent, seeding=True),
+                                                     self.rng.choice(LINES), ts=t))
+            self._channels[tid]["last_message_id"] = int(self._history[tid][-1]["id"]) if mcount else None
+        # the forum channel itself
+        forum = self._channels[930000000000000015]
+        forum["kind"] = "forum"
+        forum["tags"] = self.FORUM_TAGS
+
+    def _thread_raws(self, parent: int | None = None, archived: bool = False,
+                     posts: bool = True) -> list[dict]:
+        """Raw Discord thread channel dicts (core applies render.thread_view itself)."""
+        rows = []
+        for tid, par, name, arch, locked, mcount, memcount, tags in self.THREADS:
+            is_post = par == 930000000000000015
+            if parent is not None and par != parent:
+                continue
+            if parent is None and is_post and not posts:
+                continue  # guild-wide listing: active threads only, never forum posts
+            if archived and not arch:
+                continue
+            if not archived and arch:
+                continue  # /threads/active lists only non-archived threads
+            c = self._channels[tid]
+            rows.append({"id": str(tid), "name": name, "type": 11, "parent_id": par,
+                         "guild_id": int(c["guild"]), "message_count": mcount, "member_count": memcount,
+                         "last_message_id": str(c["last_message_id"]) if c["last_message_id"] else None,
+                         "applied_tags": tags,
+                         "thread_metadata": {"archived": arch, "locked": locked,
+                                             "archive_timestamp": "2026-12-01T00:00:00+00:00",
+                                             "auto_archive_duration": 10080}})
+        rows.sort(key=lambda r: int(r["last_message_id"] or 0), reverse=True)
+        return rows
+
+    async def guild_threads(self, guild_id: int) -> list[dict]:
+        # channel-list rows: active threads only, never forum posts or archived ones
+        if str(guild_id) != "920000000000000001":
+            return []
+        return [r for r in self._thread_raws(posts=False) if not r["thread_metadata"]["archived"]]
+
+    async def channel_threads(self, channel_id: int, archived: bool) -> list[dict]:
+        if channel_id not in self._channels:
+            raise BackendError(404, "unknown_channel")
+        return self._thread_raws(parent=channel_id, archived=archived)
+
+    async def forum_posts(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict:
+        if channel_id != 930000000000000015:
+            raise BackendError(404, "unknown_channel")
+        rows = [r for r in self._thread_raws(parent=channel_id)
+                if tag is None or str(tag) in [str(t) for t in r["applied_tags"]]]
+        if sort:
+            rows.sort(key=lambda r: int(r["id"]), reverse=True)
+        page = rows[max(0, cursor):max(0, cursor) + 25]
+        more = max(0, cursor) + 25 < len(rows)
+        return {"tags": [{"id": t["id"], "name": t["name"]} for t in self.FORUM_TAGS],
+                "threads": page, "more": more, "next": (max(0, cursor) + 25) if more else None}
 
     # ---------------------------------------------------------------- rendering
     def _resolvers(self) -> Resolvers:
@@ -157,6 +246,7 @@ class DemoBackend:
         self._history[930000000000000012] = []
         self._channels[930000000000000012]["last_message_id"] = None
         self._seed_curated()
+        self._seed_threads()
 
     def _seed_curated(self) -> None:
         """A few fixed messages so UI scenarios have every shape to render: an embed,
@@ -255,7 +345,8 @@ class DemoBackend:
                 for gid, name, _ in GUILDS]
 
     def channels(self, guild_id: int) -> list[dict]:
-        return [dict(c) for c in self._channels.values() if c["guild"] == str(guild_id)]
+        return [dict(c) for cid, c in self._channels.items()
+                if c["guild"] == str(guild_id) and cid in self._base_channels]
 
     def channel_info(self, channel_id: int) -> dict | None:
         c = self._channels.get(channel_id)
