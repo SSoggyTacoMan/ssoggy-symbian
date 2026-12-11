@@ -1372,6 +1372,18 @@ Item {
         if (u && !u.has_unread && u.unread === 0) return;
         request("POST", "/read", { channel: currentChannel }, function () {}, 10000);
     }
+    // Discord's "mark as unread": the relay rewinds the read marker to just
+    // before our newest stored message and reports the resulting counts.
+    function markUnread(cid, cb) {
+        var last = "";
+        var list = S.msgs[cid];
+        if (list && list.count > 0) last = list.get(list.count - 1).id;
+        request("POST", "/unread-from", { channel: cid, message_id: last === "" ? null : last },
+            function (st, d) {
+                if (st === 200 && d) applyUnread(d);
+                if (cb) cb(st === 200);
+            });
+    }
 
     // ======================================================================
     // Sending: optimistic bubble -> outbox -> POST with nonce (safe to retry)

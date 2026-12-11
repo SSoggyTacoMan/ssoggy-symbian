@@ -269,6 +269,8 @@ const CORPUS = [
     "😀 ❤️ ❤ 👩‍💻 🇫🇮 #️⃣ 1️⃣ © plain", "Ääkkönen ☃ snowman", "<t:1796240989:R> and <t:0>",
     "   lots   of\n\n space   here   and a long tail that will be cut off   ", "", "*", "**", "__a__b",
     "_a_ _ b_ _c _ *d *", "x*y* *z*w", "<@111>**bold**", "a\u0000b", "~~a~~~~b~~",
+    "# Big\n## Mid\n### Small", "1. one\n2) two\n3. three", "- a\n* b\n+ c", "-# subtext note",
+    "## Head\n1. one\n- a\n-# note\nplain tail",
 ];
 
 test("render matches relay/symrelay/render.py", { skip: !fs.existsSync(PY) && "relay venv missing" }, () => {
@@ -604,7 +606,7 @@ test("system messages, replies, attachments, embeds", () => {
     assert.equal(r.attachments[0].image, true);
     assert.match(r.attachments[0].thumb, /^\/media\?s=240&u=https%3A%2F%2Fmedia\.discordapp\.net/);
     assert.equal(r.attachments[1].thumb, null);
-    assert.deepEqual(r.embeds, [{ title: "Title", text: "desc @Alice", color: "#5865f2" }]);
+    assert.deepEqual(r.embeds, [{ title: "Title", text: "desc @Alice", color: "#5865f2", thumb: null }]);
     assert.equal(msgs[1].system, true);
     assert.equal(msgs[1].text, "bob joined the server.");
     assert.equal(msgs[1].html, "<i>bob joined the server.</i>");
@@ -1681,4 +1683,71 @@ test("voice: a recording goes out as an audio file on the create-message endpoin
     assert.deepEqual(r.data.message.voice, { src: "/voice?u=" + encodeURIComponent("https://cdn.discordapp.com/attachments/1/9/voice-message.m4a"),
                                              secs: 0, wave: "", opus: false });
     assert.equal(d.run("POST", "/voice", { channel: GENERAL, nonce: "v2", path: "E:/notes.txt" }).data.error, "bad_audio");
+});
+
+// ---------------------------------------------------------------- D3: poll/sticker parity + unread-from
+
+test("poll and sticker views: same mapping as relay/symrelay/render.py", { skip: !fs.existsSync(PY) && "relay venv missing" }, () => {
+    const { ctx } = load();
+    const r = { user: function () { return null; }, role: function () { return null; }, channel: function () { return null; } };
+    const polls = [
+        { question: { text: "Which build?" },
+          answers: [{ answer_id: 1, poll_media: { text: "Belle" } }, { answer_id: 2, poll_media: { text: "Anna" } }],
+          expiry: "2030-01-01T00:00:00+00:00", allow_multiselect: true,
+          results: { answer_counts: [{ id: 1, count: 3, me_voted: true }, { id: 2, count: 1, me_voted: false }] } },
+        { question: { text: "<@111> ping?" }, answers: [{ answer_id: 7, poll_media: {} }], results: {} },
+        null,
+        { question: {}, answers: [] },
+        "not an object",
+    ];
+    const stickers = [
+        [{ id: "123", name: "happy", format_type: 1 }, { id: "456", name: "lottie", format_type: 3 },
+         { id: "789", name: "gif", format_type: 4 }, { id: "abc", name: "bad" }, { id: "999", name: "fourth" }],
+        [{ id: "42", name: "nopng" }],
+        null,
+    ];
+    const js = { polls: polls.map((p) => ctx.pollView(p, r)), stickers: stickers.map((s) => ctx.stickerView(s)) };
+    const script = [
+        "import json, sys",
+        "sys.path.insert(0, " + JSON.stringify(path.join(ROOT, "relay")) + ")",
+        "from symrelay.render import Resolvers, poll_view, sticker_view",
+        "r = Resolvers(user=lambda i: None, role=lambda i: None, channel=lambda i: None)",
+        "d = json.load(sys.stdin)",
+        "json.dump({'polls': [poll_view(p, r) for p in d['polls']],",
+        "           'stickers': [sticker_view(s) for s in d['stickers']]}, sys.stdout)"
+    ].join("\n");
+    const py = spawnSync(PY, ["-c", script], { input: JSON.stringify({ polls, stickers }), encoding: "utf8" });
+    assert.equal(py.status, 0, py.stderr);
+    assert.deepEqual(JSON.parse(JSON.stringify(js)), JSON.parse(py.stdout));
+});
+
+test("unread-from: marker rewinds, Discord acked with manual=true, state returned", () => {
+    const sfDec = (a) => String(BigInt(a) - 1n);   // snowflakes here are > 0
+    const d = boot({ routes: [(r) => /read-states\/ack$/.test(r.url) ? [200, {}] : undefined] });
+    let b = d.run("GET", "/bootstrap").data;
+    assert.equal(b.guilds[1].channels[0].has_unread, true);
+    d.run("POST", "/read", { channel: GENERAL });
+    b = d.run("GET", "/bootstrap").data;
+    assert.equal(b.guilds[1].channels[0].unread, 0);
+    const id = snow(Date.UTC(2026, 11, 3, 12, 5), 0);
+    d.dispatch("MESSAGE_CREATE", msg(id, GENERAL, BOB, "new one", { guild_id: GUILD }));
+    d.dispatch("MESSAGE_CREATE", msg(snow(Date.UTC(2026, 11, 3, 12, 6), 0), GENERAL, BOB, "new two", { guild_id: GUILD }));
+    const r = d.run("POST", "/unread-from", { channel: GENERAL, message_id: id });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.channel, GENERAL);
+    assert.equal(r.data.unread, 2, "unread from `id` on: it and the newer one both count");
+    assert.equal(r.data.has_unread, true);
+    const acks = d.env.calls.filter((c) => /read-states\/ack$/.test(c.url));
+    assert.equal(acks.length, 1);
+    assert.equal(acks[0].body.manual, true);
+    assert.equal(acks[0].body.message_id, sfDec(id));
+    // the marker really moved backwards and persists
+    d.env.advance(3100);
+    assert.equal(JSON.parse(d.env.kv.rs)[GENERAL], sfDec(id));
+    // no message_id: from the newest known message
+    const r2 = d.run("POST", "/unread-from", { channel: GENERAL });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.data.unread, 1);
+    // unknown channel
+    assert.equal(d.run("POST", "/unread-from", { channel: "424242" }).status, 404);
 });

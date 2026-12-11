@@ -63,6 +63,12 @@ PageStackWindow {
                 text: muteMenu.muted ? "Unmute notifications" : "Mute notifications"
                 onClicked: app.toggleMute(muteMenu.target)
             }
+            MenuItem {
+                text: "Mark as unread"
+                onClicked: client.markUnread(muteMenu.target, function (ok) {
+                    if (!ok) app.toast("Couldn't mark as unread.");
+                })
+            }
         }
     }
 

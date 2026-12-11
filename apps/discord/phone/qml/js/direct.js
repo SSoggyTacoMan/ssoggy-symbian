@@ -362,6 +362,11 @@ function toHtml(raw, r) {
     s = s.replace(/(^|[^\w_])_(?!\s)(.*?\S)_(?![\w_])/g, "$1<i>$2</i>");
     s = s.replace(/~~(.+?)~~/g, function (m, inner) { return font(DIM_COLOR, inner); });
     s = s.replace(/^&gt; ?(.*)$/gm, function (m, inner) { return font(DIM_COLOR, "| " + inner); });
+    // Line-level constructs (headers, lists, subtext) come after inline, per line.
+    s = s.replace(/^#{1,3}\s+(.*)$/gm, "<b>$1</b>");
+    s = s.replace(/^\s*(\d+[.)])\s+(.*)$/gm, "$1 $2");
+    s = s.replace(/^\s*[-*+]\s+(.*)$/gm, "• $1");
+    s = s.replace(/^-#\s+(.*)$/gm, function (m, inner) { return font(DIM_COLOR, inner); });
     s = s.replace(/\n/g, "<br>");
     // 4) Put the stashed fragments back.
     return s.replace(/\x00(\d+)\x00/g, function (m, i) { return stash[parseInt(i, 10)]; });
@@ -492,6 +497,53 @@ function messageVoice(attachments) {
                  wave: waveBars(a.waveform), opus: opus };
     }
     return null;
+}
+
+// render.poll_view: the message's poll, read-only (user-API shape verified against
+// discord-userdoccers; mirrored in relay/symrelay/render.py — keep in step).
+function pollView(poll, r) {
+    if (!poll || typeof poll !== "object") return null;
+    var q = poll.question || {};
+    var question = toText(String(q.text || ""), r);
+    var counts = {};
+    var results = poll.results || {};
+    var acs = results.answer_counts || [];
+    for (var i = 0; i < acs.length; i++) {
+        var ac = acs[i];
+        var id = parseInt(ac.id, 10);
+        if (isNaN(id)) continue;
+        counts[id] = { n: parseInt(ac.count, 10) || 0, me: !!ac.me_voted };
+    }
+    var answers = [];
+    var as = poll.answers || [];
+    for (var j = 0; j < as.length; j++) {
+        var a = as[j];
+        var pm = a.poll_media || {};
+        var aid = parseInt(a.answer_id, 10);
+        if (isNaN(aid)) continue;
+        var c = counts[aid] || { n: 0, me: false };
+        answers.push({ text: toText(String(pm.text || ""), r), n: c.n, me: c.me });
+    }
+    if (!question && !answers.length) return null;
+    return { question: question, answers: answers,
+             ends: String(poll.expiry || ""), multi: !!poll.allow_multiselect };
+}
+
+// render.sticker_view: stills for PNG/APNG/GIF stickers, name only for Lottie.
+var STICKER_CDN = "https://cdn.discordapp.com/stickers/";
+function stickerView(stickers) {
+    var out = [];
+    var list = stickers || [];
+    for (var i = 0; i < list.length && out.length < 3; i++) {
+        var s = list[i] || {};
+        var sid = String(s.id || "");
+        if (!/^\d+$/.test(sid)) continue;
+        var fmt = s.format_type;
+        var thumb = (fmt === 1 || fmt === 2 || fmt === 4 || fmt === undefined || fmt === null)
+                    ? mediaPath(STICKER_CDN + sid + ".png", 160) : null;
+        out.push({ name: String(s.name || "sticker"), thumb: thumb });
+    }
+    return out;
 }
 
 function gifResult(item) {
@@ -631,10 +683,10 @@ var store = {
         return [unread, mentions];
     },
     lastRead: function (cid) { return own(this.read, cid) ? this.read[cid] : null; },
-    setLastRead: function (cid, id) {
+    setLastRead: function (cid, id, force) {
         if (!id) return;
         var cur = this.lastRead(cid);
-        if (cur !== null && sfCmp(id, cur) <= 0) return;
+        if (cur !== null && sfCmp(id, cur) <= 0 && !force) return;  // normal reads move forwards only
         this.read[cid] = String(id);
         this.saveRead();
     },
@@ -1236,7 +1288,10 @@ function renderMsg(m) {
                 while (col.length < 6) col = "0" + col;
                 col = "#" + col;
             }
-            embeds.push({ title: toText(title || "", r), text: snippet(toText(desc, r), 280), color: col });
+            var thumbUrl = null;
+            if (e.thumbnail) thumbUrl = e.thumbnail.proxy_url || e.thumbnail.url;
+            embeds.push({ title: toText(title || "", r), text: snippet(toText(desc, r), 280), color: col,
+                          thumb: thumbUrl ? mediaPath(thumbUrl, 200) : null });
         }
     }
     var gif = messageGif(at, em);
@@ -1294,7 +1349,9 @@ function renderMsg(m) {
         embeds: embeds,
         gif: gif,
         voice: voice,
-        reactions: renderReactions(m.reactions)
+        reactions: renderReactions(m.reactions),
+        poll: pollView(src.poll, r),
+        stickers: stickerView(src.sticker_items || m.sticker_items)
     };
     if (mine && !sysText && !fwd) out.raw = editable(raw);   // Discord can't edit a forward
     return out;
@@ -1500,6 +1557,26 @@ function markRead(cid, messageId) {
     if (messageId) {
         store.setLastRead(cid, messageId);
         ack(cid, messageId);                 // your other devices stop showing it as unread
+    }
+    publishUnread(cid);
+    info = channelInfo(cid);
+    return unreadState(cid, info.last_message_id, info.acked_id);
+}
+
+// core.Relay.mark_unread: unread from `messageId` on. Locally the marker moves to the message
+// before it; Discord gets read-states/ack with manual=true (moves the marker backwards;
+// verified against discord-userdoccers read-state docs, recorded in docs/VERIFY-LIVE.md).
+function markUnread(cid, messageId) {
+    var info = channelInfo(cid);
+    if (!info) throw new BackendError(404, "unknown_channel");
+    if (!messageId) messageId = sfMax(info.last_message_id, store.newestId(cid));
+    var target = sfDec(messageId);
+    if (sfCmp(target, "0") > 0) {
+        store.setLastRead(cid, target, true);  // mark-as-unread moves the marker back
+        api("POST", "/channels/" + cid + "/read-states/ack",
+            { message_id: target, manual: true }, function (err) {
+            if (err) E.log("direct: mark-unread ack failed: " + err.code);
+        });
     }
     publishUnread(cid);
     info = channelInfo(cid);
@@ -3042,6 +3119,12 @@ function route(method, p, body, done) {
         if (rc === null) throw new BackendError(400, "missing_param", "channel");
         var st = markRead(rc, intParam(body.message_id));
         done(null, { channel: rc, unread: st.unread, mentions: st.mentions, has_unread: st.has_unread });
+        return null;
+    case "POST /unread-from":
+        var uc = intParam(body.channel);
+        if (uc === null) throw new BackendError(400, "missing_param", "channel");
+        var us = markUnread(uc, intParam(body.message_id));
+        done(null, { channel: uc, unread: us.unread, mentions: us.mentions, has_unread: us.has_unread });
         return null;
     case "GET /events":
         var t = parseFloat(q.timeout);
