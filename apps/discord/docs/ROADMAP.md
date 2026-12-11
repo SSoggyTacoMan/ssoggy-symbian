@@ -25,14 +25,21 @@ fails CI on any QML error — that is "rendered", not hardware.
 
 ## Next: close the remaining gaps with the official app
 
+- **Quality plan** [DISCORD-QUALITY-PLAN.md](../../docs/quality-plans/DISCORD-QUALITY-PLAN.md):
+  D0 baseline, D1 UI harness, D2 trust+TLS, D3 render fidelity (headers/lists, embed thumbs,
+  polls read-only, stickers, mark-as-unread) done 2026-12-11 on `quality/discord`. Remaining:
+  D4 threads/forums, D5 attachments/media, D6 search+profiles+DMs, D7 notification sync,
+  D8 Opus spike, D9 performance/errors/theme/wipe + relay hygiene.
+
 - **Several people on one relay**, safely: invites, a session secret per phone, tokens encrypted
   with a key only the phone holds. Plan, not built: [MULTI-USER.md](MULTI-USER.md).
 
 - **Threads and forum channels**: read and reply (today they are hidden).
 - **Files other than photos and recordings**: show any attachment with name and size; download
   to `E:\Downloads` through the relay.
-- **Custom server emoji and stickers** as small images instead of `:name:` text (reacting with
-  a server's emoji works since 2026-12-06, picked by name).
+- **Custom server emoji** as small images instead of `:name:` text (reacting with a server's
+  emoji works since 2026-12-06, picked by name; message stickers render as images since the
+  quality plan's D3, 2026-12-11).
 - **Profiles**: tap an avatar for name, status, roles and "Message" for a DM.
 - **Search** within a channel (relay-side, using Discord's search endpoint, rate-limited).
 - **Friend requests and new DMs** started from the phone.

@@ -77,8 +77,10 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | Nonces: retries never double-post | Discord echoes the nonce; the backend also keeps a 10-minute nonce → message map like the relay |
 | Rate limit with inline hint and auto-retry | Local token bucket (burst 4, 1 per 1.5 s) **plus** Discord's own `429 retry_after` |
 | `@Name` → real ping; never `@everyone`/`@here`/roles | Same resolution from recent authors; `allowed_mentions` set on every send |
-| Replies (send and show), edited flag, system messages, embeds | Mapped from the message payload exactly like `discord_bridge.py` |
-| Markdown, mentions, emoji → Belle-safe StyledText | Port of `render.py` to JS (runs per message) |
+| Replies (send and show), edited flag, system messages, embeds | Mapped from the message payload exactly like `discord_bridge.py` (embed thumbnails included) |
+| Markdown, mentions, emoji → Belle-safe StyledText | Port of `render.py` to JS (runs per message): headers `#`–`###`, bullets, ordered lists, `-#` subtext included — parity-tested against `render.to_html` |
+| Polls (read-only), stickers | `pollView`/`stickerView` are ports of `render.poll_view`/`render.sticker_view` over the raw gateway payload, parity-tested |
+| Mark as unread | `POST /channels/{id}/read-states/ack` with `{message_id, manual:true}`; the local marker moves backwards (forced), like `core.Relay.mark_unread` |
 | Role colours on names | Guild roles from READY + `member.roles` on each message |
 | Avatars, server icons, round, exact display size | Image provider: CDN `?size=64`, scaled, round with the chat background baked in, JPEG disk cache (600 files) |
 | Letter avatars for people without one | Drawn by the same image provider |
