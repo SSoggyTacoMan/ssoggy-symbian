@@ -4,6 +4,7 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/theme.js" as T
 import "js/config.js" as C
+import "js/util.js" as U
 
 Page {
     id: page
@@ -20,6 +21,22 @@ Page {
     property bool gone: false
     property bool probing: false
     property string probeNote: ""
+    property string pinnedCert: ""   // SHA-256 hex of the configured relay's pin, "" = none
+
+    function refreshPinnedCert() {
+        var info = nativeApi.pinnedCertInfo();
+        try {
+            var o = info === "" ? null : JSON.parse(info);
+            pinnedCert = o && o.sha256 ? o.sha256 : "";
+        } catch (e) { pinnedCert = ""; }
+    }
+    function forgetPinnedCert() {
+        if (!page.client || page.client.relayUrl === "") return;
+        nativeApi.forgetRelayCert(page.client.relayUrl);
+        refreshPinnedCert();
+        page.result = "Forgotten. The next connection shows the trust dialog again.";
+        page.okResult = false;
+    }
 
     orientationLock: PageOrientation.LockPortrait
     Component.onDestruction: page.gone = true
@@ -34,6 +51,7 @@ Page {
 
     // First launch: find out what works instead of asking the user to know.
     Component.onCompleted: {
+        page.refreshPinnedCert();
         if (!page.firstRun || !page.client || page.client.configured) return;
         page.probing = true;
         page.client.probe(function (found) {
@@ -259,6 +277,24 @@ Page {
                 enabled: !page.busy
                 text: "Forget relay certificate"
                 onClicked: page.forgetCheckedRelayCert()
+            }
+
+            // The pinned certificate of the configured relay, with a way to forget it
+            // (the trust dialog appears again on the next connection).
+            Button {
+                id: certInfoBtn
+                visible: page.choice === "relay" && page.pinnedCert !== ""
+                width: parent.width
+                height: T.touch
+                text: "Relay certificate: " + U.groupHex(page.pinnedCert, 4).substring(0, 11) + "…"
+                onClicked: page.forgetPinnedCert()
+            }
+
+            Button {
+                width: parent.width
+                height: T.touch
+                text: "Device check"
+                onClicked: page.app.openDeviceCheck()
             }
 
             Text {

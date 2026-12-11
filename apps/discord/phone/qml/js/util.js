@@ -63,6 +63,16 @@ function nonce() {
     return "p" + new Date().getTime() + "" + Math.floor(Math.random() * 1000000);
 }
 
+// A hex fingerprint for display: "ab01cd…" -> "ab01 cd02 …" (groups of 4).
+function groupHex(hex, group) {
+    var s = String(hex || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+    var n = group > 0 ? group : 4;
+    var out = [];
+    for (var i = 0; i < s.length; i += n)
+        out.push(s.substring(i, i + n));
+    return out.join(" ");
+}
+
 // Is `cur` a continuation of `prev` (same author, close in time)? Then the
 // delegate skips avatar + name, which makes busy chats far more compact.
 function grouped(prev, cur) {

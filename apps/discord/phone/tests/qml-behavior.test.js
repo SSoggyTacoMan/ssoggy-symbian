@@ -599,3 +599,54 @@ test("setup can forget only the relay whose certificate failed the check", () =>
     ctx.forgetCheckedRelayCert();
     assert.deepEqual(forgotten, [first]);
 });
+
+// ---------------------------------------------------------------- trust dialog (D2)
+
+test("TrustDialog: opens only with a pending cert; Trust pins and closes, Cancel just closes", () => {
+    const trusted = [];
+    let pending = "";
+    const U = lib("util.js");
+    const dlg = { visible: false, infoJson: "" };
+    const ctx = methods("TrustDialog.qml", "open close info fingerprint problemText accept reject", {
+        U, dlg,
+        nativeApi: {
+            pendingCertInfo: () => pending,
+            trustPendingCert: () => trusted.push(pending),
+        },
+        trusted: () => {},
+        cancelled: () => {},
+    });
+    ctx.open();
+    assert.equal(dlg.visible, false, "nothing pending: dialog stays closed");
+    assert.equal(trusted.length, 0);
+
+    pending = JSON.stringify({ host: "relay.example", port: 9443, cn: "relay", issuer: "Me",
+                               sha256: "AB".repeat(32), problem: "new" });
+    ctx.open();
+    assert.equal(dlg.visible, true, "a pending certificate opens the dialog");
+    assert.equal(ctx.fingerprint(), Array(16).fill("abab").join(" "));
+    assert.match(ctx.problemText(), /hasn't connected/);
+
+    pending = JSON.stringify({ host: "relay.example", port: 9443, cn: "relay", issuer: "Me",
+                               sha256: "CD".repeat(32), problem: "changed" });
+    ctx.open();
+    assert.match(ctx.problemText(), /different from the one this phone pinned/);
+
+    ctx.accept();
+    assert.deepEqual(trusted.length, 1, "Trust pins the pending certificate");
+    assert.equal(dlg.visible, false, "accept closes the dialog");
+
+    pending = JSON.stringify({ host: "relay.example", port: 9443, sha256: "EF".repeat(32), problem: "new" });
+    ctx.open();
+    ctx.reject();
+    assert.equal(trusted.length, 1, "Cancel never pins");
+    assert.equal(dlg.visible, false);
+});
+
+test("util.groupHex groups hex in fours and strips non-hex", () => {
+    const U = lib("util.js");
+    assert.equal(U.groupHex("a1B2c3d4", 4), "a1b2 c3d4");
+    assert.equal(U.groupHex("ab".repeat(32), 4), Array(16).fill("abab").join(" "));
+    assert.equal(U.groupHex("zz", 4), "");
+    assert.equal(U.groupHex("", 4), "");
+});

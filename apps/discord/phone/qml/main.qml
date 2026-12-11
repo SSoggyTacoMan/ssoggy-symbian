@@ -28,6 +28,17 @@ PageStackWindow {
 
     InfoBanner { id: banner }
 
+    // Relay certificate trust (relay mode only): first contact and certificate changes
+    // are never silent — the dialog shows the fingerprint and only Trust pins it.
+    TrustDialog {
+        id: trustDialog
+        onTrusted: client.start()   // retry the connection that failed on the untrusted cert
+    }
+    Connections {
+        target: nativeApi
+        onCertificateSeen: if (!client.direct) trustDialog.open()
+    }
+
     // One sign-out dialog for every page: the action means the same thing everywhere.
     QueryDialog {
         id: signOutDialog
@@ -145,6 +156,13 @@ PageStackWindow {
         var p = { client: client, app: app };
         for (var k in extra) p[k] = extra[k];
         return p;
+    }
+    // Device check rows: are the optional QtMobility pieces loaded? (Each is behind a
+    // Loader, so a missing module must not stop the app — or the check.)
+    function multimediaOk() { return sound.status === Loader.Ready && haptics.status === Loader.Ready; }
+    function profileOk() { return profile.status === Loader.Ready; }
+    function openDeviceCheck() {
+        pageStack.push(Qt.resolvedUrl("DeviceCheckPage.qml"), pages({}));
     }
     function openSetup(firstRun) { pageStack.push(Qt.resolvedUrl("SetupPage.qml"), pages({ firstRun: firstRun })); }
     function confirmSignOut() { signOutDialog.open(); }

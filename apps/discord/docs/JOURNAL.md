@@ -3,6 +3,30 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-09 — Quality plan D2: trust and TLS
+
+- **Relay certificate pinning is SHA-256 now**, computed with the vendored mbedtls
+  (`ra_sha256`), not Qt 4's SHA-1-only `QCryptographicHash`. Old SHA-1 pins are still read and
+  migrated on first match (`phone/pinning.h`). Host test: `native/tests/sha256_main.c` +
+  `sha256_test.py` (NIST vectors + 100 KB input vs hashlib) — passes.
+- **First contact is no longer silent.** A relay certificate with no pin is recorded as
+  pending and `certificateSeen()` opens the new `TrustDialog.qml`: host, CN/issuer, SHA-256 in
+  groups of 4, Trust / Cancel. Only Trust pins; a changed certificate fails the request and
+  shows the same dialog marked "changed" (`Native::noteCertSeen` / `pendingCertInfo` /
+  `trustPendingCert` / `pinnedCertInfo`). Pattern after SimpleJabber-Symbian (MIT); nothing
+  copied. Setup's Connection settings gained a "Relay certificate" row with the fingerprint
+  and a Forget action.
+- **Device check page** (`DeviceCheckPage.qml`, from Setup and You): 14 measured rows —
+  `supportsSsl()`, TLS 1.2 to discord.com and gateway.discord.gg, relay reachable/version,
+  direct-mode gateway + WebSocket/zlib, settings storage, free RAM (`HAL`) and disk E: (`RFs`),
+  audio/profile modules, image pipeline, Opus (skip: D8). "Copy report" is plain text without
+  key or token (harness checks). Direct mode now checks `supportsSsl()` via the probe page.
+- Tests: 2 new Node behavior tests (trust dialog state machine, `U.groupHex`) — 108 pass; harness
+  scenarios `trust-dialog` and `device-check` render green (screenshots in `dist/ui/`).
+- **Rendered / compile-checked only:** the C++ compiles only in the CI `.sis` build (no Qt 4
+  here); the SHA-256 pin path itself is host-tested. Not verified on N8: rows H34–H38 in
+  [HARDWARE.md](HARDWARE.md).
+
 ## 2026-12-09 — Quality plan D1: UI harness
 
 - New `tools/uiharness/`: the phone's real QML rendered on desktop Qt 6 (PySide6, offscreen) with
