@@ -30,3 +30,4 @@ MenuTile MenuTile.qml
 SavedNote SavedNote.qml
 MeshBackdrop MeshBackdrop.qml
 TransportRow TransportRow.qml
+LocalMode LocalMode.qml
