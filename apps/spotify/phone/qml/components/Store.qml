@@ -74,6 +74,9 @@ Item {
     // A test build without PCM (tools/symbuild.py --variant safe) plays MP3 whatever the setting says.
     property bool pcmBuilt: typeof pcmAvailable === "undefined" || pcmAvailable
     property string playFormat: mp3Allowed ? (pcmBuilt ? audioFormat : "mp3") : "pcm"
+    // Neither format playable (no PCM in this build, MP3 not allowed over HTTPS
+    // without the proxy): syncAudio stops and says so once, not on every poll.
+    property bool audioFormatWarned: false
     property string audioStatus: localMode ? (localLoader.item ? localLoader.item.status : "stopped")
                                  : playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: localMode || playFormat === "mp3" ? 0 : pcm.bufferedMs
@@ -367,6 +370,15 @@ Item {
             stopAudio();
             return;
         }
+        if (!mp3Allowed && !pcmBuilt) {
+            stopAudio();
+            if (!audioFormatWarned) {
+                audioFormatWarned = true;
+                toast("Sound can't play here: this build has no PCM player and MP3 over HTTPS needs the local proxy. Install the full build or use the relay on this WLAN.");
+            }
+            return;
+        }
+        audioFormatWarned = false;
         if (playFormat === "mp3") {
             pcm.stop();
             if (mp3Loader.item)

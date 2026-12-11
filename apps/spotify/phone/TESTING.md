@@ -56,7 +56,8 @@ If you get the **"couldn't load"** screen instead of the app, photograph it and 
 #### If Symspot opens and closes again by itself
 
 1. Open `E:\Data\Symspot\startup.log` (File manager, or over USB). Each start-up step writes a line before it runs, so the last line names the step Symspot died in. Note all of it.
-   - **No file at all:** the phone refused to load the program before any of Symspot's code ran. That points to a library the phone doesn't have (go to step 3).
+   - **No file at all:** Symspot's code may never have run — the phone refused to load the program, which points to a library the phone doesn't have (go to step 3) — or it ran but
+     couldn't write the log: `startupStep()` gives up silently if the file won't open, and without `E:` the log goes to the temp folder instead. Check storage access and that fallback location before blaming a missing library.
    - **Last line `media keys`, `widget start` or `library`:** open Symspot once more. It now leaves that part out and should open; Settings → About says what it left out.
    - **Any other last line:** note it; that is the step to fix.
 2. From the quality/spotify branch on, the release leaves the home screen widget out (it was the most likely culprit, see [docs/HARDWARE.md](../docs/HARDWARE.md#0-launch)).
