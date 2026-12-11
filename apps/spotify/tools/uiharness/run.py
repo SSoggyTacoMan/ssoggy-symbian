@@ -518,6 +518,9 @@ class Harness(HarnessBase):
             step(1500, lambda: self.check(self.pjs("lyricsModel.source") == "betterlyrics" and self.pjs("lyricsModel.duet"),
                                           f"word-timed duet loaded (source {self.pjs('lyricsModel.source')})"))
             step(0, lambda: self.shot("08b-lyrics-duet"))
+            step(100, lambda: self.js("appStore.setLyricsLarge(true)"))
+            step(600, lambda: self.shot("08b2-lyrics-large"))
+            step(100, lambda: self.js("appStore.setLyricsLarge(false)"))
             step(100, lambda: self.pjs("trackMenu.lyricsRequested()"))
             step(600, lambda: self.pjs("(toggle(1), toggle(2))"))
             step(200, lambda: self.shot("08c-lyrics-card-lines"))

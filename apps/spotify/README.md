@@ -27,6 +27,17 @@ Three words, never mixed: **compile-checked** (CI builds the `.sis`, `tools/qml4
 | Podcasts with resume, autoplay, per-device volume (S6) | tested against fakes; podcast page and device sliders rendered (UI harness); not verified on N8 | `relay/tests/test_podcasts.py`, `test_util.js`, harness `main-05b-podcast` |
 | Spotify errors, old copies, `/v1/status`, librespot canary (S5) | tested against fakes; offline screens rendered (UI harness); not verified on N8 | `relay/tests/test_resilience.py`, `test_snapshot.js`, `test_util.js`, harness `--scenario offline` |
 
+### Milestones (docs/quality-plans/SPOTIFY-QUALITY-PLAN.md)
+
+| Milestone | State | Still open |
+|---|---|---|
+| S0–S4 | done on the stacked branches `stack/spotify-1` … `-6` (PRs #33–#38) | launch on the N8 unverified |
+| S5 API resilience | done | N8 rows F4–F7 |
+| S6 podcasts, autoplay, device volume | done; go-librespot: comparison report only (`docs/go-librespot-spike.md`) | owner decision on a second backend; N8 rows F8–F10 |
+| S7 word-timed lyrics | E1 done, E3 layout done; E2 word lighting and E5 landscape not started (wait for N8 frame numbers); E4 source settings not built | LyricsPlus/BiniLyrics sources; N8 check |
+| S8 scrobbling | ListenBrainz done; Pigler spike notes only | Last.fm (needs an app key and secret); owner decision on Pigler |
+| S9 health and polish | SHA-256 pin + Forget, pairing audit, Now Playing split (2 components), large lyrics | Store.qml and locallibrary.cpp splits; light theme (88 hard-coded colours; decision point); N8 rows F11–F12 |
+
 Baseline test counts (S0, 2026-12-10): relay pytest 260 passed; phone host tests (`pytest ../phone/tests`) 5;
 Node tests 4 scripts + 19 `node --test` cases; qmlcheck 42 QML files OK; qml4check (CI, main) 0 compile errors;
 C++ shell tests not run (no Qt on the Mac, and no CI job ran them before this branch).
