@@ -24,7 +24,7 @@ and a "safe" test build; these rows find the cause.
 | L5 | qmake build | Install `symspot-qmake-sis`, open it | Opens (same toolchain as Symchat) | | | |
 | L6 | Widget build | Only if L2 passes: build with `--variant full`, open it | Opens; the widget is offered under *Add content* | | | |
 
-Reading the result: L2 fails + L4 passes → one of the left-out libraries (QtMultimedia, RemCon, widget); L4 fails +
+Reading the result: L2 fails + L4 passes → one of the libraries only the safe build leaves out (QtMultimedia, RemCon — the widget is out of the release build too); L4 fails +
 L5 passes → `tools/symbuild.py` (GCC 4.6.3 link) is at fault; L5 fails too → something both builds share
 (QML start, capabilities, Qt Quick Components missing).
 
@@ -84,11 +84,11 @@ L5 passes → `tools/symbuild.py` (GCC 4.6.3 link) is at fault; L5 fails too →
 ## 5. Screens and motion (BitChord `[~]` items)
 
 Every row is built and **not verified on N8**. Run each with Lite mode **on** (default) and then **off**
-(Settings → Reduce animation), and read the frame meter (Phone test → Frame meter) where a row says *fps*.
+(Settings → Look and feel → Lite mode), and read the frame meter (Phone test → 4 · Motion) where a row says *fps*.
 
 | # | Test | Steps | Expected | N8 result | Date | Firmware |
 |---|---|---|---|---|---|---|
-| M1 | Frame meter baseline | Phone test → Frame meter → "Slide a page" | Note average fps and worst frame (D2 asks: 30 fps?) | | | |
+| M1 | Frame meter baseline | Phone test → 4 · Motion → "Measure motion", Lite on then off | Note average fps, worst frame and frames under 20 fps (D2 asks: 30 fps?) | | | |
 | M2 | Backdrop crossfade (B2) | Skip on Now Playing, Lite off | Smooth fade, no audio stutter; fps | | | |
 | M3 | Cover breathing (B5) | Pause/play, Lite off | Smooth; fps | | | |
 | M4 | Title slide with swipe (B6) | Swipe the cover | Title follows and settles | | | |
@@ -110,7 +110,7 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | M20 | Replay page (F1) | Library → Replay | Opens in < 2 s; note seconds | | | |
 | M21 | History and playlist filter (G) | Recently played; Add to playlist filter | Works with accents and word order | | | |
 | M22 | Landscape Now Playing | Turn the phone on Now Playing | Turns; other pages stay portrait | | | |
-| M23 | Light/high contrast and font size (S9) | Settings → Theme, Text size | Readable in sunlight; nothing clipped | | | |
+| M23 | Light/high contrast and font size (S9) | Settings → Theme, Text size (blocked: those settings do not exist yet — S9) | Readable in sunlight; nothing clipped | | | |
 
 ## 6. Local files and offline
 
@@ -125,7 +125,7 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | # | Test | Steps | Expected | N8 result | Date | Firmware |
 |---|---|---|---|---|---|---|
 | P1 | MP3 over 3G | Public relay, WLAN off, MP3 160 | Plays 10+ min | | | |
-| P2 | AAC 64/96 over 3G | Same with AAC | Plays 10+ min; note data used | | | |
+| P2 | AAC 64/96 over 3G | Same with AAC (blocked: no AAC playback path yet — the Phone test AAC option plays a tone only) | Plays 10+ min; note data used | | | |
 | P3 | Relay uptime | Relay up 1 hour, librespot restart | Phone keeps working | | | |
 
 ## Results log

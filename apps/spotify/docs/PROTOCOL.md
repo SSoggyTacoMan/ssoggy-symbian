@@ -27,7 +27,7 @@ only, **not verified on N8**).
 | `GET /v1/pair/<id>` | `{state: pending|approved|denied|expired, token?}` | public |
 | `GET /v1/pair/<id>/qr` | PNG of the code link | public |
 | `POST /v1/browser-code` | code for signing in from another browser | paired token required |
-| `GET /v1/state?since=<rev>&wait=<s≤30>` | long-poll; answers at once if `rev > since`, else after `wait` | see *State* |
+| `GET /v1/state?since=<rev>&wait=<s≤30>` | long-poll; answers at once if `rev > since` or `since > rev` (relay restarted — resync), as soon as the revision changes, else after `wait` | see *State* |
 | `POST /v1/cmd {op, …}` | playback and library commands | see *Commands* |
 | `GET /v1/home`, `/v1/playlists?offset=`, `/v1/playlist/<id>?offset=`, `/v1/album/<id>`, `/v1/artist/<id>`, `/v1/liked?offset=`, `/v1/albums?offset=`, `/v1/artists?after=`, `/v1/history` | library pages, already shaped for the phone (`shapes.py`) | Spotify search shows at most 10 per type (Feb 2026 rule) |
 | `GET /v1/search?q=&type=` | songs, artists, albums, playlists | |
