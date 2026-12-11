@@ -90,6 +90,15 @@ Item {
         settings.setValue("ui/lite", lite ? "true" : "false");
     }
 
+    // Larger lyrics, for reading in daylight or at a distance (S9). Lists
+    // keep Belle's own sizes: their rows have fixed heights.
+    property real lyricsScale: settings.value("ui/lyricsLarge", "") === "true" ? 1.25 : 1
+
+    function setLyricsLarge(on) {
+        lyricsScale = on ? 1.25 : 1;
+        settings.setValue("ui/lyricsLarge", on ? "true" : "false");
+    }
+
     // Streaming quality (js/quality.js): auto | high | low. The older
     // audio/format setting (pcm | mp3) seeds it once.
     property string quality: Quality.fromOldFormat(settings.value("audio/quality", ""),

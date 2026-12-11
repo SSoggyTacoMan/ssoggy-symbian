@@ -743,7 +743,8 @@ async function refresh() {
   document.getElementById("pastebox").hidden = !(PUBLIC && p.status === "logging_in");
   if (p.login_url) link.href = p.login_url;
   document.getElementById("log").textContent = s.log.join("\n");
-  const lb = s.scrobble; document.getElementById("lb").hidden = false;
+  const lb = s.scrobble || {on: false, user: "", sent: 0, pending: 0, error: ""};
+  document.getElementById("lb").hidden = !s.scrobble;
   document.getElementById("lbform").hidden = lb.on; document.getElementById("lbon").hidden = !lb.on;
   if (lb.on) document.getElementById("lbtext").textContent = "Scrobbling to ListenBrainz as " + lb.user + ". "
     + lb.sent + " sent since the relay started" + (lb.pending ? ", " + lb.pending + " waiting" : "") + "."

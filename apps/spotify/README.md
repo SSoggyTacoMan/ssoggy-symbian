@@ -24,11 +24,24 @@ Three words, never mixed: **compile-checked** (CI builds the `.sis`, `tools/qml4
 | Launch on the N8 | **broken on the owner's phone**; start-up guard and safe build added, not verified on N8 | guard cases in `phone/tests/tst_phone_shell.cpp` (CI workflow added, not run) |
 | Relay (sign-in, Web API, librespot, stream, pairing) | tested against fakes | relay pytest |
 | Phone UI | compile-checked; not verified on N8 | qmlcheck, qml4check, Node tests |
+| Relay key pinned by SHA-256, old SHA-1 pins moved over, Forget relay key (S9) | shell SHA-256 checked against FIPS vectors (clang locally; Qt test added, CI not run); relay tested; not verified on N8 | `tst_phone_shell.cpp` `sha256MatchesFipsVectors`, `relay/tests/test_tls.py`, HARDWARE F11–F12 |
+| Large lyrics setting (S9); no light theme | rendered (UI harness `main-07d-duet-lyrics-large`); not verified on N8 | qmlcheck |
 | Now Playing split: `MeshBackdrop`, `TransportRow` components (S9) | rendered (UI harness, pixel-identical apart from the moving playhead); not verified on N8 | qmlcheck, harness `main-07*`, `main-08` |
 | ListenBrainz scrobbling on the relay (S8); Pigler shade spike (notes only) | relay tested against a fake ListenBrainz; setup page section not rendered; not verified on N8 | `relay/tests/test_scrobble.py`, `docs/pigler-spike.md` |
 | Word-timed lyrics source (off by default), duet sides, background vocals (S7) | relay parser tested with fixtures; duet layout rendered (UI harness `main-07c-duet-lyrics`); not verified on N8 | `relay/tests/test_word_lyrics.py`, qmlcheck Item-property rule |
 | Podcasts with resume, autoplay, per-device volume (S6) | tested against fakes; podcast page and device sliders rendered (UI harness); not verified on N8 | `relay/tests/test_podcasts.py`, `test_util.js`, harness `main-05b-podcast` |
 | Spotify errors, old copies, `/v1/status`, librespot canary (S5) | tested against fakes; offline screens rendered (UI harness); not verified on N8 | `relay/tests/test_resilience.py`, `test_snapshot.js`, `test_util.js`, harness `--scenario offline` |
+
+### Milestones (docs/quality-plans/SPOTIFY-QUALITY-PLAN.md)
+
+| Milestone | State | Still open |
+|---|---|---|
+| S0–S4 | done on the stacked branches `stack/spotify-1` … `-6` (PRs #33–#38) | launch on the N8 unverified |
+| S5 API resilience | done | N8 rows F4–F7 |
+| S6 podcasts, autoplay, device volume | done; go-librespot: comparison report only (`docs/go-librespot-spike.md`) | owner decision on a second backend; N8 rows F8–F10 |
+| S7 word-timed lyrics | E1 done, E3 layout done; E2 word lighting and E5 landscape not started (wait for N8 frame numbers); E4 source settings not built | LyricsPlus/BiniLyrics sources; N8 check |
+| S8 scrobbling | ListenBrainz done; Pigler spike notes only | Last.fm (needs an app key and secret); owner decision on Pigler |
+| S9 health and polish | SHA-256 pin + Forget, pairing audit, Now Playing split (2 components), large lyrics | Store.qml and locallibrary.cpp splits; light theme (88 hard-coded colours; decision point); N8 rows F11–F12 |
 
 Baseline test counts (S0, 2026-12-10): relay pytest 260 passed; phone host tests (`pytest ../phone/tests`) 5;
 Node tests 4 scripts + 19 `node --test` cases; qmlcheck 42 QML files OK; qml4check (CI, main) 0 compile errors;

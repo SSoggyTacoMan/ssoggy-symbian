@@ -305,6 +305,26 @@ Page {
                 }
             }
 
+            Item {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                height: Math.max(lyricsLabel.height, lyricsSwitch.height)
+
+                Label {
+                    id: lyricsLabel
+                    anchors { left: parent.left; right: lyricsSwitch.left; rightMargin: platformStyle.paddingMedium
+                              verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Large lyrics: easier to read in daylight"
+                }
+                Switch {
+                    id: lyricsSwitch
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    checked: page.store.lyricsScale > 1
+                    onCheckedChanged: if (checked !== (page.store.lyricsScale > 1)) page.store.setLyricsLarge(checked)
+                }
+            }
+
             Label {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x

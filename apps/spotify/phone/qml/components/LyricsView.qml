@@ -130,7 +130,7 @@ Item {
                         wrapMode: Text.WordWrap
                         color: "#ffffff"
                         font.family: platformStyle.fontFamilyRegular
-                        font.pixelSize: view.synced ? 24 : 20
+                        font.pixelSize: Math.round((view.synced ? 24 : 20) * (view.store ? view.store.lyricsScale : 1))
                         font.bold: view.synced
                         text: row.gap ? "" : modelData.x
                         horizontalAlignment: row.sungRight ? Text.AlignRight : Text.AlignLeft
