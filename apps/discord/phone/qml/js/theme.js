@@ -42,3 +42,31 @@ function statusColor(s) {
 function statusLabel(s) {
     return s === "online" ? "Online" : s === "idle" ? "Idle" : s === "dnd" ? "Do Not Disturb" : "Invisible";
 }
+
+// D9: light theme + font scale. .pragma library vars are shared by every importer, so
+// reassigning them here changes all pages — but bindings do not re-evaluate, so apply
+// once at startup (main.qml) before pages load; a settings change asks for a restart.
+var LIGHT = {
+    bgChat: "#ffffff", bgRaised: "#f2f3f5", bgPressed: "#e3e5e8", line: "#e3e5e8",
+    skeleton: "#e3e5e8", bgMention: "#fdf3d7", swipeIdle: "#b9bbbe", swipeEdit: "#80848e",
+    accent: "#5865f2", barMention: "#b8860b", green: "#1a7f43", orange: "#b8860b",
+    red: "#cf222e", offline: "#6e7781", link: "#0969da"
+};
+var DARK = {
+    bgChat: "#000000", bgRaised: "#161616", bgPressed: "#262626", line: "#2a2a2a",
+    skeleton: "#262626", bgMention: "#231d0c", swipeIdle: "#4e5058", swipeEdit: "#949ba4",
+    accent: "#5865f2", barMention: "#f0b232", green: "#23a55a", orange: "#f0b232",
+    red: "#f23f43", offline: "#80848e", link: "#00a8fc"
+};
+var light = false;
+function apply(lightOn, scale) {
+    var p = lightOn ? LIGHT : DARK;
+    light = !!lightOn;
+    bgChat = p.bgChat; bgRaised = p.bgRaised; bgPressed = p.bgPressed; line = p.line;
+    skeleton = p.skeleton; bgMention = p.bgMention; swipeIdle = p.swipeIdle; swipeEdit = p.swipeEdit;
+    accent = p.accent; barMention = p.barMention; green = p.green; orange = p.orange;
+    red = p.red; offline = p.offline; link = p.link;
+    var f = scale === 0.9 || scale === 1.15 ? scale : 1;
+    fontLarge = Math.round(22 * f); fontNormal = Math.round(20 * f);
+    fontSmall = Math.round(17 * f); fontTiny = Math.max(13, Math.round(15 * f));
+}

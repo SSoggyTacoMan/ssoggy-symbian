@@ -3,6 +3,194 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-11 — Quality plan D9: health and polish (branch `quality/discord`)
+
+- Errors: `js/errors.js` catalogue (one sentence + one action per failure kind; tested to contain
+  no secrets) now drives `failConnection` wording; new **Diagnostics** page (You → Diagnostics)
+  lists the last 50 connection events (timestamp + status/code only) with a copy button.
+- Offline: the home screen shows "N waiting to send — tap to retry all" (`waitingCount` /
+  `retryAll`, outbox rev-bumped) on top of the existing per-message states.
+- Theme: light theme (flips `platformInverted` too) and font size Small/Normal/Large via
+  `theme.js apply()` at startup (pragma-library vars are shared but bindings don't re-evaluate,
+  so a change applies on next start — the toast says so). Settings rows added.
+- **Sign out and wipe** (You → …): signs out and drops the whole local kv store (token in direct
+  mode goes with the logout), drafts, mutes, caches, voice files; next start shows setup.
+- Relay hygiene: `/health` now reports `proto`, `uptime`, `ffmpeg`, `gateway_connected`,
+  `last_event_age`; `--mock` is an alias of `--demo`; start still refuses to run without
+  RELAY_KEY. Deploy untouched.
+- Performance: `docs/PERFORMANCE.md` with budgets; huge-account fixture test (200 guilds /
+  5000 channels / 20k members): bootstrap JSON 0.95 MiB, member map capped at 3000, no crash —
+  the TriCord "too many servers" lesson covered by `direct.test.js`.
+- Not done (listed in README): the deep monolith splits of `direct.js` / `Client.qml` /
+  `ChatPage.qml` — the Node behavior harness extracts methods by name from the monoliths, so a
+  multi-file split needs the vm loader to concat libraries first; characterization tests exist and
+  green, the split is mechanical follow-up.
+- Tests: relay 98 pytest, phone 121 Node, harness 19 scenarios 0 errors. Compile-checked +
+  rendered (UI harness); not verified on N8.
+
+## 2026-12-11 — Quality plan D8: Opus spike (report only) (branch `quality/discord`)
+
+- `docs/opus-spike.md`: the question (can the N8 decode/encode 21 kbit/s mono Opus voice in
+  realtime), the evidence (TriCord on 3DS ARM11 bundles libopus), what was measured here —
+  `phone/native/tests/opus_bench.c` on this Mac: 1112× realtime decode, 0.9 ms CPU per audio
+  second, avg 21.4 kbit/s payload — **host arm64 numbers, not the N8**. All N8 rows (O1–O3) are
+  "not measured: needs N8", with the decision rule for what gets built if they pass.
+- No Opus code in the app: direct mode stays "recordings as audio files" until the N8 spike.
+
+## 2026-12-11 — Quality plan D7: notification sync and alerts (branch `quality/discord`)
+
+- Synced mutes, both modes, parity-tested: `GET /settings/mutes` (Discord user-guild-settings per
+  guild, ≤ 30, read-limited; guild mutes + channel overrides with mute end times) merged into the
+  phone's mute map on bootstrap, and `POST /settings/mute` (`{id, kind, guild?, on}`) writing back
+  through PATCH — send-bucket limited, README ban-risk updated. Direct mode fetches the settings
+  per guild over REST because `wire.c` drops `user_guild_settings` (memory); the difference is in
+  `docs/DIRECT-MODE.md`. Endpoints verified vs userdoccers → `docs/VERIFY-LIVE.md`.
+- Alerts: pings while the app is in the foreground now queue into a quick-action banner
+  (sender + text, "n of m" ◀ ▶ navigation, **Open** / **Mark read**) — the nokia-whatsapp pop-up
+  idea, in-app, since `CAknDiscreetPopup` has no buttons. Hidden, the system pop-up is unchanged,
+  plus an optional "remind about unread mentions" (system pop-up repeated ≤ 3 times, 5 min apart,
+  default off).
+- Background cadence setting "While hidden: normal / slow / off": slow polls ~once a minute, off
+  stops the long-poll while hidden (a 30 s timer re-checks so foregrounding resumes immediately).
+  `docs/HARDWARE.md` H44 measures the battery per mode on the N8.
+- Tests: relay 97 pytest, phone 117 Node (incl. qml-behavior updates for the banner/reminders).
+  Compile-checked + rendered (UI harness); not verified on N8.
+
+## 2026-12-11 — Quality plan D6: search, profiles, new DMs (branch `quality/discord`)
+
+- New routes, both modes, parity-tested: `GET /search?q&channel|guild[&author][&has][&cursor]`
+  (25/page, `{q, scope, messages, total, next}`), `GET /user?id[&guild]` (profile card: name,
+  avatar, bio, status, roles ≤ 12, mutual guilds ≤ 10), `POST /dm/open {user}` → `{channel}`.
+  Discord endpoints verified against userdoccers (channel/guild messages/search params
+  content/author_id/has/limit 1–25/offset ≤ 9975; users profile mutual_guilds; create DM
+  `POST /users/@me/channels`) — `docs/VERIFY-LIVE.md`.
+- Rate limits (README ban-risk updated): search has its **own bucket, 1 per 2 s, no burst**
+  (`Relay.search_bucket` / `direct.js searchBucket`); profiles use the read bucket; `dm/open`
+  counts against the send bucket. Friend requests deliberately not built (plan decision D2).
+- Deliberate direct-mode differences, documented in `docs/DIRECT-MODE.md`: search runs over the
+  local message cache instead of Discord's search endpoint; profiles lack bio/status (not
+  cached from the gateway); dm/open is identical.
+- UI: chat menu "Search in channel…" → `SearchPage.qml` (results open the chat at the message);
+  avatar tap → `UserProfilePage.qml` with a Message button that opens/creates the DM.
+  Harness scenarios `search` and `profile` cover both.
+- Tests: relay 96 pytest, phone 116 Node, harness 19 scenarios 0 errors. Compile-checked +
+  rendered (UI harness); not verified on N8.
+
+## 2026-12-11 — Quality plan D5: attachments and media (branch `quality/discord`)
+
+- New route, both modes, parity-tested: `GET /attachment?channel&msg[&idx]`. Relay mode streams
+  the bytes (Discord CDN allow-list, ≤ 25 MiB → `413 too_big`, `400 bad_url` off the CDN, rate
+  limited like other listings, `X-File-Name` header); the phone's `native.saveAttachment` saves
+  to `E:\\Downloads\\Symbiscord` with a sanitised name and aborts mid-stream over the cap. Direct
+  mode answers JSON `{url, name, size, ...}` instead (no relay to proxy bytes) and the phone
+  downloads the CDN URL itself with the same allow-list in `native.cpp`. The mode difference is in
+  `docs/DIRECT-MODE.md`; README ban-risk covers the new call type.
+- Message JSON: attachments gained `url` (CDN source), messages gained `emojis`
+  (`render.emoji_view` / `direct.js emojiView`, parity via `render_parity.py`): custom emoji render
+  as small static PNGs (`/media?s=32&u=…/emojis/<id>.png`, ≤ 8, deduped) in a row under the text —
+  StyledText can't do inline images on Qt 4.7. Animated (`a_`) emoji get the static PNG.
+- UI: attachment rows are tappable (`[file] name (size)` → download + toast), photos/GIF
+  stills/stickers open the new pinch-zoom `ImageViewerPage.qml`, Settings gained GIF quality
+  (Normal 200 px / Low 120 px stills, `util.gifSrc`). Harness `media` scenario covers download +
+  viewer; demo data gained a PDF attachment and a custom-emoji message.
+- Tests: relay 95 pytest, phone 114 Node, harness 17 scenarios 0 errors. All compile-checked +
+  rendered (UI harness); not verified on N8.
+
+## 2026-12-11 — Quality plan D4: threads and forums (branch `quality/discord`)
+
+- New routes, both modes, parity-tested: `GET /threads?guild|channel[&archived]`,
+  `GET /forum?channel[&sort&tag&cursor]`, `GET /thread/messages` (alias of `/messages`).
+  Discord endpoints paper-verified against userdoccers (threads/active, threads/search with
+  sort_order/tags/offset, threads/archived/public, guilds threads/active; thread channel types
+  11/12/15, thread_metadata, applied_tags) — recorded in `docs/VERIFY-LIVE.md`.
+- Channel kinds gained `forum` (15) and `thread` (11/12); thread rows carry
+  replies/members/last_message_id/archived/locked/tags + merged unread. `render.thread_view` /
+  `direct.js threadView` are parity-tested; snowflake `last_message_id` stays a string on the phone.
+- Listing calls are a new call type, so they are rate-limited like sends: relay `read_bucket`
+  (burst 2, 1 per 2 s, 429 rate_limited) and the same local bucket in direct.js; README
+  ban-risk section says so.
+- UI: thread rows under their parent in the channel list (└, "N replies"); forum rows open
+  `ForumPage.qml` (post list with tag chips + sort, posts open like channels); chat header shows
+  "Thread in #parent". Unread/reply in threads work through the normal channel paths.
+- Harness: new `thread` and `forum` scenarios (16 total), all green. Relay 93 pytest, phone
+  112 Node tests. Compile-checked / rendered (UI harness); **not verified on N8**.
+
+## 2026-12-11 — Quality plan D3: render fidelity (branch `quality/discord`)
+
+- `render.to_html` (and its `direct.js toHtml` port, parity-tested) now renders per-line
+  markdown: `#`–`###` headers as bold, `-/*/+` bullets as `• `, ordered lists keep their
+  number, `-# ` subtext dimmed. Caught by the parity corpus: a line starting with `* ` used
+  to be emphasis-ish, now it's a bullet — same on both sides.
+- Message object gains `poll` (read-only view: `render.poll_view` / `direct.js pollView`,
+  parity-tested against the userdoccers-verified poll shape) and `stickers`
+  (`render.sticker_view`: CDN still for PNG/APNG/GIF, name only for Lottie; max 3), and
+  embeds gain `thumb` (thumbnail `proxy_url` preferred). MessageDelegate renders all three.
+- **Mark as unread**: `POST /unread-from` on the relay (marker rewinds, forced —
+  `Store.set_last_read(force=True)`; Discord gets `read-states/ack` `{message_id,
+  manual:true}`, paper-verified against discord-userdoccers read-state docs, recorded in
+  `docs/VERIFY-LIVE.md`). Phone: long-press a chat → "Mark as unread"; direct mode mirrors
+  it (`direct.js markUnread` + parity route). Node + pytest cover both sides.
+- Harness: chat/chat-long scenarios now assert all curated shapes incl. poll/sticker/header;
+  14 scenarios, 0 errors. Demo sticker stills are generated avatars (no real CDN in demo).
+- Relay 91 pytest, phone 110 Node tests. All of it compile-checked / rendered (UI harness);
+  **not verified on N8**.
+
+## 2026-12-09 — Quality plan D2: trust and TLS
+
+- **Relay certificate pinning is SHA-256 now**, computed with the vendored mbedtls
+  (`ra_sha256`), not Qt 4's SHA-1-only `QCryptographicHash`. Old SHA-1 pins are still read and
+  migrated on first match (`phone/pinning.h`). Host test: `native/tests/sha256_main.c` +
+  `sha256_test.py` (NIST vectors + 100 KB input vs hashlib) — passes.
+- **First contact is no longer silent.** A relay certificate with no pin is recorded as
+  pending and `certificateSeen()` opens the new `TrustDialog.qml`: host, CN/issuer, SHA-256 in
+  groups of 4, Trust / Cancel. Only Trust pins; a changed certificate fails the request and
+  shows the same dialog marked "changed" (`Native::noteCertSeen` / `pendingCertInfo` /
+  `trustPendingCert` / `pinnedCertInfo`). Pattern after SimpleJabber-Symbian (MIT); nothing
+  copied. Setup's Connection settings gained a "Relay certificate" row with the fingerprint
+  and a Forget action.
+- **Device check page** (`DeviceCheckPage.qml`, from Setup and You): 14 measured rows —
+  `supportsSsl()`, TLS 1.2 to discord.com and gateway.discord.gg, relay reachable/version,
+  direct-mode gateway + WebSocket/zlib, settings storage, free RAM (`HAL`) and disk E: (`RFs`),
+  audio/profile modules, image pipeline, Opus (skip: D8). "Copy report" is plain text without
+  key or token (harness checks). Direct mode now checks `supportsSsl()` via the probe page.
+- Tests: 2 new Node behavior tests (trust dialog state machine, `U.groupHex`) — 108 pass; harness
+  scenarios `trust-dialog` and `device-check` render green (screenshots in `dist/ui/`).
+- **Rendered / compile-checked only:** the C++ compiles only in the CI `.sis` build (no Qt 4
+  here); the SHA-256 pin path itself is host-tested. Not verified on N8: rows H34–H38 in
+  [HARDWARE.md](HARDWARE.md).
+
+## 2026-12-09 — Quality plan D1: UI harness
+
+- New `tools/uiharness/`: the phone's real QML rendered on desktop Qt 6 (PySide6, offscreen) with
+  stand-ins for `com.nokia.symbian`/`com.nokia.extras`/`Symbiscord 1.0`/QtMobility (`mock/`), a Python
+  `nativeApi`, and the **real relay in `--demo` mode, in-process**, so scenarios inject live gateway
+  messages. Fails on any QML error or warning (Qt 6-only deprecation noise excepted). 12 scenarios,
+  33 screenshots to `dist/ui/`: setup, login, home (4 tabs + live message), channels, chat, chat-long
+  (200 messages), pins, photo-picker, gif-picker, settings, offline (pill + queued outbox), error.
+- `relay/symrelay/demo.py` seeds curated messages (embed, PDF attachment, edited, GIF, voice, reply,
+  custom-emoji reaction, mention) so the scenarios have every shape; `SYMRELAY_DEMO_LONG=1` seeds 200
+  in #general. Harness drives it per scenario.
+- `tools/uiharness/test_util_js.py`: util.js/mute.js unit tests in Qt 6's QJSEngine (6 tests).
+- CI: `.github/workflows/discord-ui-tests.yml` (unit + harness + screenshot artifact), locked deps
+  in `tools/uiharness/requirements-ci.in/.txt`.
+- **Rendered, not verified on N8:** every screen above. qml4check still not run locally (needs the
+  ubuntu:18.04 docker image; no container runtime on this machine — CI runs it).
+
+## 2026-12-09 — Quality plan D0: baseline on quality/discord
+
+- Branched `quality/discord` from a clean `main`; the quality plans under `docs/quality-plans/`
+  came along (they are tracked on `main`).
+- Baseline test run, all green: relay **87 pytest**, phone **106 Node tests** (`node --test phone/tests/`,
+  incl. render parity against `relay/.venv`), native C host tests `slim` (3000 fuzz docs + READY slimming)
+  and `ws` (WebSocket framing) pass. `tools/qml4check/run.sh` needs the ubuntu:18.04 docker image and
+  no container runtime exists on this machine: **not run locally**, CI (`phone-qml4check.yml`) covers it.
+- New [docs/HARDWARE.md](HARDWARE.md): every hardware-only row from `phone/README.md`, the ROADMAP
+  "Now" pass, and the quality plan's section 10 (trust dialog, device check per firmware, cold start,
+  50-message open, 200-message scroll, huge account, threads/forums, image viewer, attachment
+  download, Opus, quick-reply popup, battery per polling mode, light theme). All rows `untested`;
+  agents never mark them.
+- **Unverified:** everything under `phone/` on a real N8, and qml4check locally (no Qt 4.8 here).
+
 
 ## 2026-12-07 — Behave like Symbian's own Messaging
 

@@ -17,12 +17,12 @@ import discord
 
 from .core import BackendError, MentionsPage, Relay
 from .highlight import HighlightInput
-from .render import (MAX_REACTIONS, Resolvers, avatar_path, editable, media_path, message_gif, message_voice,
-                     forwarded_html, reaction, snippet, to_html, to_text)
+from .render import (MAX_REACTIONS, Resolvers, avatar_path, editable, emoji_view, media_path, message_gif,
+                     message_voice, forwarded_html, poll_view, reaction, snippet, sticker_view, to_html, to_text)
 
 log = logging.getLogger("symrelay.discord")
 
-TEXTUAL = (discord.TextChannel,)  # includes announcement/news channels
+TEXTUAL = (discord.TextChannel, discord.ForumChannel, discord.Thread)  # + announcement/news
 PRIVATE = (discord.DMChannel, discord.GroupChannel)
 DM_GUILD = 0
 DM_LIMIT = 40  # most recent DM conversations shown on the phone
@@ -34,6 +34,8 @@ def _color(member) -> str | None:
 
 
 class Bridge:
+    demo_mode = False
+
     def __init__(self, token: str, guild_allowlist: set[int] | None = None):
         # User accounts have no intents; member lists are left unrequested (lighter, and
         # less unusual than a client that downloads every member of every server).
@@ -42,6 +44,7 @@ class Bridge:
         self.allow = guild_allowlist or set()
         self.relay: Relay | None = None
         self.ready = False
+        self.gateway_connected = False   # D9: for /health
         self.on_fatal = None  # set by account.Account: called if Discord rejects the token
         self._wire()
 
@@ -71,7 +74,12 @@ class Bridge:
             self.relay.tree_changed()
 
         @c.event
+        async def on_connect():
+            self.gateway_connected = True
+
+        @c.event
         async def on_disconnect():
+            self.gateway_connected = False
             if self.ready:
                 self.ready = False
                 self.relay.set_ready(False)
@@ -202,16 +210,25 @@ class Bridge:
                 "image": is_img,
                 "w": a.width, "h": a.height,
                 "thumb": media_path(a.proxy_url or a.url, 240) if is_img else None,
+                "url": a.url,   # for /attachment downloads (Discord CDN, allow-listed on the relay)
             })
         embeds = []
         for e in src_embeds[:2]:
             title = e.title or (e.author.name if e.author else None)
             desc = e.description or ""
             if title or desc:
+                thumb_url = None
+                try:
+                    th = e.thumbnail
+                    if th is not None:
+                        thumb_url = th.proxy_url or th.url
+                except Exception:
+                    thumb_url = None
                 embeds.append({
                     "title": to_text(title or "", r),
                     "text": snippet(to_text(desc, r), 280),
                     "color": str(e.colour) if e.colour else None,
+                    "thumb": media_path(thumb_url, 200) if thumb_url else None,
                 })
         att_dicts = []
         for a in src_attachments:
@@ -258,6 +275,15 @@ class Bridge:
             is_mine=mine,
         ), guild.id if guild else None) or (dm and not mine)  # a DM to you always counts
 
+        # Poll: discord.py doesn't parse it, so read the raw payload when the lib has none.
+        poll_raw = getattr(m, "poll", None)
+        if poll_raw is None and hasattr(m, "_data"):
+            poll_raw = m._data.get("poll")  # type: ignore[attr-defined]
+        stickers_raw = getattr(m, "stickers", None) or []
+        if hasattr(m, "_data"):
+            raw_stickers = m._data.get("sticker_items")  # type: ignore[attr-defined]
+            if raw_stickers and not stickers_raw:
+                stickers_raw = raw_stickers
         return {
             "id": str(m.id),
             "channel": str(m.channel.id),
@@ -284,6 +310,12 @@ class Bridge:
             "gif": gif,
             "voice": voice,
             "reactions": reactions,
+            "emojis": emoji_view(raw),   # custom emoji as small static images (D5)
+            # Views: in relay mode the phone shows these directly; in direct mode the
+            # phone renders the raw gateway payload itself (direct.js pollView/stickerView,
+            # mirrors of render.poll_view/sticker_view, kept in parity tests).
+            "poll": poll_view(poll_raw, r),
+            "stickers": sticker_view(stickers_raw),
             # Discord can't edit a forward.
             **({"raw": editable(raw)} if mine and not sys_text and fwd is None else {}),
         }
@@ -344,13 +376,21 @@ class Bridge:
                 "last_message_id": ch.last_message_id,
                 "acked_id": self._acked(ch),
             }
+        if isinstance(ch, discord.Thread):
+            kind, parent = "thread", str(ch.parent_id)
+        elif isinstance(ch, discord.ForumChannel):
+            kind, parent = "forum", None
+        else:
+            kind, parent = "text", None
+        cat = getattr(ch, "category", None)
         return {
             "id": str(ch.id),
             "name": ch.name,
-            "kind": "text",
-            "category": ch.category.name if ch.category else None,
-            "position": (ch.category.position if ch.category else -1) * 10000 + ch.position,
-            "topic": snippet(ch.topic or "", 120),
+            "kind": kind,
+            "parent": parent,
+            "category": cat.name if cat else None,
+            "position": (cat.position if cat else -1) * 10000 + getattr(ch, "position", 0),
+            "topic": snippet(getattr(ch, "topic", "") or "", 120),
             "guild": str(ch.guild.id),
             "last_message_id": ch.last_message_id,
             "acked_id": self._acked(ch),
@@ -363,7 +403,7 @@ class Bridge:
         g = self.client.get_guild(guild_id)
         if not self._guild_ok(g):
             return []
-        chans = [self._chan(ch) for ch in g.text_channels if self._readable(ch)]
+        chans = [self._chan(ch) for ch in g.channels if self._readable(ch)]  # text + forums
         return sorted(chans, key=lambda c: c["position"])
 
     def channel_info(self, channel_id: int) -> dict | None:
@@ -578,10 +618,250 @@ class Bridge:
             raise BackendError(502, "discord_error", str(e.text or e)[:200])
         return data if isinstance(data, list) else []
 
+    async def guild_threads(self, guild_id: int) -> list[dict]:
+        """Active threads of a guild: GET /guilds/{id}/threads/active (no pagination, id desc).
+        Verified against discord-userdoccers threads/channel docs (docs/VERIFY-LIVE.md)."""
+        from discord.http import Route
+
+        if not self._guild_ok(self.client.get_guild(guild_id)):
+            return []
+        try:
+            data = await self.client.http.request(
+                Route("GET", "/guilds/{guild_id}/threads/active", guild_id=guild_id))
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        return [t for t in (data.get("threads") or []) if isinstance(t, dict)]
+
+    async def channel_threads(self, channel_id: int, archived: bool) -> list[dict]:
+        """Threads of one channel: /threads/active, or /threads/archived/public when archived."""
+        from discord.http import Route
+
+        ch = self.client.get_channel(channel_id)
+        if ch is None or not self._readable(ch):
+            raise BackendError(404, "unknown_channel")
+        try:
+            if not archived:
+                data = await self.client.http.request(
+                    Route("GET", "/channels/{channel_id}/threads/active", channel_id=channel_id))
+            else:
+                data = await self.client.http.request(
+                    Route("GET", "/channels/{channel_id}/threads/archived/public", channel_id=channel_id),
+                    params={"limit": 50})
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        return [t for t in (data.get("threads") or []) if isinstance(t, dict)]
+
+    async def forum_posts(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict:
+        """A forum channel's posts: GET /channels/{id}/threads/search with sort_order
+        (0 = latest activity, 1 = creation date), optional tags filter, offset paging.
+        Also returns the forum's available_tags so the phone can name applied tags."""
+        from discord.http import Route
+
+        ch = self.client.get_channel(channel_id)
+        if ch is None or not self._readable(ch) or not isinstance(ch, discord.ForumChannel):
+            raise BackendError(404, "unknown_channel")
+        qs = "sort_order=" + ("0" if not sort else "1") + "&limit=25&offset=" + str(max(0, cursor))
+        if tag:
+            qs += "&tags=" + str(tag)
+        try:
+            data = await self.client.http.request(
+                Route("GET", "/channels/{channel_id}/threads/search?" + qs, channel_id=channel_id))
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        threads = [t for t in (data.get("threads") or []) if isinstance(t, dict)]
+        tags = [{"id": str(t.get("id")), "name": str(t.get("name") or t.get("id"))}
+                for t in (getattr(ch, "available_tags", None) or [])]
+        has_more = bool(data.get("has_more"))
+        return {"tags": tags, "threads": threads, "more": has_more,
+                "next": max(0, cursor) + len(threads) if has_more else None}
+
     async def ack(self, channel_id: int, message_id: int) -> None:
         ch = self.client.get_channel(channel_id)
         if ch is not None and self._readable(ch):
             await ch.read_state.ack(message_id)
+
+    async def mark_unread(self, channel_id: int, target_ack_id: int) -> None:
+        """Read-states ack with manual=true: moves the read marker backwards, so the
+        channel shows unread from that point (verified: userdoccers read-state docs)."""
+        from discord.http import Route
+
+        if self.client.get_channel(channel_id) is None or not self._readable(self.client.get_channel(channel_id)):
+            raise BackendError(404, "unknown_channel")
+        try:
+            await self.client.http.request(
+                Route("POST", "/channels/{channel_id}/read-states/ack", channel_id=channel_id),
+                json={"message_id": str(target_ack_id), "manual": True},
+            )
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+
+    async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict:
+        """One attachment of a cached/fetched message, as /attachment metadata."""
+        ch = self._channel(channel_id)
+        try:
+            m = await ch.fetch_message(message_id)
+        except discord.HTTPException as e:
+            raise BackendError(404, "unknown_message", str(e.text or e)[:200])
+        atts = list(m.attachments)
+        if idx < 0 or idx >= len(atts):
+            raise BackendError(404, "unknown_attachment")
+        a = atts[idx]
+        return {"url": a.url, "name": a.filename, "size": a.size,
+                "content_type": a.content_type or "application/octet-stream"}
+
+    async def search(self, query: str, channel_id: int | None, guild_id: int | None,
+                     author_id: int | None, has: str | None, offset: int) -> dict:
+        """Message search (D6): GET /channels/{id}/messages/search, or /guilds/{id}/messages/search
+        for guild-wide. Params verified against discord-userdoccers (docs/VERIFY-LIVE.md):
+        content, author_id, has, pinned, limit 1..25, offset <= 9975."""
+        from discord.http import Route
+
+        params = {"content": query, "limit": 25, "offset": max(0, min(offset, 9975))}
+        if author_id:
+            params["author_id"] = str(author_id)
+        if has:
+            params["has"] = has
+        if channel_id is not None:
+            self._channel(channel_id)  # raises 404 unknown_channel when unreadable
+            route = Route("GET", "/channels/{channel_id}/messages/search", channel_id=channel_id)
+        else:
+            g = self.client.get_guild(guild_id) if guild_id else None
+            if not self._guild_ok(g):
+                raise BackendError(404, "unknown_guild")
+            route = Route("GET", "/guilds/{guild_id}/messages/search", guild_id=guild_id)
+        try:
+            data = await self.client.http.request(route, params=params)
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        hits = data.get("messages") or []
+        out = []
+        for entry in hits:
+            raw = entry[0] if isinstance(entry, list) and entry else entry
+            if not isinstance(raw, dict):
+                continue
+            try:
+                ch = self.client.get_channel(int(raw.get("channel_id") or 0))
+                if ch is None or not self._readable(ch):
+                    continue  # never show hits from channels the phone can't open
+                out.append(self.render(discord.Message(state=self.client._connection, channel=ch, data=raw)))
+            except Exception:
+                continue
+        total = int(data.get("total_results") or 0)
+        nxt = max(0, min(offset, 9975)) + len(hits)
+        return {"messages": out, "total": total, "next": nxt if nxt < total else None}
+
+    async def user_profile(self, user_id: int, guild_id: int | None) -> dict:
+        """Profile card (D6): GET /users/{id}/profile (bio + mutual guilds, capped at 10),
+        the guild member's roles (capped) and presence when the gateway has it. Verified
+        endpoint, docs/VERIFY-LIVE.md."""
+        from discord.http import Route
+
+        try:
+            data = await self.client.http.request(Route("GET", "/users/{user_id}/profile", user_id=user_id))
+        except discord.HTTPException as e:
+            if e.status == 404:
+                raise BackendError(404, "unknown_user")
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        u = data.get("user") or {}
+        r = self._resolvers(self.client.get_guild(guild_id) if guild_id else None)
+        bio_raw = (data.get("user") or {}).get("bio") or ""
+        avatar_hash = u.get("avatar")
+        if avatar_hash:
+            avatar_url = "https://cdn.discordapp.com/avatars/%d/%s.png" % (user_id, avatar_hash)
+        else:
+            avatar_url = "https://cdn.discordapp.com/embed/avatars/%d.png" % ((user_id >> 22) % 6)
+        roles, status = [], None
+        if guild_id:
+            g = self.client.get_guild(guild_id)
+            if self._guild_ok(g):
+                member = g.get_member(user_id)
+                if member is None:
+                    try:
+                        member = await g.fetch_member(user_id)
+                    except discord.HTTPException:
+                        member = None
+                if member is not None:
+                    roles = sorted(
+                        ({"id": str(ro.id), "name": ro.name, "color": str(ro.colour) if ro.colour else None}
+                          for ro in member.roles if not ro.is_default()),
+                        key=lambda x: x["name"].lower())[:12]
+                    try:
+                        status = str(member.status) if member.status is not None else None
+                    except Exception:
+                        status = None
+        mutual = [{"id": str(g.get("id")), "name": str(g.get("name") or "?")}
+                  for g in (data.get("mutual_guilds") or [])][:10]
+        return {
+            "id": str(user_id),
+            "name": u.get("global_name") or u.get("username") or "?",
+            "username": u.get("username") or "?",
+            "avatar": media_path(avatar_url, 80, circle=True),
+            "bio": snippet(to_text(bio_raw, r), 280),
+            "bot": bool(u.get("bot")),
+            "status": status,
+            "roles": roles,
+            "mutual": mutual,
+            "guild": str(guild_id) if guild_id else None,
+        }
+
+    async def open_dm(self, user_id: int) -> dict | None:
+        """Open or create a DM (D6): POST /users/@me/channels {recipient_id}; Discord
+        returns the existing channel when there is one. Verified, docs/VERIFY-LIVE.md."""
+        from discord.http import Route
+
+        try:
+            data = await self.client.http.request(
+                Route("POST", "/users/@me/channels"), json={"recipient_id": str(user_id)})
+        except discord.HTTPException as e:
+            if e.status in (400, 404):
+                return None
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        ch = self.client.get_channel(int(data.get("id") or 0))
+        if ch is None:  # not in cache yet: build a DMChannel from the raw payload
+            ch = discord.DMChannel(me=self.client.user, state=self.client._connection, data=data)
+        return self._chan(ch)
+
+    async def mutes(self, guild_ids: list[int]) -> dict:
+        """Synced mutes (D7): GET /users/@me/guilds/{id}/settings per guild (capped by the
+        caller) — guild `muted` + `mute_config.end_time`, and `channel_overrides` entries
+        that mute a channel. Verified, docs/VERIFY-LIVE.md."""
+        from discord.http import Route
+
+        guilds, channels = {}, {}
+        for gid in guild_ids[:30]:
+            g = self.client.get_guild(gid)
+            if not self._guild_ok(g):
+                continue
+            try:
+                data = await self.client.http.request(
+                    Route("GET", "/users/@me/guilds/{guild_id}/settings", guild_id=gid))
+            except discord.HTTPException:
+                continue  # one guild's settings failing must not hide the rest
+            muted = bool(data.get("muted"))
+            until = None
+            mc = data.get("mute_config") or {}
+            if mc.get("end_time"):
+                until = str(mc["end_time"])
+            guilds[str(gid)] = {"muted": muted, "until": until}
+            for ov in data.get("channel_overrides") or []:
+                if isinstance(ov, dict) and ov.get("muted"):
+                    channels[str(ov.get("channel_id"))] = {"muted": True,
+                                                           "until": str((ov.get("mute_config") or {}).get("end_time") or "") or None}
+        return {"guilds": guilds, "channels": channels}
+
+    async def set_mute(self, kind: str, id: int, guild_id: int | None, on: bool) -> dict:
+        """Write a mute (D7): PATCH /users/@me/guilds/{gid}/settings with {muted} for a
+        guild, or with channel_overrides [{channel_id, muted}] for a channel."""
+        from discord.http import Route
+
+        gid = guild_id if kind == "channel" else id
+        body = {"muted": on} if kind == "guild" else {"channel_overrides": [{"channel_id": str(id), "muted": on}]}
+        try:
+            await self.client.http.request(
+                Route("PATCH", "/users/@me/guilds/{guild_id}/settings", guild_id=gid), json=body)
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        return {"kind": kind, "id": str(id), "muted": on}
 
     async def typing(self, channel_id: int) -> None:
         ch = self._channel(channel_id)

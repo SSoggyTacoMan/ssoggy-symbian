@@ -23,6 +23,7 @@ log = logging.getLogger("symrelay.media")
 
 BG = (0, 0, 0)  # matches the QML theme's chat background (bgChat, true black)
 MAX_FETCH = 8 * 1024 * 1024
+MAX_ATTACHMENT = 25 * 1024 * 1024  # attachment downloads (D5): 25 MiB cap, streamed to the phone
 MIN_SIZE, MAX_SIZE = 16, 360
 PALETTE = [(88, 101, 242), (59, 165, 92), (250, 166, 26), (237, 66, 69), (235, 69, 158), (69, 168, 237)]
 
@@ -306,12 +307,15 @@ class MediaCache:
         finally:
             self._inflight.pop(key, None)
 
-    async def _fetch(self, url: str) -> bytes:
+    def _ensure_session(self) -> None:
         if self._session is None:
             self._session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=15),
+                timeout=aiohttp.ClientTimeout(total=60),
                 headers={"User-Agent": "symrelay/1.0"},
             )
+
+    async def _fetch(self, url: str) -> bytes:
+        self._ensure_session()
         async with self._session.get(url, allow_redirects=False) as r:
             if r.status != 200:
                 raise ValueError("upstream status " + str(r.status))
@@ -321,6 +325,22 @@ class MediaCache:
             if len(data) > MAX_FETCH:
                 raise ValueError("too large")
             return data
+
+    async def file(self, url: str, max_bytes: int = MAX_ATTACHMENT) -> bytes:
+        """A raw file (attachment download): allow-listed hosts only, size-capped, disk-cached."""
+        async def produce() -> bytes:
+            self._ensure_session()
+            async with self._session.get(url, allow_redirects=False) as r:
+                if r.status != 200:
+                    raise ValueError("upstream status " + str(r.status))
+                if r.content_length and r.content_length > max_bytes:
+                    raise ValueError("too large")
+                data = await r.content.read(max_bytes + 1)
+                if len(data) > max_bytes:
+                    raise ValueError("too large")
+                return data
+
+        return await self._cached("file|" + url, produce)
 
     async def image(self, url: str, size: int, circle: bool) -> bytes:
         async def produce() -> bytes:

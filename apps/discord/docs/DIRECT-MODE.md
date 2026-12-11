@@ -6,8 +6,11 @@
 
 Status: **built, not yet run on an N8.** The `.sis` builds in CI; the core is tested on the
 host (`node --test phone/tests/*.test.js` from `apps/discord`, including byte-for-byte render
-parity with the relay). Phase 0 (a TLS probe) was skipped at the owner's call: Reborn's TLS 1.2 patch for
-Qt apps is known to work on their phone.
+parity with the relay). The TLS probe is no longer skipped: the **Device check** page
+(`DeviceCheckPage.qml`, Setup / You) measures `QSslSocket::supportsSsl()` and a real TLS 1.2
+handshake to `discord.com` and `gateway.discord.gg`, plus the relay, storage, disk, audio and
+image rows, with a copyable report (no key, no token). On the owner's phone, Reborn's TLS 1.2
+patch for Qt apps is known to work.
 
 Both modes show the same [startup error screen](../phone/README.md#startup-recovery) if the UI fails to load. The screen and log do not change the protocol.
 
@@ -65,6 +68,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | Only channels you can see | Port of Discord's permission-overwrite calculation (`@everyone`, roles, member overwrites, VIEW_CHANNEL / READ_MESSAGE_HISTORY) |
 | Servers → channels → chat, categories, positions, topics, `#`/`@` prefixes | Same JSON from the in-app backend; UI unchanged |
 | Read state syncs both ways | `MESSAGE_ACK` gateway events move the marker; reading on the N8 acks on Discord. Markers kept in the app's SQLite (LocalStorage) |
+| Threads and forum channels (D4) | Same routes: `/threads` → `GET /guilds|channels/{id}/threads/{active,search,archived/public}`, `/forum` → `/channels/{id}/threads/search?sort_order&tags&offset`, `/thread/messages` → plain `/channels/{id}/messages`. `threadView` is the parity-tested port of `render.thread_view`; threads are registered locally on listing (`rememberThread`) so they open like channels. Read-listing calls get the same local bucket (burst 2, 1 per 2 s) as the relay's `read_bucket` |
 | Unread dots, mention counts per server/channel, "first sight counts as read" | Port of `core.py` unread logic + READY `read_state` + `last_message_id` |
 | Mention highlight, tone + vibration + banner when not in that channel | Port of `highlight.py` (same open TODO), emits `unread` with `ping` |
 | Live messages, edits, deletes | Gateway `MESSAGE_CREATE/UPDATE/DELETE` → `msg/edit/del` events |
@@ -74,8 +78,10 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | Nonces: retries never double-post | Discord echoes the nonce; the backend also keeps a 10-minute nonce → message map like the relay |
 | Rate limit with inline hint and auto-retry | Local token bucket (burst 4, 1 per 1.5 s) **plus** Discord's own `429 retry_after` |
 | `@Name` → real ping; never `@everyone`/`@here`/roles | Same resolution from recent authors; `allowed_mentions` set on every send |
-| Replies (send and show), edited flag, system messages, embeds | Mapped from the message payload exactly like `discord_bridge.py` |
-| Markdown, mentions, emoji → Belle-safe StyledText | Port of `render.py` to JS (runs per message) |
+| Replies (send and show), edited flag, system messages, embeds | Mapped from the message payload exactly like `discord_bridge.py` (embed thumbnails included) |
+| Markdown, mentions, emoji → Belle-safe StyledText | Port of `render.py` to JS (runs per message): headers `#`–`###`, bullets, ordered lists, `-#` subtext included — parity-tested against `render.to_html` |
+| Polls (read-only), stickers | `pollView`/`stickerView` are ports of `render.poll_view`/`render.sticker_view` over the raw gateway payload, parity-tested |
+| Mark as unread | `POST /channels/{id}/read-states/ack` with `{message_id, manual:true}`; the local marker moves backwards (forced), like `core.Relay.mark_unread` |
 | Role colours on names | Guild roles from READY + `member.roles` on each message |
 | Avatars, server icons, round, exact display size | Image provider: CDN `?size=64`, scaled, round with the chat background baked in, JPEG disk cache (600 files) |
 | Letter avatars for people without one | Drawn by the same image provider |
@@ -91,6 +97,12 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | Forward a message | `POST /channels/{to}/messages` with `message_reference.type = 1`, like `Message.forward()`; received forwards render from `message_snapshots[0]` like the relay |
 | React with a server's own emoji | `GET /guilds/{id}/emojis` when the picker opens (the gateway's emoji lists are dropped in `wire.c` to save memory); same list as the relay (`emojiChoices`, parity-tested) |
 | Send a photo | `native.uploadPhoto`: shrinks and re-encodes the picture on a worker thread (no EXIF), then a multipart create-message (`payload_json` + `files[0]`) through the app's network manager. Only Discord's create-message URL or the relay's `/upload` are accepted |
+| Download an attachment (`GET /attachment`) | **Partly.** Direct mode answers the same route with JSON `{channel, msg, idx, url, name, size, content_type}` (no bytes — the phone has no relay to proxy them), and `native.saveAttachment` then downloads the attachment's own CDN URL itself; the relay allow-list is mirrored in `native.cpp` (Discord CDN only, 25 MiB cap, sanitised file name, saved to `E:\\Downloads\\Symbiscord`) |
+| Custom emoji pictures in messages | Same as the relay: `emojiView` (mirror of `render.emoji_view`, parity-tested) emits `/media?s=32&u=…/emojis/<id>.png`, and the image provider allow-lists `cdn.discordapp.com`, so no mode difference |
+| Message search (`GET /search`) | **Partly.** Direct mode searches its local message cache (what it has fetched this session) instead of calling Discord's search endpoint; same response shape `{q, channel|guild, messages, total, next}` and the same 1-per-2 s bucket. Results can miss messages never fetched |
+| Profile card (`GET /user`) | **Partly.** Same shape as the relay, but built from gateway state: `bio` is always `""` and `status` is null (direct mode doesn't keep the profile/presence endpoints' data); roles/mutual guilds come from cached members |
+| New DM (`POST /dm/open`) | Same as the relay: `POST /users/@me/channels`, the channel is added to the local channel map, answer `{channel: row}` with unread state; send-bucket limited |
+| Synced mutes (`GET /settings/mutes`, `POST /settings/mute`) | Same shapes as the relay. `wire.c` drops `user_guild_settings` from READY_SUPPLEMENTAL (memory), so the read fetches `GET /users/@me/guilds/{id}/settings` per guild (≤ 30, read-limited); the write is the same `PATCH` (`{muted}` or `channel_overrides`), send-limited |
 | One-tap reaction bar | Same as relay mode: bundled pictures, otherwise the image provider fetches the same Twemoji release (`imageprovider.cpp` allows exactly that path on `cdn.jsdelivr.net`, like `TWEMOJI_RE` in `media.py`) or the server emoji from Discord's CDN |
 | Edit, delete, remove a reaction | PATCH / DELETE through `native.httpCustom` (Qt 4.7's XMLHttpRequest refuses those verbs) |
 
@@ -98,7 +110,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | GIFs: play in chat, GIF picker | Same mapping as the relay (`gifUrl`, `messageGif`, parity-tested); the small GIF is loaded straight from Tenor/Giphy/Discord by `AnimatedImage`. Picker: `GET /gifs/search`, `/gifs/trending-gifs` |
 | Voice messages | **Partly.** No Opus on the phone: recordings go out as an audio file (`voice-message.m4a`), not a voice message, and Discord's Opus voice messages can't play here (plain audio files can). Relay mode does both properly |
 
-Not in either mode: files other than photos and recordings, threads/forums, voice calls.
+Not in either mode: voice calls. Threads/forums landed in D4 (read + reply; creating threads/posts from the phone is not built). File attachments landed in D5 (shown as a name+size row, downloaded to `E:\\Downloads\\Symbiscord`); photos, GIFs, sticker images and custom emoji pictures render in both modes.
 
 ## What it took
 

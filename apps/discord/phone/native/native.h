@@ -66,6 +66,11 @@ public:
     static bool isRelayHost(const QString &host, int port);
     // The relay answered with a certificate other than the pinned one (pinning.h).
     static void notePinMismatch(const QString &host, int port);
+    // The relay presented a certificate we have no pin for yet (problem "new"), or a
+    // different one than the pinned (problem "changed"). pinning.h records it here; the
+    // QML shows the trust dialog when certificateSeen() fires.
+    static void noteCertSeen(const QString &host, int port, const QString &cn, const QString &issuer,
+                             const QByteArray &sha256hex, const QString &problem);
     static QString qrText();
 
     // ---- QML ----
@@ -81,6 +86,17 @@ public:
     Q_INVOKABLE void forgetRelayCert(const QString &url);
     // Whether this phone's Qt can do TLS at all (no: direct mode can't work).
     Q_INVOKABLE bool sslSupported() const;
+    // The certificate the relay just presented, as JSON: {"host","port","cn","issuer",
+    // "sha256" (64 hex chars), "problem": "new"|"changed"}, or "" when there is none pending.
+    Q_INVOKABLE QString pendingCertInfo() const;
+    // Trust the pending certificate: store its SHA-256 pin (the request that showed it
+    // failed already; the next one — retry or poll — then passes).
+    Q_INVOKABLE void trustPendingCert();
+    // The pin stored for the configured relay, as JSON {"host","port","sha256"}, or "".
+    Q_INVOKABLE QString pinnedCertInfo() const;
+    // Device check: free space on a drive ("E:/") and free RAM, in MB; -1 when unknown.
+    Q_INVOKABLE qint64 freeDiskMb(const QString &drive) const;
+    Q_INVOKABLE qint64 freeRamMb() const;
     Q_INVOKABLE void setRelayUploadTarget(const QString &url, const QString &key);
     Q_INVOKABLE QString randomHex(int bytes);
 
@@ -120,6 +136,10 @@ public:
     // Save a voice message for playback: the relay's /voice (MP3) or, in direct mode, an
     // audio file on Discord's CDN. Answered by downloadDone(id, path) ("" = failed).
     Q_INVOKABLE int download(const QString &url, const QVariantMap &headers);
+    // Save a message attachment to E:\Downloads\Symbiscord (relay's /attachment stream, or
+    // in direct mode the attachment's own Discord CDN URL). Answered by downloadDone(id, path).
+    Q_INVOKABLE int saveAttachment(const QString &url, const QVariantMap &headers, const QString &fileName);
+    static QString downloadsFolder();      // E:/Downloads/Symbiscord on the phone
     Q_INVOKABLE QString voiceDir() const { return voiceFolder(); }
     static QString voiceFolder();           // where recordings and downloads live
     Q_INVOKABLE void clearVoiceCache();
@@ -142,6 +162,7 @@ signals:
     void galleryReady(const QStringList &paths);
     void uploadProgress(int id, int sent, int total);
     void notificationTapped(const QString &tag);
+    void certificateSeen();   // a relay certificate is waiting for the trust dialog
 
 private slots:
     void keygenDone();

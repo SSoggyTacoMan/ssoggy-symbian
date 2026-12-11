@@ -19,6 +19,7 @@ Both modes have the same features; you pick one in Connection settings.
 | [`relay/`](relay/README.md) | The relay. Sign-in, config, demo mode, tests |
 | [`phone/`](phone/README.md) | The QML app, launcher, `.pro` for the `.sis`, dev loop |
 | [`pys60/`](pys60/symbiscord_pipe.py) | PyS60 pipe test: proves phone → relay → Discord in 2 minutes, no SDK |
+| [`tools/uiharness/`](tools/uiharness/run.py) | Desktop UI harness: renders the real QML on Qt 6 against the demo relay, fails on any QML error |
 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | The phone ⇄ relay API |
 | [`docs/DIRECT-MODE.md`](docs/DIRECT-MODE.md) | Direct mode: the relay, inside the app |
 
@@ -36,7 +37,9 @@ Both modes have the same features; you pick one in Connection settings.
 
 ## What v1 does
 
-- **Install and go.** The first launch checks what works on this phone: if it can reach Discord
+- **Install and go.** The first launch checks what works on this phone (Setup probes, and the
+  **Device check** page — You tab or Setup — measures TLS, the relay, storage, disk and audio,
+  with a copyable report): if it can reach Discord
   itself (TLS 1.2 firmware such as Reborn) it picks **direct** mode, otherwise your **relay**
   (its address is built in, `phone/qml/js/config.js`; you only type its key). Both stay selectable.
 - Signs in as **your own account** three ways, like Discord-WearOS: scan a **QR code** with the
@@ -108,6 +111,10 @@ Both modes have the same features; you pick one in Connection settings.
 - Skeleton rows while loading, "No messages yet, say hi!", "N new messages ↓" when scrolled up,
   a small reconnecting/offline pill (never a dialog), and a clear "can't reach relay" screen with retry and change-relay buttons on launch.
 - Avatars, server icons and image thumbnails, shrunk to exact display size by the relay.
+- **Relay certificate trust is explicit:** the first HTTPS connection to your relay shows a
+  trust dialog with the certificate's host, name/issuer and SHA-256 fingerprint; only your
+  Trust pins it, a changed certificate stops the app with a clear message, and Connection
+  settings shows the pinned fingerprint with a Forget action.
 
 Not in v1: files other than photos and recordings, threads/forums, voice *calls* (never), Belle notification-shade
 entries and a status-bar icon (those need a Symbian indicator plug-in; the tone + system pop-up cover it for now),
@@ -131,6 +138,12 @@ Discord-synced mute settings.
   picked and sent yourself, one at a time and rate-limited like messages. If you want the lowest
   risk, don't send photos.
 - **Forwarding** is one forward per tap, to one place, and counts against the same send limit.
+- **Listing calls are rate-limited too.** Thread listings, forum post lists, attachment
+  downloads and profile lookups are new Discord calls, so they get their own token bucket
+  (burst 2, then 1 per 2 s → `429 rate_limited`), same as sends. **Search is stricter: 1 per 2 s
+  with no burst**, the most scraper-like call this app makes. Opening a DM counts against the
+  send limit. Mute changes made on the phone are written back to Discord through the same
+  bucket.
 - If Discord ever ends the session (password change, "log out all devices", a ban), the relay deletes
   the token and the app asks you to sign in again.
 
@@ -217,13 +230,25 @@ password.
 | M4 packaging | Done: the `.sis` builds in CI on a Windows runner; each successful build of a `phone/` change on `main` becomes a [release](../../releases) (a newer push cancels an older build) |
 | Direct mode | Built: in-app relay (`phone/qml/js/direct.js`) + native layer; 74 direct mode tests incl. render, emoji, server emoji, forward, GIF and voice parity with the relay. Not yet run on an N8 |
 | Startup recovery | If the phone UI fails to load, the app shows the error and the path to the startup log when saved. Shared by both modes; protocol unchanged. |
+| Quality plan D0–D3 (`quality/discord`, 2026-12-11) | D0 baseline docs done; D1 desktop UI harness (14 scenarios, rendered, PNGs in `dist/ui/`) done; D2 SHA-256 cert pinning + trust dialog + device check page compile-checked, rendered in harness, not verified on N8; D3 render fidelity (markdown headers/lists/subtext, embed thumbnails, read-only polls, sticker images, mark-as-unread via `POST /unread-from`) compile-checked + rendered (UI harness), not verified on N8. D4 threads/forums (routes, thread rows, ForumPage, parity tests, harness `thread`/`forum` scenarios) compile-checked + rendered (UI harness), not verified on N8. D5 attachments/media (`/attachment` download to `E:\\Downloads\\Symbiscord` with a 25 MiB cap and CDN allow-list, attachment rows, pinch-zoom image viewer, GIF quality setting, custom emoji as static PNG images, harness `media` scenario) compile-checked + rendered (UI harness), not verified on N8. D6 search/profiles/DMs (`GET /search` with its own 1-per-2 s bucket, `GET /user` profile card on avatar tap, `POST /dm/open`, harness `search`/`profile` scenarios) compile-checked + rendered (UI harness), not verified on N8. D7 notification sync + alerts (`/settings/mutes` read on bootstrap, `/settings/mute` write-back send-limited, quick-action ping banner with Open / Mark read / n-of-m, remind-about-mentions option, while-hidden polling normal/slow/off) compile-checked + rendered (UI harness), not verified on N8. D8 Opus spike: report in [docs/opus-spike.md](docs/opus-spike.md), host numbers only, N8 rows not measured. D9 health+polish (error catalogue `js/errors.js` + Diagnostics page, outbox 'N waiting to send' + retry all, light theme + font size, sign out and wipe, `/health` hygiene fields + `--mock` alias, `docs/PERFORMANCE.md` + huge-account test) compile-checked + rendered (UI harness), not verified on N8. Remaining: the deep splits of direct.js / Client.qml / ChatPage.qml (characterization tests green; the Node harness loads monoliths by name — see JOURNAL D9) |
 
-The full phone suite has 106 Node tests, including the direct mode tests and setup behavior checks.
+The full phone suite has 112 Node tests, including the direct mode tests and setup behavior checks.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
 **Not verified on a real N8 yet:** everything under `phone/`. See the hardware checklist in
-[phone/README.md](phone/README.md#things-that-only-hardware-can-confirm).
+[phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) and the owner-run results
+table in [docs/HARDWARE.md](docs/HARDWARE.md). Baseline re-run on `quality/discord` (2026-12-09):
+relay 87 pytest, phone 106 Node tests, native C `slim`/`ws` suites pass. After D3 (2026-12-11):
+relay 93 pytest, phone 112 Node tests, harness 16 scenarios 0 errors (after D4). After D5
+(2026-12-11): relay 95 pytest, phone 114 Node tests, harness 17 scenarios 0 errors. After D6
+(2026-12-11): relay 96 pytest, phone 116 Node tests, harness 19 scenarios 0 errors. After D7 (2026-12-11): relay 97 pytest, phone 117 Node tests. After D9 (2026-12-11): relay 98 pytest, phone 121 Node tests, harness 19 scenarios 0 errors.
+
+**Status words used everywhere in this app:** *compile-checked* = the CI `.sis` build + `qml4check`
+(Qt 4.8) compiled it; *rendered* = the desktop harness (`tools/uiharness/run.py`, Qt 6) drew the
+screen with no QML error and saved a PNG to `dist/ui/`; *not verified on N8* = nothing under `phone/`
+has run on the phone. The harness is not the phone: Belle theme, fonts and Qt 4.7 quirks differ;
+it catches script errors, broken bindings, layout overlap and missing images.
 
 ## License
 

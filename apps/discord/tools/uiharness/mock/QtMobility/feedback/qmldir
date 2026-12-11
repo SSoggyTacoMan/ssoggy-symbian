@@ -1,0 +1,3 @@
+module QtMobility.feedback
+ThemeEffect 1.1 ThemeEffect.qml
+HapticsEffect 1.1 HapticsEffect.qml

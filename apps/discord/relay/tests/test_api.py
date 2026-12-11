@@ -716,3 +716,226 @@ def test_voice_mapping():
     m4a = message_voice([{"filename": "v.m4a", "content_type": "audio/mp4", "url": "https://cdn.discordapp.com/v.m4a"}])
     assert m4a["opus"] is False and m4a["wave"] == ""
     assert message_voice([{"filename": "a.png", "content_type": "image/png", "url": "https://cdn.discordapp.com/a"}]) is None
+
+
+async def test_mark_unread_from_rewinds_marker_and_acks_discord(env):
+    client, relay, backend = env
+    g = int(GENERAL)
+    await client.get(f"/messages?channel={GENERAL}", headers=H)
+    for _ in range(4):
+        backend._post(g, backend._make(g, 910000000000000003, "unread one"))
+    r = await client.post("/read", json={"channel": GENERAL}, headers=H)
+    assert (await r.json())["unread"] == 0
+    newest = max(int(m["id"]) for m in backend._history[g])
+    r = await client.post("/unread-from", json={"channel": GENERAL, "message_id": newest}, headers=H)
+    body = await r.json()
+    assert r.status == 200 and body["channel"] == GENERAL
+    assert body["unread"] == 1 and body["has_unread"] is True
+    # the marker moved to the message before `newest`, and Discord got the same ack
+    assert relay.store.last_read(g) == newest - 1
+    assert backend.last_unread_ack == (g, newest - 1)
+    # without a message_id it marks from the newest known message
+    r = await client.post("/unread-from", json={"channel": GENERAL}, headers=H)
+    assert r.status == 200
+    r = await client.post("/unread-from", json={"channel": 424242}, headers=H)
+    assert r.status == 404
+
+
+async def test_threads_listing_and_forum_posts(env):
+    client, relay, backend = env
+    relay.read_bucket.interval = 0.001  # this test exercises content, not the limiter
+    # guild-wide: active threads only, with unread merged in
+    r = await client.get("/threads?guild=920000000000000001", headers=H)
+    body = await r.json()
+    assert r.status == 200 and body["guild"] == "920000000000000001"
+    assert {t["kind"] for t in body["threads"]} == {"thread"}
+    t0 = body["threads"][0]
+    assert t0["parent"] == "930000000000000001" and t0["replies"] > 0
+    assert "unread" in t0 and "has_unread" in t0
+    # per-channel: active vs archived
+    r = await client.get("/threads?channel=930000000000000001", headers=H)
+    assert [t["name"] for t in (await r.json())["threads"]] == ["N8 firmware leak discussion"]
+    r = await client.get("/threads?channel=930000000000000001&archived=1", headers=H)
+    # archived view lists the archived thread (like Discord's /threads/archived/public)
+    assert [t["name"] for t in (await r.json())["threads"]] == ["old Belle vs Anna"]
+    # forum posts with tags, filter, paging fields
+    r = await client.get("/forum?channel=930000000000000015", headers=H)
+    body = await r.json()
+    assert r.status == 200 and len(body["posts"]) == 3
+    assert all(p["kind"] == "forum_post" for p in body["posts"])
+    names = {t["id"]: t["name"] for t in body["tags"]}
+    assert names["960000000000000001"] == "announcement"
+    assert body["posts"][0]["tags"][0]["name"] in ("announcement", "bug", "showcase")
+    assert body["more"] is False and body["next"] is None
+    r = await client.get("/forum?channel=930000000000000015&tag=960000000000000002", headers=H)
+    posts = (await r.json())["posts"]
+    assert len(posts) == 1 and posts[0]["name"] == "Anna update bricked my N8"
+    assert (await client.get("/forum?channel=930000000000000001", headers=H)).status == 404
+    # thread messages: same shape as /messages
+    tid = 935000000000000001
+    r = await client.get(f"/thread/messages?channel={tid}", headers=H)
+    body = await r.json()
+    assert body["channel"] == str(tid) and len(body["messages"]) == 12
+    # unread works on a thread channel: new message -> unread, read -> clear
+    backend._post(tid, backend._make(tid, 910000000000000003, "thread ping"))
+    r = await client.get(f"/thread/messages?channel={tid}", headers=H)
+    r = await client.get("/threads?channel=930000000000000001", headers=H)
+    row = next(t for t in (await r.json())["threads"] if t["id"] == str(tid))
+    assert row["unread"] == 1 and row["has_unread"] is True
+    r = await client.post("/read", json={"channel": tid}, headers=H)
+    assert (await r.json())["unread"] == 0
+
+
+async def test_threads_and_forum_are_rate_limited(env):
+    client, *_ = env
+    assert (await client.get("/threads?guild=920000000000000001", headers=H)).status == 200
+    assert (await client.get("/threads?guild=920000000000000001", headers=H)).status == 200
+    r = await client.get("/threads?guild=920000000000000001", headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    r = await client.get("/forum?channel=930000000000000015", headers=H)
+    assert r.status == 429
+
+
+async def test_attachment_download_streams_with_name_and_limits(env):
+    client, relay, backend = env
+    relay.read_bucket.interval = 0.001
+    await client.get(f"/messages?channel={GENERAL}", headers=H)
+    pdf = next(m for m in backend._history[int(GENERAL)] if m.get("attachments"))
+    r = await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)
+    assert r.status == 200
+    assert r.headers["Content-Type"] == "application/pdf"
+    assert "changelog.pdf" in r.headers["X-File-Name"]
+    assert b"%PDF-1.4" in await r.read()
+    # unknown message / attachment index
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg=424242&idx=0", headers=H)).status == 404
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=9", headers=H)).status == 404
+    # declared size over the 25 MiB cap -> 413; off-CDN url -> 400
+    big = backend._make(int(GENERAL), 910000000000000003, "big", ts=None, extra={"attachments": [
+        {"name": "huge.zip", "size": 30 * 1024 * 1024, "image": False, "w": None, "h": None, "thumb": None,
+         "url": "https://cdn.discordapp.com/attachments/9/9/huge.zip"}]})
+    backend._post(int(GENERAL), big)
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={big['id']}&idx=0", headers=H)).status == 413
+    evil = backend._make(int(GENERAL), 910000000000000003, "evil", ts=None, extra={"attachments": [
+        {"name": "x.txt", "size": 10, "image": False, "w": None, "h": None, "thumb": None,
+         "url": "https://evil.example/x.txt"}]})
+    backend._post(int(GENERAL), evil)
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={evil['id']}&idx=0", headers=H)).status == 400
+    # rate limited like the other listing calls
+    relay.read_bucket.interval = 2.0
+    relay.read_bucket.tokens = 2
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)).status == 200
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)).status == 200
+    assert (await client.get(f"/attachment?channel={GENERAL}&msg={pdf['id']}&idx=0", headers=H)).status == 429
+
+
+async def test_search_profile_and_dm_open(env):
+    client, relay, backend = env
+    relay.search_bucket.interval = 0.001
+    await client.get(f"/messages?channel={GENERAL}", headers=H)  # seed history
+    # search: substring over the demo history, channel scope
+    r = await client.get(f"/search?q=nokia&channel={GENERAL}", headers=H)
+    assert r.status == 200
+    d = await r.json()
+    assert d["q"] == "nokia" and d["channel"] == GENERAL
+    assert d["total"] >= 1 and len(d["messages"]) == d["total"]
+    assert all("nokia" in m["text"].lower() for m in d["messages"])
+    assert d["next"] is None
+    # cursor paging
+    r = await client.get(f"/search?q=nokia&channel={GENERAL}&cursor=1", headers=H)
+    d2 = await r.json()
+    assert len(d2["messages"]) == max(0, d["total"] - 1)
+    # guild scope + author filter
+    r = await client.get(f"/search?q=nokia&guild=920000000000000001", headers=H)
+    assert (await r.json())["guild"] == "920000000000000001"
+    r = await client.get(f"/search?q=nokia&channel={GENERAL}&author=910000000000000001", headers=H)
+    d3 = await r.json()
+    assert all(m["author"]["id"] == "910000000000000001" for m in d3["messages"])
+    # validation
+    assert (await client.get(f"/search?q=&channel={GENERAL}", headers=H)).status == 400
+    assert (await client.get("/search?q=x", headers=H)).status == 400
+    assert (await client.get(f"/search?q=x&channel=424242", headers=H)).status == 404
+    assert (await client.get(f"/search?q=x&channel={GENERAL}&has=bad;rm", headers=H)).status == 400
+    # search bucket: burst 1, then 429
+    relay.search_bucket.interval = 2.0
+    relay.search_bucket.tokens = 1
+    assert (await client.get(f"/search?q=nokia&channel={GENERAL}", headers=H)).status == 200
+    r = await client.get(f"/search?q=nokia&channel={GENERAL}", headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    # profile
+    relay.read_bucket.interval = 0.001
+    r = await client.get("/user?id=910000000000000001&guild=920000000000000001", headers=H)
+    assert r.status == 200
+    p = await r.json()
+    assert p["id"] == "910000000000000001" and p["name"] == "Aino"
+    assert p["guild"] == "920000000000000001"
+    assert isinstance(p["roles"], list) and isinstance(p["mutual"], list) and len(p["mutual"]) >= 1
+    assert p["avatar"].startswith("/avatar")  # demo: letter avatar
+    assert (await client.get("/user?id=999999999999999999", headers=H)).status == 404
+    assert (await client.get("/user", headers=H)).status == 400
+    # dm/open: existing demo DM with Aino
+    relay.bucket.interval = 0.001
+    r = await client.post("/dm/open", json={"user": 910000000000000001}, headers=H)
+    assert r.status == 200
+    ch = (await r.json())["channel"]
+    assert ch["id"] == "940000000000000001" and ch["kind"] == "dm" and ch["name"] == "Aino"
+    assert "unread" in ch and "last_message_id" not in ch
+    # unknown user, missing param, send-bucket limit
+    assert (await client.post("/dm/open", json={"user": 999999999999999999}, headers=H)).status == 404
+    assert (await client.post("/dm/open", json={}, headers=H)).status == 400
+    relay.bucket.interval = 2.0
+    relay.bucket.tokens = 1
+    assert (await client.post("/dm/open", json={"user": 910000000000000002}, headers=H)).status == 200
+    r = await client.post("/dm/open", json={"user": 910000000000000002}, headers=H)
+    assert r.status == 429
+
+
+async def test_synced_mutes_read_and_write(env):
+    client, relay, backend = env
+    relay.read_bucket.interval = 0.001
+    # read: demo has guild 920000000000000002 and channel 930000000000000003 muted
+    r = await client.get("/settings/mutes", headers=H)
+    assert r.status == 200
+    d = await r.json()
+    assert d["guilds"]["920000000000000002"]["muted"] is True
+    assert d["channels"]["930000000000000003"]["muted"] is True
+    assert "920000000000000001" not in d["guilds"]
+    # write a guild mute
+    relay.bucket.interval = 0.001
+    r = await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": True}, headers=H)
+    assert r.status == 200 and (await r.json()) == {"kind": "guild", "id": "920000000000000001", "muted": True}
+    r = await client.get("/settings/mutes", headers=H)
+    assert (await r.json())["guilds"]["920000000000000001"]["muted"] is True
+    # unmute it again
+    r = await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": False}, headers=H)
+    assert (await r.json())["muted"] is False
+    r = await client.get("/settings/mutes", headers=H)
+    assert "920000000000000001" not in (await r.json())["guilds"]
+    # channel override (guild comes from the channel)
+    r = await client.post("/settings/mute",
+                          json={"id": 930000000000000001, "kind": "channel", "guild": 920000000000000001, "on": True},
+                          headers=H)
+    assert r.status == 200 and (await r.json())["kind"] == "channel"
+    r = await client.get("/settings/mutes", headers=H)
+    assert (await r.json())["channels"]["930000000000000001"]["muted"] is True
+    # validation + send-bucket limit
+    assert (await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "weird", "on": True}, headers=H)).status == 400
+    assert (await client.post("/settings/mute", json={"kind": "guild", "on": True}, headers=H)).status == 400
+    assert (await client.post("/settings/mute", json={"id": 424242, "kind": "channel", "guild": 920000000000000001, "on": True}, headers=H)).status == 404
+    relay.bucket.interval = 2.0
+    relay.bucket.tokens = 1
+    assert (await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": True}, headers=H)).status == 200
+    r = await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": True}, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+
+
+async def test_health_hygiene_fields(env):
+    client, relay, backend = env
+    r = await client.get("/health", headers=H)
+    assert r.status == 200
+    d = await r.json()
+    assert d["ok"] is True
+    for k in ("proto", "uptime", "ffmpeg", "gateway_connected", "last_event_age", "seq", "epoch"):
+        assert k in d, k
+    assert d["proto"] >= 2
+    assert d["gateway_connected"] is False   # demo backend has no gateway
+    assert d["last_event_age"] >= 0

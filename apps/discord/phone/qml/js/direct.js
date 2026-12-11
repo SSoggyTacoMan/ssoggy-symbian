@@ -299,6 +299,23 @@ var USER_RE = /<@!?(\d+)>/g;
 var ROLE_RE = /<@&(\d+)>/g;
 var CHANNEL_RE = /<#(\d+)>/g;
 var CUSTOM_EMOJI_RE = /<a?:(\w+):\d+>/g;
+var CUSTOM_EMOJI_ID_RE = /<a?:(\w+):(\d{1,20})>/g;
+var MAX_MSG_EMOJIS = 8;
+
+// The custom emoji a message uses, as small static PNGs on Discord's CDN (D5).
+// Mirrors render.py emoji_view; parity-tested.
+function emojiView(raw) {
+    var out = [], seen = {};
+    var m;
+    CUSTOM_EMOJI_ID_RE.lastIndex = 0;
+    while ((m = CUSTOM_EMOJI_ID_RE.exec(raw || "")) !== null && out.length < MAX_MSG_EMOJIS) {
+        if (seen[m[2]]) continue;
+        seen[m[2]] = true;
+        out.push({ id: m[2], name: m[1],
+                   img: mediaPath("https://cdn.discordapp.com/emojis/" + m[2] + ".png", 32) });
+    }
+    return out;
+}
 var TIMESTAMP_RE = /<t:(-?\d+)(?::[tTdDfFR])?>/g;
 var URL_RE = /https?:\/\/[^\s<]+/g;
 
@@ -362,6 +379,11 @@ function toHtml(raw, r) {
     s = s.replace(/(^|[^\w_])_(?!\s)(.*?\S)_(?![\w_])/g, "$1<i>$2</i>");
     s = s.replace(/~~(.+?)~~/g, function (m, inner) { return font(DIM_COLOR, inner); });
     s = s.replace(/^&gt; ?(.*)$/gm, function (m, inner) { return font(DIM_COLOR, "| " + inner); });
+    // Line-level constructs (headers, lists, subtext) come after inline, per line.
+    s = s.replace(/^#{1,3}\s+(.*)$/gm, "<b>$1</b>");
+    s = s.replace(/^\s*(\d+[.)])\s+(.*)$/gm, "$1 $2");
+    s = s.replace(/^\s*[-*+]\s+(.*)$/gm, "• $1");
+    s = s.replace(/^-#\s+(.*)$/gm, function (m, inner) { return font(DIM_COLOR, inner); });
     s = s.replace(/\n/g, "<br>");
     // 4) Put the stashed fragments back.
     return s.replace(/\x00(\d+)\x00/g, function (m, i) { return stash[parseInt(i, 10)]; });
@@ -492,6 +514,53 @@ function messageVoice(attachments) {
                  wave: waveBars(a.waveform), opus: opus };
     }
     return null;
+}
+
+// render.poll_view: the message's poll, read-only (user-API shape verified against
+// discord-userdoccers; mirrored in relay/symrelay/render.py — keep in step).
+function pollView(poll, r) {
+    if (!poll || typeof poll !== "object") return null;
+    var q = poll.question || {};
+    var question = toText(String(q.text || ""), r);
+    var counts = {};
+    var results = poll.results || {};
+    var acs = results.answer_counts || [];
+    for (var i = 0; i < acs.length; i++) {
+        var ac = acs[i];
+        var id = parseInt(ac.id, 10);
+        if (isNaN(id)) continue;
+        counts[id] = { n: parseInt(ac.count, 10) || 0, me: !!ac.me_voted };
+    }
+    var answers = [];
+    var as = poll.answers || [];
+    for (var j = 0; j < as.length; j++) {
+        var a = as[j];
+        var pm = a.poll_media || {};
+        var aid = parseInt(a.answer_id, 10);
+        if (isNaN(aid)) continue;
+        var c = counts[aid] || { n: 0, me: false };
+        answers.push({ text: toText(String(pm.text || ""), r), n: c.n, me: c.me });
+    }
+    if (!question && !answers.length) return null;
+    return { question: question, answers: answers,
+             ends: String(poll.expiry || ""), multi: !!poll.allow_multiselect };
+}
+
+// render.sticker_view: stills for PNG/APNG/GIF stickers, name only for Lottie.
+var STICKER_CDN = "https://cdn.discordapp.com/stickers/";
+function stickerView(stickers) {
+    var out = [];
+    var list = stickers || [];
+    for (var i = 0; i < list.length && out.length < 3; i++) {
+        var s = list[i] || {};
+        var sid = String(s.id || "");
+        if (!/^\d+$/.test(sid)) continue;
+        var fmt = s.format_type;
+        var thumb = (fmt === 1 || fmt === 2 || fmt === 4 || fmt === undefined || fmt === null)
+                    ? mediaPath(STICKER_CDN + sid + ".png", 160) : null;
+        out.push({ name: String(s.name || "sticker"), thumb: thumb });
+    }
+    return out;
 }
 
 function gifResult(item) {
@@ -631,10 +700,10 @@ var store = {
         return [unread, mentions];
     },
     lastRead: function (cid) { return own(this.read, cid) ? this.read[cid] : null; },
-    setLastRead: function (cid, id) {
+    setLastRead: function (cid, id, force) {
         if (!id) return;
         var cur = this.lastRead(cid);
-        if (cur !== null && sfCmp(id, cur) <= 0) return;
+        if (cur !== null && sfCmp(id, cur) <= 0 && !force) return;  // normal reads move forwards only
         this.read[cid] = String(id);
         this.saveRead();
     },
@@ -777,6 +846,80 @@ var bucket = {
         return Math.round((1 - this.tokens) * SEND_INTERVAL / 10) / 100;
     }
 };
+
+// Read limiter for the listing calls that are new call types (threads/forum), mirroring
+// Relay.read_bucket: burst 2, then 1 per 2 s.
+var readBucket = {
+    tokens: 2,
+    updated: 0,
+    take: function () {
+        var t = now();
+        this.tokens = Math.min(2, this.tokens + (t - this.updated) / 2000);
+        this.updated = t;
+        if (this.tokens >= 1) {
+            this.tokens -= 1;
+            return 0;
+        }
+        return Math.round((1 - this.tokens) * 20) / 10;
+    }
+};
+
+// Search limiter (D6), mirroring Relay.search_bucket: 1 per 2 s, no burst —
+// search is the most scraper-like call the app makes.
+var searchBucket = {
+    tokens: 1,
+    updated: 0,
+    take: function () {
+        var t = now();
+        this.tokens = Math.min(1, this.tokens + (t - this.updated) / 2000);
+        this.updated = t;
+        if (this.tokens >= 1) {
+            this.tokens -= 1;
+            return 0;
+        }
+        return Math.round((1 - this.tokens) * 20) / 10;
+    }
+};
+
+// render.thread_view: a thread / forum post channel as a list row (parity-tested).
+// `tagNames` maps tag id -> name (from the forum channel's available_tags).
+function threadView(raw, tagNames, post) {
+    if (!raw || typeof raw !== "object") return null;
+    var meta = raw.thread_metadata || {};
+    var names = tagNames || {};
+    var tags = [];
+    var at = raw.applied_tags || [];
+    for (var i = 0; i < at.length; i++) {
+        var tid = String(at[i]);
+        tags.push({ id: tid, name: own(names, tid) ? names[tid] : tid });
+    }
+    var replies = parseInt(raw.message_count, 10); if (isNaN(replies)) replies = 0;
+    var members = parseInt(raw.member_count, 10); if (isNaN(members)) members = 0;
+    var lmi = raw.last_message_id ? String(raw.last_message_id) : null;
+    return { id: String(raw.id || ""), name: String(raw.name || "thread"),
+             kind: post ? "forum_post" : "thread",
+             parent: raw.parent_id ? String(raw.parent_id) : null,
+             guild: raw.guild_id ? String(raw.guild_id) : null,
+             replies: replies, members: members, last_message_id: lmi,
+             archived: !!meta.archived, locked: !!meta.locked, tags: tags };
+}
+
+// Threads arrive via REST listings, not READY: register them so channelInfo/messages work.
+function rememberThread(raw) {
+    if (!raw || !raw.id || channels[String(raw.id)]) return;
+    addChannel({ id: String(raw.id), type: raw.type || 11, guild_id: String(raw.guild_id || ""),
+                 name: String(raw.name || "thread"), parent_id: String(raw.parent_id || ""),
+                 position: 0, last_message_id: raw.last_message_id ? String(raw.last_message_id) : null });
+}
+
+// A thread row with the local unread state merged in (core.Relay._thread_row).
+function threadRow(raw, tagNames, post) {
+    var row = threadView(raw, tagNames, post);
+    if (!row) return null;
+    var st = unreadState(row.id, row.last_message_id, (acked[row.id] || null));
+    row.unread = st.unread; row.mentions = st.mentions; row.has_unread = st.has_unread;
+    return row;
+}
 
 // ==========================================================================
 // Discord state (what discord.py-self keeps for the relay)
@@ -954,6 +1097,7 @@ function addChannel(c) {
             ch.recipients.push(c.recipients[i].id);
         }
     }
+    if (c.available_tags) ch.available_tags = c.available_tags;   // forum channels
     channels[c.id] = ch;
 }
 
@@ -997,7 +1141,7 @@ function permsFor(ch) {
 function readable(ch) {
     if (!ch) return false;
     if (ch.type === 1 || ch.type === 3) return true;
-    if (ch.type !== 0 && ch.type !== 5) return false;
+    if (ch.type !== 0 && ch.type !== 5 && ch.type !== 15 && ch.type !== 11 && ch.type !== 12) return false;
     var g = guilds[ch.guild];
     if (!g || g.unavailable) return false;
     var p = permsFor(ch);
@@ -1028,8 +1172,11 @@ function chanInfo(ch) {
                  acked_id: acked[ch.id] || null };
     }
     var cat = ch.parent ? channels[ch.parent] : null;
-    return { id: ch.id, name: ch.name, kind: "text", category: cat ? cat.name : null,
-             position: (cat ? cat.position : -1) * 10000 + ch.position, topic: snippet(ch.topic || "", 120),
+    var kind = ch.type === 15 ? "forum" : (ch.type === 11 || ch.type === 12) ? "thread" : "text";
+    return { id: ch.id, name: ch.name, kind: kind, parent: ch.parent || null,
+             category: cat ? cat.name : null,
+             position: (cat ? cat.position : -1) * 10000 + (ch.position || 0),
+             topic: snippet(ch.topic || "", 120),
              guild: ch.guild, last_message_id: ch.last, acked_id: acked[ch.id] || null };
 }
 
@@ -1221,7 +1368,8 @@ function renderMsg(m) {
         var isImg = String(a.content_type || "").indexOf("image/") === 0;
         attachments.push({ name: a.filename, size: a.size, image: isImg,
                            w: a.width === undefined ? null : a.width, h: a.height === undefined ? null : a.height,
-                           thumb: isImg ? mediaPath(a.proxy_url || a.url, 240) : null });
+                           thumb: isImg ? mediaPath(a.proxy_url || a.url, 240) : null,
+                           url: a.url ? String(a.url) : null });   // /attachment downloads from it
     }
     var embeds = [];
     var em = src.embeds || [];
@@ -1236,7 +1384,10 @@ function renderMsg(m) {
                 while (col.length < 6) col = "0" + col;
                 col = "#" + col;
             }
-            embeds.push({ title: toText(title || "", r), text: snippet(toText(desc, r), 280), color: col });
+            var thumbUrl = null;
+            if (e.thumbnail) thumbUrl = e.thumbnail.proxy_url || e.thumbnail.url;
+            embeds.push({ title: toText(title || "", r), text: snippet(toText(desc, r), 280), color: col,
+                          thumb: thumbUrl ? mediaPath(thumbUrl, 200) : null });
         }
     }
     var gif = messageGif(at, em);
@@ -1294,7 +1445,10 @@ function renderMsg(m) {
         embeds: embeds,
         gif: gif,
         voice: voice,
-        reactions: renderReactions(m.reactions)
+        reactions: renderReactions(m.reactions),
+        emojis: emojiView(raw),   // custom emoji as small static images (D5)
+        poll: pollView(src.poll, r),
+        stickers: stickerView(src.sticker_items || m.sticker_items)
     };
     if (mine && !sysText && !fwd) out.raw = editable(raw);   // Discord can't edit a forward
     return out;
@@ -1500,6 +1654,26 @@ function markRead(cid, messageId) {
     if (messageId) {
         store.setLastRead(cid, messageId);
         ack(cid, messageId);                 // your other devices stop showing it as unread
+    }
+    publishUnread(cid);
+    info = channelInfo(cid);
+    return unreadState(cid, info.last_message_id, info.acked_id);
+}
+
+// core.Relay.mark_unread: unread from `messageId` on. Locally the marker moves to the message
+// before it; Discord gets read-states/ack with manual=true (moves the marker backwards;
+// verified against discord-userdoccers read-state docs, recorded in docs/VERIFY-LIVE.md).
+function markUnread(cid, messageId) {
+    var info = channelInfo(cid);
+    if (!info) throw new BackendError(404, "unknown_channel");
+    if (!messageId) messageId = sfMax(info.last_message_id, store.newestId(cid));
+    var target = sfDec(messageId);
+    if (sfCmp(target, "0") > 0) {
+        store.setLastRead(cid, target, true);  // mark-as-unread moves the marker back
+        api("POST", "/channels/" + cid + "/read-states/ack",
+            { message_id: target, manual: true }, function (err) {
+            if (err) E.log("direct: mark-unread ack failed: " + err.code);
+        });
     }
     publishUnread(cid);
     info = channelInfo(cid);
@@ -2896,6 +3070,47 @@ function needSignIn() {
     if (!token) throw new BackendError(409, "signed_out");
 }
 
+// Profile card (D6), same shape as the relay's Bridge.user_profile: name, avatar, bio,
+// roles in the guild (capped), mutual guilds (capped), presence when known.
+function userProfile(uid, gid) {
+    var u = users[uid];
+    if (!u) throw new BackendError(404, "unknown_user");
+    var name = displayName(u) || u.username || "?";
+    var member = gid && gid !== DM_GUILD ? memberOf(gid, uid) : null;
+    var roles = [];
+    if (member && member.roles && guilds[gid]) {
+        for (var i = 0; i < member.roles.length; i++) {
+            var r = guilds[gid].roles[member.roles[i]];
+            if (r && r.name !== "@everyone") {
+                var hex = r.color ? r.color.toString(16) : "";
+                while (hex.length < 6) hex = "0" + hex;
+                roles.push({ id: String(member.roles[i]), name: r.name,
+                             color: r.color ? "#" + hex : null });
+            }
+        }
+        roles.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+        roles = roles.slice(0, 12);
+    }
+    var mutual = [];
+    for (var g in guilds) {
+        if (own(guilds, g) && !guilds[g].unavailable && memberOf(g, uid))
+            mutual.push({ id: g, name: guilds[g].name || "?" });
+        if (mutual.length >= 10) break;
+    }
+    return {
+        id: String(uid),
+        name: name,
+        username: u.username || "?",
+        avatar: mediaPath(cdnAvatar(u, gid, member), 80, true),
+        bio: "",                       // direct mode has no profile endpoint cached; the relay has the bio
+        bot: !!u.bot,
+        status: null,                  // presences aren't tracked per user here; the relay has them
+        roles: roles,
+        mutual: mutual,
+        guild: gid ? String(gid) : null
+    };
+}
+
 function route(method, p, body, done) {
     var q = p.q;
     var key = method + " " + p.path;
@@ -2942,6 +3157,256 @@ function route(method, p, body, done) {
             if (err) return done(err);
             res.channel = cid;
             done(null, res);
+        });
+        return null;
+    case "GET /thread/messages":
+        // Same shape as /messages, addressed to a thread id (kept as its own route so
+        // both modes answer the same paths).
+        var tcid = intParam(q.channel);
+        if (tcid === null) throw new BackendError(400, "missing_param", "channel");
+        var taf = intParam(q.after), tbef = intParam(q.before);
+        if (!taf && !tbef) subscribeChannel(tcid);
+        messages(tcid, taf, tbef, parseInt(q.limit, 10) || 50, function (err, res) {
+            if (err) return done(err);
+            res.channel = tcid;
+            done(null, res);
+        });
+        return null;
+    case "GET /threads":
+        needSignIn();
+        var twait = readBucket.take();
+        if (twait) {
+            var te = new BackendError(429, "rate_limited");
+            te.retryAfter = twait;
+            return done(te);
+        }
+        var tgid = intParam(q.guild), tpar = intParam(q.channel);
+        if (tgid === null && tpar === null) throw new BackendError(400, "missing_param", "guild or channel");
+        if (tpar !== null) {
+            if (!channelInfo(tpar)) throw new BackendError(404, "unknown_channel");
+            var tpath = (q.archived === "1" || q.archived === "true")
+                ? "/channels/" + tpar + "/threads/archived/public?limit=50"
+                : "/channels/" + tpar + "/threads/active";
+            api("GET", tpath, null, function (err, data) {
+                if (err) return done(err);
+                var rows = [], ts = (data && data.threads) || [];
+                for (var i = 0; i < ts.length; i++) { rememberThread(ts[i]); var r = threadRow(ts[i]); if (r) rows.push(r); }
+                done(null, { channel: tpar, threads: rows });
+            });
+        } else {
+            api("GET", "/guilds/" + tgid + "/threads/active", null, function (err, data) {
+                if (err) return done(err);
+                var rows2 = [], ts2 = (data && data.threads) || [];
+                for (var j = 0; j < ts2.length; j++) {
+                    rememberThread(ts2[j]);
+                    var r2 = threadRow(ts2[j]);
+                    if (r2 && !r2.archived) rows2.push(r2);   // channel-list rows: active threads only
+                }
+                done(null, { guild: tgid, threads: rows2 });
+            });
+        }
+        return null;
+    case "GET /attachment":
+        // Direct mode has no relay to proxy the bytes: answer with the attachment's own
+        // CDN URL (allow-listed in native saveAttachment) and let the phone download it.
+        // Deliberate mode difference, documented in docs/DIRECT-MODE.md.
+        needSignIn();
+        var acid = intParam(q.channel), amsg = intParam(q.msg);
+        if (acid === null || amsg === null) throw new BackendError(400, "missing_param", "channel or msg");
+        var aidx = intParam(q.idx) || 0;
+        var await_ = readBucket.take();
+        if (await_) {
+            var ae = new BackendError(429, "rate_limited");
+            ae.retryAfter = await_;
+            return done(ae);
+        }
+        if (!channelInfo(acid)) throw new BackendError(404, "unknown_channel");
+        var am = store.get(acid, amsg);
+        var aatts = (am && am.attachments) || [];
+        if (aidx < 0 || aidx >= aatts.length) throw new BackendError(404, "unknown_attachment");
+        var aa = aatts[aidx];
+        if (!aa.url || !/^https:\/\/cdn\.discordapp\.com\//.test(aa.url))
+            throw new BackendError(400, "bad_url", "only Discord CDN attachment URLs are downloadable");
+        if ((aa.size || 0) > 25 * 1024 * 1024) throw new BackendError(413, "too_big", "max 25 MiB");
+        done(null, { channel: acid, msg: amsg, idx: aidx, url: aa.url,
+                     name: aa.name || "file", size: aa.size || 0,
+                     content_type: "application/octet-stream" });
+        return null;
+    case "GET /search":
+        // D6: message search over the local cache (relay mode asks Discord's search API;
+        // direct mode has no search endpoint cached, so it searches what it has —
+        // a deliberate difference, documented in docs/DIRECT-MODE.md).
+        // Own bucket, mirroring Relay.search_bucket: 1 per 2 s, no burst.
+        needSignIn();
+        var swait = searchBucket.take();
+        if (swait) {
+            var se = new BackendError(429, "rate_limited");
+            se.retryAfter = swait;
+            return done(se);
+        }
+        var sq = String(q.q || "").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "").substring(0, 80);
+        if (!sq) throw new BackendError(400, "missing_param", "q");
+        var scid = intParam(q.channel), sgid = intParam(q.guild), saud = intParam(q.author);
+        if (scid === null && sgid === null) throw new BackendError(400, "missing_param", "channel or guild");
+        var sscope = {};
+        if (scid !== null) {
+            if (!channelInfo(scid)) throw new BackendError(404, "unknown_channel");
+            sscope.channel = scid;
+        } else sscope.guild = sgid;
+        var shas = q.has ? String(q.has).substring(0, 40) : null;
+        if (shas && !/^[a-z0-9:_-]+$/.test(shas)) throw new BackendError(400, "bad_param", "has");
+        var soff = Math.max(0, intParam(q.cursor) ? parseInt(q.cursor, 10) : 0);
+        var slq = sq.toLowerCase();
+        var hits = [];
+        for (var c in store.chans) {
+            if (!own(store.chans, c)) continue;
+            if (scid !== null && c !== scid) continue;
+            if (sgid !== null) {
+                var ci = channelInfo(c);
+                if (!ci || String(ci.guild) !== sgid) continue;
+            }
+            var msgs = store.chans[c];
+            for (var mi = 0; mi < msgs.length; mi++) {
+                var m = msgs[mi];
+                if (slq && (m.text || "").toLowerCase().indexOf(slq) < 0) continue;
+                if (saud !== null && String(m.author.id) !== saud) continue;
+                hits.push(m);
+            }
+        }
+        hits.sort(function (a, b) { return sfCmp(b.id, a.id); });
+        var stotal = hits.length;
+        var spage = hits.slice(soff, soff + 25);
+        var sres = { q: sq };
+        for (var sk in sscope) sres[sk] = sscope[sk];
+        sres.messages = spage;
+        sres.total = stotal;
+        sres.next = (soff + spage.length < stotal) ? soff + spage.length : null;
+        done(null, sres);
+        return null;
+    case "GET /user":
+        // D6: profile card, same shape as the relay's Bridge.user_profile. Read-rate-limited.
+        needSignIn();
+        var uwait = readBucket.take();
+        if (uwait) {
+            var ue = new BackendError(429, "rate_limited");
+            ue.retryAfter = uwait;
+            return done(ue);
+        }
+        var uid = intParam(q.id);
+        if (uid === null) throw new BackendError(400, "missing_param", "id");
+        done(null, userProfile(uid, intParam(q.guild)));
+        return null;
+    case "POST /dm/open":
+        // D6: create/open a DM with a user. Counts against the send bucket like the relay.
+        needSignIn();
+        var dwait = bucket.take();
+        if (dwait) {
+            var de = new BackendError(429, "rate_limited");
+            de.retryAfter = dwait;
+            return done(de);
+        }
+        var duid = intParam(body ? body.user : null);
+        if (duid === null) throw new BackendError(400, "missing_param", "user");
+        api("POST", "/users/@me/channels", { recipient_id: duid }, function (err, data) {
+            if (err) return done(err);
+            addChannel(data);
+            var row = chanInfo(channels[String(data.id)]);
+            var st = unreadState(String(data.id), row.last_message_id, row.acked_id);
+            delete row.last_message_id;
+            delete row.acked_id;
+            for (var k in st) row[k] = st[k];
+            done(null, { channel: row });
+        });
+        return null;
+    case "GET /settings/mutes":
+        // D7: synced mutes. READY_SUPPLEMENTAL's user_guild_settings are dropped in wire.c
+        // (memory), so fetch per-guild REST settings — capped at 30 guilds, read-limited.
+        needSignIn();
+        var mw = readBucket.take();
+        if (mw) {
+            var me_ = new BackendError(429, "rate_limited");
+            me_.retryAfter = mw;
+            return done(me_);
+        }
+        var gids = [];
+        for (var g in guilds)
+            if (own(guilds, g) && !guilds[g].unavailable && gids.length < 30) gids.push(g);
+        var mout = { guilds: {}, channels: {} };
+        var mleft = gids.length;
+        if (!mleft) { done(null, mout); return null; }
+        for (var gi = 0; gi < gids.length; gi++) {
+            (function (gid) {
+                api("GET", "/users/@me/guilds/" + gid + "/settings", null, function (err, data) {
+                    if (!err && data) {
+                        if (data.muted)
+                            mout.guilds[gid] = { muted: true,
+                                until: data.mute_config && data.mute_config.end_time ? String(data.mute_config.end_time) : null };
+                        var ovs = data.channel_overrides || [];
+                        for (var i = 0; i < ovs.length; i++)
+                            if (ovs[i] && ovs[i].muted)
+                                mout.channels[String(ovs[i].channel_id)] = { muted: true,
+                                    until: ovs[i].mute_config && ovs[i].mute_config.end_time ? String(ovs[i].mute_config.end_time) : null };
+                    }
+                    if (--mleft === 0) done(null, mout);
+                });
+            })(gids[gi]);
+        }
+        return null;
+    case "POST /settings/mute":
+        // D7: write a mute to Discord. PATCH user-guild-settings (guild) or its
+        // channel_overrides (channel). A write, so it uses the send bucket.
+        needSignIn();
+        var bw = bucket.take();
+        if (bw) {
+            var be = new BackendError(429, "rate_limited");
+            be.retryAfter = bw;
+            return done(be);
+        }
+        var bkind = body && body.kind === "channel" ? "channel" : (body && body.kind === "guild" ? "guild" : null);
+        var bid = intParam(body ? body.id : null);
+        if (!bkind || bid === null) throw new BackendError(400, "missing_param", "kind or id");
+        var bgid = intParam(body ? body.guild : null);
+        if (bkind === "channel") {
+            if (!channelInfo(bid)) throw new BackendError(404, "unknown_channel");
+            bgid = channels[bid].guild;
+        } else {
+            bgid = bid;   // guild mute: the guild is the id
+        }
+        var mbody = bkind === "guild" ? { muted: !!(body && body.on) }
+                                      : { channel_overrides: [{ channel_id: bid, muted: !!(body && body.on) }] };
+        api("PATCH", "/users/@me/guilds/" + bgid + "/settings", mbody, function (err) {
+            if (err) return done(err);
+            done(null, { kind: bkind, id: bid, muted: !!(body && body.on) });
+        });
+        return null;
+    case "GET /forum":
+        needSignIn();
+        var fcid = intParam(q.channel);
+        if (fcid === null) throw new BackendError(400, "missing_param", "channel");
+        var finfo = channelInfo(fcid);
+        if (!finfo || finfo.kind !== "forum") throw new BackendError(404, "unknown_channel");
+        var fwait = readBucket.take();
+        if (fwait) {
+            var fe = new BackendError(429, "rate_limited");
+            fe.retryAfter = fwait;
+            return done(fe);
+        }
+        var foff = parseInt(q.cursor, 10) || 0;
+        var fqs = "?sort_order=" + (q.sort === "1" ? "1" : "0") + "&limit=25&offset=" + foff;
+        if (q.tag) fqs += "&tags=" + encodeURIComponent(String(q.tag));
+        api("GET", "/channels/" + fcid + "/threads/search" + fqs, null, function (err, data) {
+            if (err) return done(err);
+            var fch = channels[fcid] || {};
+            var names = {}, at = fch.available_tags || [], tags = [];
+            for (var i = 0; i < at.length; i++) {
+                names[String(at[i].id)] = String(at[i].name || at[i].id);
+                tags.push({ id: String(at[i].id), name: String(at[i].name || at[i].id) });
+            }
+            var posts = [], ts = (data && data.threads) || [];
+            for (var j = 0; j < ts.length; j++) { rememberThread(ts[j]); var p = threadRow(ts[j], names, true); if (p) posts.push(p); }
+            var more = !!(data && data.has_more);
+            done(null, { channel: fcid, tags: tags, posts: posts,
+                         more: more, next: more ? foff + ts.length : null });
         });
         return null;
     case "POST /messages":
@@ -3042,6 +3507,12 @@ function route(method, p, body, done) {
         if (rc === null) throw new BackendError(400, "missing_param", "channel");
         var st = markRead(rc, intParam(body.message_id));
         done(null, { channel: rc, unread: st.unread, mentions: st.mentions, has_unread: st.has_unread });
+        return null;
+    case "POST /unread-from":
+        var uc = intParam(body.channel);
+        if (uc === null) throw new BackendError(400, "missing_param", "channel");
+        var us = markUnread(uc, intParam(body.message_id));
+        done(null, { channel: uc, unread: us.unread, mentions: us.mentions, has_unread: us.has_unread });
         return null;
     case "GET /events":
         var t = parseFloat(q.timeout);

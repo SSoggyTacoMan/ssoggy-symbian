@@ -1,0 +1,4 @@
+module Symbiscord
+DirectSocket 1.0 DirectSocket.qml
+PairServer 1.0 PairServer.qml
+VoiceRecorder 1.0 VoiceRecorder.qml

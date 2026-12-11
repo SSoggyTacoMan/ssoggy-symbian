@@ -5,6 +5,7 @@ import "js/util.js" as U
 import "js/state.js" as S
 import "js/mute.js" as Mute
 import "js/emojibar.js" as EB
+import "js/errors.js" as Err
 import "js/pending.js" as Pending
 import "js/config.js" as C
 
@@ -50,7 +51,8 @@ Item {
     property string currentGuildName: ""
     property string currentChannel: ""
     property string currentChannelName: ""
-    property string currentChannelPrefix: "#"   // "#" channel, "@" DM, "" group DM
+    property string currentChannelPrefix: "#"   // "#" channel, "@" DM, "" group DM, "└" thread
+    property string currentChannelParent: ""       // for threads: the parent channel id
     property string currentTopic: ""
 
     // ---- conversation ------------------------------------------------------
@@ -65,6 +67,12 @@ Item {
     property bool chatVisible: false      // ChatPage is the active page
     property bool appActive: Qt.application.active
     property int muteRev: 0               // bumps when a mute changes: list rows re-read isMuted()
+    property string hiddenPoll: "normal"  // D7: while hidden — "normal" | "slow" (60 s) | "off"
+    property bool remindMentions: false   // D7: repeat unread-mention pop-ups (≤3, 5 min apart)
+    property bool lightTheme: false       // D9: light theme (applies at startup)
+    property real fontScale: 1            // D9: Small 0.9 / Normal 1 / Large 1.15 (applies at startup)
+    property int pendingRev: 0            // D9: bumps when the outbox changes; rows re-read waitingCount()
+    property var connLog: []              // D9: last 50 connection events {t, status, code} — no tokens, no text
 
     property alias guildModel: guildModel
     property alias channelModel: channelModel
@@ -99,6 +107,10 @@ Item {
     property int mentionsGen: 0
     property string pinsChannel: ""
     property bool pinsLoading: false
+    property alias forumModel: forumModel
+    property var forumTags: []
+    property bool forumLoading: false
+    property string forumChannel: ""
     property bool pinsFailed: false
     property int pinsGen: 0
     property int emojiGen: 0              // bumped when the emoji cache is reset: late answers are dropped
@@ -110,6 +122,7 @@ Item {
     signal channelOpened(string cid)
     signal channelGone()
     signal ping(string author, string text, string channelName, string channelId)
+    signal note(string text)   // one-line notice for the app's banner
     signal notice(string text)
     signal signInNeeded()
 
@@ -129,6 +142,7 @@ Item {
     ListModel { id: chatModel }       // cid, name, sub, icon, unread, mentions, hasUnread: Home's Chats tab (syncChats)
     ListModel { id: mentionModel }    // U.toItem() + cid, where
     ListModel { id: pinModel }        // U.toItem()
+    ListModel { id: forumModel }      // cid, name, replies, tags, locked, archived, unread, mentions, hasUnread
 
     // ---- voice messages: one plays at a time. The file is downloaded first (relay:
     // MP3 made from Discord's Opus; direct: plain audio files only), then played.
@@ -245,6 +259,13 @@ Item {
         try { S.drafts = d ? (JSON.parse(d) || {}) : {}; } catch (e) { S.drafts = {}; }
         S.muted = Mute.parse(setting("muted", ""));
         muteRev++;
+        gifQuality = setting("gifQuality", "0") === "1" ? 1 : 0;
+        var hp = setting("hiddenPoll", "normal");
+        hiddenPoll = (hp === "slow" || hp === "off") ? hp : "normal";
+        remindMentions = setting("remindMentions", "0") === "1";
+        lightTheme = setting("lightTheme", "0") === "1";
+        var fs = parseFloat(setting("fontScale", "1"));
+        fontScale = (fs === 0.9 || fs === 1.15) ? fs : 1;
     }
     function saveRelay(url, key) {
         url = U.trim(url);
@@ -324,6 +345,7 @@ Item {
         currentChannel = "";
         currentChannelName = "";
         currentChannelPrefix = "#";
+        currentChannelParent = "";
         currentTopic = "";
         typingText = "";
         rateNote = "";
@@ -422,11 +444,70 @@ Item {
     }
 
     // Absolute URL for a relay-relative media path (Image can't send headers: key goes in the query).
+    property int gifQuality: 0    // 0 = normal (proxy s<=200), 1 = low (s<=120), from Settings
     function mediaUrl(path) {
         if (!path) return "";
         if (path.indexOf("file:") === 0) return path;   // a local photo (being sent)
+        path = U.gifSrc(path, gifQuality === 1);
         if (direct) return directLoader.item ? directLoader.item.imageUrl(path) : "";
         return relayUrl + path + "&key=" + encodeURIComponent(relayKey);
+    }
+
+    // Tap on a file attachment: download it to E:\\Downloads\\Symbiscord (relay streams it,
+    // direct mode downloads the attachment's own CDN URL). downloadDone() reports back.
+    property var pendingSaves: ({})
+    function openAttachment(mid) {
+        var name = "", url = "";
+        for (var i = 0; i < messageModel.count; i++) {
+            var m = messageModel.get(i);
+            if (m.mid === mid) { name = m.attachName; url = m.attachUrl; break; }
+        }
+        if (name === "") return;
+        if (direct) {
+            request("GET", "/attachment?channel=" + currentChannel + "&msg=" + mid + "&idx=0", null,
+                    function (st, d) {
+                        if (st === 200 && d && d.url)
+                            noteSave(nativeApi.saveAttachment(d.url, {}, d.name), d.name);
+                        else
+                            note("Couldn't download " + name);
+                    });
+        } else {
+            noteSave(nativeApi.saveAttachment(
+                relayUrl + "/attachment?channel=" + currentChannel + "&msg=" + mid + "&idx=0",
+                { "X-Relay-Key": relayKey }, name), name);
+        }
+    }
+    function noteSave(id, name) {
+        if (id > 0) pendingSaves[String(id)] = name;
+    }
+    function saveDone(id, path) {
+        var name = pendingSaves[String(id)] || "";
+        delete pendingSaves[String(id)];
+        if (path !== "") note("Saved " + (name !== "" ? name : "file") + " to Downloads/Symbiscord");
+        else note("Download failed" + (name !== "" ? ": " + name : ""));
+    }
+
+    // D6: message search, profile card, new DM (all rate-limited server-side;
+    // 429 comes back as "rate_limited" so the page can say when to retry).
+    function search(q, scopeChannel, scopeGuild, cursor, cb) {
+        var path = "/search?q=" + encodeURIComponent(q);
+        if (scopeChannel) path += "&channel=" + scopeChannel;
+        if (scopeGuild) path += "&guild=" + scopeGuild;
+        if (cursor) path += "&cursor=" + cursor;
+        request("GET", path, null, function (st, d) {
+            if (st === 200 && d) cb(null, d);
+            else cb(st === 429 ? "rate_limited" : "error", d);
+        });
+    }
+    function userProfile(uid, gid, cb) {
+        request("GET", "/user?id=" + uid + (gid ? "&guild=" + gid : ""), null,
+                function (st, d) { cb(st === 200 && d ? null : (st === 429 ? "rate_limited" : "error"), d); });
+    }
+    function openDm(uid, cb) {
+        request("POST", "/dm/open", { user: uid }, function (st, d) {
+            if (st === 200 && d && d.channel) cb(null, d.channel);
+            else cb(st === 429 ? "rate_limited" : "error", d);
+        });
     }
 
     // Onboarding check. cb(ok, message)
@@ -532,6 +613,24 @@ Item {
         }, 15000);
     }
 
+    // D9: "Sign out and wipe": sign out (the token goes with the logout), then drop every
+    // stored setting — relay address/key, mode, drafts, mutes — plus caches and voice files.
+    function wipeAll(cb) {
+        signOut(function (ok) {
+            db().transaction(function (tx) {
+                tx.executeSql("DROP TABLE IF EXISTS kv");
+            });
+            S.cache = {};
+            S.drafts = {};
+            S.muted = {};
+            S.outbox = [];
+            connLog = [];
+            stopVoice();
+            nativeApi.clearVoiceCache();
+            if (cb) cb(ok);
+        });
+    }
+
     // ======================================================================
     // Startup / bootstrap
     // ======================================================================
@@ -555,6 +654,7 @@ Item {
             if (status === 200 && d) {
                 applyBootstrap(d);
                 setOnline();
+                syncMutes();      // D7: pick up mutes made in the official app
                 if (done) done(true);
             } else {
                 failConnection(status);
@@ -618,6 +718,7 @@ Item {
             currentChannel = "";
             currentChannelName = "";
             currentChannelPrefix = "#";
+            currentChannelParent = "";
             currentTopic = "";
             typingText = "";
             rateNote = "";
@@ -643,7 +744,8 @@ Item {
             for (var j = 0; j < g.channels.length; j++) {
                 var c = g.channels[j];
                 S.channels[c.id] = { id: c.id, name: c.name, guild: g.id, category: c.category || "",
-                                     topic: c.topic || "", kind: c.kind || "text", icon: c.icon || "" };
+                                     topic: c.topic || "", kind: c.kind || "text", icon: c.icon || "",
+                                     parent: c.parent || "" };
                 S.unread[c.id] = { unread: c.unread, mentions: c.mentions, has_unread: c.has_unread };
                 S.order[g.id].push(c.id);
             }
@@ -656,6 +758,7 @@ Item {
             currentChannel = "";
             currentChannelName = "";
             currentChannelPrefix = "#";
+            currentChannelParent = "";
             currentTopic = "";
             messageModel.clear();
             loadingMessages = false;
@@ -711,9 +814,40 @@ Item {
             var c = S.channels[ids[i]];
             var u = S.unread[c.id] || { unread: 0, mentions: 0, has_unread: false };
             channelModel.append({ cid: c.id, name: c.name, category: c.category, topic: c.topic,
-                                  prefix: prefixFor(c.kind),
+                                  prefix: prefixFor(c.kind), kind: c.kind,
                                   unread: u.unread, mentions: u.mentions, hasUnread: u.has_unread });
         }
+        loadThreads(gid);
+    }
+
+    // Active threads of the guild, as rows under their parent channel (D4).
+    property var threadGuilds: ({})
+    function loadThreads(gid) {
+        if (threadGuilds[gid]) return;
+        threadGuilds[gid] = true;
+        request("GET", "/threads?guild=" + gid, null, function (st, d) {
+            if (st !== 200 || !d || !d.threads) return;
+            for (var i = 0; i < d.threads.length; i++) {
+                var t = d.threads[i];
+                if (!t.id || S.channels[t.id]) continue;
+                S.channels[t.id] = { id: t.id, name: t.name, guild: gid, category: "",
+                                    topic: "", kind: "thread", icon: "", parent: t.parent || "" };
+                S.unread[t.id] = { unread: t.unread || 0, mentions: t.mentions || 0,
+                                   has_unread: !!t.has_unread };
+                if (currentGuild === gid) insertThreadRow(t);
+            }
+        });
+    }
+    function insertThreadRow(t) {
+        // right after the parent row (or at the end when the parent isn't listed)
+        var at = channelModel.count;
+        for (var i = 0; i < channelModel.count; i++) {
+            if (channelModel.get(i).cid === (t.parent || "")) { at = i + 1; break; }
+        }
+        channelModel.insert(at, { cid: t.id, name: t.name, category: "", topic: "",
+                                   prefix: "└", kind: "thread",
+                                   unread: t.unread || 0, mentions: t.mentions || 0,
+                                   hasUnread: !!t.has_unread, replies: t.replies || 0 });
     }
 
     function rebuildDmModel() {
@@ -859,7 +993,15 @@ Item {
         dmTotals();
     }
 
-    function prefixFor(kind) { return kind === "dm" ? "@" : kind === "group" ? "" : "#"; }
+    function channelName(cid) { var c = S.channels[cid]; return c ? c.name : ""; }
+    function forumChannelGuild(fid) { var c = S.channels[fid]; return c ? c.guild : ""; }
+    function prefixFor(kind) {
+        if (kind === "dm") return "@";
+        if (kind === "group") return "";
+        if (kind === "thread" || kind === "forum_post") return "└";
+        if (kind === "forum") return "▤";
+        return "#";
+    }
 
     function openGuild(gid) {
         currentGuild = gid;
@@ -903,23 +1045,48 @@ Item {
         }
     }
 
+    // D9: connection-event ring for the Diagnostics page (timestamps + codes only)
+    function logConn(status, code) {
+        connLog.push({ t: Math.round(new Date().getTime() / 1000), status: status | 0, code: String(code || "") });
+        while (connLog.length > 50) connLog.shift();
+    }
+
+    // D9: how many outbox entries are waiting to send (queued/waiting/sending)
+    function waitingCount() {
+        var n = 0;
+        for (var j = 0; j < S.outbox.length; j++) {
+            var st = S.outbox[j].state || "queued";
+            if (st === "queued" || st === "waiting" || st === "sending") n++;
+        }
+        return n;
+    }
+    // D9: "retry all" from the chat list
+    function retryAll() {
+        for (var j = 0; j < S.outbox.length; j++)
+            if (S.outbox[j].state === "failed") { S.outbox[j].state = "queued"; deliver(S.outbox[j]); }
+        flushOutbox();
+    }
+
     function failConnection(status) {
         if (directBroken) {
             // The in-app relay failed to load: retrying cannot fix this build.
             connState = "offline";
             connDetail = "Direct mode didn't start";
             ready = false;
+            logConn(0, "direct_broken");
             return;
         }
         if (status === 401) {
             connState = "auth";
-            connDetail = "The relay rejected the key.";
+            connDetail = Err.describe(401, "").text;
+            logConn(401, "auth");
             return;
         }
         connState = everOnline ? "connecting" : "offline";
-        connDetail = status !== 0 ? "Relay error " + status
-                   : nativeApi.relayCertChanged() ? "Relay certificate changed: see Connection settings"
-                   : "Relay unreachable";
+        var certChanged = status === 0 && nativeApi.relayCertChanged();
+        var e = Err.describe(status, certChanged ? "cert_changed" : "");
+        connDetail = e.text + (certChanged ? " See Connection settings." : "");
+        logConn(status, certChanged ? "cert_changed" : "");
         var delays = [1000, 2000, 4000, 8000, 15000];
         reconnectTimer.interval = delays[Math.min(backoffStep, delays.length - 1)];
         backoffStep++;
@@ -943,6 +1110,18 @@ Item {
     }
 
     function poll(gen) {
+        // D7 background cadence: while the app is hidden, "slow" polls about once a minute
+        // and "off" stops polling (a 30 s timer re-checks, so foregrounding resumes fast).
+        if (!appActive && hiddenPoll !== "normal") {
+            var wait = hiddenPoll === "slow" ? 60000 : 30000;
+            var t = timerComponent.createObject(client, { interval: wait });
+            t.triggered.connect(function () {
+                t.destroy();
+                if (gen === client.pollGen) client.poll(gen);
+            });
+            t.start();
+            return;
+        }
         var path = "/events?since=" + seq + "&epoch=" + epoch + "&timeout=25" +
                    (currentChannel !== "" ? "&channel=" + currentChannel : "");
         S.pollXhr = request("GET", path, null, function (status, d) {
@@ -1070,6 +1249,39 @@ Item {
         if (!Mute.set(S.muted, id, on)) return;
         setSetting("muted", Mute.serialize(S.muted));
         muteRev++;
+        // D7: write the change back to Discord too (server channels only; DMs have no
+        // user-guild-settings). Fire and forget: the local mute always applies.
+        var ch = S.channels[id];
+        if (ch && ch.guild !== dmGuild) {
+            request("POST", "/settings/mute", { id: id, kind: "channel", guild: ch.guild, on: on },
+                    function (st) {
+                        if (st === 429) note("Discord rate limit: the mute will sync on the next change");
+                        else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
+                    }, 10000);
+        } else if (!ch) {
+            request("POST", "/settings/mute", { id: id, kind: "guild", on: on },
+                    function (st) {
+                        if (st === 429) note("Discord rate limit: the mute will sync on the next change");
+                        else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
+                    }, 10000);
+        }
+    }
+    // D7: merge Discord's own mutes (user-guild-settings) into the local map after
+    // bootstrap, so a mute set in the official app shows up here.
+    function syncMutes() {
+        request("GET", "/settings/mutes", null, function (st, d) {
+            if (st !== 200 || !d) return;
+            var changed = false;
+            var gs = d.guilds || {}, cs = d.channels || {};
+            for (var g in gs)
+                if (gs[g] && gs[g].muted && !Mute.has(S.muted, g)) { Mute.set(S.muted, g, true); changed = true; }
+            for (var c in cs)
+                if (cs[c] && cs[c].muted && !Mute.has(S.muted, c)) { Mute.set(S.muted, c, true); changed = true; }
+            if (changed) {
+                setSetting("muted", Mute.serialize(S.muted));
+                muteRev++;
+            }
+        }, 15000);
     }
     function clearMutes() {
         S.muted = {};
@@ -1246,6 +1458,7 @@ Item {
         currentChannel = cid;
         currentChannelName = c.name;
         currentChannelPrefix = prefixFor(c.kind);
+        currentChannelParent = c.parent || "";
         currentTopic = c.topic;
         S.typing = {};
         typingText = "";
@@ -1372,6 +1585,25 @@ Item {
         if (u && !u.has_unread && u.unread === 0) return;
         request("POST", "/read", { channel: currentChannel }, function () {}, 10000);
     }
+    // D7: mark any channel read from the ping banner (not just the open one).
+    function markReadChannel(cid) {
+        if (!cid) return;
+        request("POST", "/read", { channel: cid }, function (st, d) {
+            if (st === 200 && d) applyUnread(d);
+        }, 10000);
+    }
+    // Discord's "mark as unread": the relay rewinds the read marker to just
+    // before our newest stored message and reports the resulting counts.
+    function markUnread(cid, cb) {
+        var last = "";
+        var list = S.msgs[cid];
+        if (list && list.count > 0) last = list.get(list.count - 1).id;
+        request("POST", "/unread-from", { channel: cid, message_id: last === "" ? null : last },
+            function (st, d) {
+                if (st === 200 && d) applyUnread(d);
+                if (cb) cb(st === 200);
+            });
+    }
 
     // ======================================================================
     // Sending: optimistic bubble -> outbox -> POST with nonce (safe to retry)
@@ -1397,6 +1629,7 @@ Item {
     }
 
     function setSendState(nonce, state, note) {
+        pendingRev++;
         var i = indexOfNonce(nonce);
         if (i >= 0) {
             messageModel.setProperty(i, "sendState", state);
@@ -1407,6 +1640,7 @@ Item {
     }
 
     function dropFromOutbox(nonce) {
+        pendingRev++;
         for (var j = 0; j < S.outbox.length; j++) {
             if (S.outbox[j].nonce === nonce) { S.outbox.splice(j, 1); return; }
         }
@@ -1694,6 +1928,39 @@ Item {
             if (d.messages.length === 0 && client.mentionsMore && (hops || 0) < 3)
                 client.loadMentions(true, (hops || 0) + 1);
         }, 20000);
+    }
+
+    // Forum post list (D4): GET /forum?channel=ID[&sort][&tag][&cursor]
+    property int forumGen: 0
+    function loadForum(cid, cursor, tag, sort) {
+        var gen = ++forumGen, conn = connectionId;
+        if (cid !== forumChannel) { forumModel.clear(); forumTags = []; }
+        forumChannel = cid;
+        forumLoading = true;
+        var path = "/forum?channel=" + cid + "&sort=" + (sort ? 1 : 0) +
+                   "&cursor=" + (cursor || 0) + (tag ? "&tag=" + encodeURIComponent(tag) : "");
+        request("GET", path, null, function (status, d) {
+            if (gen !== client.forumGen || conn !== client.connectionId) return;
+            client.forumLoading = false;
+            if (status !== 200 || !d || !d.posts) return;
+            if (!cursor) forumModel.clear();
+            client.forumTags = d.tags || [];
+            for (var i = 0; i < d.posts.length; i++) {
+                var p = d.posts[i];
+                if (p.id && !S.channels[p.id]) {
+                    // a post opens like a channel: register it so openChannel can find it
+                    S.channels[p.id] = { id: p.id, name: p.name, guild: forumChannelGuild(cid),
+                                        category: "", topic: "", kind: "forum_post", icon: "",
+                                        parent: cid };
+                }
+                var tagNames = [];
+                for (var j = 0; j < (p.tags || []).length; j++) tagNames.push(p.tags[j].name);
+                forumModel.append({ cid: p.id, name: p.name, replies: p.replies || 0,
+                                    tags: tagNames.join(", "), locked: !!p.locked, archived: !!p.archived,
+                                    unread: p.unread || 0, mentions: p.mentions || 0,
+                                    hasUnread: !!p.has_unread });
+            }
+        });
     }
 
     function loadPins(cid) {

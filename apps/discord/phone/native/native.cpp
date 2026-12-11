@@ -22,11 +22,15 @@
 #ifdef Q_OS_SYMBIAN
 #include <e32base.h>
 #include <random.h>
+#include <f32file.h>            // RFs: free disk space
+#include <hal.h>                // HAL: free RAM
 #include <akndiscreetpopup.h>   // avkon: system pop-ups (Symbian^3 and later)
 #include <aknsconstants.h>      // KAknsIIDNone
 #include <eikcmobs.h>           // MEikCommandObserver: told when a pop-up is tapped
 #include <eikenv.h>
 #include <apgtask.h>            // TApaTask: send to background / bring to front
+#else
+#include <sys/statvfs.h>        // host build (tests): free disk space
 #endif
 #include <QtGui/QApplication>
 #include <QtGui/QWidget>
@@ -74,6 +78,7 @@ Native::Native(QObject *parent)
     : QObject(parent), m_thread(0), m_key(0), m_nam(0), m_nextHttp(0), m_gallery(0),
       m_popupObserver(0), m_nextPopup(0)
 {
+    g_nativeInstance = this;
 }
 
 // A worker still running at exit: wait briefly (photo work is short), then let the
@@ -149,6 +154,17 @@ bool Native::isDiscordCdn(const QString &host)
 
 static bool g_pinMismatch = false;   // guarded by g_lock, like the relay host it belongs to
 
+// The certificate the relay just presented, waiting for the trust dialog. Guarded by
+// g_lock. `problem` is "new" (no pin yet) or "changed" (differs from the pin).
+struct PendingCert {
+    QString host, cn, issuer, sha256, problem;
+    int port;
+    bool any;
+    PendingCert() : port(-1), any(false) {}
+};
+static PendingCert g_pendingCert;
+static Native *g_nativeInstance = 0;   // set in the constructor; used to emit certificateSeen()
+
 void Native::setRelayUrl(const QString &url)
 {
     QMutexLocker lock(&g_lock);
@@ -173,6 +189,117 @@ bool Native::relayCertChanged() const
     return g_pinMismatch;
 }
 
+// The pin key, shared with PinningNetworkAccessManager::checkPin() and forgetRelayCert().
+static QString pinKey(const QString &host, int port)
+{
+    return QLatin1String("pins/") + host.toLower() + QLatin1Char('_') + QString::number(port);
+}
+
+void Native::noteCertSeen(const QString &host, int port, const QString &cn, const QString &issuer,
+                         const QByteArray &sha256hex, const QString &problem)
+{
+    {
+        QMutexLocker lock(&g_lock);
+        g_pendingCert.host = host.toLower();
+        g_pendingCert.port = port;
+        g_pendingCert.cn = cn;
+        g_pendingCert.issuer = issuer;
+        g_pendingCert.sha256 = QString::fromLatin1(sha256hex);
+        g_pendingCert.problem = problem;
+        g_pendingCert.any = true;
+    }
+    if (g_nativeInstance)
+        emit g_nativeInstance->certificateSeen();
+}
+
+static QString jsonEscape(const QString &s)
+{
+    QString out = s;
+    out.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
+    out.replace(QLatin1Char('"'), QLatin1String("\\\""));
+    return out;
+}
+
+QString Native::pendingCertInfo() const
+{
+    QMutexLocker lock(&g_lock);
+    if (!g_pendingCert.any)
+        return QString();
+    return QLatin1String("{\"host\":\"") + jsonEscape(g_pendingCert.host)
+           + QLatin1String("\",\"port\":") + QString::number(g_pendingCert.port)
+           + QLatin1String(",\"cn\":\"") + jsonEscape(g_pendingCert.cn)
+           + QLatin1String("\",\"issuer\":\"") + jsonEscape(g_pendingCert.issuer)
+           + QLatin1String("\",\"sha256\":\"") + g_pendingCert.sha256
+           + QLatin1String("\",\"problem\":\"") + g_pendingCert.problem + QLatin1String("\"}");
+}
+
+void Native::trustPendingCert()
+{
+    QString host, sha256;
+    int port;
+    {
+        QMutexLocker lock(&g_lock);
+        if (!g_pendingCert.any)
+            return;
+        host = g_pendingCert.host;
+        port = g_pendingCert.port;
+        sha256 = g_pendingCert.sha256;
+        g_pendingCert = PendingCert();
+        if (host == g_relayHost && port == g_relayPort)
+            g_pinMismatch = false;
+    }
+    // SHA-256 of the certificate's DER, hex: Qt 4's QCryptographicHash has no SHA-256, so
+    // pinning.h hashed it with the vendored mbedtls (ra_sha256) and hands us the result.
+    QSettings().setValue(pinKey(host, port), sha256);
+}
+
+QString Native::pinnedCertInfo() const
+{
+    QMutexLocker lock(&g_lock);
+    if (g_relayHost.isEmpty())
+        return QString();
+    const QString pin = QSettings().value(pinKey(g_relayHost, g_relayPort)).toString();
+    if (pin.isEmpty())
+        return QString();
+    return QLatin1String("{\"host\":\"") + jsonEscape(g_relayHost)
+           + QLatin1String("\",\"port\":") + QString::number(g_relayPort)
+           + QLatin1String(",\"sha256\":\"") + pin + QLatin1String("\"}");
+}
+
+qint64 Native::freeDiskMb(const QString &drive) const
+{
+#ifdef Q_OS_SYMBIAN
+    RFs fs;
+    if (fs.Connect() != KErrNone)
+        return -1;
+    TDriveInfo info;
+    const TInt drv = drive.isEmpty() ? EDriveE : drive.at(0).toUpper().unicode() - 'A';
+    const TInt err = fs.GetDriveInfo(info, drv);
+    fs.Close();
+    if (err != KErrNone)
+        return -1;
+    return (qint64)(info.iFreeSpace / (1024 * 1024));
+#else
+    Q_UNUSED(drive);
+    struct statvfs st;
+    if (statvfs("/", &st) != 0)
+        return -1;
+    return (qint64)((unsigned long long)st.f_bavail * st.f_frsize / (1024 * 1024));
+#endif
+}
+
+qint64 Native::freeRamMb() const
+{
+#ifdef Q_OS_SYMBIAN
+    TInt v = 0;
+    if (HAL::Get(HALData::EMemoryFree, v) != KErrNone)
+        return -1;
+    return (qint64)(v / (1024 * 1024));
+#else
+    return -1;   // no portable host API in Qt 4; the device check row shows "unknown"
+#endif
+}
+
 void Native::forgetRelayCert(const QString &url)
 {
     QString full = url.trimmed();
@@ -182,10 +309,14 @@ void Native::forgetRelayCert(const QString &url)
     if (u.host().isEmpty())
         return;
     // Same key as PinningNetworkAccessManager::checkPin().
-    QSettings().remove(QLatin1String("pins/") + u.host() + QLatin1Char('_') + QString::number(u.port(443)));
-    QMutexLocker lock(&g_lock);
-    if (u.host().toLower() == g_relayHost && u.port(443) == g_relayPort)
-        g_pinMismatch = false;
+    QSettings().remove(pinKey(u.host(), u.port(443)));
+    {
+        QMutexLocker lock(&g_lock);
+        if (u.host().toLower() == g_relayHost && u.port(443) == g_relayPort) {
+            g_pinMismatch = false;
+            g_pendingCert = PendingCert();   // a forgotten relay's pending cert no longer counts
+        }
+    }
 }
 
 bool Native::sslSupported() const
@@ -567,6 +698,16 @@ void Native::uploadProgressed(qint64 sent, qint64 total)
 // ---------------------------------------------------------------- voice
 
 static const qint64 VOICE_MAX = 3 * 1024 * 1024;
+static const qint64 ATTACHMENT_MAX = 25 * 1024 * 1024;  // relay caps at the same 25 MiB
+
+QString Native::downloadsFolder()
+{
+#ifdef Q_OS_SYMBIAN
+    return QLatin1String("E:/Downloads/Symbiscord");
+#else
+    return QLatin1String("downloads");   // host builds: a local folder
+#endif
+}
 
 QString Native::voiceFolder()
 {
@@ -669,12 +810,60 @@ int Native::download(const QString &url, const QVariantMap &headers)
     return id;
 }
 
+// Save a message attachment to E:\Downloads\Symbiscord. Only the relay's /attachment
+// (with the relay key) or Discord's own CDN over HTTPS; the name is sanitised to a plain
+// file name; the size cap is ATTACHMENT_MAX (aborted mid-stream, like voice downloads).
+int Native::saveAttachment(const QString &url, const QVariantMap &headers, const QString &fileName)
+{
+    if (!m_nam)
+        return 0;
+    const QUrl u(url);
+    if (u.scheme() != QLatin1String("https") || !u.userInfo().isEmpty())
+        return 0;
+    const bool relay = !m_relayUploadUrl.isEmpty() && url.startsWith(m_relayUploadUrl + QLatin1String("/attachment?"))
+                       && headers.value(QLatin1String("X-Relay-Key")).toString() == m_relayUploadKey;
+    const bool cdn = isDiscordCdn(u.host()) && u.port(443) == 443;
+    if (!relay && !cdn)
+        return 0;                          // never a general-purpose downloader
+    QString name = QFileInfo(fileName).fileName();
+    for (int i = 0; i < name.size(); i++) {
+        const QChar c = name.at(i);
+        if (!(c.isLetterOrNumber() || c == QLatin1Char('.') || c == QLatin1Char('_') || c == QLatin1Char('-')))
+            name[i] = QLatin1Char('_');
+    }
+    if (name.isEmpty() || name == QLatin1String("."))
+        name = QLatin1String("file");
+    const QString dir = downloadsFolder();
+    QDir().mkpath(dir);
+    const QString file = dir + QLatin1Char('/') + name;
+    const int id = nextId();
+    if (QFile::exists(file)) {
+        QMetaObject::invokeMethod(this, "downloadDone", Qt::QueuedConnection, Q_ARG(int, id), Q_ARG(QString, file));
+        return id;
+    }
+    QNetworkRequest req(u);
+    if (relay)
+        req.setRawHeader("X-Relay-Key", m_relayUploadKey.toUtf8());
+    else
+        req.setRawHeader("User-Agent", userAgent().toUtf8());
+    QNetworkReply *reply = m_nam->get(req);
+    reply->setProperty("symbiscordHttpId", id);
+    reply->setProperty("symbiscordFile", file);
+    reply->setProperty("symbiscordMax", (qlonglong)ATTACHMENT_MAX);
+    m_downloads.insert(id, reply);
+    connect(reply, SIGNAL(downloadProgress(qint64, qint64)), this, SLOT(downloadProgressed(qint64, qint64)));
+    connect(reply, SIGNAL(finished()), this, SLOT(downloadFinished()));
+    return id;
+}
+
 // Stop an oversized download while it streams, instead of buffering it all first.
 // Both the bytes so far and the declared Content-Length count.
 void Native::downloadProgressed(qint64 received, qint64 total)
 {
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
-    if (reply && (received > VOICE_MAX * 2 || total > VOICE_MAX * 2))
+    const qint64 cap = reply ? reply->property("symbiscordMax").toLongLong() : 0;
+    const qint64 lim = cap > 0 ? cap : VOICE_MAX * 2;
+    if (reply && (received > lim || total > lim))
         reply->abort();                    // finished() follows with an error: downloadDone(id, "")
 }
 
@@ -690,9 +879,11 @@ void Native::downloadFinished()
     m_downloads.remove(id);
     const QString file = reply->property("symbiscordFile").toString();
     const QVariant code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-    const QByteArray data = reply->read(VOICE_MAX * 2 + 1);
+    const qint64 cap = reply->property("symbiscordMax").toLongLong();
+    const qint64 lim = cap > 0 ? cap : VOICE_MAX * 2;
+    const QByteArray data = reply->read(lim + 1);
     if (reply->error() != QNetworkReply::NoError || !code.isValid() || code.toInt() != 200
-        || data.isEmpty() || data.size() > VOICE_MAX * 2) {
+        || data.isEmpty() || data.size() > lim) {
         emit downloadDone(id, QString());
         return;
     }

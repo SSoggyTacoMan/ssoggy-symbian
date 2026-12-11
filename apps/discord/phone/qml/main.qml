@@ -3,12 +3,13 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import com.nokia.extras 1.1
+import "js/theme.js" as T
 
 PageStackWindow {
     id: app
     showStatusBar: true      // native Belle status bar + pull-down notification shade
     showToolBar: true        // native bottom toolbar (Back / Options), no hamburger
-    platformInverted: false  // dark
+    platformInverted: client.lightTheme  // D9: light theme flips the Belle platform style too
 
     Client {
         id: client
@@ -27,6 +28,109 @@ PageStackWindow {
     Loader { id: profile; source: "Profile.qml" }
 
     InfoBanner { id: banner }
+
+    // D7: quick-action ping banner (the nokia-whatsapp pop-up idea, in-app): sender + text,
+    // "n of m" navigation when several pings queue up, Mark read / Open actions.
+    property var pingQueue: []
+    property int pingIndex: 0
+    Rectangle {
+        id: pingBanner
+        anchors.top: parent.top
+        width: parent.width
+        height: visible ? 76 : 0
+        color: "#1e1f22"
+        border.color: "#3ba55c"
+        border.width: 1
+        visible: app.pingQueue.length > 0 && Qt.application.active
+        clip: true
+        Column {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 4
+            Text {
+                textFormat: Text.PlainText   // remote strings: never auto-detect rich text
+                width: parent.width
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                wrapMode: Text.Wrap
+                color: "white"
+                font.pixelSize: 15
+                text: app.pingQueue.length > 0
+                      ? app.pingQueue[app.pingIndex].author + app.pingQueue[app.pingIndex].where + ": "
+                        + app.pingQueue[app.pingIndex].text
+                      : ""
+            }
+            Row {
+                spacing: 12
+                Text {
+                    textFormat: Text.PlainText
+                    visible: app.pingQueue.length > 1
+                    color: "#949ba4"; font.pixelSize: 13
+                    text: (app.pingIndex + 1) + " of " + app.pingQueue.length
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    visible: app.pingQueue.length > 1
+                    color: "#949ba4"; font.pixelSize: 13
+                    text: "◀"
+                    MouseArea { anchors.fill: parent; anchors.margins: -8
+                        onClicked: app.pingIndex = (app.pingIndex + app.pingQueue.length - 1) % app.pingQueue.length }
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    visible: app.pingQueue.length > 1
+                    color: "#949ba4"; font.pixelSize: 13
+                    text: "▶"
+                    MouseArea { anchors.fill: parent; anchors.margins: -8
+                        onClicked: app.pingIndex = (app.pingIndex + 1) % app.pingQueue.length }
+                }
+                Item { width: 1; height: 1 }
+                Text {
+                    textFormat: Text.PlainText
+                    color: "#949ba4"; font.pixelSize: 14
+                    text: "Mark read"
+                    MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: app.pingMarkRead() }
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    color: "#00a8fc"; font.pixelSize: 14; font.bold: true
+                    text: "Open"
+                    MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: app.pingOpen() }
+                }
+            }
+        }
+    }
+
+    // D7: "remind me about unread mentions" — while hidden, repeat the system pop-up at
+    // most 3 times, 5 minutes apart (setting, default off).
+    property int remindCount: 0
+    Timer {
+        id: remindTimer
+        interval: 300000
+        repeat: true
+        onTriggered: {
+            if (Qt.application.active || app.pingQueue.length === 0 || app.remindCount >= 3) {
+                app.remindCount = 0;
+                stop();
+                return;
+            }
+            app.remindCount++;
+            var p = app.pingQueue[app.pingIndex];
+            nativeApi.systemNotify(p.author + p.where, p.text, p.channelId);
+            if (app.remindCount >= 3) { app.remindCount = 0; stop(); }
+        }
+    }
+
+    // Relay certificate trust (relay mode only): first contact and certificate changes
+    // are never silent — the dialog shows the fingerprint and only Trust pins it.
+    TrustDialog {
+        id: trustDialog
+        onTrusted: client.start()   // retry the connection that failed on the untrusted cert
+    }
+    Connections {
+        target: nativeApi
+        onCertificateSeen: if (!client.direct) trustDialog.open()
+    }
 
     // One sign-out dialog for every page: the action means the same thing everywhere.
     QueryDialog {
@@ -52,6 +156,12 @@ PageStackWindow {
                 text: muteMenu.muted ? "Unmute notifications" : "Mute notifications"
                 onClicked: app.toggleMute(muteMenu.target)
             }
+            MenuItem {
+                text: "Mark as unread"
+                onClicked: client.markUnread(muteMenu.target, function (ok) {
+                    if (!ok) app.toast("Couldn't mark as unread.");
+                })
+            }
         }
     }
 
@@ -59,6 +169,25 @@ PageStackWindow {
     Connections {
         target: nativeApi
         onNotificationTapped: app.openFromPopup(tag)
+        onDownloadDone: client.saveDone(id, path)
+    }
+    Connections {
+        target: client
+        onNote: app.toast(text)
+    }
+
+    function openImageViewer(src) {
+        pageStack.push(Qt.resolvedUrl("ImageViewerPage.qml"), pages({ src: src }));
+    }
+
+    function openSearch(channelId, guildId) {
+        pageStack.push(Qt.resolvedUrl("SearchPage.qml"),
+                        pages({ channelId: channelId || "", guildId: guildId || "" }));
+    }
+
+    function openUserProfile(uid, gid) {
+        pageStack.push(Qt.resolvedUrl("UserProfilePage.qml"),
+                        pages({ userId: uid, guildId: gid || "" }));
     }
 
     // QML 1 has no clipboard API, but TextEdit can copy its own selection.
@@ -91,12 +220,40 @@ PageStackWindow {
         var where = "";
         if (channelName.charAt(0) === "#") where = " in " + channelName;
         else if (channelName !== "" && channelName !== author) where = " in " + channelName;
+        var ping = { author: String(author || "?"), where: where,
+                     text: String(text || ""), channelId: String(channelId || "") };
         if (Qt.application.active) {
-            toast(author + where + ": " + text);
+            // D7: queue the ping and show the quick-action banner (Open / Mark read / n of m)
+            if (pingQueue.length >= 20) pingQueue.shift();   // a flood can't grow this forever
+            pingQueue.push(ping);
+            if (pingIndex >= pingQueue.length) pingIndex = pingQueue.length - 1;
+            pingBanner.visible = true;
         } else {
             // In the background the in-app banner can't be seen: ask the system instead.
-            nativeApi.systemNotify(author + where, text, channelId);
+            nativeApi.systemNotify(ping.author + where, ping.text, channelId);
+            // D7: optionally repeat the pop-up (at most 3 times, 5 min apart, default off)
+            if (client.remindMentions) {
+                pingQueue.push(ping);
+                if (!remindTimer.running) { remindCount = 0; remindTimer.start(); }
+            }
         }
+    }
+
+    function pingOpen() {
+        if (pingQueue.length === 0) return;
+        var p = pingQueue[pingIndex];
+        pingQueue.splice(pingIndex, 1);
+        if (pingIndex >= pingQueue.length) pingIndex = Math.max(0, pingQueue.length - 1);
+        openFromPopup(p.channelId);
+    }
+
+    function pingMarkRead() {
+        if (pingQueue.length === 0) return;
+        var p = pingQueue[pingIndex];
+        pingQueue.splice(pingIndex, 1);
+        if (pingIndex >= pingQueue.length) pingIndex = Math.max(0, pingQueue.length - 1);
+        client.markReadChannel(p.channelId);
+        if (pingQueue.length === 0) toast("Marked as read");
     }
 
     // Back on the home screen. Symbian's own Messaging doesn't close there: it goes
@@ -108,11 +265,16 @@ PageStackWindow {
     }
     function leaveHome() {
         if (backAtHome() === "quit") Qt.quit();
-        else nativeApi.sendToBackground();
+        else {
+            client.appActive = false;      // D7: background cadence starts here
+            nativeApi.sendToBackground();
+        }
     }
 
     function openFromPopup(cid) {
         nativeApi.bringToForeground();
+        client.appActive = true;           // D7: resume normal polling
+        client.restartPoll();
         var page = pageStack.currentPage;
         if (!page || !client.signedIn || cid === "") return;
         // Not while signing in or setting up: those pages own the whole screen.
@@ -146,6 +308,31 @@ PageStackWindow {
         for (var k in extra) p[k] = extra[k];
         return p;
     }
+    // Device check rows: are the optional QtMobility pieces loaded? (Each is behind a
+    // Loader, so a missing module must not stop the app — or the check.)
+    function multimediaOk() { return sound.status === Loader.Ready && haptics.status === Loader.Ready; }
+    function profileOk() { return profile.status === Loader.Ready; }
+    function openDeviceCheck() {
+        pageStack.push(Qt.resolvedUrl("DeviceCheckPage.qml"), pages({}));
+    }
+    function openDiagnostics() {
+        pageStack.push(Qt.resolvedUrl("DiagnosticsPage.qml"), pages({}));
+    }
+
+    // D9: sign out AND wipe everything stored on this phone (token in direct mode, relay
+    // address/key, settings, drafts, mutes, caches, voice files).
+    QueryDialog {
+        id: wipeDialog
+        titleText: "Sign out and wipe?"
+        message: "Signs out of Discord and deletes everything Symbiscord stored on this phone: the token (direct mode), relay address and key, settings, drafts, mutes, caches and downloaded voice files. You start from setup next time."
+        acceptButtonText: "Wipe"
+        rejectButtonText: "Cancel"
+        onAccepted: client.wipeAll(function (ok) {
+            if (!ok) { app.toast("Couldn't wipe. Try again."); return; }
+            app.openSetup(true);
+        })
+    }
+    function confirmWipe() { wipeDialog.open(); }
     function openSetup(firstRun) { pageStack.push(Qt.resolvedUrl("SetupPage.qml"), pages({ firstRun: firstRun })); }
     function confirmSignOut() { signOutDialog.open(); }
     function channelGone() {
@@ -171,6 +358,11 @@ PageStackWindow {
         client.openGuild(gid);
         pageStack.push(Qt.resolvedUrl("ChannelsPage.qml"), pages({}));
     }
+    function openForum(cid) {
+        var name = client.channelName(cid);
+        pageStack.push(Qt.resolvedUrl("ForumPage.qml"),
+                       pages({ forumId: cid, forumName: name }));
+    }
     function openPins() {
         if (client.currentChannel === "") return;
         client.loadPins(client.currentChannel);
@@ -186,6 +378,8 @@ PageStackWindow {
 
     Component.onCompleted: {
         client.loadSettings();
+        // D9: apply theme + font scale before any page is created (bindings don't re-evaluate)
+        T.apply(client.lightTheme, client.fontScale);
         if (!client.configured) {
             pageStack.push(Qt.resolvedUrl("SetupPage.qml"), pages({ firstRun: true }), true);
             return;

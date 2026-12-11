@@ -16,6 +16,9 @@ Item {
     property variant client
     signal longPressed()
     signal replyTapped()
+    signal imageTapped(string src)     // photo/GIF still/sticker: open the viewer
+    signal attachTapped(string mid)    // file attachment row: download it
+    signal userTapped(string uid)     // avatar tap: the author's profile (D6)
     signal touched()            // finger down: the chat's swipe acts on this row
     signal untouched()          // finger up without a swipe (a swipe cancels the press instead)
     property real slide: 0      // how far a swipe has pulled this row left (0 for every other row)
@@ -71,6 +74,10 @@ Item {
         source: grouped || !client ? "" : client.mediaUrl(avatar)
         asynchronous: true
         smooth: false
+        MouseArea {
+            anchors.fill: parent
+            onClicked: row.userTapped(authorId)   // D6: open the author's profile
+        }
         // Placeholder disc while the JPEG streams in.
         Rectangle { anchors.fill: parent; radius: width / 2; color: T.skeleton; visible: avatarImg.status !== Image.Ready }
     }
@@ -139,6 +146,24 @@ Item {
             opacity: sendState !== "" ? 0.55 : 1
         }
 
+        // Custom emoji used in the message, as small static images (D5). StyledText
+        // cannot show images inline on Qt 4.7, so they sit in a row under the text.
+        Flow {
+            visible: emojisJson !== ""
+            width: parent.width
+            spacing: 4
+            Repeater {
+                model: emojisJson !== "" ? JSON.parse(emojisJson) : []
+                Image {
+                    width: 20; height: 20
+                    source: modelData.img && client ? client.mediaUrl(modelData.img) : ""
+                    sourceSize.width: 20; sourceSize.height: 20
+                    asynchronous: true; smooth: false; fillMode: Image.PreserveAspectFit
+                    Rectangle { anchors.fill: parent; color: T.skeleton; visible: parent.status !== Image.Ready }
+                }
+            }
+        }
+
         Image {
             id: thumbImg
             visible: thumb !== ""
@@ -150,6 +175,10 @@ Item {
             asynchronous: true
             smooth: false
             Rectangle { anchors.fill: parent; color: T.skeleton; visible: thumbImg.status !== Image.Ready }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: row.imageTapped(thumb.replace(/([?&])s=\d+/, "$1s=360"))
+            }
 
             Loader {
                 id: anim
@@ -237,13 +266,19 @@ Item {
         }
 
         Text {
+            id: attachText
             textFormat: Text.PlainText  // remote strings: never auto-detect rich text
             visible: attachLabel !== ""
             width: parent.width
+            height: visible ? implicitHeight : 0
             text: "[file] " + attachLabel
             elide: Text.ElideMiddle
             color: T.link
             font.pixelSize: T.fontSmall
+            MouseArea {
+                anchors.fill: parent
+                onClicked: row.attachTapped(mid)
+            }
         }
 
         Item {
@@ -255,10 +290,80 @@ Item {
             Column {
                 id: embedCol
                 x: 12; y: 6
-                width: parent.width - 20
+                width: parent.width - (embedThumb !== "" ? 92 : 20)
                 spacing: 2
                 Text { textFormat: Text.PlainText; visible: embedTitle !== ""; width: parent.width; text: embedTitle; color: platformStyle.colorNormalLight; font.bold: true; font.pixelSize: T.fontSmall; wrapMode: Text.Wrap }
                 Text { textFormat: Text.PlainText; visible: embedText !== ""; width: parent.width; text: embedText; color: platformStyle.colorNormalLight; font.pixelSize: T.fontSmall; wrapMode: Text.Wrap }
+            }
+            Image {
+                visible: embedThumb !== ""
+                anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                width: 80; height: 60
+                sourceSize.width: 80; sourceSize.height: 60
+                source: embedThumb !== "" && client ? client.mediaUrl(embedThumb) : ""
+                asynchronous: true; smooth: false; fillMode: Image.PreserveAspectCrop
+                Rectangle { anchors.fill: parent; color: T.skeleton; visible: parent.status !== Image.Ready }
+            }
+        }
+
+        // Sticker: a still image when the format has one (Lottie shows its name only).
+        Item {
+            visible: stickerName !== ""
+            width: parent.width
+            height: visible ? 112 : 0
+            Image {
+                visible: stickerThumb !== ""
+                width: 96; height: 96
+                sourceSize.width: 96; sourceSize.height: 96
+                source: stickerThumb !== "" && client ? client.mediaUrl(stickerThumb) : ""
+                asynchronous: true; smooth: false
+                Rectangle { anchors.fill: parent; color: T.skeleton; visible: parent.status !== Image.Ready }
+            }
+            Text {
+                textFormat: Text.PlainText
+                visible: stickerThumb === ""
+                text: "[sticker: " + stickerName + "]"
+                color: T.link
+                font.pixelSize: T.fontSmall
+            }
+        }
+
+        // Poll, read-only: question, answers with vote counts (yours in the accent), expiry.
+        Item {
+            id: pollBox
+            property var poll: pollJson !== "" ? JSON.parse(pollJson) : null
+            visible: poll !== null && poll !== undefined
+            width: parent.width
+            height: visible ? pollCol.height + 12 : 0
+            Rectangle { anchors.fill: parent; color: T.bgRaised; radius: 3 }
+            Column {
+                id: pollCol
+                x: 12; y: 6; width: parent.width - 24; spacing: 2
+                Text {
+                    textFormat: Text.PlainText
+                    visible: pollBox.poll && pollBox.poll.question !== ""
+                    width: parent.width; text: "📊 " + (pollBox.poll ? pollBox.poll.question : "")
+                    color: platformStyle.colorNormalLight; font.bold: true; font.pixelSize: T.fontSmall; wrapMode: Text.Wrap
+                }
+                Repeater {
+                    model: pollBox.poll ? pollBox.poll.answers.length : 0
+                    Text {
+                        textFormat: Text.PlainText
+                        width: pollCol.width
+                        text: "• " + pollBox.poll.answers[index].text + " — " + pollBox.poll.answers[index].n +
+                              (pollBox.poll.answers[index].me ? " (you)" : "")
+                        color: pollBox.poll.answers[index].me ? T.accent : platformStyle.colorNormalMid
+                        font.pixelSize: T.fontSmall
+                        elide: Text.ElideRight
+                    }
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    visible: pollBox.poll && pollBox.poll.ends !== ""
+                    width: pollCol.width
+                    text: pollBox.poll ? "ends " + U.clock(Math.floor(new Date(pollBox.poll.ends).getTime() / 1000)) : ""
+                    color: platformStyle.colorNormalDark; font.pixelSize: T.fontTiny
+                }
             }
         }
 

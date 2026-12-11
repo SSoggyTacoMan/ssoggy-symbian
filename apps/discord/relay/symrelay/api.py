@@ -12,11 +12,12 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import time
 
 from aiohttp import BodyPartReader, web
 
 from . import __version__
-from .core import BackendError, RateLimited, Relay
+from .core import PROTO_VERSION, BackendError, RateLimited, Relay
 from .media import MediaCache, allowed_gif_url, allowed_media_url, allowed_url, clamp_size
 
 log = logging.getLogger("symrelay.api")
@@ -133,7 +134,19 @@ async def health(request: web.Request) -> web.Response:
         "authed": authed,
     }
     if authed:
-        data.update(ready=relay.backend.ready, me=relay.backend.me(), epoch=relay.hub.epoch, seq=relay.hub.seq)
+        import shutil
+        data.update(
+            ready=relay.backend.ready,
+            me=relay.backend.me(),
+            epoch=relay.hub.epoch,
+            seq=relay.hub.seq,
+            # D9 hygiene fields
+            proto=PROTO_VERSION,
+            uptime=round(time.time() - relay.started_at, 1),
+            ffmpeg=shutil.which("ffmpeg") is not None,
+            gateway_connected=getattr(relay.backend, "gateway_connected", False),
+            last_event_age=round(time.time() - relay.hub.last_publish_at, 1),
+        )
     return jresp(data)
 
 
@@ -333,6 +346,112 @@ async def get_mentions(request: web.Request) -> web.Response:
     return resp
 
 
+async def get_threads(request: web.Request) -> web.Response:
+    """Thread rows: ?guild=ID for the channel list (active), ?channel=ID[&archived=1] for one
+    channel. Read-rate-limited in Relay.threads (1 per 2 s)."""
+    relay = request.app[RELAY]
+    resp = jresp(await relay.threads(
+        channel_id=_int(request, "channel"),
+        guild_id=_int(request, "guild"),
+        archived=(request.query.get("archived") or "") in ("1", "true"),
+    ))
+    resp.enable_compression()
+    return resp
+
+
+async def get_forum(request: web.Request) -> web.Response:
+    """A forum channel's posts: ?channel=ID[&sort=0|1][&tag=ID][&cursor=N]. Rate-limited."""
+    relay = request.app[RELAY]
+    ch = _int(request, "channel", required=True)
+    resp = jresp(await relay.forum(
+        ch,
+        sort=1 if (request.query.get("sort") or "") == "1" else 0,
+        tag=request.query.get("tag") or None,
+        cursor=_int(request, "cursor") or 0,
+    ))
+    resp.enable_compression()
+    return resp
+
+
+async def get_thread_messages(request: web.Request) -> web.Response:
+    """Same shape as /messages, for a thread id (kept as its own route so both modes answer
+    the same paths)."""
+    return await get_messages(request)
+
+
+async def get_attachment(request: web.Request) -> web.Response:
+    """Stream one attachment (relay downloads from Discord's CDN, allow-listed, ≤ 25 MiB).
+    Binary body; X-File-Name carries the original name. Rate-limited like other new calls."""
+    from urllib.parse import quote
+
+    relay = request.app[RELAY]
+    ch = _int(request, "channel", required=True)
+    msg = _int(request, "msg", required=True)
+    idx = _int(request, "idx") or 0
+    meta = await relay.attachment(ch, msg, idx)
+    if meta.get("content") is not None:          # demo backend supplies the bytes itself
+        data = meta["content"]
+    else:
+        data = await request.app[MEDIA].file(meta["url"])
+    resp = web.Response(body=data, content_type=meta.get("content_type") or "application/octet-stream")
+    resp.headers["X-File-Name"] = quote(str(meta.get("name") or "file"))
+    resp.headers["Content-Length"] = str(len(data))
+    return resp
+
+
+async def get_search(request: web.Request) -> web.Response:
+    """Message search (D6): ?q=…&channel=ID (or guild=ID)[&author=ID][&has=link][&cursor=N].
+    Own rate bucket in Relay.search_messages: 1 per 2 s."""
+    relay = request.app[RELAY]
+    resp = jresp(await relay.search_messages(
+        request.query.get("q") or "",
+        channel_id=_int(request, "channel"),
+        guild_id=_int(request, "guild"),
+        author_id=_int(request, "author"),
+        has=request.query.get("has") or None,
+        offset=_int(request, "cursor") or 0,
+    ))
+    resp.enable_compression()
+    return resp
+
+
+async def get_user(request: web.Request) -> web.Response:
+    """A user's profile card (D6): ?id=USER[&guild=GUILD]. Read-rate-limited."""
+    relay = request.app[RELAY]
+    resp = jresp(await relay.profile(_int(request, "id", required=True), guild_id=_int(request, "guild")))
+    resp.enable_compression()
+    return resp
+
+
+async def post_dm_open(request: web.Request) -> web.Response:
+    """Open or create a DM (D6): body {"user": ID} → {channel: channel row}. Send-rate-limited."""
+    relay = request.app[RELAY]
+    data = await _body(request)
+    return jresp(await relay.open_dm(_body_int(data, "user", required=True)))
+
+
+async def get_mutes(request: web.Request) -> web.Response:
+    """Synced notification mutes (D7): {"guilds": {gid: {"muted", "until"}},
+    "channels": {cid: {"muted"}}}. Read-rate-limited."""
+    relay = request.app[RELAY]
+    resp = jresp(await relay.mutes())
+    resp.enable_compression()
+    return resp
+
+
+async def post_mute(request: web.Request) -> web.Response:
+    """Write a mute back to Discord (D7): {"id": ID, "kind": "guild"|"channel",
+    "guild"?: ID, "on": bool} → {"kind", "id", "muted"}. Send-rate-limited."""
+    relay = request.app[RELAY]
+    data = await _body(request)
+    return jresp(await relay.set_mute(
+        str(data.get("kind") or ""),
+        _body_int(data, "id", required=True),
+        guild_id=_body_int(data, "guild"),
+        on=bool(data.get("on")),
+    ))
+
+
 async def get_pins(request: web.Request) -> web.Response:
     resp = jresp(await request.app[RELAY].pins(_int(request, "channel", required=True)))
     resp.enable_compression()
@@ -364,6 +483,14 @@ async def post_read(request: web.Request) -> web.Response:
     return jresp({"channel": str(ch), **state})
 
 
+async def post_unread_from(request: web.Request) -> web.Response:
+    """Mark a channel unread from a message (Discord's own "mark as unread")."""
+    data = await _body(request)
+    ch = _body_int(data, "channel", required=True)
+    state = request.app[RELAY].mark_unread(ch, _body_int(data, "message_id"))
+    return jresp({"channel": str(ch), **state})
+
+
 async def events(request: web.Request) -> web.Response:
     relay = request.app[RELAY]
     timeout = request.query.get("timeout")
@@ -391,10 +518,19 @@ async def media(request: web.Request) -> web.Response:
     if not allowed_media_url(url):
         return err(400, "bad_url", "only Discord CDN (and Tenor/Giphy) URLs are proxied")
     size = clamp_size(request.query.get("s"))
+    if getattr(request.app[RELAY].backend, "demo_mode", False) and "/emojis/" in url:
+        # Demo mode has no real CDN: draw a placeholder so custom emoji images render
+        # in the harness without network access (D5).
+        emoji_id = url.rstrip("/").rsplit("/", 1)[-1].split(".")[0]
+        return _image(await request.app[MEDIA].avatar("emoji " + emoji_id, max(size, 32)))
     try:
         data = await request.app[MEDIA].image(url, size, request.query.get("shape") == "circle")
     except Exception as e:
         log.warning("media fetch failed for %s: %s", url, e)
+        # Demo mode has no real upstream in CI/the harness: draw a placeholder instead of
+        # failing, so screenshots never depend on network access (D9).
+        if getattr(request.app[RELAY].backend, "demo_mode", False):
+            return _image(await request.app[MEDIA].avatar("media", max(size, 32)))
         return err(502, "media_failed")
     return _image(data)
 
@@ -409,6 +545,8 @@ async def gif(request: web.Request) -> web.Response:
         data = await request.app[MEDIA].gif(url, size)
     except Exception as e:
         log.warning("gif fetch failed for %s: %s", url, e)
+        if getattr(request.app[RELAY].backend, "demo_mode", False):
+            return _image(await request.app[MEDIA].avatar("gif", max(size, 32)))  # placeholder still
         return err(502, "media_failed")
     return web.Response(body=data, content_type="image/gif", headers={"Cache-Control": "public, max-age=604800"})
 
@@ -473,6 +611,15 @@ def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
     r.add_get("/guilds", guilds)
     r.add_get("/channels", channels)
     r.add_get("/messages", get_messages)
+    r.add_get("/thread/messages", get_thread_messages)
+    r.add_get("/threads", get_threads)
+    r.add_get("/forum", get_forum)
+    r.add_get("/attachment", get_attachment)
+    r.add_get("/search", get_search)
+    r.add_get("/user", get_user)
+    r.add_post("/dm/open", post_dm_open)
+    r.add_get("/settings/mutes", get_mutes)
+    r.add_post("/settings/mute", post_mute)
     r.add_post("/messages", post_message)
     r.add_post("/upload", post_upload)
     r.add_post("/typing", post_typing)
@@ -481,6 +628,7 @@ def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
     r.add_post("/react", post_react)
     r.add_post("/forward", post_forward)
     r.add_post("/read", post_read)
+    r.add_post("/unread-from", post_unread_from)
     r.add_post("/status", post_status)
     r.add_get("/mentions", get_mentions)
     r.add_get("/pins", get_pins)

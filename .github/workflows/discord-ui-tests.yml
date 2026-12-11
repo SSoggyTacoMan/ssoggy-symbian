@@ -1,0 +1,75 @@
+# The Discord phone app's QML and JS, checked off-device: unit tests for the shared JS helpers,
+# then the desktop harness (real QML on Qt 6 against the real symrelay in --demo mode). The harness
+# imports symrelay, so relay changes run it too.
+#
+# Not the phone: Belle theme, fonts and Qt 4.7 quirks differ (see tools/qml4check for the Qt 4 syntax
+# check, which needs docker). Screenshots land in dist/ui and as an artifact.
+on:
+  push:
+    branches: [main, quality/discord]
+    paths:
+      - "apps/discord/phone/qml/**"
+      - "apps/discord/tools/uiharness/**"
+      - "apps/discord/relay/symrelay/**"
+      - ".github/workflows/discord-ui-tests.yml"
+  pull_request:
+    paths:
+      - "apps/discord/phone/qml/**"
+      - "apps/discord/tools/uiharness/**"
+      - "apps/discord/relay/symrelay/**"
+      - ".github/workflows/discord-ui-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unit:
+    name: JS helper unit tests (Qt 6 engine)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Qt's runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1
+      - name: Install
+        # Every package, transitive ones too, is pinned with hashes; wheels only, so no setup script runs.
+        # Regenerate the lock with the command at the top of apps/discord/tools/uiharness/requirements-ci.in.
+        run: "pip install --only-binary :all: --require-hashes -r apps/discord/tools/uiharness/requirements-ci.txt"
+      - name: Test
+        run: python -m pytest -q apps/discord/tools/uiharness/test_util_js.py
+
+  harness:
+    name: UI harness
+    runs-on: ubuntu-24.04
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install fonts and Qt's runtime libraries
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          fonts-dejavu-core libegl1 libgl1 libxkbcommon0 libfontconfig1
+      - name: Install
+        run: "pip install --only-binary :all: --require-hashes -r apps/discord/tools/uiharness/requirements-ci.txt"
+      - name: Every screen renders without QML errors
+        run: python apps/discord/tools/uiharness/run.py --out dist/ui
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: discord-ui-screenshots
+          path: dist/ui
+          if-no-files-found: ignore
+          retention-days: 14

@@ -6,12 +6,17 @@ but has not run on an N8.
 
 ## Now: get it onto the phone
 
-The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet.
+(Trust/TLS and the device check landed on `quality/discord` 2026-12-09: SHA-256 relay pins with
+a trust dialog, and a Device check page — rendered in the harness, untested on hardware.)
+
+The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet. The desktop harness
+(`tools/uiharness/run.py`, scenarios + screenshots in `dist/ui/`) renders every screen on Qt 6 and
+fails CI on any QML error — that is "rendered", not hardware.
 
 1. **Run the CI `.sis` build** on the current branch and fix compile errors. QtMobility
    multimedia (voice recording and playback) is the most likely gap in the community SDK.
 2. **Install ffmpeg on the relay server**, deploy the relay, and check `/health`.
-3. **Hardware pass, relay mode**, using the checklist in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm):
+3. **Hardware pass, relay mode**, using the checklist in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm) and the results table [HARDWARE.md](HARDWARE.md):
    first-run mode probe, all three sign-in methods, live chat, unread badges, mention tone,
    photos, GIF picker and playback, voice record → send → play, swipe to reply / edit / go back, the split-screen keyboard.
 4. **Hardware pass, direct mode** on Reborn CFW: TLS 1.2 to Discord and Tenor, the zlib gateway
@@ -20,19 +25,32 @@ The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet.
 
 ## Next: close the remaining gaps with the official app
 
+- **Quality plan** [DISCORD-QUALITY-PLAN.md](../../docs/quality-plans/DISCORD-QUALITY-PLAN.md):
+  D0 baseline, D1 UI harness, D2 trust+TLS, D3 render fidelity (headers/lists, embed thumbs,
+  polls read-only, stickers, mark-as-unread) done 2026-12-11 on `quality/discord`. Remaining:
+  D4 threads/forums done, D5 attachments/media done, D6 search+profiles+DMs done,
+  D7 notification sync + alerts done, D8 Opus spike report done (N8 rows not measured), D9 health+polish done (2026-12-11).
+
 - **Several people on one relay**, safely: invites, a session secret per phone, tokens encrypted
   with a key only the phone holds. Plan, not built: [MULTI-USER.md](MULTI-USER.md).
 
-- **Threads and forum channels**: read and reply (today they are hidden).
-- **Files other than photos and recordings**: show any attachment with name and size; download
-  to `E:\Downloads` through the relay.
-- **Custom server emoji and stickers** as small images instead of `:name:` text (reacting with
-  a server's emoji works since 2026-12-06, picked by name).
-- **Profiles**: tap an avatar for name, status, roles and "Message" for a DM.
-- **Search** within a channel (relay-side, using Discord's search endpoint, rate-limited).
-- **Friend requests and new DMs** started from the phone.
-- **Notification settings synced with Discord**: read your Discord mutes (so what you muted in the
-  official app stays quiet here) and change them from the phone. Phone-only mute landed 2026-12-07.
+- **Threads and forum channels**: read + reply landed 2026-12-11 (quality plan D4); creating a
+  thread/post from the phone is not built.
+- **Files other than photos and recordings**: landed 2026-12-11 (quality plan D5) — any attachment shows as a name+size row, and tapping it downloads it through the relay (direct mode: from the CDN URL itself), ≤ 25 MiB, Discord CDN only, into
+  `E:\Downloads\Symbiscord`.
+- **Custom server emoji as small images** in messages landed 2026-12-11 (quality plan D5, static PNG via the `/media` proxy, max 8 per message). Reacting with a server's emoji works since 2026-12-06, picked by name; message stickers render as images since the quality plan's D3.
+- **Image viewer** with pinch zoom and a **GIF quality** setting (Normal/Low) landed 2026-12-11 (quality plan D5).
+- **Profiles**: landed 2026-12-11 (quality plan D6) — tap an avatar for name, status, roles,
+  mutual servers and a "Message" button that opens the DM.
+- **Search** landed 2026-12-11 (quality plan D6): channel search from the chat menu
+  (`GET /search`, own rate bucket 1 per 2 s, no burst). Direct mode searches its local cache.
+- **New DMs from the phone** landed 2026-12-11 (quality plan D6) via a profile's Message button
+  (`POST /dm/open`, send-limited). **Friend requests are not built** (ban risk).
+- **Notification settings synced with Discord**: landed 2026-12-11 (quality plan D7) — Discord's
+  user-guild-settings mutes (guild + per-channel) are read on bootstrap and shown here, and muting
+  on the phone writes back to Discord (send-limited). Phone-only mute landed 2026-12-07.
+  Also D7: quick-action ping banner (Open / Mark read / "n of m"), remind-about-unread-mentions option
+  (≤ 3, 5 min apart, default off), and a while-hidden polling setting (normal / slow / off).
 
 ## Later: polish and platform
 
@@ -41,9 +59,9 @@ The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet.
 - **Background battery budget**: Back now hides the app and the long-poll keeps running
   (2026-12-07). Measure the drain on the N8; if it's bad, poll slower while hidden.
 - **Home-screen widget** (Belle's HS widget publishing API): latest pings on the home screen.
-- **Opus in direct mode**: a small Opus encoder/decoder in the native layer, so direct mode can
+- **Opus in direct mode**: spike report written 2026-12-11 (quality plan D8, [docs/opus-spike.md](opus-spike.md)) — host-only numbers, **not measured on the N8**; build the bench for Symbian and fill rows O1–O3 there. Until then direct mode stays relay-only for real voice messages. A small Opus encoder/decoder in the native layer follows only if the spike passes. So direct mode can
   send and play real voice messages without the relay.
-- **Light theme** for daylight, and a font-size setting.
+- **Light theme** for daylight and a **font-size** setting: landed 2026-12-11 (quality plan D9; light flips the Belle platform style too, both apply on next start).
 - **Signed `.sis`** (open signing), so stock firmware without an InstallServer patch can install it.
 
 ## Never
