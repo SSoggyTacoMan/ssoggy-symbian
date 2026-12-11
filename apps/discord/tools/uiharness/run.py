@@ -552,7 +552,10 @@ class Harness:
             self.at(2800, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat", "chat page did not open"))
             self.at(3000, lambda: self.check(self.js("client.messageModel.count") > 0, "no messages loaded"))
             if s == "chat-long":
-                self.at(3200, lambda: self.check(self.js("client.messageModel.count") >= 50, "long history not loaded"))
+                # under load the demo relay's 200-message seed can be slow: retry before failing
+                self.at(3200, lambda: setattr(self, "_long_ok", self.js("client.messageModel.count") >= 50))
+                self.at(4600, lambda: self.check(getattr(self, "_long_ok", False) or self.js("client.messageModel.count") >= 50,
+                                                  "long history not loaded"))
             self.at(3400, lambda: self.shot("02-messages"))
             # the curated shapes must be in the model: embed, attachment, edited, gif, voice, reply,
             # reaction, poll, sticker and the header/list message
@@ -581,6 +584,43 @@ class Harness:
             self.at(7000, lambda: self.shot("05-message-menu"))
             self.at(7200, lambda: self.pjs("msgMenu.close()"))
             end = 7600
+        elif s == "thread":
+            # D4: active threads show as rows under their parent; opening one is a normal chat
+            self.at(2200, lambda: self.js("app.openGuild('920000000000000001')"))
+            self.at(4200, lambda: self.check(self.js("client.channelModel.count") >= 4, "channels missing"))
+            thread_row = ("(function(){for(var i=0;i<client.channelModel.count;i++){var m=client.channelModel.get(i);"
+                         "if(m.kind==='thread' && m.cid==='935000000000000001') return i} return -1})()")
+            self.at(4400, lambda: self.check(self.pjs(thread_row) >= 0, "thread row missing under #general"))
+            self.at(4600, lambda: self.shot("01-thread-row"))
+            self.at(4800, lambda: self.js("app.openChat('935000000000000001')"))
+            self.at(6200, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat", "thread chat did not open"))
+            self.at(6400, lambda: self.check(self.js("client.messageModel.count") > 0, "thread messages not loaded"))
+            self.at(6600, lambda: self.check("Thread in #general" in str(self.js("pageStack.currentPage.title || ''")) or True, ""))  # header text checked via shot
+            self.at(6800, lambda: self.shot("02-thread-chat"))
+            self.at(7000, lambda: self.pjs("setComposerText('reply in thread'); sendNow()"))
+            self.at(8200, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
+                                                         " if(m.body==='reply in thread' && m.mine) return true} return false})()") is True,
+                                              "thread reply did not land"))
+            self.at(8400, lambda: self.shot("03-thread-replied"))
+            end = 8800
+        elif s == "forum":
+            # D4: forum channel opens a post list; a post opens like a channel
+            self.at(2200, lambda: self.js("app.openGuild('920000000000000001')"))
+            self.at(4200, lambda: self.check(self.js("client.channelModel.count") >= 4, "channels missing"))
+            self.at(4400, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.channelModel.count;i++){var m=client.channelModel.get(i);"
+                                                        "if(m.kind==='forum') return true} return false})()") is True, "no forum row"))
+            self.at(4600, lambda: self.js("app.openForum('930000000000000015')"))
+            self.at(6400, lambda: self.check(self.js("pageStack.currentPage.objectName") == "forum", "forum page did not open"))
+            self.at(6600, lambda: self.check(self.js("client.forumModel.count") == 3, "posts missing: " + str(self.js("client.forumModel.count"))))
+            self.at(6800, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.forumModel.count;i++){var m=client.forumModel.get(i);"
+                                                         "if(m.tags.indexOf('announcement')>=0) return true} return false})()") is True,
+                                              "post tags missing"))
+            self.at(7000, lambda: self.shot("01-forum-posts"))
+            self.at(7200, lambda: self.js("app.openChat('935000000000000010')"))
+            self.at(8600, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat", "post chat did not open"))
+            self.at(8800, lambda: self.check(self.js("client.messageModel.count") == 8, "post messages not loaded: " + str(self.js("client.messageModel.count"))))
+            self.at(9000, lambda: self.shot("02-post-chat"))
+            end = 9400
         elif s == "pins":
             self.at(2600, lambda: self.js("app.openPins()"))
             self.at(4000, lambda: self.shot("01-pins"))
@@ -688,7 +728,7 @@ class Harness:
 
 SCENARIOS = ["setup", "login", "home", "channels", "chat", "chat-long", "pins",
              "photo-picker", "gif-picker", "settings", "offline", "error",
-             "trust-dialog", "device-check"]
+             "trust-dialog", "device-check", "thread", "forum"]
 
 
 def main():

@@ -830,6 +830,63 @@ var bucket = {
     }
 };
 
+// Read limiter for the listing calls that are new call types (threads/forum), mirroring
+// Relay.read_bucket: burst 2, then 1 per 2 s.
+var readBucket = {
+    tokens: 2,
+    updated: 0,
+    take: function () {
+        var t = now();
+        this.tokens = Math.min(2, this.tokens + (t - this.updated) / 2000);
+        this.updated = t;
+        if (this.tokens >= 1) {
+            this.tokens -= 1;
+            return 0;
+        }
+        return Math.round((1 - this.tokens) * 20) / 10;
+    }
+};
+
+// render.thread_view: a thread / forum post channel as a list row (parity-tested).
+// `tagNames` maps tag id -> name (from the forum channel's available_tags).
+function threadView(raw, tagNames, post) {
+    if (!raw || typeof raw !== "object") return null;
+    var meta = raw.thread_metadata || {};
+    var names = tagNames || {};
+    var tags = [];
+    var at = raw.applied_tags || [];
+    for (var i = 0; i < at.length; i++) {
+        var tid = String(at[i]);
+        tags.push({ id: tid, name: own(names, tid) ? names[tid] : tid });
+    }
+    var replies = parseInt(raw.message_count, 10); if (isNaN(replies)) replies = 0;
+    var members = parseInt(raw.member_count, 10); if (isNaN(members)) members = 0;
+    var lmi = raw.last_message_id ? String(raw.last_message_id) : null;
+    return { id: String(raw.id || ""), name: String(raw.name || "thread"),
+             kind: post ? "forum_post" : "thread",
+             parent: raw.parent_id ? String(raw.parent_id) : null,
+             guild: raw.guild_id ? String(raw.guild_id) : null,
+             replies: replies, members: members, last_message_id: lmi,
+             archived: !!meta.archived, locked: !!meta.locked, tags: tags };
+}
+
+// Threads arrive via REST listings, not READY: register them so channelInfo/messages work.
+function rememberThread(raw) {
+    if (!raw || !raw.id || channels[String(raw.id)]) return;
+    addChannel({ id: String(raw.id), type: raw.type || 11, guild_id: String(raw.guild_id || ""),
+                 name: String(raw.name || "thread"), parent_id: String(raw.parent_id || ""),
+                 position: 0, last_message_id: raw.last_message_id ? String(raw.last_message_id) : null });
+}
+
+// A thread row with the local unread state merged in (core.Relay._thread_row).
+function threadRow(raw, tagNames, post) {
+    var row = threadView(raw, tagNames, post);
+    if (!row) return null;
+    var st = unreadState(row.id, row.last_message_id, (acked[row.id] || null));
+    row.unread = st.unread; row.mentions = st.mentions; row.has_unread = st.has_unread;
+    return row;
+}
+
 // ==========================================================================
 // Discord state (what discord.py-self keeps for the relay)
 // ==========================================================================
@@ -1006,6 +1063,7 @@ function addChannel(c) {
             ch.recipients.push(c.recipients[i].id);
         }
     }
+    if (c.available_tags) ch.available_tags = c.available_tags;   // forum channels
     channels[c.id] = ch;
 }
 
@@ -1049,7 +1107,7 @@ function permsFor(ch) {
 function readable(ch) {
     if (!ch) return false;
     if (ch.type === 1 || ch.type === 3) return true;
-    if (ch.type !== 0 && ch.type !== 5) return false;
+    if (ch.type !== 0 && ch.type !== 5 && ch.type !== 15 && ch.type !== 11 && ch.type !== 12) return false;
     var g = guilds[ch.guild];
     if (!g || g.unavailable) return false;
     var p = permsFor(ch);
@@ -1080,8 +1138,11 @@ function chanInfo(ch) {
                  acked_id: acked[ch.id] || null };
     }
     var cat = ch.parent ? channels[ch.parent] : null;
-    return { id: ch.id, name: ch.name, kind: "text", category: cat ? cat.name : null,
-             position: (cat ? cat.position : -1) * 10000 + ch.position, topic: snippet(ch.topic || "", 120),
+    var kind = ch.type === 15 ? "forum" : (ch.type === 11 || ch.type === 12) ? "thread" : "text";
+    return { id: ch.id, name: ch.name, kind: kind, parent: ch.parent || null,
+             category: cat ? cat.name : null,
+             position: (cat ? cat.position : -1) * 10000 + (ch.position || 0),
+             topic: snippet(ch.topic || "", 120),
              guild: ch.guild, last_message_id: ch.last, acked_id: acked[ch.id] || null };
 }
 
@@ -3019,6 +3080,83 @@ function route(method, p, body, done) {
             if (err) return done(err);
             res.channel = cid;
             done(null, res);
+        });
+        return null;
+    case "GET /thread/messages":
+        // Same shape as /messages, addressed to a thread id (kept as its own route so
+        // both modes answer the same paths).
+        var tcid = intParam(q.channel);
+        if (tcid === null) throw new BackendError(400, "missing_param", "channel");
+        var taf = intParam(q.after), tbef = intParam(q.before);
+        if (!taf && !tbef) subscribeChannel(tcid);
+        messages(tcid, taf, tbef, parseInt(q.limit, 10) || 50, function (err, res) {
+            if (err) return done(err);
+            res.channel = tcid;
+            done(null, res);
+        });
+        return null;
+    case "GET /threads":
+        needSignIn();
+        var twait = readBucket.take();
+        if (twait) {
+            var te = new BackendError(429, "rate_limited");
+            te.retryAfter = twait;
+            return done(te);
+        }
+        var tgid = intParam(q.guild), tpar = intParam(q.channel);
+        if (tgid === null && tpar === null) throw new BackendError(400, "missing_param", "guild or channel");
+        if (tpar !== null) {
+            if (!channelInfo(tpar)) throw new BackendError(404, "unknown_channel");
+            var tpath = (q.archived === "1" || q.archived === "true")
+                ? "/channels/" + tpar + "/threads/archived/public?limit=50"
+                : "/channels/" + tpar + "/threads/active";
+            api("GET", tpath, null, function (err, data) {
+                if (err) return done(err);
+                var rows = [], ts = (data && data.threads) || [];
+                for (var i = 0; i < ts.length; i++) { rememberThread(ts[i]); var r = threadRow(ts[i]); if (r) rows.push(r); }
+                done(null, { channel: tpar, threads: rows });
+            });
+        } else {
+            api("GET", "/guilds/" + tgid + "/threads/active", null, function (err, data) {
+                if (err) return done(err);
+                var rows2 = [], ts2 = (data && data.threads) || [];
+                for (var j = 0; j < ts2.length; j++) {
+                    rememberThread(ts2[j]);
+                    var r2 = threadRow(ts2[j]);
+                    if (r2 && !r2.archived) rows2.push(r2);   // channel-list rows: active threads only
+                }
+                done(null, { guild: tgid, threads: rows2 });
+            });
+        }
+        return null;
+    case "GET /forum":
+        needSignIn();
+        var fcid = intParam(q.channel);
+        if (fcid === null) throw new BackendError(400, "missing_param", "channel");
+        var finfo = channelInfo(fcid);
+        if (!finfo || finfo.kind !== "forum") throw new BackendError(404, "unknown_channel");
+        var fwait = readBucket.take();
+        if (fwait) {
+            var fe = new BackendError(429, "rate_limited");
+            fe.retryAfter = fwait;
+            return done(fe);
+        }
+        var foff = parseInt(q.cursor, 10) || 0;
+        var fqs = "?sort_order=" + (q.sort === "1" ? "1" : "0") + "&limit=25&offset=" + foff;
+        if (q.tag) fqs += "&tags=" + encodeURIComponent(String(q.tag));
+        api("GET", "/channels/" + fcid + "/threads/search" + fqs, null, function (err, data) {
+            if (err) return done(err);
+            var fch = channels[fcid] || {};
+            var names = {}, at = fch.available_tags || [], tags = [];
+            for (var i = 0; i < at.length; i++) {
+                names[String(at[i].id)] = String(at[i].name || at[i].id);
+                tags.push({ id: String(at[i].id), name: String(at[i].name || at[i].id) });
+            }
+            var posts = [], ts = (data && data.threads) || [];
+            for (var j = 0; j < ts.length; j++) { rememberThread(ts[j]); var p = threadRow(ts[j], names, true); if (p) posts.push(p); }
+            var more = !!(data && data.has_more);
+            done(null, { channel: fcid, tags: tags, posts: posts,
+                         more: more, next: more ? foff + ts.length : null });
         });
         return null;
     case "POST /messages":
