@@ -3,6 +3,31 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-11 — Quality plan D9: health and polish (branch `quality/discord`)
+
+- Errors: `js/errors.js` catalogue (one sentence + one action per failure kind; tested to contain
+  no secrets) now drives `failConnection` wording; new **Diagnostics** page (You → Diagnostics)
+  lists the last 50 connection events (timestamp + status/code only) with a copy button.
+- Offline: the home screen shows "N waiting to send — tap to retry all" (`waitingCount` /
+  `retryAll`, outbox rev-bumped) on top of the existing per-message states.
+- Theme: light theme (flips `platformInverted` too) and font size Small/Normal/Large via
+  `theme.js apply()` at startup (pragma-library vars are shared but bindings don't re-evaluate,
+  so a change applies on next start — the toast says so). Settings rows added.
+- **Sign out and wipe** (You → …): signs out and drops the whole local kv store (token in direct
+  mode goes with the logout), drafts, mutes, caches, voice files; next start shows setup.
+- Relay hygiene: `/health` now reports `proto`, `uptime`, `ffmpeg`, `gateway_connected`,
+  `last_event_age`; `--mock` is an alias of `--demo`; start still refuses to run without
+  RELAY_KEY. Deploy untouched.
+- Performance: `docs/PERFORMANCE.md` with budgets; huge-account fixture test (200 guilds /
+  5000 channels / 20k members): bootstrap JSON 0.95 MiB, member map capped at 3000, no crash —
+  the TriCord "too many servers" lesson covered by `direct.test.js`.
+- Not done (listed in README): the deep monolith splits of `direct.js` / `Client.qml` /
+  `ChatPage.qml` — the Node behavior harness extracts methods by name from the monoliths, so a
+  multi-file split needs the vm loader to concat libraries first; characterization tests exist and
+  green, the split is mechanical follow-up.
+- Tests: relay 98 pytest, phone 121 Node, harness 19 scenarios 0 errors. Compile-checked +
+  rendered (UI harness); not verified on N8.
+
 ## 2026-12-11 — Quality plan D8: Opus spike (report only) (branch `quality/discord`)
 
 - `docs/opus-spike.md`: the question (can the N8 decode/encode 21 kbit/s mono Opus voice in

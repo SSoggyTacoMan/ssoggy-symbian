@@ -28,6 +28,8 @@ MAX_CONTENT = 2000
 STATUSES = ("online", "idle", "dnd", "invisible")
 MENTIONS_MAX = 50
 DM_GUILD = 0  # the pseudo-server the backends file DMs under
+PROTO_VERSION = 2  # bump when the message JSON gains fields (D3 poll/stickers, D5 url/emojis, D6+)
+
 NONCE_TTL = 600  # seconds a send nonce is remembered for retry de-duplication
 
 

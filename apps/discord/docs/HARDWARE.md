@@ -55,6 +55,9 @@ with `phone/qml` copied to `E:\Data\Symbiscord\qml` (see [phone/README.md](../ph
 | H43 | Quick-reply popup | Background, ping, tap the pop-up (D7) | Reply / Open / Mark read; "2 of 3" navigation | untested | | |
 | H44 | Battery while hidden | App hidden, 1 h, each polling mode (normal / slow / off) | mAh or % per hour recorded per mode | untested | | |
 | H45 | Light theme legibility | Settings → theme Light, daylight | Text readable in daylight (D9) | untested | | |
+| H47 | Diagnostics page | You -> Diagnostics, tap share | Last 50 connection events listed, copy has no token/key/text (D9) | untested | | |
+| H48 | Sign out and wipe | You -> Sign out and wipe, confirm | Token gone (direct mode), settings/drafts/caches cleared, setup shows next start (D9) | untested | | |
+| H49 | Font size | Settings -> Font size Large, restart | Text scaled ~15%, no overlap in chat (D9) | untested | | |
 | H46 | Relay `/health` fields | On the server: `curl /health` with the key | `ffmpeg`, `proto`, `uptime`, `gateway_connected`, `last_event_age` present (D9) | untested | | server |
 
 ## How to fill this in

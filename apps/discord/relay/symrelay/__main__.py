@@ -81,7 +81,8 @@ async def run(cfg: Config) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="symrelay", description="Discord relay for Symbian phones")
-    ap.add_argument("--demo", action="store_true", help="fake Discord with chatty test users; no token needed")
+    ap.add_argument("--demo", "--mock", dest="demo", action="store_true",
+                    help="fake Discord with chatty test users; no token needed (--mock is an alias)")
     ap.add_argument("--port", type=int, help="override RELAY_PORT")
     ap.add_argument("--env", type=Path, default=Path(".env"), help="env file to load (default .env)")
     ap.add_argument("--set-token", action="store_true",

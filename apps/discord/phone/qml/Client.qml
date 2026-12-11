@@ -5,6 +5,7 @@ import "js/util.js" as U
 import "js/state.js" as S
 import "js/mute.js" as Mute
 import "js/emojibar.js" as EB
+import "js/errors.js" as Err
 import "js/pending.js" as Pending
 import "js/config.js" as C
 
@@ -68,6 +69,10 @@ Item {
     property int muteRev: 0               // bumps when a mute changes: list rows re-read isMuted()
     property string hiddenPoll: "normal"  // D7: while hidden — "normal" | "slow" (60 s) | "off"
     property bool remindMentions: false   // D7: repeat unread-mention pop-ups (≤3, 5 min apart)
+    property bool lightTheme: false       // D9: light theme (applies at startup)
+    property real fontScale: 1            // D9: Small 0.9 / Normal 1 / Large 1.15 (applies at startup)
+    property int pendingRev: 0            // D9: bumps when the outbox changes; rows re-read waitingCount()
+    property var connLog: []              // D9: last 50 connection events {t, status, code} — no tokens, no text
 
     property alias guildModel: guildModel
     property alias channelModel: channelModel
@@ -258,6 +263,9 @@ Item {
         var hp = setting("hiddenPoll", "normal");
         hiddenPoll = (hp === "slow" || hp === "off") ? hp : "normal";
         remindMentions = setting("remindMentions", "0") === "1";
+        lightTheme = setting("lightTheme", "0") === "1";
+        var fs = parseFloat(setting("fontScale", "1"));
+        fontScale = (fs === 0.9 || fs === 1.15) ? fs : 1;
     }
     function saveRelay(url, key) {
         url = U.trim(url);
@@ -603,6 +611,24 @@ Item {
             }
             if (cb) cb(st === 200);
         }, 15000);
+    }
+
+    // D9: "Sign out and wipe": sign out (the token goes with the logout), then drop every
+    // stored setting — relay address/key, mode, drafts, mutes — plus caches and voice files.
+    function wipeAll(cb) {
+        signOut(function (ok) {
+            db().transaction(function (tx) {
+                tx.executeSql("DROP TABLE IF EXISTS kv");
+            });
+            S.cache = {};
+            S.drafts = {};
+            S.muted = {};
+            S.outbox = [];
+            connLog = [];
+            stopVoice();
+            nativeApi.clearVoiceCache();
+            if (cb) cb(ok);
+        });
     }
 
     // ======================================================================
@@ -1019,23 +1045,48 @@ Item {
         }
     }
 
+    // D9: connection-event ring for the Diagnostics page (timestamps + codes only)
+    function logConn(status, code) {
+        connLog.push({ t: Math.round(new Date().getTime() / 1000), status: status | 0, code: String(code || "") });
+        while (connLog.length > 50) connLog.shift();
+    }
+
+    // D9: how many outbox entries are waiting to send (queued/waiting/sending)
+    function waitingCount() {
+        var n = 0;
+        for (var j = 0; j < S.outbox.length; j++) {
+            var st = S.outbox[j].state || "queued";
+            if (st === "queued" || st === "waiting" || st === "sending") n++;
+        }
+        return n;
+    }
+    // D9: "retry all" from the chat list
+    function retryAll() {
+        for (var j = 0; j < S.outbox.length; j++)
+            if (S.outbox[j].state === "failed") { S.outbox[j].state = "queued"; deliver(S.outbox[j]); }
+        flushOutbox();
+    }
+
     function failConnection(status) {
         if (directBroken) {
             // The in-app relay failed to load: retrying cannot fix this build.
             connState = "offline";
             connDetail = "Direct mode didn't start";
             ready = false;
+            logConn(0, "direct_broken");
             return;
         }
         if (status === 401) {
             connState = "auth";
-            connDetail = "The relay rejected the key.";
+            connDetail = Err.describe(401, "").text;
+            logConn(401, "auth");
             return;
         }
         connState = everOnline ? "connecting" : "offline";
-        connDetail = status !== 0 ? "Relay error " + status
-                   : nativeApi.relayCertChanged() ? "Relay certificate changed: see Connection settings"
-                   : "Relay unreachable";
+        var certChanged = status === 0 && nativeApi.relayCertChanged();
+        var e = Err.describe(status, certChanged ? "cert_changed" : "");
+        connDetail = e.text + (certChanged ? " See Connection settings." : "");
+        logConn(status, certChanged ? "cert_changed" : "");
         var delays = [1000, 2000, 4000, 8000, 15000];
         reconnectTimer.interval = delays[Math.min(backoffStep, delays.length - 1)];
         backoffStep++;
@@ -1578,6 +1629,7 @@ Item {
     }
 
     function setSendState(nonce, state, note) {
+        pendingRev++;
         var i = indexOfNonce(nonce);
         if (i >= 0) {
             messageModel.setProperty(i, "sendState", state);
@@ -1588,6 +1640,7 @@ Item {
     }
 
     function dropFromOutbox(nonce) {
+        pendingRev++;
         for (var j = 0; j < S.outbox.length; j++) {
             if (S.outbox[j].nonce === nonce) { S.outbox.splice(j, 1); return; }
         }

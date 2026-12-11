@@ -77,6 +77,7 @@ def snowflake(ts: float | None = None) -> int:
 
 class DemoBackend:
     demo_mode = True  # /media draws placeholders for emoji CDN urls instead of fetching them
+    gateway_connected = False  # no gateway in demo mode (D9 /health)
 
     def __init__(self, autoplay: bool = True, seed: int | None = None):
         self.ready = False

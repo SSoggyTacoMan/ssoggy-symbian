@@ -12,11 +12,12 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import time
 
 from aiohttp import BodyPartReader, web
 
 from . import __version__
-from .core import BackendError, RateLimited, Relay
+from .core import PROTO_VERSION, BackendError, RateLimited, Relay
 from .media import MediaCache, allowed_gif_url, allowed_media_url, allowed_url, clamp_size
 
 log = logging.getLogger("symrelay.api")
@@ -133,7 +134,19 @@ async def health(request: web.Request) -> web.Response:
         "authed": authed,
     }
     if authed:
-        data.update(ready=relay.backend.ready, me=relay.backend.me(), epoch=relay.hub.epoch, seq=relay.hub.seq)
+        import shutil
+        data.update(
+            ready=relay.backend.ready,
+            me=relay.backend.me(),
+            epoch=relay.hub.epoch,
+            seq=relay.hub.seq,
+            # D9 hygiene fields
+            proto=PROTO_VERSION,
+            uptime=round(time.time() - relay.started_at, 1),
+            ffmpeg=shutil.which("ffmpeg") is not None,
+            gateway_connected=getattr(relay.backend, "gateway_connected", False),
+            last_event_age=round(time.time() - relay.hub.last_publish_at, 1),
+        )
     return jresp(data)
 
 

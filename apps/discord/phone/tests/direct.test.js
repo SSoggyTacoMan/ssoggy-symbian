@@ -2076,3 +2076,45 @@ test("D7 /settings/mutes + /settings/mute: per-guild settings, channel overrides
     assert.equal(d.run("GET", "/settings/mutes").status, 200);
     assert.equal(d.run("GET", "/settings/mutes").status, 429);
 });
+
+test("D9 huge account: 200 guilds / 5000 channels / 20k members bootstrap stays bounded (TriCord lesson)", () => {
+    const d = boot();
+    // 200 guilds x 25 channels, 100 members each — the "too many servers" shape that
+    // crashed TriCord on a 3DS. Members are capped in memory (membersCount resets at 3000).
+    for (let g = 0; g < 200; g++) {
+        const gid = String(500000000000000000n + BigInt(g));
+        const channels = [];
+        for (let c = 0; c < 25; c++)
+            channels.push({ id: String(600000000000000000n + BigInt(g * 100 + c)), type: 0,
+                            name: "ch-" + c, position: c, permission_overwrites: [] });
+        const members = [{ user: { id: ME, username: "me" }, roles: [], nick: null }];  // self first: addGuild runs
+        for (let m = 0; m < 100; m++)
+            members.push({ user: { id: String(700000000000000000n + BigInt(g * 100 + m)), username: "u" + m },
+                           roles: [], nick: null });
+        d.dispatch("GUILD_CREATE", {
+            id: gid,
+            properties: { name: "Guild " + g },
+            roles: [{ id: gid, name: "@everyone", permissions: String(1024 | 65536 | 2048), position: 0, color: 0 }],
+            channels, members,
+        });
+    }
+    d.env.advance(2000);
+    const b = d.run("GET", "/bootstrap");
+    assert.equal(b.status, 200);
+    const json = JSON.stringify(b.data);
+    // budget: the bootstrap of a huge account must stay small enough for a 64 MB heap phone
+    assert.ok(json.length < 3 * 1024 * 1024, "bootstrap JSON too big: " + json.length + " bytes");
+    assert.equal(b.data.guilds.length, 202, "DM pseudo-server + test guild + 200");
+    assert.ok(b.data.guilds[1].channels.length <= 25);
+    // members are capped, not accumulated without bound
+    let memberEntries = 0;
+    for (const k in d.ctx.members) memberEntries++;
+    assert.ok(memberEntries <= 3000, "member map capped: " + memberEntries);
+    // a channel deep in the list still resolves (no lazy-drop breakage)
+    const g50 = b.data.guilds.find((g) => g.name === "Guild 50");
+    const some = g50.channels[10].id;
+    assert.ok(d.ctx.channelInfo(some), "channel info works for a huge-account channel");
+    // memory rough number for the report (host only): heap delta after the bootstrap
+    const heap = process.memoryUsage().heapUsed;
+    assert.ok(heap < 512 * 1024 * 1024, "host heap sane: " + heap);
+});

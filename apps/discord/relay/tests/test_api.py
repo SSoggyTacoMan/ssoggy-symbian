@@ -926,3 +926,16 @@ async def test_synced_mutes_read_and_write(env):
     assert (await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": True}, headers=H)).status == 200
     r = await client.post("/settings/mute", json={"id": 920000000000000001, "kind": "guild", "on": True}, headers=H)
     assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+
+
+async def test_health_hygiene_fields(env):
+    client, relay, backend = env
+    r = await client.get("/health", headers=H)
+    assert r.status == 200
+    d = await r.json()
+    assert d["ok"] is True
+    for k in ("proto", "uptime", "ffmpeg", "gateway_connected", "last_event_age", "seq", "epoch"):
+        assert k in d, k
+    assert d["proto"] >= 2
+    assert d["gateway_connected"] is False   # demo backend has no gateway
+    assert d["last_event_age"] >= 0
