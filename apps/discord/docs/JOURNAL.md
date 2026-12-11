@@ -3,6 +3,25 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-11 — Quality plan D4: threads and forums (branch `quality/discord`)
+
+- New routes, both modes, parity-tested: `GET /threads?guild|channel[&archived]`,
+  `GET /forum?channel[&sort&tag&cursor]`, `GET /thread/messages` (alias of `/messages`).
+  Discord endpoints paper-verified against userdoccers (threads/active, threads/search with
+  sort_order/tags/offset, threads/archived/public, guilds threads/active; thread channel types
+  11/12/15, thread_metadata, applied_tags) — recorded in `docs/VERIFY-LIVE.md`.
+- Channel kinds gained `forum` (15) and `thread` (11/12); thread rows carry
+  replies/members/last_message_id/archived/locked/tags + merged unread. `render.thread_view` /
+  `direct.js threadView` are parity-tested; snowflake `last_message_id` stays a string on the phone.
+- Listing calls are a new call type, so they are rate-limited like sends: relay `read_bucket`
+  (burst 2, 1 per 2 s, 429 rate_limited) and the same local bucket in direct.js; README
+  ban-risk section says so.
+- UI: thread rows under their parent in the channel list (└, "N replies"); forum rows open
+  `ForumPage.qml` (post list with tag chips + sort, posts open like channels); chat header shows
+  "Thread in #parent". Unread/reply in threads work through the normal channel paths.
+- Harness: new `thread` and `forum` scenarios (16 total), all green. Relay 93 pytest, phone
+  112 Node tests. Compile-checked / rendered (UI harness); **not verified on N8**.
+
 ## 2026-12-11 — Quality plan D3: render fidelity (branch `quality/discord`)
 
 - `render.to_html` (and its `direct.js toHtml` port, parity-tested) now renders per-line

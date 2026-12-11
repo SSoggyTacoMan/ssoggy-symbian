@@ -68,6 +68,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | Only channels you can see | Port of Discord's permission-overwrite calculation (`@everyone`, roles, member overwrites, VIEW_CHANNEL / READ_MESSAGE_HISTORY) |
 | Servers → channels → chat, categories, positions, topics, `#`/`@` prefixes | Same JSON from the in-app backend; UI unchanged |
 | Read state syncs both ways | `MESSAGE_ACK` gateway events move the marker; reading on the N8 acks on Discord. Markers kept in the app's SQLite (LocalStorage) |
+| Threads and forum channels (D4) | Same routes: `/threads` → `GET /guilds|channels/{id}/threads/{active,search,archived/public}`, `/forum` → `/channels/{id}/threads/search?sort_order&tags&offset`, `/thread/messages` → plain `/channels/{id}/messages`. `threadView` is the parity-tested port of `render.thread_view`; threads are registered locally on listing (`rememberThread`) so they open like channels. Read-listing calls get the same local bucket (burst 2, 1 per 2 s) as the relay's `read_bucket` |
 | Unread dots, mention counts per server/channel, "first sight counts as read" | Port of `core.py` unread logic + READY `read_state` + `last_message_id` |
 | Mention highlight, tone + vibration + banner when not in that channel | Port of `highlight.py` (same open TODO), emits `unread` with `ping` |
 | Live messages, edits, deletes | Gateway `MESSAGE_CREATE/UPDATE/DELETE` → `msg/edit/del` events |
@@ -103,7 +104,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | GIFs: play in chat, GIF picker | Same mapping as the relay (`gifUrl`, `messageGif`, parity-tested); the small GIF is loaded straight from Tenor/Giphy/Discord by `AnimatedImage`. Picker: `GET /gifs/search`, `/gifs/trending-gifs` |
 | Voice messages | **Partly.** No Opus on the phone: recordings go out as an audio file (`voice-message.m4a`), not a voice message, and Discord's Opus voice messages can't play here (plain audio files can). Relay mode does both properly |
 
-Not in either mode: files other than photos and recordings, threads/forums, voice calls.
+Not in either mode: files other than photos and recordings (D5), voice calls. Threads/forums landed in D4 (read + reply; creating threads/posts from the phone is not built).
 
 ## What it took
 

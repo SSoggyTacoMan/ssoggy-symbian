@@ -16,9 +16,12 @@ verified on N8.
 | Embed `thumbnail` | embed `thumb` in bridge + direct.js | developers Message resource, embed object | OK: `thumbnail.proxy_url` (read-only, API-generated) preferred over `url` |
 | Markdown subset is our own | `render.to_html` / `direct.js toHtml` | n/a (client-side rendering choice) | n/a: headers `#`–`###`, bullets, ordered lists, `-#` subtext are a deliberate subset, parity-tested between relay and phone |
 
+| Thread listing (D4) | `GET /threads?channel&archived`, `GET /forum?channel&sort&tag&cursor`, `GET /thread/messages` | docs.discord.food/topics/threads + resources/channel | OK: `GET /channels/{id}/threads/active` (no pagination, id desc), `GET /channels/{id}/threads/search` (`limit` max 100, `offset`, `query`, `sort_order` 0=latest activity 1=creation date, `tags[]` up to 20, `archived`), `GET /guilds/{id}/threads/active`, archived via `/channels/{id}/threads/archived/{public,private}` (`before` cursor); forum posts = threads search on the forum channel; `available_tags` on the forum channel for the tag picker; messages in a thread = plain `GET /channels/{id}/messages` |
+| Thread/forum object fields (D4) | `thread_view` in bridge + `direct.js threadView` | developers Channels resource | OK: thread channel `type` 11=public 12=private 15=forum; `thread_metadata{archived,archive_timestamp,auto_archive_duration,locked}`, `message_count`, `member_count`, `total_message_sent`, `applied_tags[]`, `parent_id`, `name` (post title in forums) |
+
 ## Endpoints planned for later milestones, checked the same way when coded
 
-(D4 threads/forums, D5 attachments, D6 search/profile/DM, D7 notification settings —
+(D5 attachments, D6 search/profile/DM, D7 notification settings —
 each gets a row here before its code lands.)
 
 ## Not verified on N8 (needs the owner's hardware + real account)

@@ -24,7 +24,7 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | `{ok, app:"symrelay", version, auth_required, authed, [ready, me, epoch, seq]}` |
-| GET | `/bootstrap` | Everything for launch in one round trip: `{epoch, seq, ready, signed_in, me:{id,name,avatar,status}, guilds:[{id,name,icon,unread,mentions,has_unread, channels:[{id,name,kind,icon?,category,position,topic,guild,unread,mentions,has_unread}]}]}`. `signed_in:false` → show the sign-in page. Guild `"0"` holds DMs; `kind` is `text`, `dm` or `group`; DM channels carry an `icon` (the other person's avatar, or a letter avatar). `me.status` is `online`, `idle`, `dnd` or `invisible`. |
+| GET | `/bootstrap` | Everything for launch in one round trip: `{epoch, seq, ready, signed_in, me:{id,name,avatar,status}, guilds:[{id,name,icon,unread,mentions,has_unread, channels:[{id,name,kind,icon?,category,position,topic,guild,unread,mentions,has_unread}]}]}`. `signed_in:false` → show the sign-in page. Guild `"0"` holds DMs; `kind` is `text`, `dm`, `group` or `forum` (threads are not in the bootstrap list; they come from `/threads`); DM channels carry an `icon` (the other person's avatar, or a letter avatar). `me.status` is `online`, `idle`, `dnd` or `invisible`. |
 | GET | `/guilds` | `{guilds:[...]}` (same objects as above, without channels) |
 | GET | `/channels?guild=ID` | `{guild, channels:[...]}` |
 | GET | `/messages?channel=ID[&before=ID│&after=ID][&limit=1..100]` | `{channel, messages:[...oldest first], more_before?, gap?}`. With `after`, `gap:true` means the phone fell too far behind: replace the list with the returned latest page. |
@@ -45,6 +45,10 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 | POST | `/typing` | `{channel}`: shows "you are typing" on Discord for ~10 s |
 | POST | `/read` | `{channel, message_id?}`: move the read marker (default: newest) → `{unread, mentions, has_unread}` |
 | POST | `/unread-from` | `{channel, message_id?}`: Discord's "mark as unread" — the marker moves **back** to just before `message_id` (default: newest), and Discord gets the same via `read-states/ack` with `manual:true` → `{channel, unread, mentions, has_unread}` |
+| GET | `/threads?guild=ID` | Active threads of a guild for the channel list: `{guild, threads:[thread]}` — active, non-archived only, each with `unread/mentions/has_unread` merged in. Rate-limited: burst 2, then 1 per 2 s (`429 rate_limited`) |
+| GET | `/threads?channel=ID[&archived=1]` | Threads of one channel: `{channel, threads:[thread]}`; `archived=1` lists archived ones. Same rate limit |
+| GET | `/forum?channel=ID[&sort=0|1][&tag=ID][&cursor=N]` | A forum channel's posts: `{channel, tags:[{id,name}], posts:[thread with kind "forum_post"], more, next}`. `sort`: 0 = latest activity, 1 = newest. Same rate limit |
+| GET | `/thread/messages?channel=ID[&before&after&limit]` | Same shape as `/messages`, addressed to a thread id |
 | GET | `/events?since=SEQ&epoch=E[&channel=ID][&timeout=0..30]` | Long-poll, see below |
 | GET | `/media?u=<discord cdn url>&s=16..360[&shape=circle]` | Downscaled JPEG (q60 ≤160 px, q70 above; first frame of a GIF). Only Discord CDN hosts, Tenor/Giphy media for GIF stills, and one pinned Twemoji release's 72x72 PNGs (`https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/72x72/<code points>.png`, for the reaction bar's emoji the `.sis` doesn't bundle) are proxied. |
 | GET | `/avatar?name=X&s=N` | Generated round letter avatar (JPEG) |
@@ -114,6 +118,23 @@ A forwarded message shows the original's text, attachments and embeds; its `html
 itself an edit (`edited` says that).
 
 `author.avatar`, `thumb` and guild `icon` are **relay-relative**: the phone prepends the relay base URL and appends `&key=…`.
+
+### Thread / forum post object
+
+```json
+{
+  "id": "…", "name": "post title or thread name", "kind": "thread" | "forum_post",
+  "parent": "parent channel id", "guild": "…",
+  "replies": 12, "members": 5, "last_message_id": "…" | null,
+  "archived": false, "locked": false, "tags": [{"id": "…", "name": "announcement"}],
+  "unread": 1, "mentions": 0, "has_unread": true
+}
+```
+
+`thread` rows come from `/threads` (render.thread_view of the raw Discord thread channel; direct mode
+mirrors it as `threadView`, parity-tested). A thread opens like any channel (`/thread/messages`,
+`/messages` POST for replies); its unread state works like any other channel. Forum channels
+(`kind: "forum"`) open as a post list (`/forum`); a post is a thread whose parent is the forum.
 
 ## Events (long-poll)
 
