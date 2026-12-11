@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
-import dataclasses
 import ipaddress
 import logging
 import re
@@ -100,8 +99,8 @@ def main() -> None:
         help="made-up Spotify, lyrics and covers, a pre-paired phone; no account or network (UI work)",
     )
     args = parser.parse_args()
-    config: Config = dataclasses.replace(
-        config, host=args.host, port=args.port, tls_port=args.tls_port, device_name=args.name,
+    config = config.with_changes(
+        host=args.host, port=args.port, tls_port=args.tls_port, device_name=args.name,
         public_url=args.public_url.rstrip("/"), public_port=args.public_port,
         max_accounts=args.max_accounts,
     )
