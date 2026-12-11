@@ -869,6 +869,7 @@ Page {
                 Timer { interval: 400; repeat: true; running: parent.typing && Qt.application.active
                         onTriggered: parent.dots = (parent.dots + 1) % 4 }
                 text: !page.client ? "" : typing ? page.client.typingText.replace(/\u2026$/, "") + ["", ".", "..", "..."][dots]
+                      : page.client.currentChannelParent ? "Thread in #" + (page.client.channelName(page.client.currentChannelParent) || "channel")
                       : page.client.currentTopic !== "" ? page.client.currentTopic : page.client.currentGuildName
                 elide: Text.ElideRight
                 color: typing ? T.link : platformStyle.colorNormalMid

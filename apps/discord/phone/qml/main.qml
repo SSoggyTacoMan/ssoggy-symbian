@@ -195,6 +195,11 @@ PageStackWindow {
         client.openGuild(gid);
         pageStack.push(Qt.resolvedUrl("ChannelsPage.qml"), pages({}));
     }
+    function openForum(cid) {
+        var name = client.channelName(cid);
+        pageStack.push(Qt.resolvedUrl("ForumPage.qml"),
+                       pages({ forumId: cid, forumName: name }));
+    }
     function openPins() {
         if (client.currentChannel === "") return;
         client.loadPins(client.currentChannel);
