@@ -252,6 +252,8 @@ private slots:
         QTest::newRow("skips carry over") << "start\nskip:keys\nmedia keys skipped\nlibrary" << true << false << true;
         QTest::newRow("clean run ends skips") << "start\nskip:keys\nmedia keys skipped\nrunning" << false << false << false;
         QTest::newRow("widget unavailable is fine") << "start\nshown\nwidget start\nwidget unavailable" << false << false << false;
+        QTest::newRow("widget skipped before running keeps skips") << "start\nskip:keys\nskip:widget\nmedia keys skipped\nwidget skipped" << true << true << false;
+        QTest::newRow("widget ok before running keeps key skip") << "start\nskip:keys\nmedia keys skipped\nwidget ok" << true << false << false;
     }
 
     void startupGuardSkipsWhatKilledTheLastLaunch()

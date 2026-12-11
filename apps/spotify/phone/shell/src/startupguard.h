@@ -38,17 +38,6 @@ struct StartupGuard
                 break;
             }
         }
-        // A clean previous run (window up, or closed normally): try everything again.
-        if (last.isEmpty() || last == QLatin1String("running") || last == QLatin1String("closed")
-            || (last.startsWith(QLatin1String("widget ")) && last != QLatin1String("widget start")))
-            return g;
-        // It died inside an optional part: leave that part out this time.
-        if (last == QLatin1String("media keys"))
-            g.skipKeys = true;
-        else if (last == QLatin1String("widget start"))
-            g.skipWidget = true;
-        else if (last == QLatin1String("library"))
-            g.skipLibrary = true;
         // Parts already skipped by the run that died stay off until a run gets to "running".
         foreach (const QString &line, previous) {
             if (line == QLatin1String("skip:keys"))
@@ -58,6 +47,19 @@ struct StartupGuard
             else if (line == QLatin1String("skip:library"))
                 g.skipLibrary = true;
         }
+        // A clean previous run (window up, or closed normally): try everything again.
+        if (last.isEmpty() || last == QLatin1String("running") || last == QLatin1String("closed"))
+            return StartupGuard();
+        // It died inside an optional part: leave that part out this time. The widget
+        // step finishing (ok, unavailable or skipped-by-choice) proves only the
+        // widget: it adds no new skip, and the restored skips above stay in force
+        // because "running" (written seconds later) was never reached.
+        if (last == QLatin1String("media keys"))
+            g.skipKeys = true;
+        else if (last == QLatin1String("widget start"))
+            g.skipWidget = true;
+        else if (last == QLatin1String("library"))
+            g.skipLibrary = true;
         if (g.skipKeys)
             g.notes << QLatin1String("Symspot closed while it set up the volume and headset keys, so they are off for now.");
         if (g.skipWidget)
