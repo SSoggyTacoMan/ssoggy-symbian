@@ -86,7 +86,7 @@ int main(int argc, char *argv[])
     Q_INIT_RESOURCE(qml);
     // Read how the last launch ended before this one rewrites startup.log: a launch that died in
     // an optional native part leaves that part out now (startupguard.h).
-    const StartupGuard guard = StartupGuard::decide(
+    StartupGuard guard = StartupGuard::decide(
         StartupGuard::readLog(dataDir() + QLatin1String("/startup.log")));
     startupStep("start");
     foreach (const QString &line, guard.skipLines())
