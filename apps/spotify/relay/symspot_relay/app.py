@@ -41,6 +41,7 @@ from .lyrics import LrcLib, Lyrics, LyricsCache
 from .pairing import Pairing
 from .quality import QualitySettings, QualityStore
 from .replay import ReplayLog
+from .scrobble import Scrobbler
 from .setup import SetupRoutes
 from .sleep import SleepTimer
 from .state import PlayerSync, StateHub
@@ -76,6 +77,9 @@ class Account:
         self.commands.sleep = self.sleep
         # Listening history for the Replay page (replay.py).
         self.replay = ReplayLog(config.config_dir / "replay", self.api)
+        # ListenBrainz (S8): off until a token is set on the setup page.
+        self.scrobble = Scrobbler(JsonStore(config.config_dir / "listenbrainz.json"), self.hub,
+                                  get_session, config.listenbrainz_base)
         self.cache = TtlCache()  # browse results for the phone
         self.running = False
 
@@ -86,12 +90,14 @@ class Account:
         self.sync.start()
         self.librespot.start()
         self.replay.start()
+        self.scrobble.start()
         self.running = True
 
     async def stop(self) -> None:
         # Puts back any volume a fade took away, and ends the timer's task.
         await self.sleep.cancel()
         if self.running:
+            await self.scrobble.stop()
             await self.replay.stop()
             await self.librespot.stop()
             await self.sync.stop()

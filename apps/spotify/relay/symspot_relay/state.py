@@ -83,6 +83,17 @@ class StateHub:
         self.last_watch = time.monotonic()
         return self.snapshot()
 
+    async def wait_quietly(self, since: int, timeout: float) -> int:
+        """Like wait(), for the relay's own listeners (the scrobbler): doesn't
+        count as a phone watching, so it never speeds up PlayerSync's polling."""
+        if self.rev == since:
+            try:
+                async with self._cond:
+                    await asyncio.wait_for(self._cond.wait_for(lambda: self.rev != since), timeout)
+            except TimeoutError:
+                pass
+        return self.rev
+
     @property
     def watched(self) -> bool:
         return time.monotonic() - self.last_watch < WATCHER_WINDOW

@@ -31,6 +31,7 @@ from yarl import URL
 from . import tls
 from .accounts import MAIN, SESSION_DAYS, AccountsFull, normalize_code, show_code
 from .auth import AuthError
+from .scrobble import ListenBrainzError
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +98,8 @@ class SetupRoutes:
         r.add_post("/setup/playback", self.playback)
         r.add_post("/setup/playback/forget", self.playback_forget)
         r.add_post("/setup/phones/{key}/revoke", self.revoke)
+        r.add_post("/setup/scrobble", self.scrobble_token)
+        r.add_post("/setup/scrobble/forget", self.scrobble_forget)
         if self.public:
             r.add_get("/", self.home)
             r.add_get("/c/{code}", self.code_link)
@@ -177,6 +180,7 @@ class SetupRoutes:
                 for k, v in c.pairing.phones(a.id).items()
             ],
             "log": list(a.librespot.log_tail)[-15:],
+            "scrobble": a.scrobble.snapshot(),
             "tls": {
                 "port": c.config.tls_port or None,
                 "fingerprint": tls.short_fingerprint(c.tls_fingerprint) if c.tls_fingerprint else "",
@@ -412,6 +416,20 @@ class SetupRoutes:
         a.librespot.forget()
         return web.json_response({"ok": True})
 
+    async def scrobble_token(self, request: web.Request) -> web.Response:
+        a = self._post(request)
+        token = str((await _json(request)).get("token") or "")
+        try:
+            user = await a.scrobble.set_token(token)
+        except ListenBrainzError as exc:
+            return web.json_response({"ok": False, "error": str(exc)})
+        return web.json_response({"ok": True, "user": user})
+
+    async def scrobble_forget(self, request: web.Request) -> web.Response:
+        a = self._post(request)
+        a.scrobble.forget()
+        return web.json_response({"ok": True})
+
     async def pair_action(self, request: web.Request) -> web.Response:
         a = self._post(request)
         req_id, action = request.match_info["id"], request.match_info["action"]
@@ -570,6 +588,14 @@ PAGE = r"""<!doctype html>
   <div id="pending"></div>
   <div id="phones"></div>
 </section>
+<section id="lb" hidden><h2>Scrobbling <span class="muted">(optional)</span></h2>
+  <p id="lbtext">Send what you listen to to <a href="https://listenbrainz.org" target="_blank" rel="noopener">ListenBrainz</a>.
+  A song counts once half of it, or 4 minutes, has played. Paste your user token from
+  <a href="https://listenbrainz.org/settings/" target="_blank" rel="noopener">your ListenBrainz settings</a>; it stays on this relay.</p>
+  <div class="row" id="lbform"><input id="lbtoken" type="password" placeholder="User token" autocomplete="off" spellcheck="false">
+  <button class="primary" onclick="saveLb()">Save</button></div>
+  <div class="row" id="lbon" hidden><button onclick="if(confirm('Stop scrobbling and forget the token?'))post('/setup/scrobble/forget')">Stop scrobbling</button></div>
+</section>
 <p id="logoutrow" hidden><button onclick="logout()">Sign this browser out</button>
   <button onclick="deleteAccount()">Delete my account</button></p>
 </div>
@@ -624,6 +650,12 @@ async function saveClientId() {
   const j = await post("/setup/client-id", {client_id: document.getElementById("cid").value});
   if (!j.ok) alert(j.error || "That doesn't look like a Client ID.");
   else editingCid = false;
+}
+async function saveLb() {
+  const box = document.getElementById("lbtoken");
+  const j = await post("/setup/scrobble", {token: box.value});
+  box.value = "";
+  if (!j.ok) alert(j.error || "That didn't work.");
 }
 function editCid() { editingCid = true; refresh(); }
 async function startPlayback() {
@@ -709,6 +741,11 @@ async function refresh() {
   document.getElementById("pastebox").hidden = !(PUBLIC && p.status === "logging_in");
   if (p.login_url) link.href = p.login_url;
   document.getElementById("log").textContent = s.log.join("\n");
+  const lb = s.scrobble; document.getElementById("lb").hidden = false;
+  document.getElementById("lbform").hidden = lb.on; document.getElementById("lbon").hidden = !lb.on;
+  if (lb.on) document.getElementById("lbtext").textContent = "Scrobbling to ListenBrainz as " + lb.user + ". "
+    + lb.sent + " sent since the relay started" + (lb.pending ? ", " + lb.pending + " waiting" : "") + "."
+    + (lb.error ? " Last try: " + lb.error : "");
   document.getElementById("tlsnote").hidden = !s.tls.fingerprint || s.public;
   document.getElementById("tlsfp").textContent = s.tls.fingerprint;
   document.getElementById("pairkey").hidden = !s.tls.fingerprint;

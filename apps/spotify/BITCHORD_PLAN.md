@@ -199,7 +199,7 @@ relay-side work being done once. Those all port. The table says which bucket eac
       (a query is remembered when you pick one of its results, so half-typed words don't pile up)
 
 ### C4. Scrobbling (relay)
-- [ ] Last.fm and ListenBrainz, set up on the relay's setup page; scrobble after half the song or 4 min
+- [~] Last.fm and ListenBrainz, set up on the relay's setup page; scrobble after half the song or 4 min (S8: ListenBrainz built in `relay/symspot_relay/scrobble.py`; Last.fm not built: it needs an app key and secret)
 
 ## Phase D roadmap: how it feels (cheap smoothness)
 
