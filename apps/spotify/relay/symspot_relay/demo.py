@@ -61,6 +61,19 @@ EPISODES = [
     ("Qt Quick 1.1, the good parts", 62, None, False),
     ("Pentaband explained", 37, None, True),
 ]
+# Made-up duet for the word-timed source (S7): two voices and a background vocal.
+DUET_TTML = (
+    '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">'
+    '<head><metadata><ttm:agent type="person" xml:id="v1"/><ttm:agent type="person" xml:id="v2"/></metadata></head>'
+    "<body><div>"
+    '<p begin="0.5" end="3" ttm:agent="v1"><span begin="0.5" end="1">Press</span> <span begin="1" end="1.6">the</span> '
+    '<span begin="1.6" end="3">key</span></p>'
+    '<p begin="3" end="6" ttm:agent="v2"><span begin="3" end="4">Hear</span> <span begin="4" end="6">it</span> '
+    '<span begin="4.2" end="6" ttm:role="x-bg">(ring, ring)</span></p>'
+    '<p begin="6" end="9" ttm:agent="v1"><span begin="6" end="7">Four</span> <span begin="7" end="9">notes</span></p>'
+    '<p begin="9" end="12" ttm:agent="v2"><span begin="9" end="10">Then</span> <span begin="10" end="12">silence</span></p>'
+    "</div></body></tt>"
+)
 LYRICS = [
     (0, ""),
     (4000, "Press the green key and the night begins"),
@@ -173,6 +186,8 @@ class DemoSpotify:
         # LRCLIB (lyrics.py asks /api/get, then /api/search)
         app.router.add_get("/lrclib/api/get", self.lrclib_get)
         app.router.add_get("/lrclib/api/search", self.lrclib_search)
+        # A word-timed mirror (ttml.py) that knows one duet: "Keypad Hymn".
+        app.router.add_get("/betterlyrics/getLyrics", self.betterlyrics)
         return app
 
     # aiohttp handlers must be coroutines, even when nothing here awaits.
@@ -354,6 +369,11 @@ class DemoSpotify:
                                   "instrumental": title == "Pentaband", "plainLyrics": "",
                                   "syncedLyrics": None if title == "Pentaband" else self._lrc()})
 
+    async def betterlyrics(self, request: web.Request) -> web.Response:  # NOSONAR
+        if request.query.get("s") != SONGS[1][0]:
+            return web.json_response({"error": "not found"}, status=404)
+        return web.json_response({"ttml": DUET_TTML})
+
     # aiohttp handlers must be coroutines, even when nothing here awaits.
     async def lrclib_search(self, request: web.Request) -> web.Response:  # NOSONAR
         return web.json_response([])
@@ -414,6 +434,7 @@ def demo_config(config, base: str, state_dir):
     state_dir = Path(state_dir)
     return dataclasses.replace(
         config, accounts_base=base, api_base=base + "/v1", lrclib_base=base + "/lrclib/api",
+        word_lyrics=True, word_lyrics_base=base + "/betterlyrics",
         cache_dir=state_dir / "cache", config_dir=state_dir / "config", librespot=None, tls_port=0,
         public_url="",
     )

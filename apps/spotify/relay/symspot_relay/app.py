@@ -45,6 +45,7 @@ from .setup import SetupRoutes
 from .sleep import SleepTimer
 from .state import PlayerSync, StateHub
 from .store import JsonStore
+from .ttml import BetterLyrics
 from .webapi import WebApi
 
 log = logging.getLogger(__name__)
@@ -124,9 +125,13 @@ class Services:
         if not c.public_url:
             self.accounts.ensure_main()
         self.images = ImageCache(c.cache_dir / "img", c.image_cache_bytes)
-        self.lyrics = Lyrics(
-            LyricsCache(c.cache_dir / "lyrics"), [LrcLib(c.lrclib_base, lambda: self.session)]
-        )
+        sources: list = [LrcLib(c.lrclib_base, lambda: self.session)]
+        if c.word_lyrics:
+            # Unofficial Apple Music mirror, ahead of LRCLIB so its word timing
+            # wins (S7). Its own cache folder: turning the switch on or off
+            # must not leave the other setting's answers in place.
+            sources.insert(0, BetterLyrics(c.word_lyrics_base, lambda: self.session))
+        self.lyrics = Lyrics(LyricsCache(c.cache_dir / ("lyrics-words" if c.word_lyrics else "lyrics")), sources)
         if self.fetch is None:
             self.fetch = self._fetch_image
         for account_id in self.accounts.all():

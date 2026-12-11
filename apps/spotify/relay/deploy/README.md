@@ -75,6 +75,7 @@ journalctl -u symspot-relay -f      # its log
    #   [Service]
    #   Environment=SYMSPOT_PUBLIC_URL=https://symspot.example.com
    #   Environment=SYMSPOT_MAX_ACCOUNTS=10
+   #   Environment=SYMSPOT_WORD_LYRICS=0  # 1 = word-timed lyrics from an unofficial Apple Music mirror
    #   Environment=SYMSPOT_AUTOPLAY=on    # similar songs after a list ends; off, or "" for Spotify's setting
    sudo systemctl restart symspot-relay
    ```

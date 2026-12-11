@@ -19,8 +19,9 @@ which BitChord file it comes from in its header.
 | Symspot file | Ported from (BitChord) |
 |---|---|
 | `relay/symspot_relay/lyrics.py` | `shared/.../data/lyrics/LrcLib.kt`, `LyricGaps.kt`, `LyricSections.kt`, `LyricsRepository.kt` |
+| `relay/symspot_relay/ttml.py` | `shared/.../data/lyrics/TtmlLyrics.kt`, `LyricAlignments.kt`, `ProviderLyrics.kt` (`unwrap`), `BetterLyrics.kt` |
 | `phone/qml/js/lyricclock.js` | `sharedUi/.../ui/player/LyricClock.kt`, `LyricFocus.kt` |
-| `phone/qml/components/LyricsView.qml` | `sharedUi/.../ui/player/PlayerLyrics.kt` (constants and behaviour) |
+| `phone/qml/components/LyricsView.qml` | `sharedUi/.../ui/player/PlayerLyrics.kt` (constants and behaviour); duet sides and background vocal constants from `LyricAlignments.kt`, `LyricLine.kt` |
 | `relay/symspot_relay/art.py` | `sharedUi/.../ui/player/ArtworkMeshBackdrop.kt`, `sharedUi/.../ui/theme/ArtworkPalette.kt`, `DetailScreen.kt` (full-bleed sleeve), `graphics/FadeCurve.kt` |
 | `phone/qml/components/Scrubber.qml` | `sharedUi/.../ui/player/ThinSlider.kt` (shape and behaviour) |
 | `phone/qml/components/Placeholder.qml` | `sharedUi/.../ui/components/Skeletons.kt` (row skeletons) |

@@ -118,6 +118,7 @@ Each row lists relay route, test, phone consumer. Rows are added as the mileston
 | `GET /v1/search` also returns `shows`; `type=show` allowed (S6) | `webapi.search` | `tests/test_podcasts.py` | Search → Podcasts |
 | `play` takes `position_ms` (start an episode where you stopped) (S6) | `commands.op_play` | `tests/test_podcasts.py` | `Store.playEpisode`, `Util.resumeFrom` |
 | `volume` takes `device_id` (any device's volume, U5) (S6) | `commands.op_volume` | `tests/test_podcasts.py` | Devices page sliders |
+| Lyrics lines may carry `side: "end"` (a duet's other voice) and `bg` (background vocal text); `?words=1` adds `w: [[startMs, endMs, word]]`. Source `betterlyrics` only with `SYMSPOT_WORD_LYRICS=1` (unofficial Apple Music mirror, off by default) (S7) | `ttml.py` | `tests/test_word_lyrics.py` | `LyricsView` (sides, background vocal); words unused until E2 |
 | Playlists carry `snapshot_id`; an expired copy is revalidated with it (S5) | `api._revalidated` | `tests/test_resilience.py` | — |
 
 Resume points need the `user-read-playback-position` scope. It is asked for at sign-in but kept out of

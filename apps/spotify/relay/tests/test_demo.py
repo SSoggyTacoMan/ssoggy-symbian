@@ -64,6 +64,14 @@ async def test_synced_lyrics_come_from_fake_lrclib(relay):
     assert body["lines"]
 
 
+async def test_demo_duet_comes_from_the_word_timed_source(relay):
+    _fake, client, headers = relay
+    body = await (await client.get(f"/v1/lyrics/{demo._track(1)['id']}", headers=headers)).json()
+    assert body["source"] == "betterlyrics"
+    sung = [line for line in body["lines"] if "x" in line]
+    assert sung[1]["side"] == "end" and sung[1]["bg"] == "(ring, ring)"
+
+
 async def test_cover_is_resized_jpeg(relay):
     _fake, client, headers = relay
     resp = await client.get("/v1/img", params={"u": demo.cover_url("album0"), "s": "64", "t": headers["X-Symspot-Token"]})

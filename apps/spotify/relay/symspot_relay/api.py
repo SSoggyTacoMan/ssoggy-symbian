@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__, art, diag, health, qr, quality, shapes
+from . import API_VERSION, __version__, art, diag, health, qr, quality, shapes, ttml
 from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClosed
 from .commands import CommandError
@@ -533,6 +533,11 @@ class PhoneApi:
                 {"error": "lyrics_unavailable", "message": "The lyrics service didn't answer."},
                 status=502,
             )
+        # Word timings only on request: the phone doesn't light words up yet
+        # (E2 waits for N8 frame numbers), and a nested array per line would
+        # cost Qt 4.7's ListModel a sub-model each.
+        if request.query.get("words") != "1":
+            body = ttml.without_words(body)
         # Lyrics for a track never change; the phone may keep them a day.
         return web.json_response(body, headers={"Cache-Control": "private, max-age=86400"})
 

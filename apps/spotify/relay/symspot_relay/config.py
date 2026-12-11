@@ -43,6 +43,10 @@ class Config:
     public_port: int = 8802
     # Accounts people may make on the public setup site (each runs a player).
     max_accounts: int = 10
+    # Word-timed lyrics from an unofficial Apple Music mirror (BetterLyrics).
+    # Off by default: those hosts serve the lyrics without a licence (S7).
+    word_lyrics: bool = False
+    word_lyrics_base: str = "https://lyrics-api.boidu.dev"
     # librespot --autoplay: "on" keeps playing similar songs when a list ends
     # (like the Spotify apps), "off" stops; "" follows Spotify's own setting.
     autoplay: str = "on"
@@ -83,4 +87,6 @@ class Config:
             max_accounts=int(env("SYMSPOT_MAX_ACCOUNTS", base.max_accounts)),
             lrclib_base=env("SYMSPOT_LRCLIB_BASE", base.lrclib_base),
             autoplay=env("SYMSPOT_AUTOPLAY", base.autoplay).strip().lower(),
+            word_lyrics=env("SYMSPOT_WORD_LYRICS", "") in ("1", "on", "true", "yes"),
+            word_lyrics_base=env("SYMSPOT_WORD_LYRICS_BASE", base.word_lyrics_base),
         )
