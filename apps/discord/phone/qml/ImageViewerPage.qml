@@ -32,6 +32,9 @@ Page {
             width: page.width; height: page.height
             source: page.src
             fillMode: Image.PreserveAspectFit
+            // Cap the decode: zoom is capped at 4x on a 360 px-wide screen, so anything
+            // past 2048 px is memory the N8's heap cannot afford and never visible.
+            sourceSize: Qt.size(2048, 2048)
             smooth: false
             asynchronous: true
             scale: 1

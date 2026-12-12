@@ -77,7 +77,6 @@ var E = null;
 
 function now() { return E.now(); }
 function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
-function str(v) { return v === null || v === undefined ? null : String(v); }
 
 function later(fn) { return E.setTimeout(fn, 0); }
 

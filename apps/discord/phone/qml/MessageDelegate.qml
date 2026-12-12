@@ -190,6 +190,8 @@ Item {
                 AnimatedImage {
                     source: row.client ? row.client.mediaUrl(gif) : ""
                     fillMode: Image.PreserveAspectFit
+                    // Bound frame decode like the still above: the row is at most 240 wide.
+                    sourceSize.width: 240
                     playing: Qt.application.active
                     asynchronous: true
                     smooth: false
