@@ -20,6 +20,8 @@ Column {
         visible: es.icon !== ""
         anchors.horizontalCenter: parent.horizontalCenter
         source: es.icon
+        sourceSize.width: 64; sourceSize.height: 64
+        asynchronous: true
         smooth: true
     }
     Item { width: 1; height: es.icon !== "" ? 4 : 0 }

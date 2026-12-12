@@ -74,6 +74,9 @@ Item {
             var items = page.items || [];
             for (var i = 0; i < items.length; ++i)
                 rows.append(items[i]);
+            // Cap the feed: paging "more" must not grow memory without bound on a small device.
+            while (rows.count > 300)
+                rows.remove(0);
             total = page.total !== undefined ? page.total : rows.count;
             nextPage = cursor ? (page.after || null) : (page.next !== undefined ? page.next : null);
             finished = nextPage === null || items.length === 0;
