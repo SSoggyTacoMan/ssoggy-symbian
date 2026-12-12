@@ -40,7 +40,7 @@ Item {
         source: hero.img !== "" && hero.artWidth > 0 && hero.store
                 ? hero.store.header(hero.img, hero.artWidth, hero.artHeight) : ""
         opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 300 } }
+        Behavior on opacity { enabled: !hero.store.liteMode; NumberAnimation { duration: 300 } }
     }
 
     Column {

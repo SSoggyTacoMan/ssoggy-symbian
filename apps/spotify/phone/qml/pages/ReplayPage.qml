@@ -109,7 +109,7 @@ Page {
         property string cover: page.summary && page.summary.top_songs.length ? page.summary.top_songs[0].img : ""
         source: cover ? page.store.mesh(cover, w, h) : ""
         opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 600 } }
+        Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 600 } }
     }
 
     Rectangle {
@@ -416,6 +416,7 @@ Page {
             }
 
             Placeholder {
+            lite: page.store.liteMode
                 width: parent.width
                 visible: page.summary === null || page.error !== ""
                 loading: page.loading && page.summary === null

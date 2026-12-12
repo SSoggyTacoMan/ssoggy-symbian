@@ -241,7 +241,7 @@ Page {
             fillMode: Image.Stretch
             opacity: backdrop.aOnTop && status === Image.Ready ? 1 : 0
             onStatusChanged: backdrop.arrived(meshA)
-            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: backdrop.fadeMs } }
         }
 
         Image {
@@ -252,7 +252,7 @@ Page {
             fillMode: Image.Stretch
             opacity: !backdrop.aOnTop && status === Image.Ready ? 1 : 0
             onStatusChanged: backdrop.arrived(meshB)
-            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: backdrop.fadeMs } }
         }
     }
 
@@ -287,7 +287,7 @@ Page {
             opacity: page.landscape && page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: opacity === 1
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Text {
                 width: parent.width
@@ -344,7 +344,7 @@ Page {
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Column {
                 id: titleBlock
@@ -366,7 +366,7 @@ Page {
                     property: "arrive"
                     from: 0
                     to: 1
-                    duration: 220
+                    duration: page.store.liteMode ? 0 : 220
                 }
 
                 Connections {
@@ -406,7 +406,7 @@ Page {
 
                     SequentialAnimation {
                         id: marquee
-                        running: titleClip.run
+                        running: titleClip.run && !page.store.liteMode
                         loops: Animation.Infinite
                         PauseAnimation { duration: 1500 }
                         NumberAnimation {
@@ -479,7 +479,7 @@ Page {
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Scrubber {
                 id: scrubber
@@ -520,7 +520,7 @@ Page {
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             IconButton {
                 anchors.left: parent.left
@@ -605,7 +605,7 @@ Page {
             visible: opacity > 0 && !page.landscape
                      && (page.store.device !== null || page.local) && page.store.volume >= 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Image {
                 id: volLow
@@ -718,7 +718,7 @@ Page {
         }
 
         Behavior on offset {
-            enabled: !swipe.pressed && !artBox.snapping
+            enabled: !swipe.pressed && !artBox.snapping && !page.store.liteMode
             NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
         }
 
@@ -744,7 +744,7 @@ Page {
             height: parent.height
             opacity: page.lyricsMode ? 0 : 1
             visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
             x: (artBox.width - width) / 2 + artBox.offset
             // Shrinks a little as it leaves, like Belle's photo viewer.
             scale: artBox.breathe * (1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08))
@@ -792,9 +792,9 @@ Page {
 
                 SequentialAnimation {
                     id: swap
-                    NumberAnimation { target: shown; property: "opacity"; to: 0; duration: 120 }
+                    NumberAnimation { target: shown; property: "opacity"; to: 0; duration: page.store.liteMode ? 0 : 120 }
                     ScriptAction { script: shown.text = strip.line }
-                    NumberAnimation { target: shown; property: "opacity"; to: 1; duration: 200 }
+                    NumberAnimation { target: shown; property: "opacity"; to: 1; duration: page.store.liteMode ? 0 : 200 }
                 }
             }
         }
@@ -859,7 +859,7 @@ Page {
             store: page.store
             opacity: page.lyricsMode ? 1 : 0
             visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
             onBackgroundClicked: page.setLyricsMode(false)
         }
 

@@ -131,6 +131,7 @@ Page {
         }
 
         footer: Placeholder {
+ lite: page.store.liteMode
             width: list.width
             loading: localLibrary.scanning && localLibrary.count === 0
             empty: !localLibrary.scanning && localLibrary.count === 0
