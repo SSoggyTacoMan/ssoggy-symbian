@@ -43,6 +43,12 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
 - **Deploy** ([relay/deploy/](relay/deploy/README.md)): systemd unit and nginx block for a1, plus an automatic deploy
   from GitHub Actions once set up.
 
+## Hardware
+
+The N8 test protocol with a results table is [docs/HARDWARE.md](docs/HARDWARE.md) — no row has been
+run on an N8 yet. Current status per row is *rendered in the Qt 6 harness* / *compile-checked in CI*
+at best, never "verified on N8".
+
 ## Not done / not verified
 
 - Nothing has run on an N8: the phone app is compile-checked by `qml4check` in CI, rendered in the Qt 6 harness
