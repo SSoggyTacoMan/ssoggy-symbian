@@ -13,6 +13,7 @@ MAX_UPLOAD = 25 * 1024 * 1024
 MIN_CHARS = 1000    # page size the phone asks for with ?chars= (clamped into [MIN_CHARS, MAX_CHARS])
 MAX_CHARS = 20000
 MAX_QUERY = 120     # longest search string accepted
+MAX_NOTE = 120      # longest bookmark note
 MAX_INLINE_COVER = 1_500_000  # cover bytes served as base64 JSON for QML Image data: URIs
 UPLOAD_MIN_INTERVAL = 5.0     # seconds between uploads per key (the relay is public-facing behind nginx)
 SEARCH_MIN_INTERVAL = 2.0     # /v1/search scans every book's pages: the expensive read endpoint
@@ -159,6 +160,7 @@ def make_app(data_dir, key: str) -> web.Application:
         return web.json_response({"id": b["id"], "title": b["title"], "author": b["author"],
                                   "cover": b.get("cover"),
                                   "progress": await asyncio.to_thread(lib.get_progress, bid),
+                                  "bookmarks": await asyncio.to_thread(lib.get_bookmarks, bid),
                                   "pages": sum(len(c["chunks"]) for c in b["chapters"]),
                                   "words": b.get("words", 0),
                                   "chapters": [{"title": c["title"], "pages": len(c["chunks"])} for c in b["chapters"]]})
@@ -193,6 +195,38 @@ def make_app(data_dir, key: str) -> web.Application:
             return web.json_response({"error": "no such chapter or page"}, status=400)
         prog = await asyncio.to_thread(lib.set_progress, bid, ch, page)
         return web.json_response({"ok": True, "progress": prog})
+
+    async def add_bookmark(request):
+        bid = request.match_info["id"]
+        b = await _book(request)
+        try:
+            body = await request.json()
+            ch = int(body["ch"])
+            page = int(body["page"])
+            note = str(body.get("note", ""))[:MAX_NOTE]
+        except (ValueError, TypeError, KeyError):
+            return web.json_response({"error": "body must be JSON with integer ch and page"}, status=400)
+        chapters = b["chapters"]
+        if not (0 <= ch < len(chapters)) or not (0 <= page < len(chapters[ch]["chunks"])):
+            return web.json_response({"error": "no such chapter or page"}, status=400)
+        try:
+            entry = await asyncio.to_thread(lib.add_bookmark, bid, ch, page, note)
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response({"ok": True, "bookmark": entry})
+
+    async def del_bookmark(request):
+        bid = request.match_info["id"]
+        await _book(request)
+        try:
+            index = int(request.match_info["i"])
+        except ValueError:
+            raise web.HTTPNotFound(text='{"error":"no such bookmark"}', content_type="application/json")
+        try:
+            await asyncio.to_thread(lib.del_bookmark, bid, index)
+        except KeyError:
+            raise web.HTTPNotFound(text='{"error":"no such bookmark"}', content_type="application/json")
+        return web.json_response({"ok": True})
 
     async def cover(request):
         bid = request.match_info["id"]
@@ -252,6 +286,8 @@ def make_app(data_dir, key: str) -> web.Application:
         web.get("/v1/book/{id}/search", search),
         web.get("/v1/search", search_all),
         web.post("/v1/book/{id}/progress", set_progress),
+        web.post("/v1/book/{id}/bookmark", add_bookmark),
+        web.delete("/v1/book/{id}/bookmark/{i}", del_bookmark),
         web.delete("/v1/book/{id}", delete),
     ])
     return app

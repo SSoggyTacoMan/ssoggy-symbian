@@ -53,6 +53,13 @@ Page {
         load();
     }
 
+    function addBookmark() {
+        app.postJson("/v1/book/" + bookId + "/bookmark", { ch: ch, page: page, note: "" },
+                     function (status, data, err) {
+                         app.toast(status >= 200 && status < 300 ? "Bookmarked" : "Bookmark failed: " + err);
+                     });
+    }
+
     function navLabel() {
         if (!current)
             return loading ? "…" : "";
@@ -200,6 +207,10 @@ Page {
                 if (!readerPage.searching)
                     readerPage.results = [];
             }
+        }
+        ToolButton {
+            text: "★"
+            onClicked: readerPage.addBookmark()
         }
     }
 

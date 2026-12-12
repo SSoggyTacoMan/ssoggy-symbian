@@ -25,13 +25,15 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
   - `GET /v1/book/<id>/search?q=<text>` — case-insensitive search over all pages, with snippets
   - `GET /v1/search?q=<text>` — the same across every book in the library (results carry book id/title); rate-limited to one per 2 s per key (it scans every page)
   - `POST /v1/book/<id>/progress` `{"ch":n,"page":k}` — remember where the reader stopped
+  - `POST /v1/book/<id>/bookmark` `{"ch":n,"page":k,"note":"…"}` / `DELETE /v1/book/<id>/bookmark/<i>` —
+    bookmarks (max 50/book, note ≤120 chars), listed in `/v1/book/<id>`, removed with the book
   - `DELETE /v1/book/<id>` — remove the book, its cover and its progress
   - `GET /v1/health` — open; every other `/v1/` path needs the `X-Relay-Key` header
 - **Phone app** ([phone/](phone)): pure-QML Qt Quick 1.1 reader — library list (with progress and offline cache),
   book/page responses cached locally (content is immutable per book id, so cached pages are always valid — re-reading
   works offline),
   book page with cover, "Continue" and "Start over", paged reader with prev/next, edge-tap page turn,
-  "~min left" estimate, font size, in-book search, library filter box (also searches inside all books via /v1/search), sort (title / recently read), settings page
+  "~min left" estimate, font size, in-book search, ★ bookmarks (reader button, list + delete on the book page), library filter box (also searches inside all books via /v1/search), sort (title / recently read), settings page
   (relay URL + key, dark/light theme, stored in QML LocalStorage, key sent as a header only). JS logic lives in `qml/js/Api.js` and is
   unit-tested with node (`node --test phone/tests/*.test.js`); `sh phone/tools/check_qml.sh` checks Qt Quick 1.1
   imports, ES3-only syntax and qrc completeness; `ao3` is in the Qt 4.8 `qml4check` matrix; and
@@ -70,6 +72,6 @@ curl -H "X-Relay-Key: $AO3RELAY_KEY" --data-binary @fic.epub http://127.0.0.1:88
 
 Tests: `cd relay && uv run --python 3.13 --with defusedxml --with aiohttp --with pytest pytest -q`
 
-Test counts (local run, 2026-12-12): relay **32 passed** (+ `ruff check` clean), phone JS **16 node
+Test counts (local run, 2026-12-12): relay **33 passed** (+ `ruff check` clean), phone JS **17 node
 tests**, `sh phone/tools/check_qml.sh` ok, UI harness 5 scenarios × 2 themes with **0 QML errors**
 (7 screenshots into `dist/ui*/`, gitignored).
