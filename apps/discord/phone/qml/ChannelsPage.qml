@@ -104,6 +104,7 @@ Page {
                 font.pixelSize: T.fontTiny
             }
             Badge {
+                lite: page.client ? page.client.liteMode : false
                 id: badge
                 anchors.right: item.paddingItem.right
                 anchors.verticalCenter: parent.verticalCenter
@@ -119,6 +120,7 @@ Page {
     ScrollDecorator { flickableItem: list }
 
     Skeleton {
+        lite: page.client ? page.client.liteMode : false
         x: platformStyle.paddingLarge; y: header.height + 18
         width: parent.width - 2 * platformStyle.paddingLarge
         avatars: false

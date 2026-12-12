@@ -172,6 +172,7 @@ Page {
                         }
                     }
                     Badge {
+                        lite: page.client ? page.client.liteMode : false
                         id: dmBadge
                         anchors.right: item.paddingItem.right
                         anchors.verticalCenter: parent.verticalCenter
@@ -242,6 +243,7 @@ Page {
                              : hasUnread ? platformStyle.colorNormalLight : platformStyle.colorNormalMid
                     }
                     Badge {
+                        lite: page.client ? page.client.liteMode : false
                         id: sBadge
                         // Leave room for the drill-down arrow ListItem draws on the right.
                         anchors.right: sItem.paddingItem.right; anchors.rightMargin: platformStyle.graphicSizeSmall + platformStyle.paddingMedium
@@ -674,6 +676,28 @@ Page {
                     }
                     ListItem {
                         width: parent.width
+                        onClicked: {
+                            var on = !page.client.liteMode;
+                            page.client.liteMode = on;
+                            page.client.setSetting("liteMode", on ? "1" : "0");
+                            page.app.toast(on ? "Reduce animation: on" : "Reduce animation: off");
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "Reduce animation: " + (page.client && page.client.liteMode ? "On" : "Off")
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            role: "SubTitle"
+                            width: parent.width
+                            text: "New messages, badges and sheets appear instantly instead of animating; applies at once"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
                         subItemIndicator: true
                         onClicked: page.app.openDiagnostics()
                         ListItemText {
@@ -726,6 +750,7 @@ Page {
 
     // ---- before the first /bootstrap: loading, or why it can't connect ----------
     Skeleton {
+        lite: page.client ? page.client.liteMode : false
         x: platformStyle.paddingLarge; y: tabBar.y + tabBar.height + 18
         width: parent.width - 2 * platformStyle.paddingLarge
         visible: page.client && !page.client.bootstrapped && !page.failed
