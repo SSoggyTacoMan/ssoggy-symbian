@@ -56,3 +56,11 @@ function setNum(name, value) { set("pref:" + name, "" + value); }
 
 function cachedLibrary() { return get("cache:library", ""); }
 function cacheLibrary(text) { set("cache:library", text); }
+
+// Drop the cached book info and pages (offline re-reading then needs the relay once).
+// Settings/library text keys stay.
+function clearContentCache() {
+    db().transaction(function (tx) {
+        tx.executeSql("DELETE FROM kv WHERE k LIKE 'page:%' OR k LIKE 'book:%'");
+    });
+}
