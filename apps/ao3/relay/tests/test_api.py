@@ -301,6 +301,38 @@ def test_upload_chars_parameter(tmp_path):
     run(tmp_path, s)
 
 
+def test_rechunk_repages_and_resets_reading_state(tmp_path):
+    async def s(c):
+        long_ch = "<html><body><h2>Two</h2>" + "".join("<p>%s</p>" % ("w" * 900) for _ in range(12)) + "</body></html>"
+        bid = await _upload(c, tmp_path, c2_html=long_ch)
+        before = await (await c.get("/v1/book/%s/ch/0" % bid, headers=H)).json()
+        assert before["pages"] >= 2
+        # leave progress + a bookmark, then rechunk with a bigger page size
+        await c.post("/v1/book/%s/progress" % bid, json={"ch": 0, "page": 1}, headers=H)
+        await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 0, "page": 0, "note": "x"}, headers=H)
+        r = await c.post("/v1/book/%s/rechunk?chars=20000" % bid, headers=H)
+        assert r.status == 200
+        info = await r.json()
+        assert info["ok"] and info["chars"] == 20000 and info["id"] == bid
+        after = await (await c.get("/v1/book/%s/ch/0" % bid, headers=H)).json()
+        assert after["pages"] < before["pages"]  # bigger pages -> fewer of them
+        assert after["book_pages"] == info["pages"]
+        # text is unchanged (same words, same content), only the paging moved
+        assert after["book_words"] == before["book_words"]
+        # progress and bookmarks were reset (page numbers moved)
+        b = await (await c.get("/v1/book/" + bid, headers=H)).json()
+        assert b["progress"] is None and b["bookmarks"] == []
+        # meta sidecar agrees with the new paging
+        lib = await (await c.get("/v1/library", headers=H)).json()
+        assert lib["books"][0]["pages"] == info["pages"]
+        # bad input
+        assert (await c.post("/v1/book/%s/rechunk" % bid, headers=H)).status == 400
+        assert (await c.post("/v1/book/%s/rechunk?chars=abc" % bid, headers=H)).status == 400
+        assert (await c.post("/v1/book/ffffffffffffffff/rechunk?chars=5000", headers=H)).status == 404
+
+    run(tmp_path, s)
+
+
 def test_upload_rate_limited_per_key(tmp_path, monkeypatch):
     async def s(c):
         epub = tmp_path / "w.epub"
