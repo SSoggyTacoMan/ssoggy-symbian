@@ -63,6 +63,7 @@ Page {
                 size: 96
             }
             Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                 width: parent.width - 2 * platformStyle.paddingLarge
                 anchors.horizontalCenter: parent.horizontalCenter
                 horizontalAlignment: Text.AlignHCenter
@@ -127,6 +128,7 @@ Page {
                 size: 38
             }
             Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                 anchors {
                     left: face.right; leftMargin: platformStyle.paddingMedium
                     right: badge.left; rightMargin: platformStyle.paddingMedium

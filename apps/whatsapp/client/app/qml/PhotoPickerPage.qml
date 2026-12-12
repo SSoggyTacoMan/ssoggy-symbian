@@ -40,6 +40,7 @@ Page {
         height: 56
         color: Qt.rgba(1, 1, 1, 0.06)
         Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
             anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: parent.right
                       rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
             text: page.chosen === "" ? "Send a photo" : "Send to " + page.chatName
