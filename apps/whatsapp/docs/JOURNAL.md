@@ -303,3 +303,13 @@ D-W8b storage clears only the app's own caches; D-W8c the relay media cache stay
   UI scenario (archive → moves models + pref + footer count, search/chips, Archived page combined model,
   unarchive, server refresh keeps it archived); full phone suite 224 passed, relay 329 passed / 4 skipped,
   ruff clean. Not verified on N8.
+
+## 2026-12-12 — star.png was missing from app.qrc
+
+- `MessageDelegate.qml` shows `../images/star.png` for starred messages, but the file was
+  never added to `app.qrc`: deployed in the .sis it would not exist, so the star would be a
+  broken image on the phone. Added the `<file>` entry.
+- New guard `test_qrc_lists_every_runtime_file_and_nothing_missing` in
+  `tools/uiharness/test_util_js.py` checks both ways (a qrc entry without a file fails the
+  resource compiler; a runtime file not in the qrc is not deployed). Audited all five apps'
+  qrcs with the same rules: only this one was missing. Util suite 140 passed.
