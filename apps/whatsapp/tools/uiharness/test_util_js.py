@@ -406,7 +406,7 @@ QML_DIR = Path(__file__).resolve().parents[2] / "client" / "app" / "qml"
 REMOTE_TEXT = re.compile(
     r"text:\s*[^\n]*\b(model\.(name|author|snippet|title|body|text|lastMessage)"
     r"|card\.ex\.(file\.name|location\.label|contact\.name|poll\.q)"
-    r"|chatName|typingText|cur\.name|row\.name|page\.error)\b")
+    r"|chatName|typingText|cur\.(name|author)|row\.name|page\.error)\b")
 # Pages whose rows are built locally (device check, diagnostics): nothing remote there.
 LOCAL_PAGES = {"DeviceCheckPage.qml", "DiagnosticsPage.qml"}
 

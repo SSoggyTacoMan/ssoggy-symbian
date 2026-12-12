@@ -296,6 +296,7 @@ Page {
                 color: "#e57373"
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeSmall
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 text: page.error
             }
 

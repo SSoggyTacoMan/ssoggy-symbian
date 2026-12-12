@@ -122,6 +122,7 @@ Rectangle {
             Text {
                 width: parent.width
                 visible: text !== ""
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 text: sheet.cur && sheet.cur.author !== "" ? sheet.cur.author + " · " + Util.hhmm(sheet.cur.ts)
                       : (sheet.cur ? Util.hhmm(sheet.cur.ts) : "")
                 color: platformStyle.colorNormalMid
