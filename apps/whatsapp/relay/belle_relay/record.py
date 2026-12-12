@@ -10,6 +10,7 @@ docs/VERIFY-LIVE.md; tools/record_openwa.py checks the files and turns them into
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -39,6 +40,10 @@ class Recording:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
         self.folder.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self.folder, 0o700)  # chat content, redacted but still private
+        except OSError:
+            pass
         self.redactor = Redactor()
         self.lock = threading.Lock()
 

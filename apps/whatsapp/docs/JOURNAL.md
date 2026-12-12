@@ -392,3 +392,11 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   `spawn()` now catches every Exception (was OpenWAError only), so a background task can
   never die as an unretrieved task exception. Test: `test_hook_survives_malformed_events`.
 - Evidence: relay 338 passed + 4 skipped (was 337), ruff clean. README count refreshed.
+
+## 2026-12-12 — private file modes for the data and recording dirs (quality/continuous-all-apps)
+
+- The DB file was chmod'ed 0600, but the data dir itself (which also holds decrypted
+  media) and the RELAY_RECORD_DIR folder (redacted chat traffic) were created with the
+  default umask. Both are now 0700. Tests: `test_data_dir_is_created_0700`,
+  `test_recording_dir_is_created_0700`.
+- Evidence: relay 341 passed + 4 skipped (was 339), ruff clean. README count refreshed.

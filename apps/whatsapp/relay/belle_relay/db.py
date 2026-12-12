@@ -112,6 +112,10 @@ class DB:
     def __init__(self, path: Path | str):
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(Path(path).parent, 0o700)  # the data dir also holds decrypted media
+            except OSError:
+                pass
         self.conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         if str(path) != ":memory:":
             os.chmod(path, 0o600)  # holds hook secrets and key hashes: treat it like .env
