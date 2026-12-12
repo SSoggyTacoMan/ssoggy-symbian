@@ -474,3 +474,16 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
 - Evidence: relay 111 pytest passed, phone 130 node tests passed, ruff clean, `check_qml.sh`
   ok (28 QML, 11 JS), UI harness all scenarios exit 0 (49 screenshots, 0 QML errors).
   Rendered; not verified on N8.
+
+## 2026-12-12 — rate-limit parity + log redaction (quality/continuous-all-apps)
+
+- `/typing`, `/react` and `/delete` now draw from the send bucket like sends/edits/forwards
+  (`core.py`), and direct mode does the same in `js/direct.js` (`sendBucketOr429`), so a
+  burst of typing pings can't flag the account from either mode. Tests:
+  `test_typing_shares_send_rate_limit`, `test_react_and_delete_share_send_rate_limit`,
+  direct.test.js "typing/react/delete share the send bucket".
+- `redact.py` (new) scrubs `Authorization`/`Bearer`/`X-Relay-Key`/`token=`/`mfa.` from every
+  log record including exception tracebacks; installed on the root handlers in `__main__`.
+  Tests: `test_redact.py` (8).
+- Evidence: relay 122 pytest passed, phone 131 node tests, ruff clean, `check_qml.sh` ok,
+  UI harness all scenarios exit 0 (49 screenshots, 0 QML errors). Rendered; not verified on N8.
