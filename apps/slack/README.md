@@ -89,6 +89,8 @@ session signs the phone out too.
 | Direct mode (Phase 2) | **Built, never run on an N8.** Polling only, no photo upload yet. Tested in Node against a fake Slack and in the harness. See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |
 | CI | `tests` on every push (relay, phone JS, UI harness); `Build .sis` by hand |
 
+Test counts (local run, 2026-12-12): relay **183 passed**, phone JS **48 node tests**, `sh phone/tools/check_qml.sh` ok, UI harness 6 scenarios × 2 themes with **0 QML errors**.
+
 ## Terms of Service and risk (read this)
 
 - **Symbslack signs in as your own Slack account** through Slack's internal web-client API, as
