@@ -18,7 +18,7 @@ from tools.uiharness.run import CREW, Harness, MILA, OLD, QTest, QUrl, Qt, m
     "empty", "jump", "link", "welcome", "composer-actions", "reaction-preview",
     "message-tone-setting", "message-tone-eligibility", "native-links", "outbox", "expired-media",
     "link-gate", "reconnect", "server-rename",
-    "archived-navigation", "archived-events", "archived-cache",
+    "archived-navigation", "archived-events", "archived-cache", "local-archive",
 ])
 def test_ui_case(case):
     # The harness also runs each scenario in a separate process: Qt and its
@@ -566,6 +566,67 @@ def check_archived_cache(ui):
     ]
 
 
+def check_local_archive(ui):
+    mila = json.dumps(MILA)
+    wait_until(ui, f"app.chatById({mila}) !== null && app.archived.count === 1")
+    ui.js("app.stopPolling()")
+    before = ui.pjs("app.chats.count")
+    assert ui.pjs(f"app.indexIn(app.chats, {mila})") >= 0
+    assert ui.pjs("list.footerItem.visible") is True  # the WhatsApp-archived fixture is already there
+
+    # Archive on this phone: the row leaves the main list, lands in the phone-only model,
+    # and the preference is persisted under one JSON key.
+    ui.js(f"app.setLocalArchived({mila}, true)")
+    assert ui.pjs(f"app.indexIn(app.chats, {mila})") == -1
+    assert ui.pjs(f"app.indexIn(app.localArchived, {mila})") == 0
+    assert ui.pjs("app.chats.count") == before - 1
+    assert ui.js("app.isLocalArchived(%s)" % mila) is True
+    assert json.loads(ui.js("JSON.stringify(Store.archivedIds())")) == [MILA]
+    assert ui.pjs("list.footerItem.visible") is True
+    footer_text = ui.pjs("""(function find(item) {
+        if (item.objectName === 'archivedRowText') return item.text;
+        for (var i = 0; i < item.children.length; i++) {
+            var r = find(item.children[i]);
+            if (r !== undefined) return r;
+        }
+        return undefined;
+    })(list.footerItem)""")
+    assert footer_text == "Archived (2)", footer_text
+
+    # Searching still reaches a phone-only archived chat; the chips do not.
+    ui.pjs("query = 'mila'")
+    wait_until(ui, f"view.count === 1 && view.get(0).chatId === {mila}")
+    for chip in ("unread", "groups"):
+        ui.pjs(f"filter = '{chip}'; query = ''")
+        assert ui.pjs(f"app.indexIn(view, {mila})") == -1
+    ui.pjs("filter = 'all'")
+
+    # The archived page lists it alongside the WhatsApp-archived one, flagged as phone-only.
+    ui.pjs("query = ''; list.footerItem.clicked()")
+    assert ui.js("app.pageStack.currentPage.objectName") == "archivedPage"
+    wait_until(ui, f"list.count === 2 && list.model.get(1).chatId === {mila} && list.model.get(1).localArch === true")
+    assert ui.pjs("list.model.get(0).localArch") is False
+
+    # Unarchive from the page: back in the main list, combined model refilled, footer back to 1.
+    ui.js(f"app.setLocalArchived({mila}, false)")
+    assert ui.pjs(f"app.indexIn(app.chats, {mila})") >= 0
+    assert ui.pjs("app.localArchived.count") == 0
+    assert ui.js("JSON.stringify(Store.archivedIds())") == "[]"
+    wait_until(ui, "list.count === 1 && list.model.get(0).localArch === false")
+    ui.js("app.pageStack.pop()")
+    wait_until(ui, """(function find(item) {
+        if (item.objectName === 'archivedRowText') return item.text === 'Archived (1)';
+        for (var i = 0; i < item.children.length; i++)
+            if (find(item.children[i])) return true;
+        return false;
+    })(list.footerItem)""")
+
+    # A server refresh must not resurrect it into the main list: loadChats re-sorts by the pref.
+    ui.js(f"app.setLocalArchived({mila}, true)")
+    ui.js("app.loadChats(null)")
+    wait_until(ui, f"app.indexIn(app.localArchived, {mila}) === 0 && app.indexIn(app.chats, {mila}) === -1")
+
+
 def check_native_links_and_calls(ui):
     def opened(action):
         start = len(ui.log)
@@ -748,6 +809,7 @@ if __name__ == "__main__":
              "archived-navigation": ("main", check_archived_navigation),
              "archived-events": ("main", check_archived_events),
              "archived-cache": ("main", check_archived_cache),
+             "local-archive": ("main", check_local_archive),
              "native-links": ("main", check_native_links_and_calls),
              "outbox": ("main", check_outbox),
              "link-gate": ("main", check_link_gate),

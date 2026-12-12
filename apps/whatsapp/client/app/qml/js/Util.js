@@ -411,3 +411,14 @@ function unreadFirst(rows) {
         (rows[i].unread > 0 ? hot : cold).push(rows[i]);
     return hot.concat(cold);
 }
+
+// Local-archive membership: adds id when on and missing, drops it when off and present.
+// Mutates and returns the list (it is a fresh copy from Store each call), ES3-safe.
+function toggleInList(list, id, on) {
+    var i = list.indexOf(id);
+    if (on && i < 0)
+        list.push(id);
+    if (!on && i >= 0)
+        list.splice(i, 1);
+    return list;
+}
