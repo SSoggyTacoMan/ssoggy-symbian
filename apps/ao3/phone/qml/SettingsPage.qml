@@ -70,11 +70,11 @@ Page {
             Row {
                 spacing: platformStyle.paddingMedium
                 Button {
-                    text: "Dark"
+                    text: app.light ? "Dark" : "Dark ✓"
                     onClicked: { Store.set("theme", "dark"); app.reloadSettings(); }
                 }
                 Button {
-                    text: "Light"
+                    text: app.light ? "Light ✓" : "Light"
                     onClicked: { Store.set("theme", "light"); app.reloadSettings(); }
                 }
             }
