@@ -240,5 +240,31 @@ def test_failed_save_leaves_no_temp_file(tmp_path, monkeypatch):
     monkeypatch.setattr(json, "dumps", boom)
     with pytest.raises(OSError):
         lib.save(dict(book, title="new"))
-    assert [p.name for p in tmp_path.iterdir()] == ["0123456789abcdef.json"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["0123456789abcdef.json", "0123456789abcdef.meta.json"]
     assert lib.get(book["id"])["title"] == "T"  # the old book survived
+
+
+def test_list_uses_meta_sidecar_and_falls_back_without_it(tmp_path):
+    import json
+
+    from ao3relay.library import Library
+
+    lib = Library(tmp_path)
+    book = {"id": "0123456789abcdef", "title": "T", "author": "A",
+            "chapters": [{"title": "c", "chunks": ["x" * 10]}]}
+    lib.save(book)
+    rows = lib.list()
+    assert rows == [{"id": "0123456789abcdef", "title": "T", "author": "A",
+                     "chapters": 1, "pages": 1, "words": 0}]
+    # sidecar present, book JSON unreadable: list must still work (and never parse the big file)
+    (tmp_path / "0123456789abcdef.json").write_text("{ not json", encoding="utf-8")
+    assert lib.list() == rows
+    # legacy library without a sidecar: falls back to parsing the book JSON
+    (tmp_path / "0123456789abcdef.meta.json").unlink()
+    (tmp_path / "0123456789abcdef.json").write_text(
+        json.dumps(book), encoding="utf-8")
+    assert lib.list() == rows
+    # delete removes the sidecar too
+    lib.delete(book["id"])
+    assert lib.list() == []
+    assert not (tmp_path / "0123456789abcdef.meta.json").exists()

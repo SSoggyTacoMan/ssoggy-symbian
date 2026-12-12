@@ -62,6 +62,11 @@ class Library:
             raise KeyError(bid)
         return self.root / (bid + ".cover")
 
+    def _meta_path(self, bid):
+        if not _ID.match(bid):
+            raise KeyError(bid)
+        return self.root / (bid + ".meta.json")
+
     @staticmethod
     def _atomic_write(path, write):
         fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
@@ -73,14 +78,27 @@ class Library:
             with contextlib.suppress(FileNotFoundError):  # gone after a successful replace
                 os.unlink(tmp)
 
+    @staticmethod
+    def _row(b: dict) -> dict:
+        """The small listing row for a book: counts only, never the chunk text."""
+        row = {"id": b["id"], "title": b["title"], "author": b["author"], "chapters": len(b["chapters"]),
+               "pages": sum(len(c["chunks"]) for c in b["chapters"]), "words": b.get("words", 0)}
+        if b.get("cover"):
+            row["cover"] = b["cover"]
+        return row
+
     def save(self, book: dict):
         p = self._path(book["id"])
         payload = {k: v for k, v in book.items() if k != "cover_data"}  # bytes never enter the JSON
         cover_data = book.get("cover_data")
+        row = self._row(book)
         with self._lock:
             if cover_data is not None:
                 self._atomic_write(self._cover_path(book["id"]), lambda f: f.write(cover_data))
             self._atomic_write(p, lambda f: f.write(json.dumps(payload, ensure_ascii=False).encode("utf-8")))
+            # sidecar so list() never has to parse the (chunk-heavy) book JSON
+            self._atomic_write(self._meta_path(book["id"]),
+                               lambda f: f.write(json.dumps(row, ensure_ascii=False).encode("utf-8")))
 
     def get(self, bid) -> dict:
         try:
@@ -107,6 +125,8 @@ class Library:
                 raise KeyError(bid)
             with contextlib.suppress(FileNotFoundError):
                 self._cover_path(bid).unlink()
+            with contextlib.suppress(FileNotFoundError):
+                self._meta_path(bid).unlink()
             prog = self._load_progress()
             if bid in prog:
                 del prog[bid]
@@ -119,16 +139,17 @@ class Library:
     def list(self):
         out = []
         for p in sorted(self.root.glob("*.json")):
-            if not _ID.match(p.stem) or p.stem == "progress":
+            if not _ID.match(p.stem) or p.stem in ("progress", "bookmarks"):
                 continue
+            # Prefer the tiny meta sidecar: the book JSON itself carries every rendered chunk
+            # and can be megabytes, which listing must not parse.
             try:
-                b = json.loads(p.read_text(encoding="utf-8"))
-            except (ValueError, FileNotFoundError):  # unreadable, or deleted since the glob
-                continue
-            row = {"id": b["id"], "title": b["title"], "author": b["author"], "chapters": len(b["chapters"]),
-                   "pages": sum(len(c["chunks"]) for c in b["chapters"]), "words": b.get("words", 0)}
-            if b.get("cover"):
-                row["cover"] = b["cover"]
+                row = json.loads(self._meta_path(p.stem).read_text(encoding="utf-8"))
+            except (ValueError, FileNotFoundError):
+                try:
+                    row = self._row(json.loads(p.read_text(encoding="utf-8")))  # legacy library, no sidecar yet
+                except (ValueError, KeyError, FileNotFoundError):
+                    continue  # unreadable, or deleted since the glob
             out.append(row)
         return sorted(out, key=lambda b: b["title"].lower())
 
