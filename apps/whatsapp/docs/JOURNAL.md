@@ -353,3 +353,23 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
 - Evidence: relay 329 passed + 4 skipped, uiharness 230 passed, `test_util_js` 145 passed,
   `run.py --scenario all` exit 0 (76 screenshots, 0 errors in all 9 scenarios).
   Rendered; not verified on N8.
+
+## 2026-12-12 — hardening pass on the relay and the phone (quality/continuous-all-apps)
+
+- Request bodies are capped on every path now: X-Api-Key auth reads through
+  `read_capped(MAX_SIGNED_BODY)` like the signed path, and the unauthenticated
+  `/invite` + `/pair/poll` cap at 4 KiB (declared Content-Length checked first).
+  Tests: `test_invite_body_is_capped_before_reading`, `test_authed_body_is_capped_too`.
+- The live SQLite DB is chmod'ed 0600 right after connect (it holds hook secrets and
+  key hashes; only backups were 0600 before). Test: `test_db_file_is_created_0600`.
+- `GET /link/qr.png` serves a cached PNG within a 10 s gap per account (the phone polls
+  every 15 s), so a stuck phone can't flood the gateway; the cache is cleared on
+  `/link/reset`. Test: `test_link_qr_is_served_from_cache_within_the_gap`.
+- Image decoding checks the header before decoding (`_check_pixels`: 30 MP received,
+  40 MP sent) in `shrink_image`/`avatar`/`photo_for_send` — PIL's backstop only fires at
+  2x the cap. Test: `test_media_refuses_decompression_bombs`.
+- The phone's `request()` aborts at 15 s by default and answers status 0 (the long-poll
+  passes 0 and keeps its own 40 s watchdog), so a dead relay no longer hangs a screen.
+- Evidence: relay 336 passed + 4 skipped, ruff clean; uiharness 231 passed
+  (`test_util_js` 146, others 85), `run.py --scenario all` exit 0 (0 QML errors, 9 scenarios).
+  README test counts refreshed.
