@@ -527,6 +527,10 @@ Page {
             app.toast("Check the channel, then send again.");
             return;
         }
+        if (composer.text.length > 2000) {  // the relay's MAX_CONTENT: refuse here, not with a 400
+            app.toast("Message too long - the limit is 2000 characters");
+            return;
+        }
         if (editMid !== "") {
             if (editBusy) return;          // Enter while the save is in flight
             if (U.trim(composer.text) === "") {

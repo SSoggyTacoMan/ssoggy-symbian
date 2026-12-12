@@ -587,6 +587,13 @@ class Harness:
             self.at(5200, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
                                                         " if(m.body==='hello from the harness' && m.mine && m.sendState==='') return true} return false})()") is True,
                                              "sent message did not land"))
+            # over the relay's 2000-char cap: kept in the composer, not queued, toast shown
+            self.at(5400, lambda: self.pjs("setComposerText('x'.repeat(2001)); sendNow()"))
+            self.at(5600, lambda: self.check(self.pjs("composer.text.length") == 2001, "over-long text must be kept"))
+            self.at(5700, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
+                                                        " if(m.sendState==='sending' && m.body.length>2000) return true} return false})()") is False,
+                                             "over-long message must not be queued"))
+            self.at(5800, lambda: self.pjs("setComposerText('')"))
             self.at(4800, lambda: self.inject(GENERAL, 910000000000000002, "reply from ville"))
             self.at(6000, lambda: self.shot("04-live-reply"))
             self.at(6200, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++)"
