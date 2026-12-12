@@ -244,6 +244,25 @@ def test_failed_save_leaves_no_temp_file(tmp_path, monkeypatch):
     assert lib.get(book["id"])["title"] == "T"  # the old book survived
 
 
+def test_get_caches_by_mtime_and_delete_invalidates(tmp_path):
+    from ao3relay.library import Library
+
+    lib = Library(tmp_path)
+    book = {"id": "0123456789abcdef", "title": "T", "author": "", "chapters": [{"title": "c", "chunks": ["x"]}]}
+    lib.save(book)
+    a = lib.get(book["id"])
+    b = lib.get(book["id"])
+    assert a is b  # second call served from the parsed-book cache
+    lib.delete(book["id"])
+    try:
+        lib.get(book["id"])
+        raise AssertionError("expected KeyError after delete")
+    except KeyError:
+        pass
+    lib.save(book)  # re-upload: cache must not resurrect the deleted entry's staleness
+    assert lib.get(book["id"])["title"] == "T"
+
+
 def test_list_uses_meta_sidecar_and_falls_back_without_it(tmp_path):
     import json
 
