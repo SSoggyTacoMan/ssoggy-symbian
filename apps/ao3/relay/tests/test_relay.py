@@ -33,6 +33,24 @@ def test_oversized_paragraph_is_one_chunk():
     assert len(chunk_paragraphs(["y" * 9000], max_chars=1000)) == 1
 
 
+def test_render_survives_random_tag_soup():
+    # Deterministic fuzz: random tags/text must never raise and output must stay balanced,
+    # so a hostile EPUB chapter can't break the phone's Text item.
+    import random
+
+    from ao3relay.render import _balance, html_to_paragraphs
+
+    rng = random.Random(42)
+    tags = ["<b>", "</b>", "<i>", "</i>", "<u>", "</u>", "<p>", "</p>", "<br/>", "<hr/>",
+            "<script>", "</script>", "<div>", "</div>", "<h1>", "</h1>", "<", ">", "&amp;", "x"]
+    for _ in range(500):
+        soup = "".join(rng.choice(tags) for _ in range(rng.randint(0, 60)))
+        paras = html_to_paragraphs(soup)  # must not raise
+        for p in paras:
+            assert p == _balance(p)  # balanced output
+            assert "<script" not in p.lower()
+
+
 def test_work_page_fixture():
     html = (FIX / "work_sample.html").read_text()
     meta = parse_work(html)
