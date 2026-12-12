@@ -124,6 +124,11 @@ A forwarded message shows the original's text, attachments and embeds; its `html
 `reactions` changes arrive as `edit` events with the whole message; an `edit` event is not by
 itself an edit (`edited` says that).
 
+`highlight` is decided by `symrelay/highlight.py` (mirrored by `direct.js isHighlight`, kept equal
+by tests on both sides): an @you or @your-real-account, a reply to one of your messages, or a
+role ping on a role the account holds; `@everyone`/`@here` alone never highlights, and
+`HIGHLIGHT_WORDS` match on whole words, case-insensitively.
+
 `author.avatar`, `thumb` and guild `icon` are **relay-relative**: the phone prepends the relay base URL and appends `&key=…`.
 
 ### Thread / forum post object

@@ -2118,3 +2118,24 @@ test("D9 huge account: 200 guilds / 5000 channels / 20k members bootstrap stays 
     const heap = process.memoryUsage().heapUsed;
     assert.ok(heap < 512 * 1024 * 1024, "host heap sane: " + heap);
 });
+
+test("isHighlight mirrors relay highlight.py policy (Discord defaults)", () => {
+    const { ctx } = load();
+    const mine = ME;
+    const myRoles = { [ROLE_STAFF]: true };
+    const base = { text: "hello there", authorId: ALICE, mentionedUserIds: {}, mentionedRoleIds: {},
+                   mentionsEveryone: false, replyToMine: false, isMine: false };
+    const call = (over, roles, words) =>
+        ctx.isHighlight(Object.assign({}, base, over), mine, roles || null, words || null);
+    assert.equal(call({ isMine: true, mentionedUserIds: { [ME]: true } }), false, "own message never pings");
+    assert.equal(call({ mentionedUserIds: { [ME]: true } }), true, "@you");
+    assert.equal(call({ mentionedUserIds: { [BOB]: true } }), false, "someone else");
+    assert.equal(call({ replyToMine: true }), true, "reply to my phone message");
+    assert.equal(call({ mentionsEveryone: true, text: "@everyone meeting" }), false, "@everyone alone");
+    assert.equal(call({ mentionedRoleIds: { [ROLE_STAFF]: true } }, myRoles), true, "role I hold");
+    assert.equal(call({ mentionedRoleIds: { "999": true } }, myRoles), false, "role I do not hold");
+    assert.equal(call({ text: "DEPLOY is green" }, null, ["deploy"]), true, "whole word, any case");
+    assert.equal(call({ text: "deployment went fine" }, null, ["deploy"]), false, "no substring match");
+    assert.equal(call({ text: "i like c++ a lot" }, null, ["c++"]), true, "keyword with punctuation");
+    assert.equal(call({ text: "nothing" }, null, ["c++"]), false);
+});

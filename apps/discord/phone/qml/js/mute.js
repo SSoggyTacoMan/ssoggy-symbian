@@ -52,7 +52,8 @@ function has(map, id) {
 
 // DECISION POINT (yours): should this ping make a sound, a buzz and a pop-up?
 //
-// A ping is any message in a DM, or an @you in a server (see highlight.py).
+// A ping is any message in a DM, or in a server an @you, a reply to your message,
+// or a role ping on a role you hold (see highlight.py; @everyone alone does not).
 //   channelMuted: you muted this DM or channel
 //   guildMuted:   you muted the whole server (always false for DMs)
 //   isDm:         a DM or group DM

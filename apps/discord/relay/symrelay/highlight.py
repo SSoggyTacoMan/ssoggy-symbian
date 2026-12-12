@@ -7,6 +7,7 @@ say your name, reply to something you sent from the phone, and so on.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 
@@ -36,12 +37,18 @@ def is_highlight(m: HighlightInput, rules: HighlightRules) -> bool:
         return True
     if m.mentioned_user_ids & rules.user_ids:
         return True
-    # TODO(you): the remaining policy is a matter of taste. Decide and implement:
-    #  - Should @everyone / @here ping you? (Busy servers abuse it; a tone every
-    #    announcement gets old fast on a phone you carry around.)
-    #  - Should a reply to one of *your* phone-sent messages count as a mention?
-    #    (Discord's own default says yes.)
-    #  - Role pings: count m.mentioned_role_ids & rules.bot_role_ids?
-    #  - Keywords in rules.words: plain substring ("al" matches "alarm") or
-    #    whole-word match? Hint: re.search(r"\b" + re.escape(w) + r"\b", text, re.I)
+    # The rest follows Discord's own default notification settings:
+    #  - a reply to one of your phone-sent messages counts (Discord highlights it too);
+    #  - a role ping counts when the bot holds that role (Discord would notify the bot);
+    #  - @everyone / @here alone does not: busy servers abuse it and a tone on every
+    #    announcement gets old fast on a phone you carry around;
+    #  - keywords match on whole words, case-insensitively ("al" must not match "alarm";
+    #    lookarounds, not \b, so a keyword ending in punctuation like "c++" still matches).
+    if m.reply_to_mine:
+        return True
+    if m.mentioned_role_ids & rules.bot_role_ids:
+        return True
+    for w in rules.words:
+        if re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", m.text, re.IGNORECASE):
+            return True
     return False
