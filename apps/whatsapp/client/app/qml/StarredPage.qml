@@ -141,7 +141,7 @@ Page {
         anchors.centerIn: parent
         visible: !page.loading && page.error !== ""
         spacing: 12
-        Label { anchors.horizontalCenter: parent.horizontalCenter; text: page.error; color: platformStyle.colorNormalMid }
+        Label { anchors.horizontalCenter: parent.horizontalCenter; text: page.error; color: platformStyle.colorNormalMid; textFormat: Text.PlainText }  // remote: never auto-detect rich text
         Button { anchors.horizontalCenter: parent.horizontalCenter; text: "Try again"; onClicked: page.load() }
     }
 }

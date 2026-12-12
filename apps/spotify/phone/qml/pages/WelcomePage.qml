@@ -328,8 +328,8 @@ Page {
 
                     Column {
                         anchors.fill: foundItem.paddingItem
-                        ListItemText { mode: foundItem.mode; role: "Title"; text: model.name }
-                        ListItemText { mode: foundItem.mode; role: "SubTitle"; text: model.url }
+                        ListItemText { mode: foundItem.mode; role: "Title"; text: model.name; textFormat: Text.PlainText }  // remote string: never auto-detect rich text
+                        ListItemText { mode: foundItem.mode; role: "SubTitle"; text: model.url; textFormat: Text.PlainText }  // remote string: never auto-detect rich text
                     }
                 }
             }
