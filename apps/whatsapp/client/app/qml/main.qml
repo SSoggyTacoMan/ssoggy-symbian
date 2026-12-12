@@ -17,9 +17,9 @@ PageStackWindow {
     property color green: "#25D366"
     // When anything last went out, across all chats: the relay wants 3 s between sends per key and
     // counts every refusal as a strike, so the chat pages pace themselves instead of being refused.
-    property real lastSendAt: 0
+    property variant lastSendAt: 0   // ms; variant, qreal is float32 on ARM
     property int sendSpacingMs: 3200
-    property real sendBlockedUntil: 0
+    property variant sendBlockedUntil: 0   // ms; variant, qreal is float32 on ARM
 
     function sendWaitMs() {
         return Math.max(lastSendAt + sendSpacingMs, sendBlockedUntil) - new Date().getTime();
@@ -100,7 +100,7 @@ PageStackWindow {
     property int remindEvery: Store.num("remindEvery", 0)
     // W8 text size: extra pixels for bubble and chat-list text (0 normal, 2 large, 4 larger)
     property int textBoost: Store.num("textSize", 0)
-    property real firstNotifyAt: 0
+    property variant firstNotifyAt: 0   // ms
     property int remindersSent: 0
     property int typingActive: 0
 

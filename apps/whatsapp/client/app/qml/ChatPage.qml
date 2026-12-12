@@ -45,7 +45,7 @@ Page {
     property string sendNote: ""   // one-shot composer feedback (e.g. message too long)
     property string menuId: ""
     property int menuIndex: menuId !== "" && msgs.count > 0 ? indexOf(menuId) : -1
-    property real menuNow: 0               // when the menu opened: edit/unsend have time limits
+    property variant menuNow: 0            // when the menu opened (s): variant, qreal is float32 on ARM
     property string reactId: ""            // the reaction picker is open for this message
     property int reactIndex: reactId !== "" && msgs.count > 0 ? indexOf(reactId) : -1
     property int actionSerial: 0
@@ -57,7 +57,7 @@ Page {
     property string editId: ""
     property string draftBeforeEdit: ""
     property string typingText: ""         // theirs: "typing", "Bob is typing", "recording audio"
-    property real typingSentAt: 0          // ours: when we last told WhatsApp we're typing
+    property variant typingSentAt: 0       // ours: ms; variant, qreal is float32 on ARM
     property bool restoringDraft: false     // the composer is being filled by us, not typed in
     property string pendingVoice: ""        // a finished voice note waiting in the preview row (W7)
     property int pendingVoiceMs: 0
