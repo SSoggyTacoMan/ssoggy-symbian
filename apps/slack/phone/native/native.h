@@ -95,6 +95,8 @@ public:
     // http(s) -> Web browser, mailto -> mail editor, tel -> the phone's "Call?" prompt.
     // Anything else (file:, javascript:, app schemes) is refused: returns false.
     Q_INVOKABLE bool openUrl(const QString &url);
+    // False when this Qt build has no TLS: direct mode cannot work without it.
+    Q_INVOKABLE bool sslSupported() const;
 
 signals:
     void httpDone(int id, int status, const QString &body, const QString &retryAfter);
