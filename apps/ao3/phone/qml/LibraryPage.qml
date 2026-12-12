@@ -20,11 +20,22 @@ Page {
     function apply() {
         books = Api.sortBooks(Api.filterBooks(allBooks, filter), app.sortMode);
         globalResults = [];
-        if (filter.replace(/^\s+|\s+$/g, "") !== "" && app.configured)
-            app.getJson("/v1/search?q=" + encodeURIComponent(filter), function (status, data) {
-                if (status === 200 && data && data.results)
-                    globalResults = data.results;
-            });
+        searchTimer.restart();  // debounced: the relay rate-limits global search to 1 per 2 s
+    }
+
+    function runGlobalSearch() {
+        if (filter.replace(/^\s+|\s+$/g, "") === "" || !app.configured)
+            return;
+        app.getJson("/v1/search?q=" + encodeURIComponent(filter), function (status, data) {
+            if (status === 200 && data && data.results)
+                globalResults = data.results;
+        });
+    }
+
+    Timer {
+        id: searchTimer
+        interval: 600
+        onTriggered: libraryPage.runGlobalSearch()
     }
 
     function refresh() {
