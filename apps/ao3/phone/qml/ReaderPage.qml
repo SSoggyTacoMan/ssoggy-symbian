@@ -228,7 +228,8 @@ Page {
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 color: app.subColor
-                text: readerPage.navLabel()
+                textFormat: Text.PlainText
+text: readerPage.navLabel()
             }
             Button {
                 text: "Next ›"
