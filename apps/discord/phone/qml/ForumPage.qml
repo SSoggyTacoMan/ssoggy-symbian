@@ -141,6 +141,7 @@ Page {
                 font.pixelSize: T.fontTiny
             }
             Badge {
+                lite: page.client ? page.client.liteMode : false
                 id: badge
                 anchors.right: item.paddingItem.right
                 anchors.verticalCenter: parent.verticalCenter

@@ -6,11 +6,12 @@ Column {
     id: sk
     property bool avatars: true
     property int rows: 7
+    property bool lite: false               // lite mode: no pulse (set from client.liteMode)
     spacing: 18
     opacity: 0.6
 
     SequentialAnimation on opacity {
-        running: sk.visible
+        running: sk.visible && !sk.lite
         loops: Animation.Infinite
         NumberAnimation { to: 0.3; duration: 700; easing.type: Easing.InOutQuad }
         NumberAnimation { to: 0.7; duration: 700; easing.type: Easing.InOutQuad }
