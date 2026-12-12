@@ -313,3 +313,12 @@ D-W8b storage clears only the app's own caches; D-W8c the relay media cache stay
   `tools/uiharness/test_util_js.py` checks both ways (a qrc entry without a file fails the
   resource compiler; a runtime file not in the qrc is not deployed). Audited all five apps'
   qrcs with the same rules: only this one was missing. Util suite 140 passed.
+
+## 2026-12-12 — Archived-chat notification policy (was TODO(maaren))
+
+- `notifyArchived` now returns true for @mentions (`m.mentions_me`, set by the relay's
+  resolve_mentions): archived chats stay silent, but a mention still interrupts — matching
+  WhatsApp. The rule also covers phone-only archived chats: `maybeNotify` now treats
+  `isLocalArchived(m.chat)` like the relay's `m.archived`.
+- Tested in the harness: archived-events (archived message silent, archived @mention pops,
+  active message pops) and local-archive (phone-only archived silent, its @mention pops).

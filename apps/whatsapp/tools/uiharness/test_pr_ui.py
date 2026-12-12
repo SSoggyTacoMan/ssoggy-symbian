@@ -525,6 +525,12 @@ def check_archived_events(ui):
     wait_until(ui, f"app.chatById({old}).typing === '' && app.typingActive === 0")
 
     assert deliver_message(ui, "Archived incoming", chat=OLD, archived=True) == []
+    # ...but an @mention in an archived chat still interrupts
+    ui.js("app.lastNotify = 0")
+    assert deliver_message(ui, "Archived mention", chat=OLD, archived=True, mentions_me=True) == [
+        "NOTIFY Old flatmates: Archived mention", "TONE", "VIBRATE 250",
+    ]
+    ui.js("app.lastNotify = 0")  # the mention's popup arms the 3 s burst throttle
     assert deliver_message(ui, "Active incoming") == [
         "NOTIFY Mila Jansen: Active incoming", "TONE", "VIBRATE 250",
     ]
@@ -606,6 +612,14 @@ def check_local_archive(ui):
     assert ui.js("app.pageStack.currentPage.objectName") == "archivedPage"
     wait_until(ui, f"list.count === 2 && list.model.get(1).chatId === {mila} && list.model.get(1).localArch === true")
     assert ui.pjs("list.model.get(0).localArch") is False
+
+    # Phone-only archived chats stay silent too — except an @mention, which interrupts.
+    ui.js("app.lastNotify = 0")
+    assert deliver_message(ui, "Local archived ping") == []
+    ui.js("app.lastNotify = 0")
+    assert deliver_message(ui, "Local archived mention", mentions_me=True) == [
+        "NOTIFY Mila Jansen: Local archived mention", "TONE", "VIBRATE 250",
+    ]
 
     # Unarchive from the page: back in the main list, combined model refilled, footer back to 1.
     ui.js(f"app.setLocalArchived({mila}, false)")
