@@ -19,14 +19,28 @@ function url(path) {
     return hub ? hub.base + path : path;
 }
 
-function request(method, fullUrl, body, callback) {
+function request(method, fullUrl, body, callback, timeoutMs) {
     var xhr = new XMLHttpRequest();
     var done = false;
+    var timer = null;
+    // timeoutMs 0 = no client-side timeout (the long-poll's watchdog handles it).
+    // A hung relay must not leave a request pending forever: abort at 15 s and
+    // answer like a network error. The Timer comes from the Store (this library
+    // cannot own one).
+    if (timeoutMs !== 0 && hub)
+        timer = hub.timeout(timeoutMs || 15000, function () {
+            if (done)
+                return;
+            xhr.abort();  // fires onreadystatechange with status 0 -> finish() below
+            finish({code: "network", message: "", status: 0}, null);
+        });
 
     function finish(error, data) {
         if (done)
             return;
         done = true;
+        if (timer)
+            timer.stop();  // a fired timer is destroyed by timeout() itself
         if (callback)
             callback(error, data);
     }
