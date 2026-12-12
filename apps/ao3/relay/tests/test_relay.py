@@ -263,6 +263,29 @@ def test_get_caches_by_mtime_and_delete_invalidates(tmp_path):
     assert lib.get(book["id"])["title"] == "T"
 
 
+def test_meta_falls_back_when_sidecar_is_corrupt(tmp_path):
+    from ao3relay.library import Library
+
+    lib = Library(tmp_path)
+    book = {"id": "0123456789abcdef", "title": "T", "author": "A", "words": 7,
+            "chapters": [{"title": "c1", "chunks": ["a", "b"]}, {"title": "c2", "chunks": ["c"]}]}
+    lib.save(book)
+    m = lib.meta(book["id"])
+    assert m["toc"] == [{"title": "c1", "pages": 2}, {"title": "c2", "pages": 1}]
+    assert m["pages"] == 3 and m["words"] == 7
+    (tmp_path / "0123456789abcdef.meta.json").write_text("{ nope", encoding="utf-8")
+    m2 = lib.meta(book["id"])  # corrupt sidecar -> parse the book JSON once
+    assert m2["toc"] == m["toc"] and m2["title"] == "T"
+    try:
+        lib.meta("ffffffffffffffff")
+        raise AssertionError("expected KeyError for unknown book")
+    except KeyError:
+        pass
+    assert lib.exists(book["id"]) is True
+    assert lib.exists("ffffffffffffffff") is False
+    assert lib.exists("../progress") is False  # id validation, no path escape
+
+
 def test_list_uses_meta_sidecar_and_falls_back_without_it(tmp_path):
     import json
 
