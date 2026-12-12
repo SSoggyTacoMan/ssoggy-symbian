@@ -216,6 +216,8 @@ a `meta.json` (`tools/make_meta.py`, see the existing workflows), add its workfl
 
 ## Phone checklist (what is still unproven)
 
+The results table for these is [docs/HARDWARE.md](docs/HARDWARE.md) — the owner fills the N8 result column.
+
 These are the assumptions no desktop test can settle. Settings > Test this phone covers 1 to 4.
 
 1. HTTPS to github.com works from the app on Reborn CFW and follows the redirect to the asset host (the TLS 1.2

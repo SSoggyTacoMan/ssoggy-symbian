@@ -58,7 +58,7 @@ The package is self-signed with Symspot's own certificate ([`phone/signing/symsp
 
 ## Testing on the phone
 
-The app has a **Phone test** page (Settings → Phone test) that checks HTTPS, plays a test tone in each sound format and counts dropouts, counts key presses, and sends the results to the relay. [phone/TESTING.md](phone/TESTING.md) walks through the first test.
+The app has a **Phone test** page (Settings → Phone test) that checks HTTPS, plays a test tone in each sound format and counts dropouts, counts key presses, and sends the results to the relay. [phone/TESTING.md](phone/TESTING.md) walks through the first test; the results table the owner fills is [docs/HARDWARE.md](docs/HARDWARE.md).
 
 ## Development
 
