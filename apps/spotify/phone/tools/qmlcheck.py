@@ -324,6 +324,21 @@ def plain_text_violations(rel: str, src: str) -> list[str]:
     return bad
 
 
+# Qt 4.7's JavaScriptCore (the phone) is ES3: no let/const, arrows, template strings,
+# spread or the ES5 Object helpers. Node compiles them fine, so qmlcheck must reject them.
+ES3_BAD = re.compile(
+    r"(^|[^A-Za-z_.])(let|const)\s+[A-Za-z_]|=>|`|\.\.\.[A-Za-z_\[]|Object\.(keys|assign|entries|values)\("
+)
+
+
+def es3_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    code = strip_comments(src)
+    for m in ES3_BAD.finditer(code):
+        bad.append(f"{rel}:{code[: m.start()].count(chr(10)) + 1}: ES5+/ES6 syntax Qt 4.7 cannot parse: {m.group(0)!r}")
+    return bad
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else "phone/qml")
     files = sorted(root.rglob("*.qml"))
@@ -334,6 +349,9 @@ def main(argv: list[str]) -> int:
         rel = str(f.relative_to(root.parent))
         for line in plain_text_violations(rel, raw):
             print(f"{line}: Text showing remote data without textFormat: Text.PlainText")
+            errors += 1
+        for line in es3_violations(rel, raw):
+            print(line)
             errors += 1
         p = Parser(rel, raw)
         try:
@@ -352,8 +370,13 @@ def main(argv: list[str]) -> int:
                 errors += 1
     # The .js files are plain JS, except Qt's ".pragma library" line.
     for f in sorted(root.rglob("*.js")):
-        code = re.sub(r"^\.pragma library", "", f.read_text(encoding="utf-8"), flags=re.M)
-        snippets.append(Snippet(str(f.relative_to(root.parent)), 1, "function", code))
+        raw = f.read_text(encoding="utf-8")
+        rel = str(f.relative_to(root.parent))
+        for line in es3_violations(rel, raw):
+            print(line)
+            errors += 1
+        code = re.sub(r"^\.pragma library", "", raw, flags=re.M)
+        snippets.append(Snippet(rel, 1, "function", code))
     result = subprocess.run(
         ["node", "-e", NODE_CHECK],
         input=json.dumps([s.__dict__ for s in snippets]),
