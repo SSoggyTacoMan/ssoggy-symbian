@@ -561,3 +561,22 @@ def test_remote_images_have_source_size():
                 line = src[: m.start()].count("\n") + 1
                 bad.append(f"{qml.name}:{line}")
     assert bad == [], "remote Image without sourceSize: " + ", ".join(bad)
+
+
+# ------------------------------------------------- import whitelist (Qt Quick 1.1 only)
+IMPORT_OK = re.compile(
+    r"import (QtQuick 1\.1|com\.nokia\.symbian 1\.1|com\.nokia\.extras 1\.1"
+    r"|QtMultimediaKit 1\.1|QtMobility\.(feedback|multimedia|systeminfo) 1\.[0-9]+"
+    r'|"js/[A-Za-z_]+\.js" as [A-Za-z]+)$'
+)
+
+
+def test_qml_imports_stay_on_the_qt4_whitelist():
+    """The phone runs Qt Quick 1.1 / Symbian components only; anything else (QtQuick 2.x,
+    a stray module) fails at load on device, not in the Qt 6 harness."""
+    bad = []
+    for qml in sorted(QML_DIR.glob("*.qml")):
+        for line in qml.read_text().splitlines():
+            if line.startswith("import ") and not IMPORT_OK.match(line.strip()):
+                bad.append(f"{qml.name}: {line.strip()}")
+    assert bad == [], "imports outside the Qt Quick 1.1 whitelist: " + "; ".join(bad)

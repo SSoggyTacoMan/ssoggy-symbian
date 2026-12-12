@@ -366,6 +366,24 @@ def source_size_violations(rel: str, src: str) -> list[str]:
     return bad
 
 
+# The phone runs Qt Quick 1.1 / Symbian components only; anything else (QtQuick 2.x,
+# a stray module) fails at load on device, not in the Qt 6 harness.
+IMPORT_OK = re.compile(
+    r'import (QtQuick 1\.1|com\.nokia\.symbian 1\.1|com\.nokia\.extras 1\.1'
+    r'|QtMultimediaKit 1\.1|QtMobility\.(feedback|multimedia|systeminfo) 1\.[0-9]+'
+    r'|"(?:\.\./)?(?:js|components|pages)(?:/[A-Za-z_]+)*/?(?:\.js" as [A-Za-z]+|")?)$'
+)
+
+
+def import_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    for line in src.splitlines():
+        t = line.strip()
+        if t.startswith("import ") and not IMPORT_OK.match(t):
+            bad.append(f"{rel}: {t}")
+    return bad
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else "phone/qml")
     files = sorted(root.rglob("*.qml"))
@@ -382,6 +400,9 @@ def main(argv: list[str]) -> int:
             errors += 1
         for line in source_size_violations(rel, raw):
             print(f"{line}: remote Image without sourceSize")
+            errors += 1
+        for line in import_violations(rel, raw):
+            print(f"{line}  <- import outside the Qt Quick 1.1 whitelist")
             errors += 1
         p = Parser(rel, raw)
         try:
