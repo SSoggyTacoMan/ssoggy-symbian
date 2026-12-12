@@ -12,7 +12,7 @@ A pure-QML AO3 reader: the phone talks plain JSON to the ao3relay (EPUB uploads,
 | `qml/main.qml` | `PageStackWindow`, shared state (settings, theme, sort), the XHR helpers, toast |
 | `qml/LibraryPage.qml` | Book list: filter box (local + global in-book search), sort, progress labels, delete |
 | `qml/BookPage.qml` | Cover, TOC with page counts, stats line (pages · words · % read), Continue / Start over, bookmarks |
-| `qml/ReaderPage.qml` | Paged StyledText reader: prev/next + edge tap + volume keys, top progress bar, chapters overlay, search overlay, ★ bookmark (camera key too), font size, "~min left" |
+| `qml/ReaderPage.qml` | Paged StyledText reader: prev/next + edge tap + volume keys, top progress bar, page scrubber, chapters overlay, search overlay, ★ bookmark (camera key too), font size, "~min left" |
 | `qml/SettingsPage.qml` | Relay URL + key (header only, LocalStorage), theme, test connection |
 | `qml/js/Api.js` | Pure logic (URLs, labels, base64, sort/filter, ETA) — node-tested |
 | `qml/js/Store.js` | LocalStorage kv (settings, library/book/page cache) |
