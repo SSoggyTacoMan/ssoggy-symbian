@@ -42,6 +42,11 @@ Page {
     property string busy: ""
     property string message: ""
 
+    // --- frame meter results (plan 4.3) -------------------------------------------
+    property bool frameDone: false
+    property real frameFps: 0
+    property real frameWorstMs: 0
+
     orientationLock: PageOrientation.LockPortrait
 
     function now() { return new Date().getTime(); }
@@ -310,6 +315,7 @@ Page {
             audio: JSON.parse(runsJson),
             keys: {available: mediaKeys.available, volume_up: keyUp, volume_down: keyDown,
                    play_pause: keyPlay, next: keyNext, previous: keyPrev},
+            frames: frameDone ? {avg_fps: Math.round(frameFps * 10) / 10, worst_ms: Math.round(frameWorstMs)} : null,
             notes: notes.text,
             sent: new Date().toString()
         };
@@ -497,7 +503,54 @@ Page {
 
             ListHeading {
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "3 · Keys" }
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "3 · Frame meter" }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                font.pixelSize: platformStyle.fontSizeSmall
+                color: platformStyle.colorNormalMid
+                text: "A bar sweeps the screen for 10 s while a 16 ms timer counts the frames the UI actually drew. Run it while scrolling a long list in another tab for a real number; the row alone is the idle case."
+            }
+
+            FrameMeter {
+                id: frameMeter
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                height: 32
+                onDone: {
+                    page.frameDone = true;
+                    page.frameFps = avgFps;
+                    page.frameWorstMs = worstMs;
+                }
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                enabled: page.busy === "" && !frameMeter.running
+                text: frameMeter.running ? "Measuring…" : "Measure 10 s"
+                onClicked: { page.frameDone = false; frameMeter.start() }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                visible: page.frameDone
+                font.pixelSize: platformStyle.fontSizeSmall
+                color: page.frameFps >= 20 ? "#1db954" : platformStyle.colorNormalLight
+                text: page.frameDone
+                      ? "Average " + (Math.round(page.frameFps * 10) / 10) + " fps, worst frame "
+                        + Math.round(page.frameWorstMs) + " ms"
+                      : ""
+            }
+
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "4 · Keys" }
             }
 
             Label {
@@ -512,7 +565,7 @@ Page {
 
             ListHeading {
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "4 · Send" }
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "5 · Send" }
             }
 
             TextField {

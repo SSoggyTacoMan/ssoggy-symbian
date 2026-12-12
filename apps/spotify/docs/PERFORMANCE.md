@@ -49,6 +49,8 @@ Remove in this order, one commit each, re-measuring after each:
 
 ## Frame meter
 
-The Phone test page (Settings → Phone test) has a frame meter (row P-H5): it counts `Timer` ticks
-against expected during a scripted animation and reports average fps and worst frame. Only the
+`components/FrameMeter.qml` (section 3 of Settings → Phone test, row P-H5) sweeps a bar for 10 s
+while a 16 ms `Timer` counts the frames the UI actually drew, then reports average fps and the
+worst single frame; the result also goes into the diag report (`frames: {avg_fps, worst_ms}`).
+It animates even in Lite mode — it is the instrument, so qmlcheck exempts it by name. Only the
 owner's numbers on the N8 count; until then every motion claim here is *not verified on N8*.
