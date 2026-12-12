@@ -23,6 +23,17 @@ function searchUrl(base, id, q) {
     return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/search?q=" + encodeURIComponent(q));
 }
 function progressUrl(base, id) { return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/progress"); }
+function rechunkUrl(base, id, chars) { return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/rechunk?chars=" + clampChars(chars)); }
+
+// page size for re-chunking, clamped to the relay's accepted range [1000, 20000]
+function clampChars(chars) {
+    var n = parseInt(chars, 10);
+    if (isNaN(n))
+        n = 5000;
+    if (n < 1000) n = 1000;
+    if (n > 20000) n = 20000;
+    return n;
+}
 function bookmarkUrl(base, id, i) {
     return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/bookmark" + (i === undefined ? "" : "/" + i));
 }
