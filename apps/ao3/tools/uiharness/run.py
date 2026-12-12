@@ -271,6 +271,15 @@ class Harness:
         step(2500, lambda: self.shot("01-library"))
         step(0, lambda: self.check(self.js("app.pageStack.currentPage.books.length") == 2,
                                    "two books in the list"))
+        # mark the long book as read-into, re-fetch, switch to "recent": it must come first
+        def seed_recent():
+            self._set_progress(self.js(self.OPEN_LONG), 1, 0)
+            self.pjs("refresh()")
+        step(200, seed_recent)
+        step(2000, lambda: (self.js("app.cycleSort()"), self.pjs("reSort()")))
+        step(500, lambda: self.check(self.pjs("books[0].title") == "Long Sample",
+                                     "recent sort puts the book with progress first"))
+        step(100, lambda: self.shot("01b-library-recent"))
 
     # the seeded "Long Sample" (2 chapters, cover, multi-page chapter); the list is title-sorted
     OPEN_LONG = ("(function(){ var bs = app.pageStack.currentPage.books;"
