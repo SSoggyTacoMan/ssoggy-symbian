@@ -426,6 +426,14 @@ class Harness:
         step(100, lambda: self.pjs("testConnection()"))
         step(1500, lambda: self.check("book" in (self.js("banner.text") or ""),
                                        "test connection reports the book count"))
+        # content cache: seed a page cache entry, clear it, gone
+        step(100, lambda: self.pjs("Store.setJson('page:seed:0:0', { text: 'x' });"
+                                   " Store.setJson('book:seed', { title: 'y' })"))
+        step(200, lambda: self.check(self.pjs("Store.getJson('page:seed:0:0', null) !== null"), "cache seeded"))
+        step(100, lambda: self.pjs("Store.clearContentCache()"))
+        step(300, lambda: self.check(self.pjs("Store.getJson('page:seed:0:0', null) === null")
+                                   and self.pjs("Store.getJson('book:seed', null) === null"),
+                                   "clearContentCache removed page and book entries"))
         # wrong key must say so, not just "no answer"
         step(100, lambda: self.pjs("keyField.text = 'wrong-key-wrong-key-wrong'"))
         step(100, lambda: self.pjs("testConnection()"))
