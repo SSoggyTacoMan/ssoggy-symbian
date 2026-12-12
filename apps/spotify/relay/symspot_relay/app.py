@@ -302,7 +302,7 @@ def create_public_app(services: Services) -> web.Application:
     certificate. It has none of the phone API, so nothing else is exposed
     there. It shares the relay's services (and its lifecycle).
     """
-    app = web.Application()
+    app = web.Application(client_max_size=64 * 1024)  # the site is public: bound every body
     app[SERVICES_KEY] = services
     SetupRoutes(services, public=True).add_to(app)
     return app
