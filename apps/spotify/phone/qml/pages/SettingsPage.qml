@@ -104,10 +104,35 @@ Page {
 
             ListHeading {
                 width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Appearance" }
+            }
+
+            Item {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                height: Math.max(liteLabel.height, liteSwitch.height)
+
+                Label {
+                    id: liteLabel
+                    anchors { left: parent.left; right: liteSwitch.left; rightMargin: platformStyle.paddingMedium
+                              verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Reduce animation (Lite mode): screens switch instantly instead of cross-fading"
+                }
+                Switch {
+                    id: liteSwitch
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    checked: page.store.liteMode
+                    onCheckedChanged: page.store.setLiteMode(checked)
+                }
+            }
+
+            ListHeading {
+                width: parent.width
                 ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Computer" }
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -117,7 +142,7 @@ Page {
                       : "Not connected."
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -159,7 +184,7 @@ Page {
                 ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Spotify" }
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -179,7 +204,7 @@ Page {
                 onClicked: page.signInComputer()
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -210,7 +235,7 @@ Page {
                 }
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -261,7 +286,7 @@ Page {
                 }
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap

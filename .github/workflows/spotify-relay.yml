@@ -2,6 +2,7 @@ name: spotify / relay
 
 on:
   push:
+    branches: [main]
     paths: ["apps/spotify/relay/**", ".github/workflows/spotify-relay.yml"]
   pull_request:
     paths: ["apps/spotify/relay/**", ".github/workflows/spotify-relay.yml"]
@@ -22,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+      - name: Lint
+        run: uv run --python ${{ matrix.python }} --extra dev ruff check symspot_relay tests
       - run: uv run --python ${{ matrix.python }} --extra dev pytest -q
 
   # Deploys to the server (ssh a1) once the tests pass on main. The key may

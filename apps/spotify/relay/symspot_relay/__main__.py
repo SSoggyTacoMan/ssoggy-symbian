@@ -105,6 +105,9 @@ def main() -> None:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    from .redact import install as install_redact
+
+    install_redact()  # phone tokens, pairing codes, Spotify credentials stay out of the logs
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(serve(config))

@@ -151,7 +151,7 @@ Page {
     Rectangle {
         anchors.fill: parent
         color: page.pal ? page.pal.bg : "#000000"
-        Behavior on color { ColorAnimation { duration: 300 } }
+        Behavior on color { enabled: !page.store.liteMode; ColorAnimation { duration: 300 } }
     }
 
     ListView {
@@ -208,6 +208,7 @@ Page {
             }
 
             Text {
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 visible: page.isLiked
@@ -223,6 +224,7 @@ Page {
             }
 
             Text {
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 visible: page.isLiked
@@ -278,6 +280,7 @@ Page {
             width: list.width
 
             Placeholder {
+            lite: page.store.liteMode
                 loading: feed.loading
                 error: feed.error
                 empty: feed.finished && feed.model.count === 0 && page.listable

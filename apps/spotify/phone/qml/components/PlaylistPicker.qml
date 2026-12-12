@@ -151,7 +151,7 @@ Item {
 
                 delegate: ListItem {
                     height: 56
-                    ListItemText {
+                    ListItemText { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                         anchors.left: parent.paddingItem.left
                         anchors.right: parent.paddingItem.right
                         anchors.verticalCenter: parent.verticalCenter

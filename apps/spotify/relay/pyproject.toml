@@ -15,6 +15,7 @@ dependencies = [
 dev = [
     "pytest>=8",
     "pytest-aiohttp>=1.0.5",
+    "ruff>=0.6",
 ]
 
 [build-system]
@@ -23,6 +24,15 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["symspot_relay"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+# B904: relay errors are translated into protocol errors on purpose; the cause stays in logs.
+ignore = ["E501", "B008", "B904"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

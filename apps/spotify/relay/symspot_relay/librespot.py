@@ -70,6 +70,7 @@ class Librespot:
         self._proc: asyncio.subprocess.Process | None = None
         self._login_proc: asyncio.subprocess.Process | None = None
         self._task: asyncio.Task | None = None
+        self._bg: set[asyncio.Task] = set()   # strong refs for fire-and-forget tasks
         self._wake = asyncio.Event()
         self._stopping = False
         self._token_login_active = False
@@ -230,7 +231,9 @@ class Librespot:
         """The phone asked for a skip/seek while it is the player: flush now."""
         self._last_command_flush = time.monotonic()
         self.audio.new_epoch(reason)
-        asyncio.create_task(self.hub.update(epoch=self.audio.epoch))
+        t = asyncio.create_task(self.hub.update(epoch=self.audio.epoch))
+        self._bg.add(t)   # a bare create_task can be GC'd mid-run
+        t.add_done_callback(self._bg.discard)
 
     # --- events from hook.py -----------------------------------------------
     async def on_event(self, event: dict[str, Any]) -> None:

@@ -48,10 +48,6 @@ function idFromUri(uri) {
     return parts[parts.length - 1];
 }
 
-function kindFromUri(uri) {
-    var parts = (uri || "").split(":");
-    return parts.length > 1 ? parts[1] : "";
-}
 
 // Human text for an error code from the relay.
 function errorText(code, message) {

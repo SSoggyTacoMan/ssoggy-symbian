@@ -159,6 +159,7 @@ Item {
         }
 
         footer: Placeholder {
+ lite: tab.store.liteMode
             width: list.width
             loading: feed.loading
             error: feed.error

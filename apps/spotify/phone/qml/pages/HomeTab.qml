@@ -129,6 +129,7 @@ Item {
                         font.family: platformStyle.fontFamilyRegular
                         font.pixelSize: platformStyle.fontSizeLarge
                         font.bold: true
+                        textFormat: Text.PlainText   // remote string: never auto-detect rich text
                         text: modelData.title
                     }
 
@@ -159,6 +160,7 @@ Item {
             }
 
             Placeholder {
+            lite: tab.store.liteMode
                 loading: tab.loading && tab.sections.length === 0
                 error: tab.error
                 empty: !tab.loading && tab.loadedOnce && tab.sections.length === 0 && tab.store.signedIn

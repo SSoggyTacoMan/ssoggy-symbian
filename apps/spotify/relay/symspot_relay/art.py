@@ -58,10 +58,10 @@ def seed_of(url: str) -> int:
 
 
 def lifted(rgb: RGB) -> RGB:
-    h, l, s = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+    h, light, s = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
     s = min(1.0, s * MESH_VIBRANCE)
-    l = max(l, MESH_FLOOR)
-    return tuple(round(c * 255) for c in colorsys.hls_to_rgb(h, l, s))  # type: ignore[return-value]
+    light = max(light, MESH_FLOOR)
+    return tuple(round(c * 255) for c in colorsys.hls_to_rgb(h, light, s))  # type: ignore[return-value]
 
 
 def rotated_below_seam(grid: list[RGB], cols: int, rows: int, seed: int) -> list[RGB]:
@@ -165,11 +165,11 @@ def adapted_saturation(source: float, minimum: float, maximum: float) -> float:
     return s if s < CHROMATIC_SATURATION_THRESHOLD else min(maximum, max(minimum, s))
 
 
-def with_hsl(rgb: RGB, saturation=lambda s: s, lightness=lambda l: l) -> str:
-    h, l, s = _hls(rgb)
+def with_hsl(rgb: RGB, saturation=lambda s: s, lightness=lambda v: v) -> str:
+    h, light, s = _hls(rgb)
     s = min(1.0, max(0.0, saturation(s)))
-    l = min(1.0, max(0.0, lightness(l)))
-    r, g, b = (round(c * 255) for c in colorsys.hls_to_rgb(h, l, s))
+    light = min(1.0, max(0.0, lightness(light)))
+    r, g, b = (round(c * 255) for c in colorsys.hls_to_rgb(h, light, s))
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
@@ -185,8 +185,8 @@ def swatches(img: Image.Image) -> list[tuple[int, RGB]]:
 
 def _is_extreme(rgb: RGB) -> bool:
     # Android Palette's default filter: near-black and near-white are no accent.
-    l = _hls(rgb)[1]
-    return l <= 0.05 or l >= 0.95
+    light = _hls(rgb)[1]
+    return light <= 0.05 or light >= 0.95
 
 
 def palette(cover: bytes) -> dict[str, str]:
@@ -211,10 +211,10 @@ def palette(cover: bytes) -> dict[str, str]:
         # deep the hue is gone.
         "bg": with_hsl(dominant, lambda s: adapted_saturation(s, 0.20, 0.62), lambda _l: 0.13),
         "wash": with_hsl(edge_rgb, lambda s: adapted_saturation(s, 0.18, 0.58),
-                         lambda l: min(0.24, max(0.14, l))),
+                         lambda v: min(0.24, max(0.14, v))),
         "elevated": with_hsl(dominant, lambda s: adapted_saturation(s, 0.20, 0.62), lambda _l: 0.22),
         "accent": with_hsl(vibrant, lambda s: adapted_saturation(s, 0.55, 1.0),
-                           lambda l: min(0.78, max(0.62, l))),
+                           lambda v: min(0.78, max(0.62, v))),
         "text": "#ffffff",
         # A pale tint of the page's own hue rather than a translucent white.
         "textDim": with_hsl(dominant, lambda s: adapted_saturation(s, 0.22, 0.50), lambda _l: 0.80),

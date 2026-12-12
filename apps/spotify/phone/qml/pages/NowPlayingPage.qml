@@ -241,7 +241,7 @@ Page {
             fillMode: Image.Stretch
             opacity: backdrop.aOnTop && status === Image.Ready ? 1 : 0
             onStatusChanged: backdrop.arrived(meshA)
-            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: backdrop.fadeMs } }
         }
 
         Image {
@@ -252,7 +252,7 @@ Page {
             fillMode: Image.Stretch
             opacity: !backdrop.aOnTop && status === Image.Ready ? 1 : 0
             onStatusChanged: backdrop.arrived(meshB)
-            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: backdrop.fadeMs } }
         }
     }
 
@@ -287,7 +287,7 @@ Page {
             opacity: page.landscape && page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: opacity === 1
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Text {
                 width: parent.width
@@ -344,7 +344,7 @@ Page {
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Column {
                 id: titleBlock
@@ -366,7 +366,7 @@ Page {
                     property: "arrive"
                     from: 0
                     to: 1
-                    duration: 220
+                    duration: page.store.liteMode ? 0 : 220
                 }
 
                 Connections {
@@ -389,6 +389,7 @@ Page {
                     onRunChanged: if (!run) titleText.x = 0
 
                     Text {
+                        textFormat: Text.PlainText   // remote string: never auto-detect rich text
                         id: titleText
                         color: "#ffffff"
                         font.family: platformStyle.fontFamilyRegular
@@ -405,7 +406,7 @@ Page {
 
                     SequentialAnimation {
                         id: marquee
-                        running: titleClip.run
+                        running: titleClip.run && !page.store.liteMode
                         loops: Animation.Infinite
                         PauseAnimation { duration: 1500 }
                         NumberAnimation {
@@ -439,6 +440,7 @@ Page {
                     }
 
                     Text {
+                        textFormat: Text.PlainText   // remote string: never auto-detect rich text
                         width: parent.width - (npBadge.visible ? npBadge.width + parent.spacing : 0)
                         elide: Text.ElideRight
                         color: page.chromeDim
@@ -477,7 +479,7 @@ Page {
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Scrubber {
                 id: scrubber
@@ -500,6 +502,7 @@ Page {
                 }
 
                 Text {
+                    textFormat: Text.PlainText   // remote string: never auto-detect rich text
                     anchors.right: parent.right
                     color: page.chromeDim
                     font.family: platformStyle.fontFamilyRegular
@@ -517,7 +520,7 @@ Page {
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             IconButton {
                 anchors.left: parent.left
@@ -542,7 +545,7 @@ Page {
                 width: 76
                 height: 76
                 scale: bigPlay.pressed ? 0.9 : 1
-                Behavior on scale { SpringAnimation { spring: 4; damping: 0.25; epsilon: 0.002 } }
+                Behavior on scale { enabled: !page.store.liteMode; SpringAnimation { spring: 4; damping: 0.25; epsilon: 0.002 } }
 
                 IconButton {
                     id: bigPlay
@@ -599,7 +602,7 @@ Page {
             visible: opacity > 0 && !page.landscape
                      && (page.store.device !== null || page.local) && page.store.volume >= 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Image {
                 id: volLow
@@ -706,10 +709,10 @@ Page {
         // The sleeve shrinks back while paused (BitChord's artScale: 0.86
         // on a low-bouncy spring).
         property real breathe: page.store.playing || page.waiting ? 1 : 0.86
-        Behavior on breathe { SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 } }
+        Behavior on breathe { enabled: !page.store.liteMode; SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 } }
 
         Behavior on offset {
-            enabled: !swipe.pressed && !artBox.snapping
+            enabled: !swipe.pressed && !artBox.snapping && !page.store.liteMode
             NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
         }
 
@@ -735,7 +738,7 @@ Page {
             height: parent.height
             opacity: page.lyricsMode ? 0 : 1
             visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
             x: (artBox.width - width) / 2 + artBox.offset
             // Shrinks a little as it leaves, like Belle's photo viewer.
             scale: artBox.breathe * (1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08))
@@ -783,9 +786,9 @@ Page {
 
                 SequentialAnimation {
                     id: swap
-                    NumberAnimation { target: shown; property: "opacity"; to: 0; duration: 120 }
+                    NumberAnimation { target: shown; property: "opacity"; to: 0; duration: page.store.liteMode ? 0 : 120 }
                     ScriptAction { script: shown.text = strip.line }
-                    NumberAnimation { target: shown; property: "opacity"; to: 1; duration: 200 }
+                    NumberAnimation { target: shown; property: "opacity"; to: 1; duration: page.store.liteMode ? 0 : 200 }
                 }
             }
         }
@@ -850,7 +853,7 @@ Page {
             store: page.store
             opacity: page.lyricsMode ? 1 : 0
             visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
             onBackgroundClicked: page.setLyricsMode(false)
         }
 

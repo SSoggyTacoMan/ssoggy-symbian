@@ -36,8 +36,21 @@ class Snippet:
     code: str
 
 
+_REGEX_PRECEDERS = set("(,=:[!&|?{};+-*%<>~^")  # after these, '/' opens a regex, not division
+
+
+def _regex_likely(out: list) -> bool:
+    """True when a '/' at this point opens a regex literal (heuristic on the last significant char)."""
+    tail = "".join(out).rstrip()
+    if not tail:
+        return True
+    return tail[-1] in _REGEX_PRECEDERS or tail.split()[-1] in ("return", "typeof", "case", "in", "of", "new", "delete", "void", "do", "else", "yield")
+
+
 def strip_comments(src: str) -> str:
-    """Blank out comments (keeping newlines, so line numbers stay right)."""
+    """Blank out comments (keeping newlines, so line numbers stay right). Regex literals are
+    kept too: a '/' after an operator/keyword opens a regex, and one inside it (e.g. /"/g)
+    must not be mistaken for a string or comment start."""
     out = []
     i, n = 0, len(src)
     while i < n:
@@ -48,6 +61,30 @@ def strip_comments(src: str) -> str:
                 j += 2 if src[j] == "\\" else 1
             out.append(src[i : j + 1])
             i = j + 1
+        elif c == "/" and i + 1 < n and src[i + 1] not in "/*" and _regex_likely(out):
+            # regex literal: scan to the closing unescaped '/', honoring [..] classes
+            j = i + 1
+            in_class = False
+            while j < n:
+                ch = src[j]
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == "[":
+                    in_class = True
+                elif ch == "]":
+                    in_class = False
+                elif ch == "/" and not in_class:
+                    break
+                elif ch == "\n":
+                    break  # not a regex after all; bail out
+                j += 1
+            if j < n and src[j] == "/":
+                out.append(src[i : j + 1])
+                i = j + 1
+            else:
+                out.append(c)
+                i += 1
         elif src.startswith("//", i):
             j = src.find("\n", i)
             j = n if j < 0 else j
@@ -296,13 +333,151 @@ process.exit(bad ? 1 : 0);
 """
 
 
+# A text: binding (not a literal) to data that comes from the Spotify API: track, artist,
+# album and playlist names. Qt Quick's default is AutoText, which auto-detects rich text —
+# a name like "<a href=…>" would render styled and clickable. Those Texts must be PlainText.
+REMOTE_TEXT = re.compile(
+    r'text:\s*(?!")[^\n]*(hero\.|store\.|row\.entry|tile\.entry|model\.(label|value|name)'
+    r'|entry\.(name|hint)|page\.name|page\.subtitle|topCard\.|rankRow\.|page\.track'
+    r'|model\.(name|url|label)|modelData\.title|row\.(entry|subtitle)|section\.title|store\.[a-z]+|page\.(title|error))'
+)
+
+
+def plain_text_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    for m in re.finditer(r"\b(?:ListItemText|Text|Label|Button)\s*\{", src):
+        start = m.end()
+        depth, i = 1, start
+        while i < len(src) and depth:
+            if src[i] == "{":
+                depth += 1
+            elif src[i] == "}":
+                depth -= 1
+            i += 1
+        block = src[start:i]
+        if "textFormat" in block or "StyledText" in block or "RichText" in block:
+            continue
+        if re.search(r"text:\s*[^\n]*\b(formatTime|formatSize|formatDuration)\(", block):
+            continue  # numeric labels, not remote strings
+        if REMOTE_TEXT.search(block):
+            bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}")
+    return bad
+
+
+# Qt 4.7's JavaScriptCore (the phone) is ES3: no let/const, arrows, template strings,
+# spread or the ES5 Object helpers. Node compiles them fine, so qmlcheck must reject them.
+ES3_BAD = re.compile(
+    r"(^|[^A-Za-z_.])(let|const)\s+[A-Za-z_]|=>|`|\.\.\.[A-Za-z_\[]|Object\.(keys|assign|entries|values)\("
+)
+
+
+def es3_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    code = strip_comments(src)
+    for m in ES3_BAD.finditer(code):
+        bad.append(f"{rel}:{code[: m.start()].count(chr(10)) + 1}: ES5+/ES6 syntax Qt 4.7 cannot parse: {m.group(0)!r}")
+    return bad
+
+
+# A network Image without sourceSize decodes the full file — expensive on a 680 MHz phone.
+REMOTE_IMG = re.compile(r'source:\s*[^\n"]*(relay|base|\/v1\/|https?://|avatar|cover|thumb)', re.I)
+SIZED_IMG = re.compile(r'sourceSize|\?[a-z]*s=|&s=|&w=|mesh\(|header\(|coverUrl\(|Emoji\.|/emoji/')
+
+
+def source_size_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    for m in re.finditer(r"\bImage\s*\{", src):
+        start = m.end()
+        depth, i = 1, start
+        while i < len(src) and depth:
+            if src[i] == "{":
+                depth += 1
+            elif src[i] == "}":
+                depth -= 1
+            i += 1
+        block = src[start:i]
+        if "sourceSize" in block:
+            continue
+        if REMOTE_IMG.search(block) and not SIZED_IMG.search(block) and not re.search(r'source:\s*"', block):
+            bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}")
+    return bad
+
+
+# The phone runs Qt Quick 1.1 / Symbian components only; anything else (QtQuick 2.x,
+# a stray module) fails at load on device, not in the Qt 6 harness.
+IMPORT_OK = re.compile(
+    r'import (QtQuick 1\.1|com\.nokia\.symbian 1\.1|com\.nokia\.extras 1\.1'
+    r'|QtMultimediaKit 1\.1|QtMobility\.(feedback|multimedia|systeminfo) 1\.[0-9]+'
+    r'|"(?:\.\./)?(?:js|components|pages)(?:/[A-Za-z_]+)*/?(?:\.js" as [A-Za-z]+|")?)$'
+)
+
+
+def import_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    for line in src.splitlines():
+        t = line.strip()
+        if t.startswith("import ") and not IMPORT_OK.match(t):
+            bad.append(f"{rel}: {t}")
+    return bad
+
+
+def _block(src: str, start: int) -> str:
+    """The text inside the braces that open at START (the char after the '{')."""
+    depth, i = 1, start
+    while i < len(src) and depth:
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+        i += 1
+    return src[start:i]
+
+
+# Lite mode (quality plan 4.4): while store.liteMode is on (the default until the owner's
+# N8 frame numbers say otherwise), every Behavior in a file that has the store must be
+# gated on it, and every endless animation must stop. The four store-less control
+# components (IconButton, PillSegmented, PlayActions, Scrubber) are exempt: their only
+# animations are <= 220 ms press feedback, the "short fades" lite mode keeps.
+def lite_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    has_store = "property Item store" in src or rel.endswith("main.qml")
+    if has_store:
+        for m in re.finditer(r"\bBehavior on [\w.]+ \{", src):
+            block = _block(src, m.end())
+            if "liteMode" not in block:
+                bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}: Behavior not gated on store.liteMode")
+    if not rel.endswith("components/FrameMeter.qml"):  # the meter must animate even in lite mode
+        for m in re.finditer(r"\b(?:Sequential|Parallel)Animation(?: on [\w.]+)? \{", src):
+            block = _block(src, m.end())
+            if "Animation.Infinite" in block and "lite" not in block:
+                bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}: endless animation not gated on lite mode")
+    return bad
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else "phone/qml")
     files = sorted(root.rglob("*.qml"))
     snippets: list[Snippet] = []
     errors = 0
     for f in files:
-        p = Parser(str(f.relative_to(root.parent)), f.read_text(encoding="utf-8"))
+        raw = f.read_text(encoding="utf-8")
+        rel = str(f.relative_to(root.parent))
+        for line in plain_text_violations(rel, raw):
+            print(f"{line}: Text showing remote data without textFormat: Text.PlainText")
+            errors += 1
+        for line in es3_violations(rel, raw):
+            print(line)
+            errors += 1
+        for line in source_size_violations(rel, raw):
+            print(f"{line}: remote Image without sourceSize")
+            errors += 1
+        for line in import_violations(rel, raw):
+            print(f"{line}  <- import outside the Qt Quick 1.1 whitelist")
+            errors += 1
+        for line in lite_violations(rel, raw):
+            print(f"{line}  <- lite mode (store.liteMode) must gate this animation")
+            errors += 1
+        p = Parser(rel, raw)
         try:
             p.document()
         except QmlError as exc:
@@ -310,6 +485,11 @@ def main(argv: list[str]) -> int:
             errors += 1
             continue
         snippets.extend(p.snippets)
+    # The shipped default must be lite ON (dev builds may flip it, the .sis may not).
+    store_qml = root / "components" / "Store.qml"
+    if store_qml.exists() and 'settings.value("ui/liteMode", true)' not in store_qml.read_text(encoding="utf-8"):
+        print(f"{store_qml.relative_to(root.parent)}: liteMode must default to true")
+        errors += 1
     # Directories imported over HTTP (developer mode) need a complete qmldir.
     for qmldir in sorted(root.rglob("qmldir")):
         listed = {line.split()[-1] for line in qmldir.read_text().splitlines() if line.strip()}
@@ -319,8 +499,13 @@ def main(argv: list[str]) -> int:
                 errors += 1
     # The .js files are plain JS, except Qt's ".pragma library" line.
     for f in sorted(root.rglob("*.js")):
-        code = re.sub(r"^\.pragma library", "", f.read_text(encoding="utf-8"), flags=re.M)
-        snippets.append(Snippet(str(f.relative_to(root.parent)), 1, "function", code))
+        raw = f.read_text(encoding="utf-8")
+        rel = str(f.relative_to(root.parent))
+        for line in es3_violations(rel, raw):
+            print(line)
+            errors += 1
+        code = re.sub(r"^\.pragma library", "", raw, flags=re.M)
+        snippets.append(Snippet(rel, 1, "function", code))
     result = subprocess.run(
         ["node", "-e", NODE_CHECK],
         input=json.dumps([s.__dict__ for s in snippets]),

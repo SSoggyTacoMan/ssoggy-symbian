@@ -37,7 +37,7 @@ Item {
         source: hero.img !== "" && hero.artWidth > 0 && hero.store
                 ? hero.store.header(hero.img, hero.artWidth, hero.artHeight) : ""
         opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 300 } }
+        Behavior on opacity { enabled: !hero.store.liteMode; NumberAnimation { duration: 300 } }
     }
 
     Column {
@@ -48,6 +48,7 @@ Item {
         spacing: 4
 
         Text {
+            textFormat: Text.PlainText   // remote string: never auto-detect rich text
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
@@ -61,6 +62,7 @@ Item {
         }
 
         Text {
+            textFormat: Text.PlainText   // remote string: never auto-detect rich text
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight

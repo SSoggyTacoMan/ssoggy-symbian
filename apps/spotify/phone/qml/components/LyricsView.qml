@@ -91,7 +91,7 @@ Item {
             id: scroll
             target: flick
             property: "contentY"
-            duration: view.settleMs
+            duration: view.store.liteMode ? 0 : view.settleMs
             // LYRIC_EASING: away quickly, in slowly and softly.
             easing.type: Easing.OutQuart
         }
@@ -131,8 +131,8 @@ Item {
                         opacity: view.alphaFor(index)
                         scale: tap.pressed ? view.pressedScale : row.current || !view.synced ? 1 : view.inactiveScale
 
-                        Behavior on opacity { NumberAnimation { duration: view.settleMs } }
-                        Behavior on scale { NumberAnimation { duration: 160 } }
+                        Behavior on opacity { enabled: !view.store.liteMode; NumberAnimation { duration: view.settleMs } }
+                        Behavior on scale { enabled: !view.store.liteMode; NumberAnimation { duration: 160 } }
                     }
 
                     // An instrumental break, counted out by three dots.
@@ -144,7 +144,7 @@ Item {
                         scale: row.current ? 1 : view.gapRestScale
                         opacity: row.current ? 1 : view.alphaFor(index)
 
-                        Behavior on scale { NumberAnimation { duration: view.settleMs } }
+                        Behavior on scale { enabled: !view.store.liteMode; NumberAnimation { duration: view.settleMs } }
 
                         Repeater {
                             model: 3
