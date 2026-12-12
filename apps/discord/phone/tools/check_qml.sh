@@ -35,6 +35,9 @@ for f in qml/*.qml; do
     fi
 done
 
+# The shipped default must be lite ON (the .sis ships it; harnesses may not test it).
+grep -q 'setting("liteMode", "1")' qml/Client.qml || say "Client.qml: liteMode must default to on"
+
 # Every file the app loads is compiled into the .sis through the qrc — and no qrc entry
 # may point at a file that does not exist.
 for f in qml/*.qml qml/js/*.js qml/icons/*.png qml/sounds/*.wav qml/emoji/*.png; do
