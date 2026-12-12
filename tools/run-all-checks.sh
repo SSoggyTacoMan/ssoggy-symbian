@@ -47,6 +47,7 @@ run "whatsapp qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/whatsa
 run "store qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml
 run "ao3 shared qmlcheck guards" python3 apps/spotify/phone/tools/qmlcheck.py apps/ao3/phone/qml
 run "qmlcheck unit tests" sh -c "cd apps/spotify/phone/tools && ../../relay/.venv/bin/python -m pytest test_qmlcheck.py -q"
+run "spotify tool pytest" sh -c "cd apps/spotify/relay && .venv/bin/python -m pytest -q ../phone/tools/test_symbuild.py ../phone/tests/test_phone.py"
 
 if [ -x apps/whatsapp/tools/.venv/bin/python ]; then
     run "whatsapp uiharness pytest" sh -c "cd apps/whatsapp && tools/.venv/bin/python -m pytest -q tools/uiharness"
