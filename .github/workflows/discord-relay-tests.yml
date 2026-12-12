@@ -7,7 +7,7 @@ name: discord / relay+phone tests
 
 on:
   push:
-    branches: [main, quality/discord]
+    branches: [main, quality/discord, quality/continuous-all-apps]
     paths:
       - "apps/discord/relay/**"
       - "apps/discord/phone/**"
