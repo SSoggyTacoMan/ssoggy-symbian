@@ -487,3 +487,13 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   Tests: `test_redact.py` (8).
 - Evidence: relay 122 pytest passed, phone 131 node tests, ruff clean, `check_qml.sh` ok,
   UI harness all scenarios exit 0 (49 screenshots, 0 QML errors). Rendered; not verified on N8.
+
+## 2026-12-12 — hold fire-and-forget tasks (quality/continuous-all-apps)
+
+- `Relay._spawn` keeps a strong reference to every background task until it finishes
+  (a bare `create_task` with no reference can be garbage-collected mid-run, silently
+  dropping the work). `mark_read`/`mark_unread` acks and the session-failure sign-out
+  now go through it; the demo autoplay response holds its task in `_bg`.
+  Tests: `test_spawn.py` (2) — task held while running, released after, failures logged.
+- Evidence: relay 124 pytest passed (was 122), phone 131 node tests, ruff clean,
+  `check_qml.sh` ok. Rendered; not verified on N8.
