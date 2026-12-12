@@ -106,9 +106,9 @@ test("the relay key never rides in a request() path or xhr.open() URL", async ()
         .concat(readdirSync(new URL("js/", qmlDir)).filter((f) => f.endsWith(".js")).map((f) => "js/" + f));
     for (const rel of files) {
         const src = readFileSync(new URL(rel, qmlDir), "utf8");
-        for (const m of src.matchAll(/request\(\s*"[A-Z]+"[^)]*[?&]key=/g))
+        for (const m of src.matchAll(/request\(\s*"[A-Z]+"[^\n]*[?&]key=/g))
             assert.fail(rel + ": request() path carries the key in the query: " + m[0].trim());
-        for (const m of src.matchAll(/xhr\.open\([^)]*[?&]key=/g))
+        for (const m of src.matchAll(/xhr\.open\([^\n]*[?&]key=/g))
             assert.fail(rel + ": xhr.open() URL carries the key in the query: " + m[0].trim());
     }
 });
