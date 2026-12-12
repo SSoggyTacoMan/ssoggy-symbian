@@ -201,6 +201,19 @@ async def test_no_device_anywhere_is_reported(client, auth_headers, signed_in, s
     assert resp.status == 400 and (await resp.json())["error"] == "no_device"
 
 
+async def test_commands_are_rate_limited_per_account(client, auth_headers, signed_in, spotify):
+    codes = []
+    last = None
+    for _ in range(9):  # burst 8, then 429 — all at the same instant, no refill
+        resp = await client.post("/v1/cmd", json={"op": "pause"}, headers=auth_headers)
+        codes.append(resp.status)
+        last = resp
+    assert codes == [200] * 8 + [429]
+    body = await last.json()
+    assert body["error"] == "rate_limited" and body["retry_after"] > 0
+    assert last.headers.get("Retry-After") == "1"
+
+
 async def test_command_rejects_bad_uri(client, auth_headers, signed_in, spotify):
     resp = await client.post(
         "/v1/cmd", json={"op": "queue", "uri": "spotify:track:x/../../me"}, headers=auth_headers
