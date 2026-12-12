@@ -621,6 +621,13 @@ class Harness:
         step(300, lambda: self.pjs("composer.text = 'shipping the Slack port tonight :rocket:'; sendNow()"))
         step(250, lambda: self.shot("03-sending"))
         step(4500, lambda: self.shot("04-sent-and-reply"))
+        # over the relay's 4000-char cap: kept in the composer, not queued
+        step(100, lambda: self.pjs("composer.text = 'x'.repeat(4001); sendNow()"))
+        step(250, lambda: self.check(self.pjs("composer.text.length") == 4001, "over-long text must be kept"))
+        step(50, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
+                                              " if(m.sendState==='sending' && m.body.length>4000) return true} return false})()") is False,
+                                   "over-long message must not be queued"))
+        step(50, lambda: self.pjs("composer.text = ''"))
         # You > Emoji in messages: bundled emoji become pictures in the text (RichText rows).
         step(100, lambda: self.js("client.emojiInText = true"))
         step(600, lambda: self.shot("04b-emoji-in-text"))
