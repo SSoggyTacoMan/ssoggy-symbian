@@ -1,6 +1,7 @@
 import asyncio
 
-from .conftest import wa_msg
+import belle_relay.hooks as hooks_mod
+from .conftest import fake_clock, wa_msg
 
 ALICE = "31600000001@c.us"
 GROUP = "1203630@g.us"
@@ -111,13 +112,10 @@ async def test_rate_limit_and_cooldown(env):
 async def test_a_phone_that_waits_as_told_is_never_cooled_down(env, monkeypatch):
     """The phone can't see the token bucket, so it hits it now and then; if it waits each time as
     told, every message goes out and no cool-down ever starts."""
-    import time as _time
-    from types import SimpleNamespace
 
-    from belle_relay import app as app_module
 
     clock = [1_800_000_000.0]
-    monkeypatch.setattr(app_module, "time", SimpleNamespace(time=lambda: clock[0], monotonic=_time.monotonic))
+    fake_clock(monkeypatch, lambda: clock[0])
     a = env.user("ann")
     await a.link()
     sent, refusals = 0, 0
@@ -142,6 +140,20 @@ async def test_gateway_send_failure_is_502(env):
     env.fake.fail_send = True
     r = await a.post("/messages", json={"chat": ALICE, "text": "hi", "client_id": "f1"})
     assert r.status_code == 502
+
+
+async def test_hook_body_is_capped_before_reading(env, monkeypatch):
+    """An oversized webhook is refused 413 by the declared Content-Length alone —
+    it is never read into memory just to check its signature."""
+    a = env.user("ann")
+    await a.link()
+    monkeypatch.setattr(hooks_mod, "MAX_HOOK_BODY", 128)
+    m = wa_msg("big1", ALICE, "x" * 512, 1_700_000_700)
+    r = await a.hook("message.received", m)
+    assert r.status_code == 413
+    monkeypatch.setattr(hooks_mod, "MAX_HOOK_BODY", 4096)
+    r = await a.hook("message.received", m, delivery="d-big")
+    assert r.status_code == 200
 
 
 async def test_webhook_signature_and_dedupe(env):
@@ -202,6 +214,14 @@ async def test_read_mute_hide_delete(env):
     await a.hook("message.received", wa_msg("new1", ALICE, "back", 1_700_000_900))
     ids = [c["id"] for c in (await a.get("/chats")).json()["chats"]]
     assert ALICE in ids
+
+
+async def test_link_reset_is_rate_limited(env):
+    a = env.user("ann")
+    await a.link()
+    assert (await a.post("/link/reset")).status_code == 200
+    r = await a.post("/link/reset")
+    assert r.status_code == 429 and r.json()["retry_after"] == 30   # one unlink per 30 s, like /link/code
 
 
 async def test_link_reset_forgets_cache(env):

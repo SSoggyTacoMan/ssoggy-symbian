@@ -23,6 +23,22 @@ class Settings:
     # alone (RELAY_BIND=127.0.0.1); defaults to on with RELAY_TLS=1, the cloud set-up.
     trust_proxy: bool = False
     max_users: int = 25
+    # RELAY_RECORD_DIR: write every OpenWA reply and webhook there, redacted (record.py). Off when None.
+    record_dir: Path | None = None
+    # RELAY_SENDS=off: nothing is sent to WhatsApp for anyone (the global kill switch). `admin sends off`
+    # does the same without a restart; either one is enough to pause.
+    sends: bool = True
+    # RELAY_HTTP_AUTH=signed: on a relay without TLS, refuse X-Api-Key and take signed requests only
+    # (signing.py). Default "any": older phones still send the key.
+    http_auth: str = "any"
+    # RELAY_PREVIEWS=off: the relay never opens links in messages (W5 link previews, decision D2: on).
+    previews: bool = True
+    # RELAY_PREVIEW_HOSTS=youtube.com,wikipedia.org: preview only links to these sites (and their subdomains).
+    # Empty: any public site. Private, loopback and metadata addresses are refused either way (preview.py).
+    preview_hosts: tuple[str, ...] = ()
+    # RELAY_MEDIA_DAYS: cached media files older than this are removed by the hourly housekeeping
+    # (media.sweep) and fetched again from the gateway when a phone asks. 0: keep them forever.
+    media_days: int = 30
 
     @property
     def db_path(self) -> Path:
@@ -44,7 +60,11 @@ def load() -> Settings:
     signup = (os.environ.get("RELAY_SIGNUP") or "open").strip().lower()
     if signup not in ("open", "invite"):
         raise SystemExit("RELAY_SIGNUP must be 'open' or 'invite'")
+    media_days = int(os.environ.get("RELAY_MEDIA_DAYS") or 30)
+    if media_days < 0:
+        raise SystemExit("RELAY_MEDIA_DAYS must be 0 (keep forever) or a number of days")
     return Settings(
+        media_days=media_days,
         openwa_url=os.environ.get("OPENWA_URL", "http://openwa:2785/api").rstrip("/"),
         openwa_key=key,
         hook_base=os.environ.get("RELAY_HOOK_BASE", "http://relay:8080").rstrip("/"),
@@ -54,4 +74,10 @@ def load() -> Settings:
         poll_timeout=float(os.environ.get("RELAY_POLL_TIMEOUT", "25")),
         signup=signup,
         max_users=int(os.environ.get("RELAY_MAX_USERS", "25")),
+        record_dir=Path(os.environ["RELAY_RECORD_DIR"]) if os.environ.get("RELAY_RECORD_DIR") else None,
+        sends=(os.environ.get("RELAY_SENDS") or "on").strip().lower() not in ("off", "0", "no", "false"),
+        http_auth="signed" if (os.environ.get("RELAY_HTTP_AUTH") or "").strip().lower() == "signed" else "any",
+        previews=(os.environ.get("RELAY_PREVIEWS") or "on").strip().lower() not in ("off", "0", "no", "false"),
+        preview_hosts=tuple(h.strip().lower() for h in (os.environ.get("RELAY_PREVIEW_HOSTS") or "").split(",")
+                            if h.strip()),
     )

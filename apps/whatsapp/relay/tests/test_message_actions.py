@@ -2,13 +2,12 @@
 
 import asyncio
 import time
-from types import SimpleNamespace
 
 import pytest
 
-from belle_relay import app, convert, media
+from belle_relay import convert, media
 
-from .conftest import wa_msg
+from .conftest import fake_clock, wa_msg
 
 ALICE = "31600000001@c.us"
 GROUP = "1203630@g.us"
@@ -202,7 +201,7 @@ async def test_actions_share_the_text_send_limit(env, monkeypatch, action):
     a = await setup(env)
     now = time.time()
     # Keep both requests within the send gap without relying on wall-clock timing.
-    monkeypatch.setattr(app, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic))
+    fake_clock(monkeypatch, lambda: now)
     sent = await a.post("/messages", json={"chat": ALICE, "text": "Original", "client_id": "c1"})
     assert sent.status_code == 202, sent.text
     mid = sent.json()["id"]
@@ -250,7 +249,7 @@ async def test_own_message_action_time_boundary(env, monkeypatch, action, second
     window = 15 * 60 if action == "edit" else 2 * 86400
     original = wa_msg("out", ALICE, "Original", now - window - seconds_past_window, from_me=True)
     assert (await a.hook("message.sent", original)).status_code == 200
-    monkeypatch.setattr(app, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic))
+    fake_clock(monkeypatch, lambda: now)
 
     if action == "delete":
         r = await a.delete("/messages/out", params={"everyone": "true"})

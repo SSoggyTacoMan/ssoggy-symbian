@@ -66,7 +66,12 @@ void AudioCache::finished()
     reply->deleteLater();
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (reply->error() != QNetworkReply::NoError || status != 200) {
-        emit failed(id, status == 415 ? tr("Can't convert this audio") : tr("Download failed"));
+        QString reason = tr("Download failed");
+        if (status == 415)
+            reason = tr("Can't convert this audio");
+        else if (status == 410)
+            reason = tr("Expired: open it on your main phone");
+        emit failed(id, reason);
         return;
     }
     const QString path = pathFor(id);

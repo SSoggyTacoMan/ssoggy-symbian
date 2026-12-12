@@ -1,6 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
+import "js/Store.js" as Store
 
 Page {
     id: page
@@ -11,7 +12,6 @@ Page {
     property bool menuMuted: false
     property string menuNumber: ""         // the long-pressed chat's phone number, "" for groups
     property bool refreshing: false
-    property bool needsLink: app.accountState === "unlinked" || app.accountState === "linking"
 
     // Search and filters. With neither, the list shows app.chats itself (live, no copying);
     // otherwise `view` holds the matching rows and is rebuilt when the chats change.
@@ -53,22 +53,29 @@ Page {
         refreshing = true;
         app.refreshMe(null);
         app.loadChats(function () { page.refreshing = false; });
-        app.startPolling();
+        app.reconnect();
     }
 
     function openChat(chatId, row) {
-        var i = app.chatIndex(chatId);
-        var c = i >= 0 ? app.chats.get(i) : row;
+        var c = app.chatById(chatId) || row;
         pageStack.push(Qt.resolvedUrl("ChatPage.qml"), {
             chatId: c.chatId, chatName: c.name, initials: c.initials, isGroup: c.group,
             unreadAtOpen: c.unread, muted: c.muted, selectedMessageId: row && row.msgId || ""
         });
     }
 
-    function chatById(id) {
-        var i = app.chatIndex(id);
-        return i >= 0 ? app.chats.get(i) : null;
+    function openArchived() {
+        pageStack.push(Qt.resolvedUrl("ArchivedPage.qml"), { listPage: page });
     }
+
+    function openStarred() {
+        var starred = pageStack.push(Qt.resolvedUrl("StarredPage.qml"));
+        starred.openAt.connect(function (chatId, row) {
+            pageStack.pop(null, true);
+            page.openChat(chatId, row);
+        });
+    }
+
 
     // ------------------------------------------------------------ search & filters
     function openSearch() {
@@ -105,19 +112,42 @@ Page {
         if (!filtered)
             return;
         var q = query.toLowerCase();
+        var rows = [];
         for (var i = 0; i < app.chats.count; i++) {
             var c = app.chats.get(i);
             if (matches(c, q))
-                view.append(row(c, q !== "" ? "Chats" : ""));
+                rows.push(row(c, q !== "" ? "Chats" : ""));
+        }
+        // the setting only reorders the plain list; search results keep their sections
+        if (q === "" && filter === "all" && app.unreadFirstPref)
+            rows = Util.unreadFirst(rows);
+        for (var r = 0; r < rows.length; r++)
+            view.append(rows[r]);
+        // searching reaches archived chats too (WhatsApp-side and phone-only); the Unread and
+        // Groups chips keep to the main list
+        for (var a = 0; q !== "" && filter === "all" && a < app.archived.count; a++) {
+            var old = app.archived.get(a);
+            if (matches(old, q))
+                view.append(row(old, "Chats"));
+        }
+        for (var l = 0; q !== "" && filter === "all" && l < app.localArchived.count; l++) {
+            var mine = app.localArchived.get(l);
+            if (matches(mine, q))
+                view.append(row(mine, "Chats"));
         }
         var hits = messageHits;
         for (var j = 0; j < hits.length; j++) {
             var m = hits[j];
-            var hitChat = chatById(m.chat);
+            // a listed chat may have moved since the search was answered; the hit speaks for unlisted ones
+            var model = app.modelOf(m.chat);
+            if (filter !== "all" && (model ? model !== app.chats : m.archived))
+                continue;
+            var hitChat = app.chatById(m.chat);
             if (!matches(hitChat || { group: !!m.group, unread: m.unread || 0 }, ""))
                 continue;
             view.append({ chatId: m.chat, name: m.chat_name, initials: m.chat_initials || "#", group: !!m.group,
-                          snippet: (m.author ? m.author + ": " : "") + m.body, snippetMe: !!m.me,
+                          snippet: (m.author ? m.author + ": " : "") + Util.hitExcerpt(Util.messagePreview(m.type, m.body), q),
+                          snippetMe: !!m.me,
                           snippetType: m.type, ts: m.ts, unread: 0, muted: false, typing: "", typingUntil: 0,
                           section: "Messages", msgId: m.id });
         }
@@ -150,6 +180,7 @@ Page {
         searchTimer.restart();
     }
     onFilterChanged: rebuild()
+    Connections { target: app; onUnreadFirstPrefChanged: page.rebuild() }
 
     Timer { id: searchTimer; interval: 400; onTriggered: page.searchServer() }
     Timer { id: rebuildTimer; interval: 150; onTriggered: page.rebuild() }
@@ -194,7 +225,7 @@ Page {
         anchors { left: parent.left; right: parent.right; top: header.bottom }
         height: page.searchOpen ? 60 : 0
         clip: true
-        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
+        Behavior on height { enabled: !Store.liteMode();  NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
 
         TextField {
             id: searchField
@@ -202,7 +233,7 @@ Page {
             placeholderText: "Search chats and messages"
             inputMethodHints: Qt.ImhNoPredictiveText
             opacity: page.searchOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 180 } }
+            Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 180 } }
             onTextChanged: page.query = text.replace(/^\s+|\s+$/g, "")
         }
     }
@@ -223,9 +254,9 @@ Page {
                 radius: 16
                 smooth: true
                 color: on ? Qt.rgba(0.145, 0.827, 0.4, 0.25) : Qt.rgba(1, 1, 1, 0.08)
-                Behavior on color { ColorAnimation { duration: 150 } }
+                Behavior on color { enabled: !Store.liteMode();  ColorAnimation { duration: 150 } }
                 scale: chipMouse.pressed ? 0.94 : 1
-                Behavior on scale { NumberAnimation { duration: 80 } }
+                Behavior on scale { enabled: !Store.liteMode();  NumberAnimation { duration: 80 } }
                 Text {
                     id: chipText
                     anchors.centerIn: parent
@@ -267,12 +298,6 @@ Page {
             text: "The WhatsApp gateway on the server isn't answering."
         }
         Banner {
-            visible: app.online && !app.gatewayDown && page.needsLink
-            kind: "error"
-            text: "Your WhatsApp account isn't linked. Tap to link it."
-            onClicked: app.showLink()
-        }
-        Banner {
             visible: app.online && !app.gatewayDown && app.accountState === "connecting"
             kind: "info"
             text: "Connecting to WhatsApp..."
@@ -285,6 +310,23 @@ Page {
         clip: true
         model: page.filtered ? view : app.chats
         cacheBuffer: 400
+        // One slim row under the last chat: out of the way, and absent when nothing is archived.
+        footer: ListItem {
+            objectName: "archivedRow"
+            property bool shown: !page.filtered && (app.archived.count + app.localArchived.count) > 0
+            width: list.width
+            height: shown ? 52 : 0
+            visible: shown
+            onClicked: page.openArchived()
+            Text {
+                objectName: "archivedRowText"
+                anchors.centerIn: parent
+                text: "Archived (" + (app.archived.count + app.localArchived.count) + ")"
+                color: platformStyle.colorNormalMid
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeMedium
+            }
+        }
         section.property: page.query !== "" ? "section" : ""
         section.delegate: ListHeading {
             width: list.width
@@ -293,7 +335,7 @@ Page {
         delegate: ChatDelegate {
             onClicked: page.openChat(model.chatId, model)
             onPressAndHold: {
-                var c = page.chatById(model.chatId);
+                var c = app.chatById(model.chatId);
                 if (!c)
                     return;
                 page.menuChatId = c.chatId;
@@ -314,16 +356,14 @@ Page {
         visible: list.count === 0 && !page.searchingServer
         icon: page.query !== "" ? "search"
             : page.filter === "unread" ? "done"
-            : page.needsLink || app.accountState === "ready" ? "chat" : "wait"
+            : app.accountState === "ready" ? "chat" : "wait"
         title: page.query !== "" ? "Nothing found"
              : page.filter === "unread" ? "All caught up"
              : page.filter === "groups" ? "No groups yet"
-             : page.needsLink ? "Link your WhatsApp account"
              : app.accountState === "ready" ? "No chats yet" : "Getting your chats..."
         hint: page.query !== "" ? "No chat names or messages match \"" + page.query + "\". Messages are searched in chats you've opened on this phone or that have received new messages."
             : page.filter === "unread" ? "You've read everything."
             : page.filter === "groups" ? "Group chats you're in show up here."
-            : page.needsLink ? "Open Settings and tap Link account."
             : app.accountState === "ready" ? "New messages will show up here." : "This can take a moment the first time."
     }
 
@@ -357,6 +397,13 @@ Page {
                 text: "Hide chat"
                 onClicked: hideDialog.open()
             }
+            MenuItem {
+                text: "Archive on this phone"
+                onClicked: {
+                    app.setLocalArchived(page.menuChatId, true);
+                    page.rebuild();
+                }
+            }
         }
     }
 
@@ -377,8 +424,13 @@ Page {
         id: mainMenu
         MenuLayout {
             MenuItem { text: "Search"; onClicked: page.openSearch() }
+            MenuItem {
+                text: "Archived chats"
+                visible: app.archived.count > 0
+                onClicked: page.openArchived()
+            }
+            MenuItem { text: "Starred messages"; onClicked: page.openStarred() }
             MenuItem { text: "Settings"; onClicked: pageStack.push(Qt.resolvedUrl("SettingsPage.qml")) }
-            MenuItem { text: "Link account"; onClicked: app.showLink() }
             MenuItem { text: "Exit"; onClicked: Qt.quit() }
         }
     }

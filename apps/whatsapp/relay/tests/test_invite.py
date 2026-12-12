@@ -72,3 +72,21 @@ def test_admin_invite_prints_a_grouped_code(env, capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "valid 7 days" in out
     assert re.search(r"^  \d{3} \d{3} \d{3}$", out, re.M)
+
+
+async def test_invite_body_is_capped_before_reading(env):
+    # Declared size over the 4 KiB public cap: 413 without reading the body.
+    r = await env.http.post("/invite", content=b'{"code": "123456789"}',
+                            headers={"Content-Length": "999999999", "X-Real-IP": "203.0.113.7"})
+    assert r.status_code == 413
+    # A small body still works.
+    code = env.db.invite("cap")
+    assert (await redeem(env, code)).status_code == 200
+
+
+async def test_authed_body_is_capped_too(env):
+    # X-Api-Key requests used to skip the body cap; a declared 9 MB body is now 413.
+    u = env.user("big")
+    r = await env.http.post("/messages", content=b'{"chat": "x", "text": "hi", "client_id": "c"}',
+                            headers={**u.h, "Content-Length": str(9 * 1024 * 1024)})
+    assert r.status_code == 413

@@ -58,6 +58,20 @@ function flag(name, fallback) {
 }
 function setFlag(name, on) { set("pref:" + name, on ? "1" : "0"); }
 
-function clearAll() {
-    db().transaction(function (tx) { tx.executeSql("DELETE FROM kv"); });
+
+// whole-number preferences (quiet hours, reminder interval); fallback when unset or not a number
+function num(name, fallback) {
+    var v = parseInt(get("pref:" + name, ""), 10);
+    return isNaN(v) ? fallback : v;
 }
+function setNum(name, value) { set("pref:" + name, "" + value); }
+
+// chats archived on this phone only (the WhatsApp-side archive comes from the relay);
+// a JSON array of chat ids under one key, so a stray tap never corrupts the list
+function archivedIds() { return getJson("archivedChats", []); }
+
+// Lite mode ("Reduce animation" in Settings, default on until the owner's N8 frame
+// numbers say otherwise): every animation in the QML reads this. Applies on next start.
+function liteMode() { return getJson("liteMode", true) === true; }
+function setLiteMode(on) { setJson("liteMode", on ? true : false); }
+function setArchivedIds(ids) { setJson("archivedChats", ids); }

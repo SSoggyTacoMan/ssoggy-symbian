@@ -33,6 +33,8 @@ public:
     Q_INVOKABLE void playTone();
     Q_INVOKABLE void minimize();
     Q_INVOKABLE void copy(const QString &text);
+    // Free space on a drive ("E:") in MB, or -1 when it cannot be read (Device Check).
+    Q_INVOKABLE double freeSpaceMb(const QString &drive);
     // http(s) opens the Web browser, mailto the mail editor, tel the phone's own "Call?" flow.
     Q_INVOKABLE bool openUrl(const QString &url);
 

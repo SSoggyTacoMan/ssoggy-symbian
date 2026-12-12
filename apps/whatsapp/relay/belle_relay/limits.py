@@ -22,6 +22,11 @@ STRIKE_WINDOW = 600
 COOLDOWN = 900
 
 
+# Slow mode (admin slow <name> on): for a number that showed signs of trouble. Stricter, never looser.
+SLOW_MIN_GAP = 10.0
+SLOW_PER_HOUR = 20
+SLOW_PER_DAY = 100
+
 REASONS = frozenset({"too_fast", "burst", "hourly_cap", "daily_cap"})  # every Decision.reason a refusal carries
 
 @dataclass(frozen=True)
@@ -52,17 +57,18 @@ def _window_wait(history: list[float], now: float, window: int, cap: int) -> int
     return max(1, math.ceil(oldest + window - now))
 
 
-def check_send_allowed(history: list[float], now: float) -> Decision:
+def check_send_allowed(history: list[float], now: float, slow: bool = False) -> Decision:
     """history: timestamps of this key's accepted sends, oldest first (last 24 h is enough)."""
-    if history and now - history[-1] < MIN_GAP:
-        return Decision(False, math.ceil(MIN_GAP - (now - history[-1])), "too_fast")
+    gap = SLOW_MIN_GAP if slow else MIN_GAP
+    if history and now - history[-1] < gap:
+        return Decision(False, math.ceil(gap - (now - history[-1])), "too_fast")
     tokens = _bucket_level(history, now)
     if tokens < 1:
         return Decision(False, max(1, math.ceil((1 - tokens) * REFILL_EVERY)), "burst")
-    wait = _window_wait(history, now, 3600, PER_HOUR)
+    wait = _window_wait(history, now, 3600, SLOW_PER_HOUR if slow else PER_HOUR)
     if wait:
         return Decision(False, wait, "hourly_cap")
-    wait = _window_wait(history, now, 86400, PER_DAY)
+    wait = _window_wait(history, now, 86400, SLOW_PER_DAY if slow else PER_DAY)
     if wait:
         return Decision(False, wait, "daily_cap")
     return Decision(True)

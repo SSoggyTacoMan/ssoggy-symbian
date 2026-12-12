@@ -91,9 +91,22 @@ class User:
         assert r.status_code == 200, r.text
 
 
+def fake_clock(monkeypatch, now) -> None:
+    """The relay's time.time() returns now() in app.py and in every route module (they each import time)."""
+    import time as _time
+    from types import SimpleNamespace
+
+    from belle_relay import app, hooks
+    from belle_relay.routes import chats, events, link, media, messages, public
+
+    fake = SimpleNamespace(time=now, monotonic=_time.monotonic)
+    for module in (app, hooks, chats, events, link, media, messages, public):
+        monkeypatch.setattr(module, "time", fake)
+
+
 def default_chats(tag: str) -> list[dict]:
     return [
-        {"id": f"31600000001@c.us", "name": f"Alice of {tag}", "isGroup": False, "kind": "individual", "unreadCount": 2,
+        {"id": "31600000001@c.us", "name": f"Alice of {tag}", "isGroup": False, "kind": "individual", "unreadCount": 2,
          "timestamp": 1_700_000_100, "lastMessage": "hi there", "lastMessageType": "text",
          "archived": False, "pinned": False, "muted": False},
         {"id": "1203630@g.us", "name": f"Group of {tag}", "isGroup": True, "kind": "group", "unreadCount": 0,

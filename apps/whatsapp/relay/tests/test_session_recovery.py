@@ -6,6 +6,9 @@ relay used to stay in `connecting` and refuse every send and read receipt with 4
 """
 
 import asyncio
+import io
+
+from PIL import Image
 
 from .conftest import wa_msg
 
@@ -135,3 +138,34 @@ async def test_reset_returns_the_event_cursor(env):
     await a.link()
     r = await a.post("/link/reset")
     assert r.json()["seq"] == env.db.last_seq(a.id)
+
+
+async def test_queued_message_only_leaves_from_its_own_number(env):
+    a = env.user("ann")
+    await a.link()
+    env.fake.sessions[a.sid]["phone"] = "31600000001"
+    number = (await a.get("/me")).json()["number"]
+    assert number and "31600000001" not in number
+    queued = {"chat": ALICE, "text": "written under the first number", "client_id": "n1", "number": number}
+    assert (await a.post("/messages", json=queued)).status_code == 202
+
+    env.fake.sessions[a.sid]["phone"] = "31600000002"  # linked again, as another number
+    sent = len(env.fake.sent)
+    r = await a.post("/messages", json={**queued, "client_id": "n2"})
+    assert (r.status_code, r.json()["error"]) == (403, "written for another WhatsApp number")
+    r = await a.post("/messages/photo", params={"chat": ALICE, "client_id": "n3", "number": number},
+                     content=_png())
+    assert r.status_code == 403, r.text
+    assert len(env.fake.sent) == sent
+    # What did go out before still answers its retry; an app without the stamp sends as before.
+    assert (await a.post("/messages", json=queued)).status_code == 200
+    env.db.x("DELETE FROM sends")
+    r = await a.post("/messages", json={"chat": ALICE, "text": "old app", "client_id": "n4"})
+    assert r.status_code == 202, r.text
+    assert (await a.get("/me")).json()["number"] != number
+
+
+def _png() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(out, "PNG")
+    return out.getvalue()

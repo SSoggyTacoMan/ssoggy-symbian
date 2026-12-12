@@ -102,6 +102,20 @@ async def test_photo_is_shrunk_upright_and_stripped(env, ann):
     assert thumb.status_code == 200 and thumb.headers["content-type"] == "image/jpeg"
 
 
+async def test_save_to_phone_size_is_1280_and_stripped(env, ann):
+    """W7 "Save to phone" asks for w=1280: a real size step, upright, still without EXIF."""
+    from belle_relay.media import WIDTHS, pick_width
+
+    assert 1280 in WIDTHS and pick_width(1280) == 1280 and pick_width(9999) == 1280
+    r = await ann.post("/messages/photo", params={"chat": ALICE, "client_id": "p3"}, content=jpeg())
+    assert r.status_code == 202, r.text
+    big = await ann.get(f"/media/{r.json()['id']}", params={"w": 1280})
+    assert big.status_code == 200 and big.headers["content-type"] == "image/jpeg"
+    im = Image.open(io.BytesIO(big.content))
+    assert max(im.size) == 1280 and im.size[1] > im.size[0]  # portrait after the EXIF turn
+    assert not im.getexif()
+
+
 async def test_photo_refuses_non_images(env, ann):
     r = await ann.post("/messages/photo", params={"chat": ALICE, "client_id": "p2"}, content=b"GIF89a nope")
     assert r.status_code == 415 and env.fake.sent == []
@@ -154,3 +168,23 @@ async def test_history_on_baileys_engine_comes_from_the_store(env, ann):
     assert [m["id"] for m in r["messages"]] == ["s1", "s2", "s3"]
     assert [m["me"] for m in r["messages"]] == [False, True, False]
     assert r["messages"][2]["type"] == "image"
+
+
+def test_media_refuses_decompression_bombs():
+    """A tiny file claiming 7000x7000 (49 MP): the header is checked before any decoding."""
+    import struct
+
+    from belle_relay import media
+
+    bomb = (b"BM" + struct.pack("<IHHI", 54, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 7000, 7000, 1, 24, 0, 0, 0, 0, 0, 0))
+    assert 7000 * 7000 > media.RECV_MAX_PIXELS and 7000 * 7000 > media.SEND_MAX_PIXELS
+    with pytest.raises(ValueError, match="too large"):
+        media.shrink_image(bomb, 320, False)
+    with pytest.raises(ValueError, match="too large"):
+        media.avatar(bomb, 48)
+    with pytest.raises(ValueError, match="too large"):
+        media.photo_for_send(bomb)
+    # a normal photo still converts
+    out, ctype = media.shrink_image(jpeg((800, 600), exif=False), 320, False)
+    assert ctype == "image/jpeg" and max(Image.open(io.BytesIO(out)).size) <= 320

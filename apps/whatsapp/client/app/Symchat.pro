@@ -7,8 +7,10 @@ QT += declarative network
 CONFIG += mobility
 MOBILITY += multimedia
 
-HEADERS += src/version.h src/relay.h src/audiocache.h src/platform.h src/recorder.h src/uploader.h
-SOURCES += src/main.cpp src/relay.cpp src/audiocache.cpp src/platform.cpp src/recorder.cpp src/uploader.cpp
+HEADERS += src/version.h src/sha256.h src/relay.h src/audiocache.h src/downloads.h \
+    src/filepolicy.h src/platform.h src/recorder.h src/storage.h src/uploader.h
+SOURCES += src/main.cpp src/sha256.cpp src/relay.cpp src/audiocache.cpp src/downloads.cpp \
+    src/filepolicy.cpp src/platform.cpp src/recorder.cpp src/storage.cpp src/uploader.cpp
 RESOURCES += app.qrc
 OTHER_FILES += $$files(qml/*.qml) $$files(qml/js/*.js)
 
@@ -23,7 +25,7 @@ symbian {
 
     # akndiscreetpopup.h lives in the platform middleware headers
     MMP_RULES += "SYSTEMINCLUDE /epoc32/include/platform/mw"
-    LIBS += -lavkon -laknskins -lcone -lws32 -leikcore -lhwrmvibraclient -lprofileengine -lmediaclientaudio
+    LIBS += -lavkon -laknskins -lcone -lws32 -leikcore -lhwrmvibraclient -lprofileengine -lmediaclientaudio -lefsrv
 
     # localized vendor shows "Symchat"; the unique vendor must stay "Belle Chat" or installed copies refuse the upgrade
     vendorinfo = "%{\"Symchat\"}" ":\"Belle Chat\""

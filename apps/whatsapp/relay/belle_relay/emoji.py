@@ -43,7 +43,8 @@ def from_key(k: str) -> str | None:
     e = "".join(chr(cp) for cp in cps)
     if key(e) != k or cps.count(0x200D) > 4:  # ZWJ: real sequences join at most 4 times (families)
         return None
-    if any(a == b == 0x200D for a, b in zip(cps, cps[1:])) or cps[0] == 0x200D or cps[-1] == 0x200D:
+    # zip pairs each cp with its successor: cps[1:] is one shorter by design.
+    if any(a == b == 0x200D for a, b in zip(cps, cps[1:], strict=False)) or cps[0] == 0x200D or cps[-1] == 0x200D:
         return None
     return e
 

@@ -1,4 +1,5 @@
 import QtQuick 1.1
+import "js/Store.js" as Store
 
 // Three dots bouncing one after another: the "typing..." animation.
 Row {
@@ -18,7 +19,7 @@ Row {
             color: dots.color
             opacity: 0.35
             SequentialAnimation on opacity {
-                running: dots.running
+                running: dots.running && !Store.liteMode()
                 loops: Animation.Infinite
                 PauseAnimation { duration: index * 160 }
                 NumberAnimation { to: 1; duration: 240 }

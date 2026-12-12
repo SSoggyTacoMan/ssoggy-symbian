@@ -2,6 +2,14 @@ name: whatsapp / build-sis
 
 on:
   push:
+    branches: [main]
+    paths:
+      - "apps/whatsapp/client/**"
+      - "apps/whatsapp/ci/**"
+      - "apps/store/tools/make_meta.py"
+      - "apps/store/tools/sis_version.py"
+      - ".github/workflows/whatsapp-build-sis.yml"
+  pull_request:
     paths:
       - "apps/whatsapp/client/**"
       - "apps/whatsapp/ci/**"
@@ -14,6 +22,10 @@ on:
 # in the "store/build-N" release (the on-phone store, apps/store).
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

@@ -2,11 +2,17 @@
 
 import asyncio
 import dataclasses
+import io
+import sqlite3
 import time
+from contextlib import closing
+from pathlib import Path
 
 import httpx
 import pytest
+from PIL import Image
 
+from belle_relay import media
 from belle_relay.app import create_app
 from belle_relay.db import DB
 from belle_relay.openwa import HOOK_EVENTS, OpenWAError
@@ -48,6 +54,19 @@ async def test_open_signup_goes_straight_to_linking(env):
     await u.post("/link/start")
     await settle()
     assert (await u.get("/link/qr.png")).status_code == 200
+
+
+async def test_link_qr_is_served_from_cache_within_the_gap(env):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    env.fake.calls.clear()
+    r1 = await u.get("/link/qr.png")
+    r2 = await u.get("/link/qr.png")  # the phone re-asks on a retry: same PNG, no new gateway fetch
+    assert r1.status_code == r2.status_code == 200 and r1.content == r2.content
+    assert [c for c in env.fake.calls if c.startswith("qr ")] == [f"qr {u.sid}"]
 
 
 async def test_open_signup_caps(env):
@@ -362,3 +381,162 @@ async def test_download_page_matches_the_signup_mode(env):
     reopen(env, signup="open")
     page = (await env.http.get("/dl")).text
     assert "scan the code" in page and "invite" not in page
+
+
+# -- archived chats ----------------------------------------------------------------------------
+
+async def test_archived_chats_are_listed_apart(env):
+    a = env.user("ann")
+    await a.link()
+    got = (await a.get("/chats")).json()
+    assert [c["name"] for c in got["archived"]] == ["Archived"]
+    assert got["archived"][0]["archived"] is True
+    assert "Archived" not in [c["name"] for c in got["chats"]]
+
+
+async def test_archiving_later_moves_a_chat_and_a_new_message_keeps_it_there(env):
+    a = env.user("ann")
+    await a.link()
+    alice = env.fake.chats[a.sid][0]
+    alice["archived"] = True
+    got = (await a.get("/chats")).json()
+    assert ALICE in [c["id"] for c in got["archived"]]
+    assert ALICE not in [c["id"] for c in got["chats"]]
+
+    await a.hook("message.received", wa_msg("late1", ALICE, "still archived", 1_700_000_900))
+    got = (await a.get("/chats")).json()
+    assert ALICE in [c["id"] for c in got["archived"]]
+    events = (await a.get("/events?since=0")).json()["events"]
+    assert [e["data"]["archived"] for e in events if e["kind"] == "chat" and e["data"]["id"] == ALICE][-1] is True
+
+    alice["archived"] = False
+    got = (await a.get("/chats")).json()
+    assert ALICE in [c["id"] for c in got["chats"]]
+
+
+def test_archive_migration_defaults_existing_chats_to_active(tmp_path):
+    path = tmp_path / "relay.db"
+    with closing(sqlite3.connect(path)) as legacy:
+        # Only the legacy columns needed for this migration and its assertions.
+        legacy.execute("CREATE TABLE chats (user_id INTEGER, id TEXT, name TEXT, PRIMARY KEY (user_id, id))")
+        legacy.execute("INSERT INTO chats VALUES (?, ?, ?)", (1, ALICE, "Alice"))
+        legacy.commit()
+
+    with closing(DB(path).conn) as upgraded:
+        assert tuple(upgraded.execute("SELECT id, name, archived FROM chats").fetchone()) == (ALICE, "Alice", 0)
+        upgraded.execute("UPDATE chats SET archived=1")
+
+    with closing(DB(path).conn) as restarted:
+        assert restarted.execute("SELECT archived FROM chats").fetchone()[0] == 1
+
+
+async def test_chat_sync_and_list_limits_allow_room_for_both_lists(env):
+    a = env.user("ann")
+
+    def gateway_chats(prefix, count, archived):
+        return [
+            {"id": f"316{prefix}{i:07d}@c.us", "kind": "individual",
+             "timestamp": 1_700_000_000 + i, "archived": archived}
+            for i in range(count)
+        ]
+
+    # The gateway applies its limit before the relay splits the lists. Put all
+    # archived rows first so the old gateway limit would omit every active chat.
+    archived = gateway_chats(1, 101, True)
+    active = gateway_chats(2, 151, False)
+    await a.link(archived + active)
+    got = (await a.get("/chats")).json()
+
+    assert [c["id"] for c in got["chats"]] == [c["id"] for c in reversed(active[1:])]
+    assert [c["id"] for c in got["archived"]] == [c["id"] for c in reversed(archived[1:])]
+    assert all(c["archived"] is False for c in got["chats"])
+    assert all(c["archived"] is True for c in got["archived"])
+
+
+async def test_archiving_does_not_restore_a_hidden_chat_until_a_newer_message(env):
+    a = env.user("ann")
+    await a.link()
+    assert (await a.delete(f"/chats/{ALICE}")).status_code == 200
+
+    alice = env.fake.chats[a.sid][0]
+    alice["archived"] = True
+    got = (await a.get("/chats")).json()
+    assert ALICE not in {c["id"] for c in got["chats"] + got["archived"]}
+
+    alice["timestamp"] += 1
+    alice["lastMessage"] = "After hiding"
+    got = (await a.get("/chats")).json()
+    restored = next(c for c in got["archived"] if c["id"] == ALICE)
+    assert restored["snippet"] == "After hiding"
+    assert ALICE not in {c["id"] for c in got["chats"]}
+
+
+async def test_archived_list_uses_only_the_current_users_cached_chats(env, monkeypatch):
+    ann, bob = env.user("ann"), env.user("bob")
+    await ann.link([{"id": ALICE, "kind": "individual", "name": "Ann's Alice", "archived": True},
+                    {"id": "status@broadcast", "kind": "status", "archived": True}])
+    await bob.link([{"id": ALICE, "kind": "individual", "name": "Bob's Alice"}])
+
+    async def unavailable(*args):
+        raise OpenWAError(503, "temporarily unavailable")
+
+    monkeypatch.setattr(env.wa, "chats", unavailable)
+    anns = (await ann.get("/chats")).json()
+    bobs = (await bob.get("/chats")).json()
+    assert anns["chats"] == []
+    assert [(c["id"], c["name"]) for c in anns["archived"]] == [(ALICE, "Ann's Alice")]
+    assert bobs["archived"] == []
+    assert [(c["id"], c["name"], c["archived"]) for c in bobs["chats"]] == [(ALICE, "Bob's Alice", False)]
+
+
+async def test_a_message_after_unarchiving_is_not_marked_archived_before_the_phone_asks(env):
+    a = env.user("ann")
+    await a.link()
+    alice = env.fake.chats[a.sid][0]
+    alice["archived"] = True
+    await a.get("/chats")
+    alice["archived"] = False  # on the main phone; no /chats since
+
+    await a.hook("message.received", wa_msg("back1", ALICE, "hello again", 1_700_000_900))
+    events = (await a.get("/events?since=0")).json()["events"]
+    assert [e["data"]["archived"] for e in events if e["kind"] == "msg"] == [False]
+    assert [e["data"]["archived"] for e in events if e["kind"] == "chat" and e["data"]["id"] == ALICE][-1] is False
+
+
+async def test_a_cached_picture_swept_while_being_read_is_fetched_again(env, monkeypatch):
+    a = env.user("ann")
+    await a.link()
+    jpeg = io.BytesIO()
+    Image.new("RGB", (800, 600), (200, 30, 30)).save(jpeg, "JPEG")
+    env.fake.media["pic1"] = (jpeg.getvalue(), "image/jpeg")
+    await a.hook("message.received", wa_msg("pic1", ALICE, "", int(time.time()), type_="image"))
+    first = await a.get("/media/pic1?w=320")
+    assert first.status_code == 200
+    raw = media.cache_path(env.settings.media_dir, a.id, "pic1", ".raw")
+    for cached in raw.parent.glob("*.jpg"):  # drop the resized copy, so the original is read again
+        cached.unlink()
+    read = Path.read_bytes
+
+    def swept(self):
+        if self == raw:
+            monkeypatch.setattr(Path, "read_bytes", read)
+            self.unlink()
+        return read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", swept)
+    again = await a.get("/media/pic1?w=320")
+    assert (again.status_code, again.content) == (200, first.content)
+    assert raw.exists()  # refetched and cached again
+
+
+async def test_messages_and_search_hits_say_when_their_chat_is_archived(env):
+    a = env.user("ann")
+    await a.link()
+    archived = "31600000009@c.us"
+    await a.hook("message.received", wa_msg("a1", archived, "spare key", 1_700_000_900))
+    await a.hook("message.received", wa_msg("m1", ALICE, "spare room", 1_700_000_901))
+    events = (await a.get("/events?since=0")).json()["events"]
+    assert {e["data"]["chat"]: e["data"]["archived"] for e in events if e["kind"] == "msg"} == {
+        archived: True, ALICE: False}
+    hits = (await a.get("/search?q=spare")).json()["messages"]
+    assert {h["chat"]: h["archived"] for h in hits} == {archived: True, ALICE: False}

@@ -5,7 +5,7 @@ import "js/Util.js" as Util
 // One row of the chat list: avatar, name, time, last message, unread badge (green, grey if muted).
 ListItem {
     id: root
-    height: 76
+    height: 76 + 2 * app.textBoost
     width: ListView.view ? ListView.view.width : 360
 
     Avatar {
@@ -26,6 +26,7 @@ ListItem {
     }
 
     Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
         id: name
         anchors {
             left: avatar.right; leftMargin: platformStyle.paddingLarge
@@ -36,7 +37,7 @@ ListItem {
         elide: Text.ElideRight
         color: platformStyle.colorNormalLight
         font.family: platformStyle.fontFamilyRegular
-        font.pixelSize: platformStyle.fontSizeLarge
+        font.pixelSize: platformStyle.fontSizeLarge + app.textBoost
         font.bold: model.unread > 0
     }
 
@@ -94,7 +95,7 @@ ListItem {
         textFormat: Text.PlainText
         color: typing ? app.green : platformStyle.colorNormalMid
         font.family: platformStyle.fontFamilyRegular
-        font.pixelSize: platformStyle.fontSizeMedium
+        font.pixelSize: platformStyle.fontSizeMedium + app.textBoost
         font.italic: typing
         onTypingChanged: fade.restart()
         NumberAnimation { id: fade; target: snippet; property: "opacity"; from: 0.2; to: 1; duration: 250 }

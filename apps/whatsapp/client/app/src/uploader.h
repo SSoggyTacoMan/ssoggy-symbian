@@ -22,8 +22,9 @@ public:
     ~Uploader();
 
     // kind: "voice" or "photo". Returns "" when started, else the reason it could not be.
+    // number: the tag of the WhatsApp number it was written under ("" = unknown), see Outbox.qml.
     Q_INVOKABLE QString send(const QString &kind, const QString &path, const QString &chatId,
-                             const QString &clientId, const QString &caption);
+                             const QString &clientId, const QString &caption, const QString &number);
     Q_INVOKABLE void abort(const QString &clientId);
     Q_INVOKABLE bool busy(const QString &clientId) const;
     Q_INVOKABLE void recentPhotos(int max);
