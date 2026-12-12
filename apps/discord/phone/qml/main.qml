@@ -31,7 +31,7 @@ PageStackWindow {
 
     // D7: quick-action ping banner (the nokia-whatsapp pop-up idea, in-app): sender + text,
     // "n of m" navigation when several pings queue up, Mark read / Open actions.
-    property var pingQueue: []
+    property variant pingQueue: []
     property int pingIndex: 0
     Rectangle {
         id: pingBanner
@@ -109,6 +109,11 @@ PageStackWindow {
         interval: 300000
         repeat: true
         onTriggered: {
+            if (!client.remindMentions) {   // setting turned off while hidden: stop reminding
+                app.remindCount = 0;
+                stop();
+                return;
+            }
             if (Qt.application.active || app.pingQueue.length === 0 || app.remindCount >= 3) {
                 app.remindCount = 0;
                 stop();
@@ -266,15 +271,13 @@ PageStackWindow {
     function leaveHome() {
         if (backAtHome() === "quit") Qt.quit();
         else {
-            client.appActive = false;      // D7: background cadence starts here
-            nativeApi.sendToBackground();
+            nativeApi.sendToBackground();   // D7: background cadence starts here; appActive binding follows the OS flag
         }
     }
 
     function openFromPopup(cid) {
         nativeApi.bringToForeground();
-        client.appActive = true;           // D7: resume normal polling
-        client.restartPoll();
+        client.restartPoll();              // D7: resume normal polling; appActive binding follows bringToForeground()
         var page = pageStack.currentPage;
         if (!page || !client.signedIn || cid === "") return;
         // Not while signing in or setting up: those pages own the whole screen.
