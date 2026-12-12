@@ -18,6 +18,7 @@ Page {
     property variant globalResults: []  // /v1/search hits inside all books
     property alias continueVisible: continueBtn.visible  // exposed for the UI harness
     property alias continueText: continueBtn.text
+    property int coversLoaded: 0  // rows whose cover thumbnail fetched OK (harness assertion)
 
     function apply() {
         books = Api.sortBooks(Api.filterBooks(allBooks, filter), app.sortMode);
@@ -110,13 +111,40 @@ Page {
         clip: true
         delegate: ListItem {
             id: row
-            height: titleText.height + subText.height + 2 * platformStyle.paddingMedium
+            height: Math.max(thumb.height, titleText.height + subText.height) + 2 * platformStyle.paddingMedium
             onClicked: app.pageStack.push(Qt.resolvedUrl("BookPage.qml"), { bookId: modelData.id })
             onPressAndHold: libraryPage.removeBook(modelData.id)
+
+            // cover thumbnail: QML Image can't send the key header, so fetch the inline
+            // (base64) form once per row and turn it into a data: URI
+            property string coverUri: ""
+            Component.onCompleted: {
+                if (modelData && modelData.cover)  // modelData is null transiently on model changes
+                    app.getJson("/v1/book/" + encodeURIComponent(modelData.id) + "/cover?inline=1",
+                                function (status, data) {
+                                    if (status === 200 && data && data.b64) {
+                                        row.coverUri = Api.dataUri(data.mime, data.b64);
+                                        libraryPage.coversLoaded++;
+                                    }
+                                });
+            }
+            Image {
+                id: thumb
+                anchors { left: parent.paddingItem.left; verticalCenter: parent.verticalCenter }
+                width: 40
+                height: 56
+                sourceSize.width: width   // decode at display size, never the raw cover's pixels
+                sourceSize.height: height
+                fillMode: Image.PreserveAspectCrop
+                source: row.coverUri
+                visible: row.coverUri !== "" && status === Image.Ready
+                onStatusChanged: if (status === Image.Error) row.coverUri = ""  // data: URI unsupported -> no thumb
+            }
 
             ListItemText {
                 id: titleText
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: platformStyle.paddingMedium }
+                anchors.leftMargin: platformStyle.paddingMedium + (thumb.visible ? thumb.width + platformStyle.paddingSmall : 0)
                 role: "Title"
                 color: app.textColor
                 textFormat: Text.PlainText
@@ -125,6 +153,7 @@ text: Api.esc(modelData.title) + (modelData.author ? " — " + Api.esc(modelData
             ListItemText {
                 id: subText
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: platformStyle.paddingMedium }
+                anchors.leftMargin: platformStyle.paddingMedium + (thumb.visible ? thumb.width + platformStyle.paddingSmall : 0)
                 textFormat: Text.PlainText
 role: "SubTitle"
                 color: app.subColor
