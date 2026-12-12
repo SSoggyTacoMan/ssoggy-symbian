@@ -1,6 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Emoji.js" as Emoji
+import "js/Store.js" as Store
 
 // The reaction picker: WhatsApp's six and "+" for all the others; tap outside to close.
 // Part of ChatPage.qml: uses its ids (page, msgs, list, header, contextBar, ...).
@@ -12,7 +13,7 @@ Item {
     onShownChanged: if (!shown) full = false
     opacity: shown ? 1 : 0
     visible: opacity > 0
-    Behavior on opacity { NumberAnimation { duration: 140 } }
+    Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 140 } }
 
     function pick(e) {
         var mid = page.reactId;
@@ -37,7 +38,7 @@ Item {
         smooth: true
         color: "#233138"
         scale: reactPicker.shown ? 1 : 0.7
-        Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+        Behavior on scale { enabled: !Store.liteMode();  NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
         MouseArea { anchors.fill: parent }  // a tap between the emoji doesn't close it
         Row {
             id: quickRow
@@ -81,7 +82,7 @@ Item {
         anchors { left: parent.left; right: parent.right }
         height: Math.min(330, parent.height - header.height - 20)
         y: reactPicker.full ? parent.height - height : parent.height
-        Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
+        Behavior on y { enabled: !Store.liteMode();  NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
         color: "#1F2C34"
         MouseArea { anchors.fill: parent }
         Text {
