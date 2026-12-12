@@ -6,6 +6,14 @@ name: store / build-sis
 
 on:
   push:
+    branches: [main]
+    paths:
+      - "apps/store/phone/**"
+      - "apps/store/ci/**"
+      - "apps/store/tools/make_meta.py"
+      - "apps/store/tools/sis_version.py"
+      - ".github/workflows/store-build-sis.yml"
+  pull_request:
     paths:
       - "apps/store/phone/**"
       - "apps/store/ci/**"
@@ -16,6 +24,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

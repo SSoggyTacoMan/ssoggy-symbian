@@ -156,6 +156,7 @@ Page {
             spacing: platformStyle.paddingMedium
 
             Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                 width: parent.width
                 text: row ? row.name : ""
                 color: platformStyle.colorNormalLight
@@ -172,6 +173,7 @@ Page {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 color: platformStyle.colorDisabledLight
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 text: row ? "Version " + row.version + ", build " + row.versionCode + " · " + Catalog.formatSize(row.size) : ""
             }
 
@@ -223,6 +225,7 @@ Page {
                 width: parent.width
                 visible: row !== null && row.changelog !== ""
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 text: row ? row.changelog : ""
             }
 
