@@ -51,7 +51,7 @@ docker compose exec relay python -m belle_relay.admin strikes         # recent r
 
 ## 3. Put the app where phones can get it
 
-Download `Symchat.sis` from the latest [release](../../../releases/latest) (every build of `main` makes one; branch builds leave a `Symchat-sis` artifact on their [build-sis run](../../../actions/workflows/build-sis.yml)), then:
+Download `Symchat.sis` from the latest [release](../../../releases/latest) (every build of `main` makes one; branch builds leave a `Symchat-sis` artifact on their [whatsapp-build-sis run](../../../actions/workflows/whatsapp-build-sis.yml)), then:
 
 ```bash
 docker compose cp Symchat.sis relay:/data/dl/Symchat.sis
@@ -169,7 +169,7 @@ OpenWA is pinned (`OPENWA_TAG` in `.env`, default in `docker-compose.yml`). What
 
 ## Auto-deploy from GitHub
 
-[deploy-relay.yml](../.github/workflows/deploy-relay.yml) runs the relay tests on every push to `main` that touches `relay/` or the gateway, then SSHes into the server and runs `deploy.sh` with the commit. Only services whose image or config changed are recreated, so OpenWA and the linked WhatsApp sessions stay up across relay-only deploys.
+[whatsapp-deploy-relay.yml](../../../.github/workflows/whatsapp-deploy-relay.yml) runs the relay tests on every push to `main` that touches `relay/` or the gateway, then SSHes into the server and runs `deploy.sh` with the commit. Only services whose image or config changed are recreated, so OpenWA and the linked WhatsApp sessions stay up across relay-only deploys.
 
 One-time setup, assuming the checkout lives in `~/belle-chat` on the server:
 

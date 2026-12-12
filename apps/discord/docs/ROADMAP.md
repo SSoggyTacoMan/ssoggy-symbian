@@ -25,7 +25,7 @@ fails CI on any QML error — that is "rendered", not hardware.
 
 ## Next: close the remaining gaps with the official app
 
-- **Quality plan** [DISCORD-QUALITY-PLAN.md](../../docs/quality-plans/DISCORD-QUALITY-PLAN.md):
+- **Quality plan** [DISCORD-QUALITY-PLAN.md](../../../docs/quality-plans/DISCORD-QUALITY-PLAN.md):
   D0 baseline, D1 UI harness, D2 trust+TLS, D3 render fidelity (headers/lists, embed thumbs,
   polls read-only, stickers, mark-as-unread) done 2026-12-11 on `quality/discord`. Remaining:
   D4 threads/forums done, D5 attachments/media done, D6 search+profiles+DMs done,
