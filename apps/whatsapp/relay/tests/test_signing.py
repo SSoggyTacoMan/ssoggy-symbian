@@ -282,3 +282,27 @@ def test_db_file_is_created_0600(tmp_path):
     DB(p)
     mode = stat.S_IMODE(os.stat(p).st_mode)
     assert mode == 0o600, oct(mode)
+
+
+def test_data_dir_is_created_0700(tmp_path):
+    """The data dir also holds decrypted media, not just the 0600 DB file."""
+    import os
+    import stat
+
+    from belle_relay.db import DB
+
+    p = tmp_path / "data" / "belle.db"
+    DB(p)
+    mode = stat.S_IMODE(os.stat(tmp_path / "data").st_mode)
+    assert mode == 0o700, oct(mode)
+
+
+def test_recording_dir_is_created_0700(tmp_path):
+    import os
+    import stat
+
+    from belle_relay.record import Recording
+
+    Recording(tmp_path / "rec")
+    mode = stat.S_IMODE(os.stat(tmp_path / "rec").st_mode)
+    assert mode == 0o700, oct(mode)
