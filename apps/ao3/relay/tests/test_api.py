@@ -1,12 +1,20 @@
 import asyncio
 
+import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+import ao3relay.api as api_mod
 from ao3relay.api import make_app
 from test_relay import _make_epub
 
 KEY = "k" * 20
 H = {"X-Relay-Key": KEY}
+
+
+@pytest.fixture(autouse=True)
+def no_upload_rate_limit(monkeypatch):
+    # most tests upload several books back to back; the rate limit gets its own test below
+    monkeypatch.setattr(api_mod, "UPLOAD_MIN_INTERVAL", 0.0)
 
 
 def run(tmp_path, scenario):
@@ -47,7 +55,7 @@ def test_upload_read_and_navigate(tmp_path):
         bid = info["id"]
 
         lib = await (await c.get("/v1/library", headers=H)).json()
-        assert lib["books"] == [{"id": bid, "title": "T", "author": "Au", "chapters": 2, "progress": None}]
+        assert lib["books"] == [{"id": bid, "title": "T", "author": "Au", "chapters": 2, "pages": 4, "progress": None}]
 
         b = await (await c.get("/v1/book/" + bid, headers=H)).json()
         assert [x["title"] for x in b["chapters"]] == ["Two", "One"]
@@ -180,6 +188,26 @@ def test_upload_chars_parameter(tmp_path):
         b_small = await (await c.get("/v1/book/%s/ch/0" % small, headers=H)).json()
         b_tight = await (await c.get("/v1/book/%s/ch/0" % tight, headers=H)).json()
         assert b_tight["pages"] > b_small["pages"]  # smaller pages -> more of them
+
+    run(tmp_path, s)
+
+
+def test_upload_rate_limited_per_key(tmp_path, monkeypatch):
+    async def s(c):
+        epub = tmp_path / "w.epub"
+        _make_epub(epub)
+        monkeypatch.setattr(api_mod, "UPLOAD_MIN_INTERVAL", 30.0)
+        api_mod._uploads._last.clear()  # the limiter is module-global and earlier tests used this key
+        r = await c.post("/v1/upload", data=epub.read_bytes(), headers=H)
+        assert r.status == 200
+        # same key again within the interval -> 429
+        r2 = await c.post("/v1/upload", data=epub.read_bytes(), headers=H)
+        assert r2.status == 429
+        # after the interval the same key may upload again
+        monkeypatch.setattr(api_mod.time, "monotonic", lambda: 10_000.0)
+        api_mod._uploads._last[KEY] = 0.0
+        r3 = await c.post("/v1/upload", data=epub.read_bytes(), headers=H)
+        assert r3.status == 200
 
     run(tmp_path, s)
 
