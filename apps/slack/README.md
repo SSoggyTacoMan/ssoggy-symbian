@@ -19,7 +19,7 @@ WebSocket work off the N8's 680 MHz CPU. On a Reborn CFW phone with TLS 1.2 ther
 |---|---|
 | [`relay/`](relay/README.md) | `slackrelay`: the Slack connection, cache, sign-in, demo mode |
 | [`phone/`](phone/README.md) | The Symbian app (QML + a little C++) |
-| [`docs/`](docs/) | [Protocol v2](docs/PROTOCOL.md), [what needs a live check](docs/VERIFY-LIVE.md), [roadmap](docs/ROADMAP.md), [direct mode](docs/DIRECT-MODE.md), [UI checklist](docs/UI-CHECKLIST.md) |
+| [`docs/`](docs/) | [Protocol v2](docs/PROTOCOL.md), [what needs a live check](docs/VERIFY-LIVE.md), [roadmap](docs/ROADMAP.md), [direct mode](docs/DIRECT-MODE.md), [UI checklist](docs/UI-CHECKLIST.md), [hardware results](docs/HARDWARE.md) |
 | [`tools/uiharness/`](tools/uiharness/run.py) | Runs the phone's real QML on a computer and screenshots every screen |
 | [`pys60/`](pys60/symbslack_pipe.py) | PyS60 pipe test: phone → relay → Slack in two minutes, no SDK |
 
