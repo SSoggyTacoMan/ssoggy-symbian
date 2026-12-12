@@ -68,7 +68,10 @@ async def run(cfg: Config) -> None:
     async def cache_sweeper() -> None:
         while True:
             await asyncio.sleep(3600)
-            await asyncio.to_thread(media.sweep, cfg.media_days)
+            try:
+                await asyncio.to_thread(media.sweep, cfg.media_days)
+            except Exception as e:  # noqa: BLE001 - the sweeper must survive one bad sweep
+                log.warning("media cache sweep failed: %s: %s", type(e).__name__, e)
 
     sweeper = asyncio.create_task(cache_sweeper()) if cfg.media_days > 0 else None
     app = make_app(relay, media)
