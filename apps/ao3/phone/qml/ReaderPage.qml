@@ -44,6 +44,7 @@ Page {
     property variant results: []
     property bool showToc: false
     property variant bookInfo: null   // chapters list for the jump-to-chapter overlay
+    property alias scrubMax: scrubber.maximumValue  // exposed for the UI harness
 
     function cacheKey() { return "page:" + bookId + ":" + ch + ":" + page; }
 
@@ -91,6 +92,15 @@ Page {
         searching = false;
         showToc = false;
         load();
+    }
+
+    // page scrubber: jump to a book-wide page index (0 = first page of chapter 1)
+    function scrubTo(g) {
+        if (!bookInfo || !current)
+            return;
+        var r = Api.globalToRef(bookInfo.chapters, g);
+        if (r.ch !== ch || r.page !== page)
+            go(r);
     }
 
     function addBookmark() {
@@ -241,10 +251,24 @@ Page {
         id: navBar
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: navRow.height + 2 * platformStyle.paddingSmall
+               + (scrubber.visible ? scrubber.height + platformStyle.paddingSmall : 0)
+
+        // book-wide page scrubber (hidden for single-page books)
+        Slider {
+            id: scrubber
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            visible: readerPage.current !== null && readerPage.current.book_pages > 1
+            minimumValue: 0
+            maximumValue: Math.max(1, (readerPage.current ? readerPage.current.book_pages : 1) - 1)
+            value: readerPage.current && readerPage.bookInfo
+                   ? Api.refToGlobal(readerPage.bookInfo.chapters, readerPage.current.ch, readerPage.current.page)
+                   : 0
+            onValueChanged: if (pressed) readerPage.scrubTo(Math.round(value))
+        }
 
         Row {
             id: navRow
-            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top }
+            anchors { horizontalCenter: parent.horizontalCenter; top: scrubber.visible ? scrubber.bottom : parent.top }
             spacing: platformStyle.paddingSmall
             Button {
                 text: "‹ Prev"

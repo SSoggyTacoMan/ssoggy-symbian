@@ -179,6 +179,27 @@ test("rechunkUrl builds the re-page URL with a clamped chars param", () => {
     assert.equal(A.rechunkUrl("http://r", "a b", 1), "http://r/v1/book/a%20b/rechunk?chars=1000");
 });
 
+test("refToGlobal/globalToRef convert between {ch,page} and the book-wide page index", () => {
+    const toc = [{ pages: 4 }, { pages: 3 }, { pages: 3 }];  // 10 pages total
+    assert.equal(A.refToGlobal(toc, 0, 0), 0);
+    assert.equal(A.refToGlobal(toc, 0, 3), 3);
+    assert.equal(A.refToGlobal(toc, 1, 0), 4);
+    assert.equal(A.refToGlobal(toc, 2, 2), 9);
+    assert.equal(A.refToGlobal(toc, 99, 0), 7);   // ch clamps to the last chapter
+    assert.equal(A.refToGlobal(null, 1, 1), 0);
+    assert.deepEqual(plain(A.globalToRef(toc, 0)), { ch: 0, page: 0 });
+    assert.deepEqual(plain(A.globalToRef(toc, 3)), { ch: 0, page: 3 });
+    assert.deepEqual(plain(A.globalToRef(toc, 4)), { ch: 1, page: 0 });
+    assert.deepEqual(plain(A.globalToRef(toc, 6)), { ch: 1, page: 2 });
+    assert.deepEqual(plain(A.globalToRef(toc, 9)), { ch: 2, page: 2 });
+    assert.deepEqual(plain(A.globalToRef(toc, 999)), { ch: 2, page: 2 });  // clamps to the end
+    assert.deepEqual(plain(A.globalToRef(toc, -5)), { ch: 0, page: 0 });
+    assert.deepEqual(plain(A.globalToRef(null, 5)), { ch: 0, page: 0 });
+    // round trip
+    for (var g = 0; g < 10; g++)
+        assert.equal(A.refToGlobal(toc, A.globalToRef(toc, g).ch, A.globalToRef(toc, g).page), g);
+});
+
 test("continueAt uses stored progress or the first page", () => {
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: { ch: 1, page: 3 } })), { ch: 1, page: 3 });
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: null })), { ch: 0, page: 0 });
