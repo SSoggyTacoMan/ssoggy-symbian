@@ -1,0 +1,38 @@
+# Phone app checks for Symao3: JS unit tests and the Qt Quick 1.1 structural check
+# (imports, ES3-only JavaScript, qrc completeness). The relay tests live in
+# ao3-relay-tests.yml; the Qt 4.8 QML compile runs in phone-qml4check.yml (ao3 is in its
+# matrix). The .sis build will be a Windows workflow like the other apps, added when the
+# phone app is ready to ship.
+name: ao3 / phone-tests
+
+on:
+  push:
+    paths:
+      - "apps/ao3/phone/**"
+      - ".github/workflows/ao3-phone-tests.yml"
+  pull_request:
+    paths:
+      - "apps/ao3/phone/**"
+      - ".github/workflows/ao3-phone-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: apps/ao3
+
+jobs:
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: JS tests (Api.js: urls, labels, base64, navigation)
+        run: node --test 'phone/tests/*.test.js'
+      - name: QML structure (Qt Quick 1.1 imports, ES3 only, qrc complete)
+        run: sh phone/tools/check_qml.sh

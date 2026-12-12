@@ -145,6 +145,12 @@ def test_cover_endpoint(tmp_path):
         r = await c.get("/v1/book/%s/cover" % bid, headers=H)
         assert r.status == 200 and r.headers["Content-Type"].startswith("image/png")
         assert (await r.read()).startswith(b"\x89PNG")
+        # inline form for QML Image (which cannot send the key header): base64 data URI payload
+        import base64
+        r = await c.get("/v1/book/%s/cover?inline=1" % bid, headers=H)
+        assert r.status == 200
+        j = await r.json()
+        assert j["mime"] == "image/png" and base64.b64decode(j["b64"]).startswith(b"\x89PNG")
 
         plain = await _upload(c, tmp_path, "plain.epub")
         assert (await c.get("/v1/book/%s/cover" % plain, headers=H)).status == 404

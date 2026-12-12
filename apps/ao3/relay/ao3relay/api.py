@@ -1,5 +1,6 @@
 """HTTP API the phone talks to (JSON over plain HTTP behind nginx's TLS). All /v1 paths except health need X-Relay-Key."""
 import asyncio
+import base64
 import hmac
 
 from aiohttp import web
@@ -11,6 +12,7 @@ MAX_UPLOAD = 25 * 1024 * 1024
 MIN_CHARS = 1000    # page size the phone asks for with ?chars= (clamped into [MIN_CHARS, MAX_CHARS])
 MAX_CHARS = 20000
 MAX_QUERY = 120     # longest search string accepted
+MAX_INLINE_COVER = 1_500_000  # cover bytes served as base64 JSON for QML Image data: URIs
 
 UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><title>Symao3 upload</title>
 <h3>Add an EPUB to Symao3</h3>
@@ -142,6 +144,12 @@ def make_app(data_dir, key: str) -> web.Application:
         if c is None:
             raise web.HTTPNotFound(text='{"error":"no cover"}', content_type="application/json")
         mime, data = c
+        if request.query.get("inline") == "1":
+            # QML Image can't send the X-Relay-Key header, so the phone asks for the cover as a
+            # base64 data: URI instead. Capped: a huge cover would choke the phone's JSON parser.
+            if len(data) > MAX_INLINE_COVER:
+                return web.json_response({"error": "cover too large to inline"}, status=413)
+            return web.json_response({"mime": mime, "b64": base64.b64encode(data).decode("ascii")})
         return web.Response(body=data, content_type=mime)
 
     async def search(request):

@@ -12,7 +12,7 @@ build=/tmp/qml4check-build
 mkdir -p "$build" dist/qml4check
 (cd "$build" && qmake-qt4 "$OLDPWD/tools/qml4check/qml4check.pro" >/dev/null && make -s >/dev/null)
 
-apps=${*:-discord slack spotify whatsapp store}
+apps=${*:-discord slack spotify whatsapp store ao3}
 status=0
 for app in $apps; do
     case $app in
@@ -21,6 +21,7 @@ for app in $apps; do
         spotify)  qml=apps/spotify/phone/qml ;;
         whatsapp) qml=apps/whatsapp/client/app/qml ;;
         store)    qml=apps/store/phone/qml ;;
+        ao3)      qml=apps/ao3/phone/qml ;;
         *) echo "unknown app $app"; exit 2 ;;
     esac
     stubs=dist/qml4check/stubs-$app
