@@ -6,9 +6,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+
+from slackrelay.ratelimit import TokenBucket
 from aiohttp import web
 from PIL import Image
 
+from slackrelay import slack_auth
 from slackrelay.account import Account, LoggedOut
 from slackrelay.api import RELAY, auth_page, make_app
 from slackrelay.config import Config
@@ -114,6 +117,36 @@ async def test_send_rate_limit(env):
     assert r.status == 429 and int(r.headers["Retry-After"]) >= 1 and (await r.json())["retry_after"] > 0
 
 
+async def test_typing_shares_send_rate_limit(env):
+    from slackrelay.ratelimit import TokenBucket
+
+    client, relay, _ = env
+    # Unknown channel 404s before any token is spent.
+    r = await client.post("/typing", json={"channel": "C0NOPE"}, headers=H)
+    assert r.status == 404
+    relay.bucket = TokenBucket(2, 60)
+    await post(client, "/typing", {"channel": GEN})
+    await post(client, "/typing", {"channel": GEN})
+    r = await client.post("/typing", json={"channel": GEN}, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    # Typing pings draw from the send bucket, so a message right after is limited too.
+    r = await client.post("/messages", json={"channel": GEN, "content": "hi"}, headers=H)
+    assert r.status == 429
+
+
+async def test_delete_and_mute_share_send_rate_limit(env):
+    from slackrelay.ratelimit import TokenBucket
+
+    client, relay, _ = env
+    relay.bucket = TokenBucket(2, 60)
+    sent = (await post(client, "/messages", {"channel": GEN, "content": "x"}))["message"]
+    await post(client, "/react", {"channel": GEN, "message": sent["id"], "emoji": ":joy:"})  # burst of 2 now spent
+    r = await client.post("/delete", json={"channel": GEN, "message": sent["id"]}, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    r = await client.post("/mute", json={"channel": GEN, "on": True}, headers=H)
+    assert r.status == 429
+
+
 async def test_long_poll_wakes_on_send(env):
     client, relay, _ = env
     boot = await get(client, "/bootstrap")
@@ -163,7 +196,7 @@ async def test_edit_delete_react_read(env):
 
 
 async def test_activity_search_dnd_status(env):
-    client, *_ = env
+    client, relay, _ = env
     act = await get(client, "/activity")
     assert act["items"] and {"key", "type", "feed_ts", "title", "where", "kind"} <= act["items"][0].keys()
     views = await get(client, "/activity/views")
@@ -175,6 +208,7 @@ async def test_activity_search_dnd_status(env):
     assert (await post(client, "/activity/read", {"entries": [{"key": "x"}]}, 400))["error"] == "bad_param"
     s = await get(client, "/search?q=n8")
     assert s["module"] == "messages" and s["items"] and all(i["where"] for i in s["items"])
+    relay.search_bucket = TokenBucket(1, 2.0)  # refill: search is 1 per 2 s
     s = await get(client, "/search?q=ai&module=people")
     assert s["items"][0]["name"] == "Aino" and s["items"][0]["dm"] == "D0AINO"
     assert (await client.get("/search?q=x&module=bogus", headers=H)).status == 400
@@ -183,6 +217,14 @@ async def test_activity_search_dnd_status(env):
     assert not (await post(client, "/dnd", {"minutes": "off"}))["active"]
     assert (await post(client, "/status", {"status": "away"}))["status"] == "away"
     assert (await post(client, "/status", {"status": "invisible"}, 400))
+
+
+async def test_search_is_rate_limited_one_per_2s(env):
+    client, *_ = env
+    assert (await client.get("/search?q=first", headers=H)).status == 200  # burst 1
+    r = await client.get("/search?q=second", headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    assert int(r.headers["Retry-After"]) >= 1
 
 
 async def test_mute_close_pins_permalink(env):
@@ -225,7 +267,9 @@ async def test_emoji_and_avatars_are_images(env):
         Image.open(io.BytesIO(await r.read())).verify()
     assert (await client.get("/emoji?name=../etc&key=" + KEY)).status == 400
     assert (await get(client, "/emoji/top"))["emoji"][0] == "+1"
-    assert [e["name"] for e in (await get(client, "/emoji/list"))["emoji"]] == ["nokia", "partyparrot", "shipit"]
+    # shipit is an alias (of squirrel): the picker never shows those, so the relay leaves them out.
+    assert [e["name"] for e in (await get(client, "/emoji/list"))["emoji"]] == ["nokia", "partyparrot"]
+    assert [e["name"] for e in (await get(client, "/emoji/list?limit=1"))["emoji"]] == ["nokia"]
 
 
 async def test_media_proxy_allows_slack_hosts_only(env):
@@ -290,6 +334,25 @@ async def test_bad_team_is_a_400_with_message(signed_out):
     assert body["error"] == "team_not_found" and "detail" in body
 
 
+async def test_wrong_handoff_codes_are_capped_per_ip(signed_out):
+    client, relay, fake, started = signed_out
+    st = await post(client, "/login/handoff", {})
+    code = st["login"]["handoff"]
+    for i in range(5):                       # 5 wrong codes per IP per 10 min are answered 404
+        assert (await client.get("/auth/WRONG%d" % i)).status == 404
+    assert (await client.get("/auth/WRONGX")).status == 429   # capped now
+    assert (await client.get("/?code=WRONGX")).status == 429  # the code box too
+    # Behind our own proxy the bucket key is X-Real-IP, not 127.0.0.1: another
+    # address still has its own budget.
+    assert (await client.get("/auth/WRONGZ", headers={"X-Real-IP": "203.0.113.9"})).status == 404
+    text = await (await client.get("/auth/WRONGY")).text()
+    assert "Too many wrong codes" in text
+    # a real code is still accepted once the window is clear (fails count only on misses)
+    from slackrelay import api
+    api._code_fails.clear()
+    assert (await client.get("/auth/" + code)).status == 200
+
+
 async def test_handoff_page_token_paste(signed_out):
     client, relay, fake, started = signed_out
     st = await post(client, "/login/handoff", {})
@@ -299,11 +362,78 @@ async def test_handoff_page_token_paste(signed_out):
     page = await client.get("/auth/" + code)               # no relay key: the code is the key
     html = await page.text()
     assert page.status == 200 and "xoxc-" in html and "Content-Security-Policy" in page.headers
+    assert f'href="{code}/sso"' not in html
     fake.responses["auth.test"] = {"user_id": "U0ME", "team_id": "T0TEAM", "url": "https://acme.slack.com/"}
     r = await client.post("/auth/" + code, data={"kind": "token", "token": FAKE_TOKEN, "d": FAKE_D})
     assert r.status == 200 and "Signed in" in await r.text()
     assert started and relay.account.signed_in
     assert (await client.get("/auth/" + code)).status == 404   # one use only
+
+
+async def test_handoff_sso_link_asks_slack_on_every_click(signed_out):
+    client, _, fake, _ = signed_out
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme"}
+    await post(client, "/login/team", {"domain": "acme"})
+    fake.responses["auth.sso"] = {"url": "https://idp.example/saml?SAMLRequest=one"}
+    code = (await post(client, "/login/sso", {}))["login"]["handoff"]
+    html = await (await client.get("/auth/" + code)).text()
+    assert f'href="{code}/sso"' in html and "SAMLRequest" not in html
+    for n in ("two", "three"):
+        fake.responses["auth.sso"] = {"url": f"https://idp.example/saml?SAMLRequest={n}"}
+        r = await client.get(f"/auth/{code}/sso", allow_redirects=False)
+        assert r.status == 302
+        assert r.headers["Location"] == f"https://idp.example/saml?SAMLRequest={n}"
+        assert r.headers["Cache-Control"] == "no-store"
+        assert r.headers["Referrer-Policy"] == "no-referrer"
+    assert (await client.get("/auth/" + code)).status == 200   # a click doesn't use up the page
+    assert (await client.get("/auth/WRONG1/sso", allow_redirects=False)).status == 404
+    assert len(fake.of("auth.sso")) == 3
+    # A refusal answers with a link back, not a copy of the page whose form would post to .../sso.
+    fake.responses["auth.sso"] = {"ok": False, "error": "ratelimited"}
+    r = await client.get(f"/auth/{code}/sso", allow_redirects=False)
+    text = await r.text()
+    assert r.status == 502 and f'href="../{code}"' in text and "<form" not in text
+
+
+async def test_handoff_sso_failure_renders_retry_page_without_redirecting_to_stale_url(signed_out):
+    client, relay, fake, started = signed_out
+    stale = "https://idp.example/saml?SAMLRequest=initial"
+    fresh = "https://idp.example/saml?SAMLRequest=fresh"
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme", "sso": True}
+    fake.responses["auth.sso"] = [{"url": stale}, {}, {"url": fresh}]
+    await post(client, "/login/team", {"domain": "acme"})
+    code = (await post(client, "/login/sso", {}))["login"]["handoff"]
+    path = f"/auth/{code}/sso"
+
+    r = await client.get(path, allow_redirects=False)
+    assert r.status == 502
+    assert "Location" not in r.headers
+    body = await r.text()
+    assert "Slack did not return an SSO address." in body
+    assert stale not in body
+    assert f'href="../{code}"' in body and "<form" not in body
+
+    r = await client.get(path, allow_redirects=False)
+    assert r.status == 302 and r.headers["Location"] == fresh
+    assert not started and not relay.account.signed_in
+
+
+async def test_handoff_sso_expires_at_deadline_even_after_successful_click(signed_out, monkeypatch):
+    client, _, fake, _ = signed_out
+    clock = SimpleNamespace(now=1000)
+    monkeypatch.setattr(slack_auth, "time", SimpleNamespace(time=lambda: clock.now))
+    fake.responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme", "sso": True}
+    fake.responses["auth.sso"] = {"url": "https://idp.example/saml"}
+    await post(client, "/login/team", {"domain": "acme"})
+    login = (await post(client, "/login/sso", {}))["login"]
+    path = f'/auth/{login["handoff"]}/sso'
+    clock.now = login["handoff_expires"] - 1
+    assert (await client.get(path, allow_redirects=False)).status == 302
+
+    clock.now += 1
+    r = await client.get(path, allow_redirects=False)
+    assert r.status == 404 and "Location" not in r.headers
+    assert len(fake.of("auth.sso")) == 2
 
 
 async def test_handoff_page_bad_paste_stays(signed_out):
@@ -410,3 +540,13 @@ async def test_mentions_typed_on_the_phone(env):
     out = relay._expand_mentions(GEN, "@aino virtanen and @Aino: see #general, not #42 or #nope")
     assert out == "<@U0LONG> and <@U0AINO>: see <#C0GENERAL>, not #42 or #nope"
     assert relay._expand_mentions(GEN, "@here") != "@here"
+
+
+async def test_key_mode_does_not_issue_per_phone_secrets(env):
+    client, *_ = env
+    health = await get(client, "/health")
+    assert health["mode"] == "key" and "media_key" not in health
+
+    for headers in ({}, H):
+        r = await client.post("/session", headers=headers)
+        assert r.status == 404 and (await r.json())["error"] == "not_found"

@@ -75,6 +75,7 @@ Page {
 
     // ---- Quick reply: a thread reply without leaving the channel ------------------------
     Sheet {
+        lite: client ? client.liteMode : false
         id: quick
         property string rootTs: ""
         property string author: ""
@@ -141,6 +142,7 @@ Page {
 
     // ---- long-press: quick reactions, then actions -------------------------------------
     Sheet {
+        lite: client ? client.liteMode : false
         id: msgMenu
         property int index: -1
         property string author: ""
@@ -420,6 +422,10 @@ Page {
             app.toast("Check the channel, then send again.");
             return;
         }
+        if (composer.text.length > 4000) {  // the relay's MAX_CONTENT: refuse here, not with a 400
+            app.toast("Message too long - the limit is 4000 characters");
+            return;
+        }
         if (editMid !== "") {
             if (editBusy) return;          // Enter while the save is in flight
             if (U.trim(composer.text) === "") {
@@ -616,7 +622,7 @@ Page {
             width: swiper.width
             height: swiper.height
             model: page.client ? page.client.messageModel : null
-            cacheBuffer: 800
+            cacheBuffer: 400   // px of rows kept built off screen; each one costs heap
             boundsBehavior: Flickable.DragAndOvershootBounds
             delegate: MessageDelegate {
                 client: page.client
@@ -720,6 +726,7 @@ Page {
     }
 
     Skeleton {
+        lite: client ? client.liteMode : false
         x: T.pad; y: header.height + 24
         width: parent.width - 2 * T.pad
         visible: page.client && page.client.loadingMessages

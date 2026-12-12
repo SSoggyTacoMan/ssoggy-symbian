@@ -10,17 +10,17 @@
 var bg         = "#000000";
 var raised     = "#101214";   // cards, quote cards, thread root
 var container  = "#1A1D21";   // headers, composer field, search pill
-var elevated   = "#232529";   // chips, skeleton base
+var elevated   = "#2A2D31";   // chips, skeleton base (#232529 barely showed on black)
 var pressed    = "#262626";   // press feedback on custom rows
-var line       = "#26282B";   // hairlines
-var lineStrong = "#323538";   // chip borders, field borders
+var line       = "#2F3235";   // hairlines
+var lineStrong = "#44484C";   // chip borders, field borders
 var skeleton   = "#1E2023";
 
 // Text
 var text       = "#D1D2D3";
 var textBright = "#F8F8F8";
-var text2      = "#9A9C9E";   // secondary
-var text3      = "#75777A";   // tertiary: times, hints
+var text2      = "#ABADB0";   // secondary: 9:1 on black (render.py EMOJI_COLOR, QUOTE_COLOR)
+var text3      = "#8E9093";   // tertiary: times, hints; 6.5:1 on black, 5:1 on raised (render.py DIM_COLOR)
 
 // Slack meanings, used sparingly on black.
 var aubergine  = "#3F0E40";   // header strip
@@ -57,10 +57,6 @@ var DARK = {}, LIGHT = {
     focusLine: "#868686", unreadLine: "#A9CFE4",
     okText: "#007A5A", okBox: "#E8F5EF", badText: "#C4144A", badBox: "#FCE8EE", badLine: "#F0A3BA"
 };
-var KEYS = ["bg", "raised", "container", "elevated", "pressed", "line", "lineStrong", "skeleton",
-            "text", "textBright", "text2", "text3", "aubergine", "aubergineHi", "blue", "blueTint",
-            "red", "green", "greenDeep", "amber", "bgMention", "unreadTint", "link", "focusLine", "unreadLine",
-            "okText", "okBox", "badText", "badBox", "badLine"];
 function current() {
     return { bg: bg, raised: raised, container: container, elevated: elevated, pressed: pressed,
              line: line, lineStrong: lineStrong, skeleton: skeleton, text: text, textBright: textBright,
@@ -95,6 +91,16 @@ function isLightText(color) {
     var r = parseInt(c.substring(1, 3), 16), g = parseInt(c.substring(3, 5), 16), b = parseInt(c.substring(5, 7), 16);
     return (0.299 * r + 0.587 * g + 0.114 * b) < 128;
 }
+// Message html comes from the relay (render.py) with colours picked for black. The light
+// theme swaps the greys and pinks that would fade on white for its own.
+// Only the generated <font color="…"> attributes change: a message that says "#abadb0" keeps its text.
+var HTML_LIGHT = [[/(<font color=")#abadb0"/g, "$1#616061\""], [/(<font color=")#8e9093"/g, "$1#868686\""],
+                  [/(<font color=")#f2658b"/g, "$1#c4144a\""], [/(<font color=")#1d9bd1"/g, "$1#1264a3\""]];
+function html(s) {
+    if (!isLight || !s) return s;
+    for (var i = 0; i < HTML_LIGHT.length; i++) s = s.replace(HTML_LIGHT[i][0], HTML_LIGHT[i][1]);
+    return s;
+}
 // A white glyph that sits on a theme surface has a dark-ink twin ("-lt") for the light theme.
 // Glyphs on fixed colours (the aubergine header, green buttons, badges) keep plain names.
 var INKED = { "hash-on": 1, "lock-on": 1, "thread-on": 1, "at": 1, "moon": 1, "bell": 1, "bell-off": 1,
@@ -119,9 +125,7 @@ var fontSmall  = 17;
 var fontTiny   = 15;
 var touch      = 56;
 var pad        = 12;
-var avatar     = 36;          // messages
-var avatarList = 40;          // DM rows
-var rowH       = 48;          // sidebar rows
+var avatar     = 36;          // messages (DM rows and sidebar rows use 40/48 inline)
 
 // Letter-avatar palette and hash: the same as the relay's render.avatar_color, so a person's
 // fallback disc has the colour of the avatar the relay draws for them (no flash of a new colour).

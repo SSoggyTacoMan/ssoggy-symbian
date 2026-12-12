@@ -64,6 +64,7 @@ def main() -> None:
     responses = boot_responses()
     responses["conversations.history"] = history
     responses["chat.postMessage"] = post
+    responses["auth.findTeam"] = {"team_id": "T0TEAM", "team_name": "Acme"}   # keyless relay sign-in
     fake = FakeSlack(responses=responses)
     web.run_app(fake.app(), host="127.0.0.1", port=port, print=None)
 

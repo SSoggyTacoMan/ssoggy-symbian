@@ -5,6 +5,7 @@ description = "Slack relay for Symbian phones (signs in as your own account thro
 requires-python = ">=3.10"
 dependencies = [
     "aiohttp>=3.9",
+    "cryptography>=42",
     "pillow>=10.1",
     "emoji>=2.8",
 ]

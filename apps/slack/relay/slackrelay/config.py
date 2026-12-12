@@ -40,6 +40,8 @@ class Config:
     port: int = 8080
     db_path: Path = Path("relay.db")
     media_cache: Path = Path("media-cache")
+    # Age limit for the on-disk media cache (0 = keep forever); swept hourly (X6 hygiene)
+    media_days: int = 30
     emoji_dir: Path = Path("emoji-png")
     emoji_font: str = ""
     highlight_words: list[str] = field(default_factory=list)
@@ -49,6 +51,12 @@ class Config:
     api_base: str = SLACK_API
     ws_url: str = SLACK_WS
     demo: bool = False
+    # Slack workspaces allowed to sign in (domain, team id or enterprise id); empty = any.
+    workspaces: list[str] = field(default_factory=list)
+    # Only used with RELAY_KEY empty (many users, users.py).
+    users_dir: Path = Path("users")
+    max_users: int = 25
+    public_url: str = ""             # where a computer reaches the sign-in page, if not the phone's address
 
     @classmethod
     def from_env(cls, env_file: Path | None = Path(".env")) -> "Config":
@@ -63,6 +71,7 @@ class Config:
             port=int(e("RELAY_PORT", "8080")),
             db_path=Path(e("RELAY_DB", "relay.db")),
             media_cache=Path(e("RELAY_MEDIA_CACHE", "media-cache")),
+            media_days=max(0, int(e("RELAY_MEDIA_DAYS", "30"))),
             emoji_dir=Path(e("RELAY_EMOJI_DIR", "emoji-png")),
             emoji_font=e("RELAY_EMOJI_FONT", ""),
             highlight_words=[w.lower() for w in _csv("HIGHLIGHT_WORDS")],
@@ -71,4 +80,8 @@ class Config:
             send_interval=float(e("SEND_INTERVAL", "1.5")),
             api_base=e("SLACK_API_BASE", "") or SLACK_API,
             ws_url=e("SLACK_WS_URL", "") or SLACK_WS,
+            workspaces=[w.lower() for w in _csv("SLACK_WORKSPACES")],
+            users_dir=Path(e("RELAY_USERS_DIR", "users")),
+            max_users=int(e("RELAY_MAX_USERS", "25")),
+            public_url=e("RELAY_PUBLIC_URL", "").rstrip("/"),
         )

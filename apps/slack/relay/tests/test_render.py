@@ -13,7 +13,7 @@ VECTORS = [
     # (source, text, html)
     ("plain", "plain", "plain"),
     ("*bold* _it_ ~gone~ `code`", "bold it gone code",
-     '<b>bold</b> <i>it</i> <font color="#75777a">~gone~</font> <font color="#e01e5a">code</font>'),
+     '<b>bold</b> <i>it</i> <font color="#8e9093">~gone~</font> <font color="#f2658b">code</font>'),
     ("snake_case_word stays", "snake_case_word stays", "snake_case_word stays"),
     ("hi <@U0AINO> and <@U0ME>", "hi @Aino and @Me",
      'hi <font color="#1d9bd1">@Aino</font> and <font color="#e8912d"><b>@Me</b></font>'),
@@ -25,10 +25,10 @@ VECTORS = [
      '<font color="#1d9bd1"><u>site</u></font> <font color="#1d9bd1"><u>a@b.c</u></font>'),
     ("a &lt;b&gt; &amp; c", "a <b> & c", "a &lt;b&gt; &amp; c"),
     ("> quoted *line*\nnext", "> quoted line\nnext",
-     '<font color="#75777a">| </font><font color="#9a9c9e">quoted <b>line</b></font><br>next'),
+     '<font color="#8e9093">| </font><font color="#abadb0">quoted <b>line</b></font><br>next'),
     ("```\n*not bold* <@U0AINO>\n```", "*not bold* @Aino",
-     '<font color="#e01e5a">*not bold* <font color="#1d9bd1">@Aino</font></font>'),
-    (":thumbsup::skin-tone-3:", ":thumbsup:", '<font color="#9a9c9e">:thumbsup:</font>'),
+     '<font color="#f2658b">*not bold* <font color="#1d9bd1">@Aino</font></font>'),
+    (":thumbsup::skin-tone-3:", ":thumbsup:", '<font color="#abadb0">:thumbsup:</font>'),
 ]
 
 
@@ -133,6 +133,17 @@ def test_jumbo_only_for_short_emoji_only_messages():
     assert render.jumbo("") == []
 
 
+def test_messages_list_the_workspace_emoji_they_use():
+    names = render.Names(emoji=lambda n: n in {"partyparrot", "hackclub"})
+    ctx = render.MessageContext(channel="C1", guild="T1", me="U0", names=names, users=lambda _u: None, words=[])
+    msg = render.build_message({"ts": "1.0", "user": "U1",
+                                "text": "go :partyparrot: :fire: :partyparrot::skin-tone-2: :hackclub:"}, ctx)
+    assert msg["emoji"] == ["partyparrot", "hackclub"]
+    assert render.build_message({"ts": "2.0", "user": "U1", "text": "no emoji"}, ctx)["emoji"] == []
+    many = " ".join(":partyparrot:" if i % 2 else ":hackclub:" for i in range(50))
+    assert len(render.custom_in(many, names)) == 2
+
+
 def test_unlabelled_links_are_shortened_labels_kept():
     r = render.mrkdwn("<https://nokia-nostalgia.slack.com/archives/C0SYMBDEV/p1796726923396250>")
     assert r.links == ["https://nokia-nostalgia.slack.com/archives/C0SYMBDEV/p1796726923396250"]
@@ -140,3 +151,15 @@ def test_unlabelled_links_are_shortened_labels_kept():
     assert len(r.text) <= render.LINK_LABEL_MAX
     assert render.mrkdwn("<https://www.example.org/>").text == "example.org"
     assert render.mrkdwn("<https://example.org/a/very/long/path/indeed/yes|the docs>").text == "the docs"
+
+
+def test_highlight_words_match_whole_words_including_punctuation():
+    def hl(text, words):
+        return build_message({"ts": "1700000000.000100", "user": "U0AINO", "text": text},
+                             MessageContext(channel="C0GEN", guild="T0", me="U0ME", names=NAMES,
+                                            users=lambda _u: None, words=words))["highlight"]
+    assert hl("my *N8*", ["n8"])
+    assert not hl("the n8x is new", ["n8"])          # no substring match
+    assert hl("i like c++ a lot", ["c++"])           # \b would never match after '+'
+    assert not hl("deployment went fine", ["deploy"])
+    assert not hl("nothing here", ["n8"])

@@ -1,11 +1,13 @@
 // Onboarding and connection settings. Two ways to reach Slack:
-//  - Relay: the relay's address and key, tested live before they're saved. The relay holds
-//    the Slack session; this phone only ever holds the key.
+//  - Relay: the relay's address, tested live before it's saved. The relay holds the Slack
+//    session; this phone only holds a secret the relay gave it. A relay locked with
+//    RELAY_KEY asks for that key, and only then is there a field for it.
 //  - Direct: the app talks to slack.com itself (js/direct.js). Needs TLS 1.2 on the phone
 //    (Reborn CFW); the Slack session then lives on the phone. Probed before it's offered.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/theme.js" as T
+import "js/config.js" as C
 
 Page {
     id: page
@@ -14,6 +16,7 @@ Page {
     property bool firstRun: true
     property bool busy: false
     property bool okResult: false
+    property bool needKey: false       // the relay asked for its RELAY_KEY
     property string result: ""
     property bool gone: false
     property alias urlField: urlField
@@ -69,14 +72,15 @@ Page {
         if (busy) return;
         busy = true;
         result = "";
-        client.testRelay(urlField.text, keyField.text, function (ok, msg) {
+        client.testRelay(urlField.text, needKey ? keyField.text : "", function (ok, msg, key, media, wantsKey) {
             if (page.gone || page.status !== PageStatus.Active) return;
             page.busy = false;
             page.okResult = ok;
             page.result = msg;
+            if (wantsKey) page.needKey = true;
             if (!ok) return;
             page.client.setMode("relay");
-            page.client.saveRelay(urlField.text, keyField.text);
+            page.client.saveRelay(urlField.text, key, media);
             page.busy = true;          // no second test during the pause
             page.connectNow();
             saveTimer.start();
@@ -121,10 +125,12 @@ Page {
                 width: parent.width - 48
                 spacing: 4
                 Text {
+                    width: parent.width
                     textFormat: Text.PlainText
                     text: page.firstRun ? "Welcome to Symbslack" : "Connection"
+                    wrapMode: Text.Wrap
                     color: "white"
-                    font.pixelSize: page.firstRun ? 26 : T.fontLarge
+                    font.pixelSize: page.firstRun ? 23 : T.fontLarge
                     font.bold: true
                 }
                 Text {
@@ -166,6 +172,15 @@ Page {
                     color: T.text
                     font.pixelSize: T.fontSmall
                 }
+                Text {
+                    textFormat: Text.PlainText
+                    visible: !nativeApi.sslSupported()
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    color: T.red
+                    font.pixelSize: T.fontSmall
+                    text: "This phone's Qt has no TLS support, so it can't reach Slack itself. Direct mode needs the Qt TLS patch (Reborn CFW has it). Use the relay instead."
+                }
                 Row {
                     spacing: 10
                     BusyIndicator {
@@ -199,17 +214,22 @@ Page {
                 visible: page.choice === "relay"
                 label: "Relay address"
                 placeholder: "192.168.1.20:8080"
-                text: page.client ? page.client.relayUrl.replace(/^https?:\/\//, "") : ""
+                // https:// is assumed, so only that is hidden: an http:// address keeps its prefix
+                text: (page.client && page.client.relayUrl !== "" ? page.client.relayUrl : C.DEFAULT_RELAY)
+                      .replace(/^https:\/\//, "")
                 hints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-                hint: "The computer running slackrelay. On the same Wi-Fi, its local address."
-                onAccepted: keyField.focusNow()
+                hint: (C.DEFAULT_RELAY !== "" ? "Filled in with the default relay. " : "")
+                      + "You can use your own if you want: replace the address "
+                      + "(start with http:// for a plain relay on your Wi-Fi)."
+                // A different relay decides for itself whether it wants a key.
+                onTextChanged: page.needKey = false
+                onAccepted: page.needKey ? keyField.focusNow() : page.test()
             }
             Field {
                 id: keyField
-                visible: page.choice === "relay"
+                visible: page.choice === "relay" && page.needKey
                 label: "Relay key"
                 placeholder: "RELAY_KEY from the relay's .env"
-                text: page.client ? page.client.relayKey : ""
                 secret: true
                 onAccepted: page.test()
             }
@@ -217,7 +237,7 @@ Page {
             PrimaryButton {
                 visible: page.choice === "relay"
                 text: page.busy ? (page.okResult ? "Connected" : "Checking…") : "Connect"
-                enabled: !page.busy && urlField.text !== "" && keyField.text !== ""
+                enabled: !page.busy && urlField.text !== "" && (!page.needKey || keyField.text !== "")
                 busy: page.busy
                 onClicked: page.test()
             }
@@ -248,7 +268,8 @@ Page {
                 width: parent.width
                 textFormat: Text.PlainText
                 text: page.choice === "relay"
-                      ? "Your Slack sign-in stays on the relay. This phone keeps only the relay key."
+                      ? "Your Slack sign-in stays on the relay. Whoever runs a relay can read what passes "
+                        + "through it, so use one you trust."
                       : "Your Slack sign-in is kept on this phone, in the app's private storage. "
                         + "Anyone who can read the phone's files can use it; sign out to remove it."
                 wrapMode: Text.Wrap

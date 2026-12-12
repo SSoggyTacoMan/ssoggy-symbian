@@ -99,6 +99,13 @@ test("jumbo: emoji-only messages keep up to three image paths as one flat role",
     assert.equal(U.toItem({ ...base, jumbo: undefined }).jumbo, "");
 });
 
+test("customEmoji: the workspace emoji a message names, space-padded for a whole-word lookup", () => {
+    const base = general.messages[0];
+    assert.equal(U.toItem({ ...base, emoji: ["partyparrot", "hackclub"] }).customEmoji, " partyparrot hackclub ");
+    assert.equal(U.toItem({ ...base, emoji: [] }).customEmoji, "");
+    assert.equal(U.toItem({ ...base, emoji: undefined }).customEmoji, "");
+});
+
 test("groupCount counts the people a group DM title names", () => {
     assert.equal(U.groupCount("Aino, Ville"), 2);
     assert.equal(U.groupCount("a, b, c +2"), 5);

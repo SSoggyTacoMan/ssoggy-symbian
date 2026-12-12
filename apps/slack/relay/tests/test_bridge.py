@@ -2,11 +2,13 @@
 answers become protocol objects."""
 
 import json
+import time
 
 import pytest
 
-from slackrelay.core import BackendError
+from slackrelay.core import QUOTE_TTL, BackendError
 from slackrelay.ids import DM_GUILD
+from slackrelay.ratelimit import TokenBucket
 
 
 def names(rows):
@@ -254,6 +256,7 @@ async def test_search_modules(bridged):
     assert c.params["count"] == 20 and c.params["sort"] == "timestamp"
     assert page["items"][0]["text"] == "the N8 rocks" and page["items"][0]["where"] == "#general"
     assert page["items"][1]["openable"] is False and page["next"] == "c2"
+    relay.search_bucket = TokenBucket(1, 2.0)  # refill: search is 1 per 2 s
     fake.responses["search.modules"] = {"mixed_results": [{"module_type": "people", "results": [
         {"id": "U0AINO", "profile": {"display_name": "Aino", "title": "Designer"}}]}]}
     page = await relay.search("ai", "people", "score", None)
@@ -302,6 +305,19 @@ async def test_permalink_lookup(bridged):
     assert fake.last("conversations.history").params == {"channel": "C0GENERAL", "latest": "1700000000.000100",
                                                          "inclusive": "true", "limit": "1"}
     assert q["text"] == "quoted" and q["where"] == "#general"
+
+
+async def test_permalink_cache_prunes_expired_entries(bridged):
+    """_quotes must stay bounded: storing a new quote drops entries past their TTL."""
+    fake, relay, bridge = bridged
+    fake.responses["conversations.history"] = {"messages": [{"ts": "1700000000.000100", "user": "U0AINO", "text": "quoted"}]}
+    now = time.monotonic()
+    for i in range(50):
+        relay._quotes["https://acme.slack.com/archives/C0GENERAL/p17%07d" % i] = (now - QUOTE_TTL - 1, None)
+    relay._quotes["https://acme.slack.com/archives/C0GENERAL/p1700000000000100"] = (now, {"text": "fresh"})
+    await relay.resolve_permalink("https://acme.slack.com/archives/C0GENERAL/p1700000000000200")
+    assert len(relay._quotes) == 2   # the fresh one plus the just-resolved one
+    assert "https://acme.slack.com/archives/C0GENERAL/p1700000000000100" in relay._quotes
 
 
 async def test_poll_renders_only_what_changed(bridged, monkeypatch):

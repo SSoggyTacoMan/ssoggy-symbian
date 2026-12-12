@@ -28,9 +28,6 @@ STATUSES = ("active", "away")
 NONCE_TTL = 600             # seconds a send nonce is remembered for retry de-duplication
 QUOTE_TTL = 600             # permalink previews are cached this long
 QUOTE_WAIT = 1.5            # history waits this long for quotes before answering without them
-PING_KINDS = ("mention", "dm", "thread", "channel")
-
-
 def where(ch: dict) -> str:
     """Where a message was posted, for lists that mix channels: "#general", "@Aino" for a
     DM, the members for a group DM."""
@@ -118,6 +115,7 @@ class Relay:
         self.backend = backend
         self.hub = Hub()
         self.bucket = TokenBucket(config.send_burst, config.send_interval)
+        self.search_bucket = TokenBucket(1, 2.0)  # search is the most scraper-like call: 1 per 2 s, no burst
         self.started_at = time.time()
         self._synced: set[str] = set()           # channels whose latest page we fetched this run
         self._floor: dict[str, str] = {}         # oldest ts from which the cache is gap-free ("" = none)
@@ -503,7 +501,12 @@ class Relay:
                     q = quote_of(found, where(info))
                     if p["thread_ts"]:
                         q["thread_ts"] = p["thread_ts"]
-        self._quotes[url] = (time.monotonic(), q)
+        now = time.monotonic()
+        # keep the cache bounded: entries past their TTL are dead weight
+        for u, (t, _) in list(self._quotes.items()):
+            if now - t >= QUOTE_TTL:
+                del self._quotes[u]
+        self._quotes[url] = (now, q)
         return q
 
     async def _quoted(self, msgs: list[dict]) -> list[dict]:
@@ -655,6 +658,10 @@ class Relay:
 
     async def delete(self, channel_id: str, ts: str) -> None:
         self._own_message(channel_id, ts)
+        # A delete is a mutation like an edit: it shares the send budget.
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         await self.backend.delete(channel_id, ts)
         self.ingest_delete(channel_id, ts)
 
@@ -680,6 +687,11 @@ class Relay:
 
     async def typing(self, channel_id: str) -> None:
         self._info(channel_id)
+        # Typing indicators are rate-sensitive on Slack too: they share the send
+        # budget (the phone already pings at most once per 8 s while composing).
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         await self.backend.typing(channel_id)
 
     async def pins(self, channel_id: str) -> dict:
@@ -695,6 +707,10 @@ class Relay:
 
     async def set_muted(self, channel_id: str, muted: bool) -> None:
         self._info(channel_id)
+        # A mute is written back to Slack: same send bucket as the discord app's mute.
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         await self.backend.set_muted(channel_id, muted)
         self.tree_changed()
 
@@ -758,6 +774,9 @@ class Relay:
             raise BackendError(400, "bad_param", "module")
         if sort not in ("score", "timestamp"):
             raise BackendError(400, "bad_param", "sort")
+        wait = self.search_bucket.take()
+        if wait:
+            raise RateLimited(wait)
         page = await self.backend.search(query[:200], module, sort, cursor)
         items = []
         for it in page.get("items") or []:
@@ -787,10 +806,3 @@ def ts_after(ts: str) -> str:
     k = ts_key(ts) + 1000
     return "%d.%06d" % (k // 1_000_000_000, (k % 1_000_000_000) // 1000)
 
-
-PING_DOC = {
-    "mention": "you were @mentioned, @here/@channel, or a highlight word matched",
-    "dm": "a direct or group message",
-    "thread": "a reply in a thread you follow",
-    "channel": "any other new message (only rings with 'All activity' on)",
-}

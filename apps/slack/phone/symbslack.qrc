@@ -37,6 +37,7 @@
         <file>qml/ThreadsPage.qml</file>
         <file>qml/YouTab.qml</file>
         <file>qml/js/theme.js</file>
+        <file>qml/js/config.js</file>
         <file>qml/js/emojis.js</file>
         <file>qml/js/util.js</file>
         <file>qml/js/state.js</file>

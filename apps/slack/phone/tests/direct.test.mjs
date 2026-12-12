@@ -253,6 +253,29 @@ test("send rate limit: the fifth quick message is refused with retry_after", () 
     assert.deepEqual(st.slice().sort(), [200, 200, 200, 200, 429]);
 });
 
+test("delete and mute share the send bucket with sends (relay parity)", () => {
+    const p = phone();
+    p.responses["chat.postMessage"] = (c) => ({ ts: String(300 + p.of("chat.postMessage").length) + ".000000" });
+    boot(p);
+    p.responses["conversations.history"] = { messages: [{ ts: "104.000000", user: "U0ME", text: "first" }], has_more: false };
+    p.req("GET", "/messages?channel=C0GENERAL&limit=50");  // load the history so 104 is known as ours
+    // issue everything at the same clock tick: the burst of 4 is spent on sends,
+    // so delete and mute are refused before any time passes and the bucket refills
+    const st = [];
+    const ask = (path, body) => p.D.request("POST", path, body, (s, d) => st.push({ path, status: s, data: d }));
+    for (let i = 0; i < 4; i++) ask("/messages", { channel: "C0DEV", content: "m" + i, nonce: "y" + i });
+    ask("/delete", { channel: "C0GENERAL", message: "104.000000" });
+    ask("/mute", { channel: "C0GENERAL", on: true });
+    p.run(10000);
+    assert.deepEqual(st.filter((r) => r.path === "/messages").map((r) => r.status), [200, 200, 200, 200]);
+    for (const r of st.filter((r) => r.path !== "/messages")) {
+        assert.equal(r.status, 429, r.path);
+        assert.equal(r.data.error, "rate_limited", r.path);
+        assert.ok(r.data.retry_after > 0, r.path);
+    }
+    assert.equal(p.of("users.prefs.set").length, 0, "a limited mute never reaches Slack");
+});
+
 test("events: long-poll wakes on new activity, aborts, resets on a stale epoch", () => {
     const p = phone();
     const b = boot(p);
@@ -360,6 +383,17 @@ test("Slack errors map to the relay's codes, and 429s are retried or reported", 
     r = p.req("GET", "/search?q=hello");
     assert.equal(r.status, 200);
     assert.equal(p.of("search.modules").length, n + 2);
+});
+
+test("search is rate-limited locally too: 1 per 2 s, mirroring the relay (parity)", () => {
+    const p = phone();
+    p.responses["search.modules"] = { items: [], module: "messages" };
+    const st = [];
+    p.D.request("GET", "/search?q=a", null, (s, d) => st.push([s, d && d.error]));
+    p.D.request("GET", "/search?q=b", null, (s, d) => st.push([s, d && d.error]));
+    p.run(100);  // flush the first answer (the bucket check already ran at issue time)
+    assert.deepEqual(st.map((x) => x[0]).sort(), [200, 429]);  // the 429 answers synchronously, so order varies
+    assert.equal(st.find((x) => x[0] === 429)[1], "rate_limited");
 });
 
 test("an invalid_auth answer ends the session everywhere", () => {

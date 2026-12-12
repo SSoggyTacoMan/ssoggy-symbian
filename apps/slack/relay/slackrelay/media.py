@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
+import time
 import io
 import logging
 from pathlib import Path
@@ -31,6 +33,8 @@ log = logging.getLogger("slackrelay.media")
 BG = (0, 0, 0)  # matches the QML theme's chat background (true black)
 MAX_FETCH = 8 * 1024 * 1024
 MIN_SIZE, MAX_SIZE = 16, 360
+SHRINK_MAX_PIXELS = 30_000_000  # check the header before decoding: refuses decompression bombs
+Image.MAX_IMAGE_PIXELS = SHRINK_MAX_PIXELS
 EXACT_HOSTS = {"files.slack.com", "emoji.slack-edge.com", "avatars.slack-edge.com", "ca.slack-edge.com",
                "secure.gravatar.com", "a.slack-edge.com"}
 PRIVATE_HOSTS = {"files.slack.com"}
@@ -71,6 +75,9 @@ def _circle(img: Image.Image, size: int) -> Image.Image:
 
 def shrink(data: bytes, size: int, circle: bool) -> bytes:
     with Image.open(io.BytesIO(data)) as im:
+        w, h = im.size  # header only: nothing decoded yet
+        if w < 1 or h < 1 or w * h > SHRINK_MAX_PIXELS:
+            raise ValueError("picture too large")
         im.seek(0)  # first frame of GIF/animated WebP
         im = ImageOps.exif_transpose(im)
         rgba = im.convert("RGBA")
@@ -89,6 +96,9 @@ def shrink(data: bytes, size: int, circle: bool) -> bytes:
 def shrink_png(data: bytes, size: int) -> bytes:
     """Emoji: keep alpha, fit into size x size."""
     with Image.open(io.BytesIO(data)) as im:
+        w, h = im.size
+        if w < 1 or h < 1 or w * h > SHRINK_MAX_PIXELS:
+            raise ValueError("picture too large")
         im.seek(0)
         rgba = im.convert("RGBA")
     rgba.thumbnail((size, size), Image.LANCZOS)
@@ -217,6 +227,27 @@ class MediaCache:
     async def close(self) -> None:
         if self._session:
             await self._session.close()
+
+    def sweep(self, days: int, now: float | None = None) -> tuple[int, int, int]:
+        """Remove cache files under ROOT older than DAYS days (0: nothing). The emoji_dir
+        is not touched. Symlinks are judged and removed as themselves, never followed.
+        Returns (removed, bytes freed, failed)."""
+        removed = freed = failed = 0
+        if days <= 0 or not self.root.is_dir():
+            return removed, freed, failed
+        cutoff = (now if now is not None else time.time()) - days * 86400
+        for folder, _, names in os.walk(self.root):
+            for name in names:
+                path = os.path.join(folder, name)
+                try:
+                    info = os.lstat(path)
+                    if info.st_mtime < cutoff:
+                        os.unlink(path)
+                        removed += 1
+                        freed += info.st_size
+                except OSError:
+                    failed += 1
+        return removed, freed, failed
 
     def _path(self, key: str, ext: str = ".jpg") -> Path:
         h = hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()

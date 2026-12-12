@@ -7,6 +7,7 @@ import asyncio
 import getpass
 import logging
 import os
+import signal
 import socket
 import sys
 from pathlib import Path
@@ -35,7 +36,48 @@ def lan_ip() -> str:
         s.close()
 
 
+async def wait_for_stop() -> None:
+    """Block until SIGINT/SIGTERM, so the caller's finally block actually runs (X6:
+    the deploy unit stops the service with SIGTERM and needs a clean SQLite close)."""
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):  # no loop support on this platform
+            pass
+    await stop.wait()
+
+
+async def serve(cfg: Config, app: web.Application) -> web.AppRunner:
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    await web.TCPSite(runner, cfg.host, cfg.port).start()
+    return runner
+
+
+async def run_users(cfg: Config) -> None:
+    """No RELAY_KEY: each phone gets its own secret and signs in to its own Slack."""
+    from .slack_bridge import Bridge
+    from .users import Users
+
+    users = Users(cfg, lambda creds, c, store: Bridge(creds, c, store))
+    runner = await serve(cfg, make_app(users=users))
+    log.info("slackrelay %s listening on %s:%d, many users (max %d), workspaces: %s", __version__, cfg.host,
+             cfg.port, cfg.max_users, ", ".join(cfg.workspaces) or "any")
+    log.info("phone setup: relay address http://%s:%d  (no key to type)", lan_ip(), cfg.port)
+    try:
+        await wait_for_stop()
+    finally:
+        log.info("shutting down")
+        await users.close()
+        await runner.cleanup()
+
+
 async def run(cfg: Config) -> None:
+    if not cfg.demo and not cfg.relay_key:
+        await run_users(cfg)
+        return
     if cfg.demo:
         from .demo import DemoBackend
 
@@ -48,8 +90,8 @@ async def run(cfg: Config) -> None:
         from .account import LoggedOut
 
         if len(cfg.relay_key) < 16:
-            # The relay acts as your Slack account: no key = anyone who finds it is you.
-            sys.exit("RELAY_KEY must be set to 16+ characters in .env "
+            # One account behind one key: a guessable key = anyone who finds it is you.
+            sys.exit("RELAY_KEY must be 16+ characters, or empty for per-phone sign-in "
                      "(python3 -c \"import secrets; print(secrets.token_urlsafe(24))\").")
         backend = LoggedOut()
         store = Store(cfg.db_path)
@@ -62,11 +104,20 @@ async def run(cfg: Config) -> None:
         account = relay.account = Account(relay, cfg.token_file, lambda creds: Bridge(creds, cfg, store),
                                           cfg.api_base)
     media = MediaCache(cfg.media_cache, cfg.emoji_dir, cfg.emoji_font)
+    # X6 hygiene: the on-disk media cache grows forever otherwise; sweep at startup and hourly.
+    if cfg.media_days > 0:
+        removed, freed, _ = await asyncio.to_thread(media.sweep, cfg.media_days)
+        if removed:
+            log.info("media cache sweep: removed %d files, freed %.1f MiB", removed, freed / 1048576)
+
+    async def cache_sweeper() -> None:
+        while True:
+            await asyncio.sleep(3600)
+            await asyncio.to_thread(media.sweep, cfg.media_days)
+
+    sweeper = asyncio.create_task(cache_sweeper()) if cfg.media_days > 0 else None
     app = make_app(relay, media)
-    runner = web.AppRunner(app, access_log=None)
-    await runner.setup()
-    site = web.TCPSite(runner, cfg.host, cfg.port)
-    await site.start()
+    runner = await serve(cfg, app)
     if account:
         await account.start()
     else:
@@ -74,11 +125,15 @@ async def run(cfg: Config) -> None:
 
     log.info("slackrelay %s%s listening on %s:%d", __version__, " (DEMO)" if cfg.demo else "", cfg.host, cfg.port)
     log.info("phone setup: relay address http://%s:%d  key: %s", lan_ip(), cfg.port,
-             "(set)" if cfg.relay_key else "(none; set RELAY_KEY!)")
+             "(set)" if cfg.relay_key else "(none)")
     try:
-        await asyncio.Event().wait()
+        await wait_for_stop()
     finally:
+        log.info("shutting down")
+        if sweeper:
+            sweeper.cancel()
         await relay.backend.stop()
+        await media.close()
         await runner.cleanup()
         store.close()
 
@@ -116,6 +171,11 @@ def main() -> None:
 
     cfg = Config.from_env(args.env)
     cfg.demo = args.demo
+    if args.port:
+        cfg.port = args.port
+    if (args.sign_out or args.set_token) and not cfg.relay_key:
+        sys.exit("--set-token and --sign-out are for a single-account relay (RELAY_KEY set). "
+                 "Without a key, each phone signs in and out itself.")
     if args.sign_out:
         from .account import forget_session
 
@@ -125,8 +185,6 @@ def main() -> None:
     if args.set_token:
         set_token(cfg)
         return
-    if args.port:
-        cfg.port = args.port
     try:
         asyncio.run(run(cfg))
     except KeyboardInterrupt:

@@ -215,7 +215,8 @@ class DemoBackend:
 
     # ---------------------------------------------------------------- rendering
     def names(self) -> Names:
-        return Names(me=ME, user=lambda u: USERS.get(u), channel=lambda c: (self.convs.get(c) or {}).get("name"))
+        return Names(me=ME, user=lambda u: USERS.get(u), channel=lambda c: (self.convs.get(c) or {}).get("name"),
+                     emoji=lambda n: n in CUSTOM_EMOJI)
 
     def _user(self, uid: str) -> dict | None:
         if uid not in USERS:
