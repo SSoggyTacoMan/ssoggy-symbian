@@ -774,7 +774,7 @@ class Bridge:
 
     async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict:
         """One attachment of a cached/fetched message, as /attachment metadata."""
-        ch = self._channel(channel_id)
+        ch = await self._achan(channel_id)   # REST fallback: archived threads aren't gateway-cached
         try:
             m = await ch.fetch_message(message_id)
         except discord.HTTPException as e:

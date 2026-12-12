@@ -85,6 +85,7 @@ class LoggedOut:
     def guilds(self) -> list[dict]: return []
     def channels(self, guild_id: int) -> list[dict]: return []
     def channel_info(self, channel_id: int): return None
+    async def channel_info_or_fetch(self, channel_id: int): return None
     def bot_role_ids(self, guild_id: int) -> set[int]: return set()
     async def history(self, *a, **k): return []
     async def gifs(self, *a, **k): return []
