@@ -1,6 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Api.js" as Api
+import "js/Store.js" as Store
 
 Page {
     id: bookPage
@@ -15,12 +16,19 @@ Page {
 
     function load() {
         error = "";
+        var cached = Store.getJson("book:" + bookId, null);  // book content is immutable per id
+        if (cached) {
+            book = cached;
+            if (cached.cover)
+                loadCover();
+        }
         app.getJson("/v1/book/" + bookId, function (status, data, err) {
             if (status === 200 && data) {
                 book = data;
+                Store.setJson("book:" + bookId, data);
                 if (data.cover)
                     loadCover();
-            } else {
+            } else if (!cached) {
                 error = err === "" ? "Could not load the book." : err;
             }
         });

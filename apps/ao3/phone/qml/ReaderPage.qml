@@ -18,17 +18,26 @@ Page {
     property bool searching: false
     property variant results: []
 
+    function cacheKey() { return "page:" + bookId + ":" + ch + ":" + page; }
+
     function load() {
+        // A page never changes (the book id is the hash of its EPUB), so a cached page is
+        // always good: show it at once, and still refresh in the background.
+        var cached = Store.getJson(cacheKey(), null);
+        if (cached) {
+            current = cached;
+            error = "";
+        }
         loading = true;
-        error = "";
         app.getJson("/v1/book/" + bookId + "/ch/" + ch + "?page=" + page, function (status, data, err) {
             loading = false;
             if (status === 200 && data) {
                 current = data;
+                Store.setJson(cacheKey(), data);
                 error = "";
                 // remember where we are (fire and forget: a lost write only costs the position)
                 app.postJson("/v1/book/" + bookId + "/progress", { ch: ch, page: page }, function () {});
-            } else {
+            } else if (!cached) {
                 error = err === "" ? "Could not load the page." : err;
             }
         });
