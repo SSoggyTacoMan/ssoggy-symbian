@@ -138,7 +138,9 @@ Page {
                 if (hasCover && id !== "")
                     app.getJson("/v1/book/" + encodeURIComponent(id) + "/cover?inline=1",
                                 function (status, data) {
-                                    if (status === 200 && data && data.b64) {
+                                    // the row can be destroyed (book deleted) while the fetch is in
+                                    // flight — reading `row` then yields null, so guard before setting
+                                    if (row && libraryPage && status === 200 && data && data.b64) {
                                         row.coverUri = Api.dataUri(data.mime, data.b64);
                                         libraryPage.coversLoaded++;
                                     }
