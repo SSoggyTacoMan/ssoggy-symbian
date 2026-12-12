@@ -371,6 +371,25 @@ class Harness:
         if not ok:
             self.log.append(f"HARNESS-ERROR check failed: {why}")
 
+    def check_eventually(self, okfn, why, timeout_ms=2000):
+        """Poll okfn until it passes or the timeout: QML bindings settle asynchronously,
+        and a loaded machine can be slower than the step's fixed delay."""
+        deadline = time.monotonic() + timeout_ms / 1000
+
+        def attempt():
+            try:
+                ok = bool(okfn())
+            except Exception:
+                ok = False
+            if ok:
+                return
+            if time.monotonic() >= deadline:
+                self.check(False, why)
+                return
+            QTimer.singleShot(50, attempt)
+
+        attempt()
+
     def paste_session(self):
         """What the person at the computer does with the one-time page."""
         sys.path.insert(0, str(ROOT / "relay" / "tests"))
@@ -485,11 +504,12 @@ class Harness:
         step(400, lambda: self.shot("02-email"))
         step(100, lambda: self.pjs("method = 'sso'"))
         step(400, lambda: self.shot("03-sso"))
-        step(0, lambda: self.check(self.pjs(METHODS_JS) == "email,sso,token",
-                                   "optional SSO keeps all three sign-in methods"))
+        step(0, lambda: self.check_eventually(lambda: self.pjs(METHODS_JS) == "email,sso,token",
+                                             "optional SSO keeps all three sign-in methods"))
         step(100, lambda: self.pjs("st = {step: 'team', team: 'No SSO', sso: false}"))
-        step(100, lambda: self.check(self.pjs(METHODS_JS) == "email,token" and self.pjs("method") == "email",
-                                   "a workspace without SSO removes that tab and falls back to email"))
+        step(100, lambda: self.check_eventually(
+            lambda: self.pjs(METHODS_JS) == "email,token" and self.pjs("method") == "email",
+            "a workspace without SSO removes that tab and falls back to email"))
         step(100, lambda: self.pjs(f"st = {team}"))
         step(100, lambda: self.pjs("method = 'token'"))
         step(400, lambda: self.shot("04-token"))
