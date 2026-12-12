@@ -14,6 +14,7 @@ KEY = "sekrit-relay-key-0123456789"
     "login failed with Authorization: " + TOKEN,
     'headers {"Authorization": "' + TOKEN + '"}',
     "GET /x?token=" + TOKEN + "&y=1",
+    "GET /media/abc?key=" + KEY + "&s=64",
     "relay key X-Relay-Key: " + KEY,
     "Bearer " + TOKEN,
     "ticket mfa.AbCdEf-GhIjKlMn",
