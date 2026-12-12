@@ -7,7 +7,8 @@ var _db = null;
 
 function db() {
     if (!_db) {
-        _db = openDatabaseSync("Symao3", "1.0", "Symao3 reader", 1000000);
+        // estimated size 20 MB: cached book pages of a large book must fit, or writes fail
+        _db = openDatabaseSync("Symao3", "1.0", "Symao3 reader", 20000000);
         _db.transaction(function (tx) {
             tx.executeSql("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)");
         });
