@@ -31,6 +31,7 @@ Item {
         fillMode: Image.PreserveAspectCrop
         clip: true
         smooth: true
+        sourceSize: Qt.size(112, 112)   // 2x the 56 px box: bound the decode on a 680 MHz CPU
         source: card.info.thumb === true ? config.relayUrl + "/media/" + encodeURIComponent(card.msgId) + "/preview" : ""
     }
 
