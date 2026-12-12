@@ -93,3 +93,17 @@ test("remote Image elements have sourceSize", () => {
         }
     }
 });
+
+// The phone runs Qt Quick 1.1 / Symbian components only; anything else fails at load on
+// device, not in the Qt 6 harness.
+const IMPORT_OK = /^import (QtQuick 1\.1|com\.nokia\.symbian 1\.1|com\.nokia\.extras 1\.1|"js\/[A-Za-z_]+\.js" as [A-Za-z]+)$/;
+
+test("qml imports stay on the Qt Quick 1.1 whitelist", () => {
+    for (const rel of qmlFiles) {
+        for (const line of read(rel).split("\n")) {
+            if (line.startsWith("import ")) {
+                assert.ok(IMPORT_OK.test(line.trim()), rel + ": " + line.trim());
+            }
+        }
+    }
+});
