@@ -89,7 +89,7 @@ session signs the phone out too.
 | Direct mode (Phase 2) | **Built, never run on an N8.** Polling only, no photo upload yet. Tested in Node against a fake Slack and in the harness. See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |
 | CI | `tests` on every push (relay, phone JS, UI harness); `Build .sis` by hand |
 
-Test counts (local run, 2026-12-12): relay **191 passed**, phone JS **50 node tests**, `sh phone/tools/check_qml.sh` ok (now also guards lite-mode gating), UI harness 6 scenarios × 2 themes with **0 QML errors**.
+Test counts (local run, 2026-12-12): relay **191 passed**, phone JS **51 node tests**, `sh phone/tools/check_qml.sh` ok (now also guards lite-mode gating), UI harness 6 scenarios × 2 themes with **0 QML errors**.
 
 **Reduce animation (Lite mode):** the You tab switch (default **on**) turns the status-pill pulse, sheet slide and skeleton pulse off; `check_qml.sh` keeps every animation gated. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
