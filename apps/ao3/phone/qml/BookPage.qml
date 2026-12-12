@@ -61,10 +61,13 @@ Page {
         app.postJson("/v1/book/" + encodeURIComponent(bookId) + "/rechunk?chars=" + Api.clampChars(app.rechunkChars),
                      {},
                      function (status, data, err) {
-                         if (status >= 200 && status < 300 && data)
+                         if (status >= 200 && status < 300 && data) {
+                             // page boundaries moved: the phone's cached pages are stale now
+                             Store.clearContentCache();
                              app.toast("Re-paged: " + data.pages + " pages (progress reset)");
-                         else
+                         } else {
                              app.toast("Re-page failed: " + err);
+                         }
                          load();
                      });
     }
