@@ -46,6 +46,8 @@ Item {
         visible: source !== "" && (!av.square || av.roundPic) && img.status === Image.Ready
         anchors.fill: parent
         source: T.cornerMask(av.corners)
+        sourceSize.width: av.size; sourceSize.height: av.size
+        asynchronous: true
         smooth: true
     }
     Image {

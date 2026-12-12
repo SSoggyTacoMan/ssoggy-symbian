@@ -1396,6 +1396,8 @@ Item {
             if (e.channel === threadChannel && String(e.ts) === threadTs) {
                 var r = appendTo(threadModel, [m]);
                 if (r.added > 0) {
+                    // Cap live thread growth; index 0 is the root, keep it.
+                    while (threadModel.count > 300 && threadModel.count > 1) threadModel.remove(1);
                     threadAppended(r.added, r.mine);
                     if (threadVisible) markThreadRead();
                 }
@@ -1793,6 +1795,10 @@ Item {
                 lastDay = day;
             }
             client.activityNext = d.next ? String(d.next) : "";
+            // Cap the feed: paging "load more" must not grow memory without bound.
+            while (activityModel.count > 200) activityModel.remove(0);
+            if (activityModel.count > 0)
+                activityModel.setProperty(0, "day", activityModel.get(0).dayLabel);
             client.activityMore = !!d.more && client.activityNext !== "";
             client.activityLoaded = true;
             client.countActivity();

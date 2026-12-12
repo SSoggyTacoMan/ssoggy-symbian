@@ -1929,6 +1929,8 @@ Item {
                 it.where = String(m.where || "");
                 mentionModel.append(it);
             }
+            // Cap the feed: paging "load more" must not grow memory without bound.
+            while (mentionModel.count > 200) mentionModel.remove(0);
             client.mentionsNext = d.next ? String(d.next)
                                 : (mentionModel.count > 0 ? mentionModel.get(mentionModel.count - 1).mid : "");
             client.mentionsMore = !!d.more && client.mentionsNext !== "";
@@ -1969,6 +1971,8 @@ Item {
                                     unread: p.unread || 0, mentions: p.mentions || 0,
                                     hasUnread: !!p.has_unread });
             }
+            // Cap the list: cursor paging must not grow memory without bound.
+            while (forumModel.count > 200) forumModel.remove(0);
         });
     }
 
