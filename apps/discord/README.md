@@ -143,7 +143,8 @@ Discord-synced mute settings.
   (burst 2, then 1 per 2 s → `429 rate_limited`), same as sends. **Search is stricter: 1 per 2 s
   with no burst**, the most scraper-like call this app makes. Opening a DM counts against the
   send limit. Mute changes made on the phone are written back to Discord through the same
-  bucket.
+  bucket. Typing pings too — they are one of Discord's most ban-sensitive calls, so they
+  share the send budget (the phone already pings at most once per 8 s while composing).
 - If Discord ever ends the session (password change, "log out all devices", a ban), the relay deletes
   the token and the app asks you to sign in again.
 
