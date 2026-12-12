@@ -77,7 +77,7 @@ Icons that Belle doesn't have (shuffle, repeat, heart, …) are drawn by `phone/
 
 ## How the phone app is built
 
-GitHub Actions builds the `.sis` on a Windows runner (`.github/workflows/build-sis.yml`). It downloads the archived Qt 4.7.4 Belle SDK and GCCE 4.6.3 from the Internet Archive, verifies their checksums, and runs `phone/tools/symbuild.py`, a small build driver that replaces Nokia's Raptor build system. See `phone/toolchain/SOURCES.md`.
+GitHub Actions builds the `.sis` on a Windows runner (`.github/workflows/spotify-build-sis.yml`). It downloads the archived Qt 4.7.4 Belle SDK and GCCE 4.6.3 from the Internet Archive, verifies their checksums, and runs `phone/tools/symbuild.py`, a small build driver that replaces Nokia's Raptor build system. See `phone/toolchain/SOURCES.md`.
 
 ## Legal
 
