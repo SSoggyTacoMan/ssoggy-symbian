@@ -205,6 +205,7 @@ private:
                        const QString &fileField, const QByteArray &filename, const QByteArray &mime,
                        const QByteArray &data);
     QHash<int, QPointer<QNetworkReply> > m_downloads;
+    QHash<QString, QString> m_attachmentFiles;  // attachment url -> saved path (reuse per URL, never per name)
     PopupObserver *m_popupObserver;     // Symbian only; 0 elsewhere
     int m_nextPopup;
     QHash<int, QString> m_popupTags;    // command id -> tag, the last few pop-ups only
