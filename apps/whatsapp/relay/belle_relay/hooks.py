@@ -11,7 +11,7 @@ from fastapi import Header, Request
 from hashlib import sha256
 
 from . import convert, media
-from .app import STATE_OF, err, log
+from .app import MAX_HOOK_BODY, STATE_OF, err, log
 from .openwa import OpenWAError
 from .routes.chats import CHAT_SYNC_LIMIT
 
@@ -43,7 +43,9 @@ def register(app, c) -> None:
     # -- OpenWA webhooks -----------------------------------------------------
     @app.post("/hook/{uid}")
     async def hook(uid: int, request: Request, x_openwa_signature: str = Header(default="")):
-        raw = await request.body()
+        # capped before reading: the signature is checked over the body, but an
+        # oversized one must be refused (413) without being read into memory
+        raw = await c.read_capped(request, MAX_HOOK_BODY)
         u = db.user(uid)
         if not u or u["revoked"] == 1:
             raise err(404, "not found")

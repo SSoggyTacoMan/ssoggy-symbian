@@ -36,6 +36,7 @@ _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"
 
 MAX_PHOTO_UPLOAD = 8_000_000
 MAX_SIGNED_BODY = MAX_PHOTO_UPLOAD  # a signed body is read whole to check its hash
+MAX_HOOK_BODY = media.MAX_VIDEO_SOURCE * 4 // 3 + 1_000_000  # a hook may carry inline media as base64; bound the read anyway
 STALE_SIGNUP = 24 * 3600        # an open sign-up that never linked is removed after a day
 STATE_RECHECKS = (5, 15, 30, 60, 120)  # seconds after a disconnect to look at the session again
 PREVIEW_MAX_AGE = 24 * 3600      # links in older messages (history sync) are never opened
