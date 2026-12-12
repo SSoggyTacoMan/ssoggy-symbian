@@ -436,3 +436,13 @@ def test_remote_strings_render_as_plain_text():
                 line = src[: m.start()].count("\n") + 1
                 bad.append(f"{qml.name}:{line}")
     assert bad == [], "Text showing remote data without textFormat: Text.PlainText: " + ", ".join(bad)
+
+
+def test_unread_first_is_a_stable_partition(util):
+    rows = [
+        {"id": "a", "unread": 0}, {"id": "b", "unread": 3}, {"id": "c", "unread": 0},
+        {"id": "d", "unread": 1}, {"id": "e", "unread": 0},
+    ]
+    assert [r["id"] for r in util("unreadFirst", rows)] == ["b", "d", "a", "c", "e"]
+    assert [r["id"] for r in util("unreadFirst", [])] == []
+    assert [r["id"] for r in util("unreadFirst", [{"id": "x", "unread": 0}])] == ["x"]
