@@ -347,6 +347,18 @@ class Harness:
         except Exception as e:
             self.log.append(f"HARNESS-ERROR progress check: {e}")
 
+    def _scenario_settings(self, step):
+        step(2500, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+        step(1500, lambda: self.shot("06-settings"))
+        step(100, lambda: self.pjs("testConnection()"))
+        step(1500, lambda: self.check("book" in (self.js("banner.text") or ""),
+                                       "test connection reports the book count"))
+        # wrong key must say so, not just "no answer"
+        step(100, lambda: self.pjs("keyField.text = 'wrong-key-wrong-key-wrong'"))
+        step(100, lambda: self.pjs("testConnection()"))
+        step(1500, lambda: self.check("key is wrong" in (self.js("banner.text") or ""),
+                                       "wrong key is reported as such"))
+
     def _scenario_search(self, step):
         step(2500, lambda: self.js(
             "app.pageStack.push(Qt.resolvedUrl('BookPage.qml'), { bookId: %s })" % self.OPEN_LONG))
@@ -382,7 +394,8 @@ class Harness:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
-    ap.add_argument("--scenario", default="all", choices=["all", "library", "book", "reader", "search"])
+    ap.add_argument("--scenario", default="all",
+                    choices=["all", "library", "book", "reader", "search", "settings"])
     ap.add_argument("--size", default="360x640")
     # The light theme: e.g. --theme light --out dist/ui-light
     ap.add_argument("--theme", default="", choices=["", "dark", "light"])
@@ -392,7 +405,7 @@ def main():
     if ROOT not in out.parents and out != ROOT:
         ap.error("--out must be inside %s" % ROOT)
     out.mkdir(parents=True, exist_ok=True)
-    scenarios = ["library", "book", "reader", "search"] if a.scenario == "all" else [a.scenario]
+    scenarios = ["library", "book", "reader", "search", "settings"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:
