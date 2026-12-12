@@ -83,10 +83,12 @@ def test_token_bucket():
     "wss://wss-primary.slack.com/?token=" + FAKE_TOKEN,
     "https://acme.slack.com/z-app-1?magic_token=abcdef123456",
     "ul-slack://magic-login-sso/abcdef123456",
+    "GET /media/xyz?key=relaykeysecret123&w=64",
 ])
 def test_redact_removes_secrets(text):
     out = redact(text)
     assert FAKE_TOKEN not in out and FAKE_D not in out and "abcdef123456" not in out
+    assert "relaykeysecret123" not in out
     assert "[REDACTED]" in out
 
 
