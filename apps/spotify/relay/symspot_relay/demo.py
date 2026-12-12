@@ -183,10 +183,16 @@ class DemoSpotify:
             status, body, headers = self.fail_next.pop(key)
             return web.json_response(body, status=status, headers=headers)
         if request.method != "GET":
-            return self.command(request.method, path, request.query)
+            body: dict[str, Any] = {}
+            if request.content_length:
+                try:
+                    body = await request.json()
+                except ValueError:
+                    body = {}
+            return self.command(request.method, path, request.query, body)
         return self.read(path, request.query)
 
-    def command(self, method: str, path: str, q) -> web.Response:
+    def command(self, method: str, path: str, q, body: dict[str, Any] | None = None) -> web.Response:
         if path == "/me/player/play":
             self.playing = True
         elif path == "/me/player/pause":
@@ -204,9 +210,14 @@ class DemoSpotify:
         elif path == "/me/player/repeat":
             self.repeat = q.get("state", "off")
         elif path == "/me/player" and method == "PUT":
-            self.device = "n8"
+            ids = (body or {}).get("device_ids") or []
+            device = ids[0] if ids else q.get("device_id", "n8")
+            self.device = device if any(d["id"] == device for d in self.devices()) else "n8"
         elif method == "POST" and path == "/me/playlists":
-            return web.json_response({**_playlist(0), "id": "n" * 22, "name": "New playlist"}, status=201)
+            new_id = "n" * 22
+            return web.json_response(
+                {**_playlist(0), "id": new_id, "uri": f"spotify:playlist:{new_id}", "name": "New playlist"},
+                status=201)
         elif method == "POST" and path.endswith("/items"):
             return web.json_response({"snapshot_id": "snap-new"}, status=201)
         return web.Response(status=204)
@@ -257,10 +268,14 @@ class DemoSpotify:
         tracks = [_track(n) for n, s in enumerate(SONGS) if not words or any(w in s[0].lower() for w in words)]
         limit = min(int(q.get("limit", 10)), 10)  # Spotify's Feb 2026 maximum
         offset = max(0, int(q.get("offset", 0)))
-        return {"tracks": {"total": len(tracks), "items": tracks[offset:offset + limit]},
-                "artists": {"total": 3, "items": [_artist(i) for i in range(3)]},
-                "albums": {"total": 3, "items": [_album(i) for i in range(3)]},
-                "playlists": {"total": 3, "items": [_playlist(i) for i in range(3)]}}
+
+        def page(items: list[dict[str, Any]]) -> dict[str, Any]:
+            return {"total": len(items), "items": items[offset:offset + limit]}
+
+        return {"tracks": page(tracks),
+                "artists": page([_artist(i) for i in range(3)]),
+                "albums": page([_album(i) for i in range(3)]),
+                "playlists": page([_playlist(i) for i in range(3)])}
 
     def _read_by_id(self, path: str, q) -> web.Response:
         for pattern, handler in (

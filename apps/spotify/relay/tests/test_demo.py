@@ -85,6 +85,18 @@ async def test_search_offset_returns_the_rest(relay):
     assert first["total"] > 10
     assert len(rest["items"]) == first["total"] - 10
     assert {t["id"] for t in rest["items"]}.isdisjoint(t["id"] for t in first["items"])
+    artists = demo.DemoSpotify._search({"q": "e i", "limit": "10", "offset": "10"})["artists"]
+    assert artists["total"] == 3 and artists["items"] == []
+
+
+def test_transfer_and_playlist_create_return_consistent_device_and_uri(relay):
+    import json
+
+    fake, _client, _headers = relay
+    fake.command("PUT", "/me/player", {}, {"device_ids": ["living"]})
+    assert fake.device == "living"
+    body = json.loads(fake.command("POST", "/me/playlists", {}, {}).text)
+    assert body["uri"] == f"spotify:playlist:{body['id']}"
 
 
 def test_track_ids_are_distinct():
