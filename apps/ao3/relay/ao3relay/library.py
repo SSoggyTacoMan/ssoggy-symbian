@@ -45,12 +45,16 @@ def build_book(data: bytes, max_chars: int = 5000) -> dict:
 
 
 class Library:
-    def __init__(self, root):
+    def __init__(self, root, cache_size=8):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         # Handlers call us from worker threads (asyncio.to_thread): one lock for book files,
         # covers and the progress map, so a save and a progress write can't interleave.
         self._lock = threading.Lock()
+        # Parsed-book cache for the reader's hot path (every page turn calls get()): keyed by
+        # (mtime, size) so a re-upload or delete invalidates it; tiny LRU, most-recent books first.
+        self._cache = {}  # bid -> ((mtime_ns, size), book)
+        self._cache_size = cache_size
 
     def _path(self, bid):
         if not _ID.match(bid):
@@ -123,10 +127,23 @@ class Library:
             return False
 
     def get(self, bid) -> dict:
+        p = self._path(bid)  # validates the id format
         try:
-            return json.loads(self._path(bid).read_text(encoding="utf-8"))
+            st = p.stat()
         except FileNotFoundError:
             raise KeyError(bid)
+        key = (st.st_mtime_ns, st.st_size)
+        with self._lock:
+            hit = self._cache.pop(bid, None)
+            if hit is not None and hit[0] == key:
+                self._cache[bid] = hit  # re-insert at the end: most-recently-used
+                return hit[1]
+        book = json.loads(p.read_text(encoding="utf-8"))
+        with self._lock:
+            self._cache[bid] = (key, book)
+            while len(self._cache) > self._cache_size:
+                self._cache.pop(next(iter(self._cache)))  # evict least-recently-used
+        return book
 
     def cover(self, bid):
         """(mime, bytes) of the book's cover image, or None when the book has none."""
@@ -140,6 +157,7 @@ class Library:
 
     def delete(self, bid):
         with self._lock:
+            self._cache.pop(bid, None)
             try:
                 self._path(bid).unlink()
             except FileNotFoundError:
