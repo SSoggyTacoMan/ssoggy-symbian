@@ -43,3 +43,30 @@ test("Text showing remote roles is Text.PlainText, never AutoText", async () => 
         }
     }
 });
+
+// Protocol parity: every route the relay serves must be answered by direct.js too —
+// except the allowlist below, which is the relay-hosted pairing flow and the relay-mode
+// session handshake: in direct mode the phone's own native pair server serves the code
+// page and sign-in goes straight to Slack, so those routes are relay-mode only.
+const PARITY_ALLOWLIST = new Set([
+    "GET /", "GET /auth", "GET /auth/{code}", "GET /auth/{code}/sso", "POST /auth/{code}",
+    "POST /login/confirm", "POST /session",
+]);
+
+test("every relay route is answered by direct.js (or on the parity allowlist)", () => {
+    const api = readFileSync(new URL("../../relay/slackrelay/api.py", import.meta.url), "utf8");
+    const direct = readFileSync(new URL("../qml/js/direct.js", import.meta.url), "utf8");
+    const routes = [...api.matchAll(/add_(get|post)\("([^"]+)"/g)]
+        .map((m) => (m[1] === "get" ? "GET " : "POST ") + m[2]);
+    const handled = new Set([
+        ...[...direct.matchAll(/case "(\/[^"]*)"/g)].map((m) => m[1]),
+        ...[...direct.matchAll(/p\.path === "(\/[^"]*)"/g)].map((m) => m[1]),
+    ]);
+    const covers = (rp) => {
+        const pat = new RegExp("^" + rp.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\{[^}]+\\\}/g, "[^/]+") + "$");
+        for (const h of handled) if (pat.test(h)) return true;
+        return false;
+    };
+    const missing = routes.filter((r) => !PARITY_ALLOWLIST.has(r) && !covers(r.slice(r.indexOf(" ") + 1))).sort();
+    assert.deepEqual(missing, [], "relay routes direct.js does not answer: " + missing.join(", "));
+});
