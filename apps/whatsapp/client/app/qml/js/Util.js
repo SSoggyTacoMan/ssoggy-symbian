@@ -401,3 +401,13 @@ function trimModel(model, max, dropOldest) {
     }
     return over > 0 ? over : 0;
 }
+
+// "Unread chats first" setting: stable partition — rows with unread > 0 first, each
+// group keeps its incoming order (the relay's recency order). No Array.sort, so the
+// order is guaranteed on Qt 4.7's old JavaScriptCore too.
+function unreadFirst(rows) {
+    var hot = [], cold = [];
+    for (var i = 0; i < rows.length; i++)
+        (rows[i].unread > 0 ? hot : cold).push(rows[i]);
+    return hot.concat(cold);
+}
