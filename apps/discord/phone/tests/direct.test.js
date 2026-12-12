@@ -269,6 +269,7 @@ const CORPUS = [
     "😀 ❤️ ❤ 👩‍💻 🇫🇮 #️⃣ 1️⃣ © plain", "Ääkkönen ☃ snowman", "<t:1796240989:R> and <t:0>",
     "   lots   of\n\n space   here   and a long tail that will be cut off   ", "", "*", "**", "__a__b",
     "_a_ _ b_ _c _ *d *", "x*y* *z*w", "<@111>**bold**", "a\u0000b", "~~a~~~~b~~",
+    "a\u00009\u0000b <@111>", "\u0000", "\u000012\u0000 **not-bold** ",
     "# Big\n## Mid\n### Small", "1. one\n2) two\n3. three", "- a\n* b\n+ c", "-# subtext note",
     "## Head\n1. one\n- a\n-# note\nplain tail",
 ];

@@ -16,6 +16,14 @@ def test_html_escapes_untrusted_input():
     assert "<b>x</b>" not in out
 
 
+def test_html_nul_bytes_cannot_forge_a_stash_placeholder():
+    # \x00<index>\x00 is the stash marker; a NUL in the message must be stripped, not
+    # read back as a placeholder (which would inject another fragment or crash).
+    out = to_html("a\x00999\x00b <@1>", R)
+    assert "\x00" not in out and "a999b" in out and "@Aino" in out
+    assert to_html("\x00", R) == ""
+
+
 def test_emojize_preserves_custom_markup_next_to_shortcodes():
     assert emojize(":thumbs_up:<:thumbs_up:123><a:thumbs_up:456>:thumbs_up:") == (
         "👍<:thumbs_up:123><a:thumbs_up:456>👍"
