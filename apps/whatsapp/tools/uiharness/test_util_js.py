@@ -460,3 +460,31 @@ def test_toggle_in_list_adds_once_and_drops(util):
     ids = util("toggleInList", ids, "zz@c", False)         # missing id is a no-op
     assert ids == ["b@c"]
     assert util("toggleInList", [], "x@c", False) == []
+
+
+# ---------------------------------------------------------------- qrc guard: both ways
+APP_DIR = Path(__file__).resolve().parents[2] / "client" / "app"
+# Runtime payload of the .sis: everything under the qrc's base except C++ sources and build files.
+QRC_SKIP_DIRS = {"src", ".venv", "__pycache__"}
+QRC_SKIP_FILES = {"app.qrc", "Symchat.pro"}
+
+
+def test_qrc_lists_every_runtime_file_and_nothing_missing():
+    """A file the QML references but that is not in the .qrc is not deployed with the
+    .sis: on the phone it is a broken image / LoadError. And a qrc entry without a file
+    fails the resource compiler."""
+    qrc = (APP_DIR / "app.qrc").read_text()
+    listed = {m.group(1).strip() for m in re.finditer(r"<file[^>]*>([^<]+)</file>", qrc)}
+    missing_on_disk = sorted(f for f in listed if not (APP_DIR / f).is_file())
+    on_disk = set()
+    for p in APP_DIR.rglob("*"):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(APP_DIR).as_posix()
+        top = rel.split("/")[0]
+        if top in QRC_SKIP_DIRS or rel in QRC_SKIP_FILES:
+            continue
+        on_disk.add(rel)
+    not_listed = sorted(f for f in on_disk if f not in listed)
+    assert missing_on_disk == [], "qrc entries with no file: " + ", ".join(missing_on_disk)
+    assert not_listed == [], "runtime files missing from app.qrc: " + ", ".join(not_listed)
