@@ -6,11 +6,20 @@ requires-python = ">=3.10"
 dependencies = ["defusedxml>=0.7", "aiohttp>=3.9"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.6"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+# E501: long lines are URLs/messages, kept readable; B904: upload errors are user input, not bugs.
+ignore = ["E501", "B904"]
 
 [tool.setuptools]
 packages = ["ao3relay"]
