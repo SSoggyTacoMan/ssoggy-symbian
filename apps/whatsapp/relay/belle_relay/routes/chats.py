@@ -21,7 +21,8 @@ CHAT_SYNC_LIMIT = 500          # the gateway counts archived chats here too, and
 
 
 def register(app, c) -> None:
-    # shared state and helpers from create_app() in app.py
+    # shared state and helpers: the Relay in app.py
+    archive_gen = c.archive_gen
     chat_event = c.chat_event
     db = c.db
     emit = c.emit
@@ -62,6 +63,7 @@ def register(app, c) -> None:
                          snippet[:200], convert.phone_type(lt), int(c.get("unreadCount") or 0),
                          1 if c.get("muted") else 0, 1 if c.get("archived") else 0),
                     )
+                archive_gen[uid] += 1
             except OpenWAError as e:
                 log.warning("chat refresh failed: %s", e)
 

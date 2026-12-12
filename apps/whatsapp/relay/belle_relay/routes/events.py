@@ -13,7 +13,7 @@ STATE_POLL = 30                 # a waiting phone re-checks a not-ready account 
 
 
 def register(app, c) -> None:
-    # shared state and helpers from create_app() in app.py
+    # shared state and helpers: the Relay in app.py
     db = c.db
     hub = c.hub
     recheck_pending = c.recheck_pending

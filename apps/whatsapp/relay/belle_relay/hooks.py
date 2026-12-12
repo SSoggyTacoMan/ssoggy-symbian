@@ -16,10 +16,13 @@ from .openwa import OpenWAError
 from .routes.chats import CHAT_SYNC_LIMIT
 
 ARCHIVE_CHECK_TIMEOUT = 5  # seconds; the gateway is waiting for the webhook to answer
+MESSAGE_SENT = "message.sent"
+ONE_MESSAGE = "SELECT * FROM messages WHERE user_id=? AND id=?"
 
 
 def register(app, c) -> None:
-    # shared state and helpers from create_app() in app.py
+    # shared state and helpers: the Relay in app.py
+    archive_gen = c.archive_gen
     bump_ack = c.bump_ack
     chat_event = c.chat_event
     db = c.db
@@ -69,7 +72,7 @@ def register(app, c) -> None:
             if db.one("SELECT 1 FROM deliveries WHERE id=?", (delivery,)):
                 return {"ok": True, "dup": True}
             db.x("INSERT INTO deliveries (id, ts) VALUES (?,?)", (delivery, int(time.time())))
-        if event == "message.sent" and data.get("isForwarded") is True:
+        if event == MESSAGE_SENT and data.get("isForwarded") is True:
             # A forwarded echo can arrive before the forward request returns its empty ID.
             async with send_locks[uid]:
                 handle_event(uid, event, data)
@@ -90,7 +93,13 @@ def register(app, c) -> None:
         if not db.one("SELECT 1 FROM chats WHERE user_id=? AND id=? AND archived=1", (u["id"], chat)):
             return
         try:
-            listed = await asyncio.wait_for(wa.chats(u["session_id"], CHAT_SYNC_LIMIT), ARCHIVE_CHECK_TIMEOUT)
+            async with asyncio.timeout(ARCHIVE_CHECK_TIMEOUT):
+                while True:
+                    gen = archive_gen[u["id"]]
+                    listed = await wa.chats(u["session_id"], CHAT_SYNC_LIMIT)
+                    if archive_gen[u["id"]] == gen:
+                        break
+                    # /chats wrote newer state meanwhile; retry within the same deadline.
         except (OpenWAError, asyncio.TimeoutError) as e:
             log.warning("archive check failed: %s", type(e).__name__)
             return
@@ -131,27 +140,27 @@ def register(app, c) -> None:
             log.warning("could not move cached forwarded media: %s", e)
 
     def handle_event(uid: int, event: str, data: dict) -> None:
-        if event in ("message.received", "message.sent"):
+        if event in ("message.received", MESSAGE_SENT):
             if data.get("kind", "individual") not in convert.SHOWN_KINDS or not data.get("id"):
                 return
             row = convert.message_row(data)
-            if event == "message.sent":
+            if event == MESSAGE_SENT:
                 row["from_me"], row["ack"] = 1, "sent"
             if not row["chat_id"]:
                 return
-            if event == "message.sent" and data.get("isForwarded") is True:
+            if event == MESSAGE_SENT and data.get("isForwarded") is True:
                 reconcile_forward(uid, row)
             new = upsert_message(uid, row)
             if row["from_me"]:
                 bump_ack(uid, row["id"], "sent")
             save_inline_media(uid, row["id"], data)
-            if new or event == "message.sent":  # own texts sent from this phone exist before their hook
+            if new or event == MESSAGE_SENT:  # own texts sent from this phone exist before their hook
                 queue_preview(uid, row)
             touch_chat(uid, row["chat_id"], data.get("kind", "individual"), row, new and not row["from_me"])
             c = db.one("SELECT name, archived FROM chats WHERE user_id=? AND id=?", (uid, row["chat_id"]))
             if c and not c["name"] and not data.get("isGroup") and row["author_name"] and not row["from_me"]:
                 db.x("UPDATE chats SET name=? WHERE user_id=? AND id=?", (row["author_name"], uid, row["chat_id"]))
-            m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, row["id"]))
+            m = db.one(ONE_MESSAGE, (uid, row["id"]))
             if not m["deleted"]:
                 out = convert.message_out(m)
                 out["new"] = new
@@ -167,17 +176,17 @@ def register(app, c) -> None:
                 emit(uid, "ack", changed)
         elif event == "message.revoked":
             mid = data.get("revokedId") or data.get("id")  # VERIFY-LIVE
-            m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))
+            m = db.one(ONE_MESSAGE, (uid, mid))
             if m:
                 db.x("UPDATE messages SET type='other', body='This message was deleted' WHERE user_id=? AND id=?", (uid, mid))
                 forget_media(uid, mid)
-                emit(uid, "msg", convert.message_out(db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))))
+                emit(uid, "msg", convert.message_out(db.one(ONE_MESSAGE, (uid, mid))))
         elif event == "message.edited":
             mid = data.get("messageId")  # VERIFY-LIVE: messageId + body
-            m = db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))
+            m = db.one(ONE_MESSAGE, (uid, mid))
             if m and m["type"] in ("text", "image"):
                 db.x("UPDATE messages SET body=?, edited=1 WHERE user_id=? AND id=?", ((data.get("body") or "")[:8000], uid, mid))
-                emit(uid, "msg", convert.message_out(db.one("SELECT * FROM messages WHERE user_id=? AND id=?", (uid, mid))))
+                emit(uid, "msg", convert.message_out(db.one(ONE_MESSAGE, (uid, mid))))
         elif event == "message.reaction":
             mid, sender = data.get("messageId") or "", str(data.get("senderId") or "")  # VERIFY-LIVE
             reaction = data.get("reaction") or ""
