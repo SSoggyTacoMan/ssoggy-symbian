@@ -150,6 +150,15 @@ async def test_watch_rows_are_pruned_after_30_days(env):
     assert env.db.one("SELECT COUNT(*) n FROM watch")["n"] == 1
 
 
+async def test_strikes_are_pruned_but_recent_ones_stay(env):
+    a = await ready(env)
+    now = int(time.time())
+    env.db.x("INSERT INTO strikes (user_id, ts, reason) VALUES (?,?,?)", (a.id, now - 8 * 86400, "x"))
+    env.db.x("INSERT INTO strikes (user_id, ts, reason) VALUES (?,?,?)", (a.id, now, "x"))
+    env.db.prune(now)
+    assert env.db.one("SELECT COUNT(*) n FROM strikes")["n"] == 1  # cooldowns only read the last 10 min
+
+
 async def test_status_report_has_no_keys_or_numbers(env):
     a = await ready(env)
     key = a.key
