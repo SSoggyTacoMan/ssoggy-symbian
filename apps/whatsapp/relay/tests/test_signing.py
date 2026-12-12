@@ -306,3 +306,14 @@ def test_recording_dir_is_created_0700(tmp_path):
     Recording(tmp_path / "rec")
     mode = stat.S_IMODE(os.stat(tmp_path / "rec").st_mode)
     assert mode == 0o700, oct(mode)
+
+
+def test_bad_numeric_env_var_is_a_clear_error(monkeypatch):
+    import pytest
+
+    from belle_relay import config
+
+    monkeypatch.setenv("OPENWA_KEY", "k" * 40)
+    monkeypatch.setenv("RELAY_MAX_USERS", "many")
+    with pytest.raises(SystemExit, match="RELAY_MAX_USERS must be a whole number"):
+        config.load()
