@@ -296,13 +296,46 @@ process.exit(bad ? 1 : 0);
 """
 
 
+# A text: binding (not a literal) to data that comes from the Spotify API: track, artist,
+# album and playlist names. Qt Quick's default is AutoText, which auto-detects rich text —
+# a name like "<a href=…>" would render styled and clickable. Those Texts must be PlainText.
+REMOTE_TEXT = re.compile(
+    r'text:\s*(?!")[^\n]*(hero\.|store\.|row\.entry|tile\.entry|model\.(label|value|name)'
+    r'|entry\.(name|hint)|page\.name|page\.subtitle|topCard\.|rankRow\.|page\.track)'
+)
+
+
+def plain_text_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    for m in re.finditer(r"\bText\s*\{", src):
+        start = m.end()
+        depth, i = 1, start
+        while i < len(src) and depth:
+            if src[i] == "{":
+                depth += 1
+            elif src[i] == "}":
+                depth -= 1
+            i += 1
+        block = src[start:i]
+        if "textFormat" in block or "StyledText" in block or "RichText" in block:
+            continue
+        if REMOTE_TEXT.search(block):
+            bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}")
+    return bad
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else "phone/qml")
     files = sorted(root.rglob("*.qml"))
     snippets: list[Snippet] = []
     errors = 0
     for f in files:
-        p = Parser(str(f.relative_to(root.parent)), f.read_text(encoding="utf-8"))
+        raw = f.read_text(encoding="utf-8")
+        rel = str(f.relative_to(root.parent))
+        for line in plain_text_violations(rel, raw):
+            print(f"{line}: Text showing remote data without textFormat: Text.PlainText")
+            errors += 1
+        p = Parser(rel, raw)
         try:
             p.document()
         except QmlError as exc:

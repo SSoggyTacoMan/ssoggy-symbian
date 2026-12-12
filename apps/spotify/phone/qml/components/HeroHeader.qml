@@ -48,6 +48,7 @@ Item {
         spacing: 4
 
         Text {
+            textFormat: Text.PlainText   // remote string: never auto-detect rich text
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
@@ -61,6 +62,7 @@ Item {
         }
 
         Text {
+            textFormat: Text.PlainText   // remote string: never auto-detect rich text
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight

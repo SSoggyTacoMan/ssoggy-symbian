@@ -16,6 +16,7 @@ Rectangle {
     Behavior on opacity { NumberAnimation { duration: 150 } }
 
     Text {
+        textFormat: Text.PlainText   // remote string: never auto-detect rich text
         id: label
         anchors.left: parent.left
         anchors.leftMargin: 16
@@ -32,6 +33,7 @@ Rectangle {
     }
 
     Text {
+        textFormat: Text.PlainText   // remote string: never auto-detect rich text
         id: percent
         anchors.right: parent.right
         anchors.rightMargin: 16

@@ -20,6 +20,7 @@ Item {
     }
 
     Text {
+        textFormat: Text.PlainText   // remote string: never auto-detect rich text
         id: title
         anchors.top: cover.bottom
         anchors.topMargin: 6

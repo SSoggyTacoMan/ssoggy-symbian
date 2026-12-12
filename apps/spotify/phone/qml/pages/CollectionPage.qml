@@ -208,6 +208,7 @@ Page {
             }
 
             Text {
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 visible: page.isLiked
@@ -223,6 +224,7 @@ Page {
             }
 
             Text {
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 visible: page.isLiked

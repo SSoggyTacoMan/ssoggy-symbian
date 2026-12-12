@@ -123,6 +123,7 @@ Item {
                                              : Math.max(key.paintedHeight, val.paintedHeight)
 
                         Text {
+                            textFormat: Text.PlainText   // remote string: never auto-detect rich text
                             id: heading
                             anchors.bottom: parent.bottom
                             visible: model.header
@@ -134,6 +135,7 @@ Item {
                         }
 
                         Text {
+                            textFormat: Text.PlainText   // remote string: never auto-detect rich text
                             id: key
                             width: parent.width * 0.38
                             visible: !model.header
@@ -144,6 +146,7 @@ Item {
                         }
 
                         Text {
+                            textFormat: Text.PlainText   // remote string: never auto-detect rich text
                             id: val
                             anchors.left: key.right
                             anchors.right: parent.right
