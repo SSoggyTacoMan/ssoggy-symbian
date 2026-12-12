@@ -438,6 +438,18 @@ class Harness:
         step(1500, lambda: self.check(self.pjs("book.bookmarks.length") == 1
                                        and self.pjs("book.bookmarks[0].note") == "the good part",
                                        "bookmark appears in book info"))
+        # re-page at a bigger size: fewer pages, same book id, progress+bookmarks reset,
+        # and the local page cache dropped (pages moved)
+        step(100, lambda: self.pjs("Store.setNum('rechunkChars', 20000); app.reloadSettings();"
+                                   " Store.setJson('page:stale:0:0', { text: 'x' })"))
+        step(100, lambda: self.pjs("repage()"))
+        step(3000, lambda: self.check(self.pjs("book !== null && book.pages") < 4,
+                                       "re-page reduced the page count (pages=%s)" % self.pjs("book && book.pages")))
+        step(500, lambda: self.check(self._get_book(self.bid).get("progress") is None
+                                     and self._get_book(self.bid).get("bookmarks") == [],
+                                     "rechunk reset progress and bookmarks"))
+        step(300, lambda: self.check(self.pjs("Store.getJson('page:stale:0:0', null) === null"),
+                                     "re-page cleared the local page cache"))
 
     def _scenario_reader(self, step):
         step(2500, lambda: self.js(
