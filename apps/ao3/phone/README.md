@@ -10,7 +10,7 @@ A pure-QML AO3 reader: the phone talks plain JSON to the ao3relay (EPUB uploads,
 |---|---|
 | `src/main.cpp` | Launcher. Dev builds (`qmake CONFIG+=dev`) load QML from `E:/F:/C:\Data\Symao3\qml` if present, else from the `.sis` |
 | `qml/main.qml` | `PageStackWindow`, shared state (settings, theme, sort), the XHR helpers, toast |
-| `qml/LibraryPage.qml` | Continue-reading shortcut, book list: filter box (local + global in-book search), sort, chapter/page/word counts, progress labels, delete |
+| `qml/LibraryPage.qml` | Continue-reading shortcut, book list with cover thumbnails: filter box (local + global in-book search), sort, chapter/page/word counts, progress labels, delete |
 | `qml/BookPage.qml` | Cover, TOC with page counts, stats line (pages · words · % read), Continue / Start over, bookmarks |
 | `qml/ReaderPage.qml` | Paged StyledText reader: prev/next + edge tap + volume keys, top progress bar, page scrubber, chapters overlay, search overlay, ★ bookmark (camera key too), font size, "~min left" |
 | `qml/SettingsPage.qml` | Relay URL + key (header only, LocalStorage), theme, test connection |
