@@ -15,7 +15,6 @@ import re
 TS_RE = re.compile(r"^\d{1,12}(\.\d{1,9})?$")
 CHANNEL_RE = re.compile(r"^[CDG][A-Z0-9]{2,30}$")
 USER_RE = re.compile(r"^[UWB][A-Z0-9]{2,30}$")
-TEAM_RE = re.compile(r"^[TE][A-Z0-9]{2,30}$")
 DM_GUILD = "0"   # the pseudo-team holding DMs and group DMs (same as Symbiscord's guild "0")
 
 
@@ -45,10 +44,6 @@ def ts_max(*tss: str | None) -> str | None:
     return best
 
 
-def ts_seconds(ts: str | None) -> int:
-    if not ts or not TS_RE.match(ts):
-        return 0
-    return int(ts.partition(".")[0])
 
 
 def ts_before(ts: str) -> str:
