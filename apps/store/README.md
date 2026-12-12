@@ -218,7 +218,7 @@ a `meta.json` (`tools/make_meta.py`, see the existing workflows), add its workfl
 
 ## Phone checklist (what is still unproven)
 
-The results table for these is [docs/HARDWARE.md](docs/HARDWARE.md) — the owner fills the N8 result column.
+The results table for these is [docs/HARDWARE.md](docs/HARDWARE.md) — the owner fills the N8 result column. The performance budget (32 MB heap, shallow rows, no decode on the UI thread) is [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 These are the assumptions no desktop test can settle. Settings > Test this phone covers 1 to 4.
 
