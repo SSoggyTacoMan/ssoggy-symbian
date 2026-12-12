@@ -22,9 +22,9 @@ on an N8 or against a real WhatsApp account.
 | W7 | Hold to record with slide to cancel, voice preview, quick reply, quiet hours, reminders, save photo (1280 px, no EXIF), 5-minute cap fix | tested against the fake gateway (relay side); rendered; C++ compile-checked; not verified on N8 |
 | W8 | Text size, Settings → Storage, theme contrast test, README status table, gateway README settings | rendered; contrast tested; C++ compile-checked; not verified on N8 |
 
-Not done (listed in the README status table too): messages in memory are not capped at 100 per chat (D-W4c); no
-local Archive and no unread-first sort; no voice playback speed; no recording level meter; the relay media cache has
-no age limit (D-W8c).
+Not done (listed in the README status table too): no local Archive and no unread-first sort; no voice playback
+speed; no recording level meter. Landed after W8: D-W4c (100-message in-memory cap, `Util.trimModel`, unit-tested)
+and D-W8c (relay media cache age limit, `RELAY_MEDIA_DAYS` default 30, daily sweep, tested).
 
 ## Test counts
 
@@ -97,11 +97,11 @@ D-W1a recording via an overlay compose file · D-W1b the redactor also replaces 
 CLI-only · D-W2b log rotation documented, not automated · D-W2c ban-risk thresholds are guesses in `admin.py` ·
 D-W2d wuzapi spike not done · D-W3a welcome *Test connection* pins silently · D-W3b signing is opt-in by relay level,
 `X-Api-Key` stays · D-W3c/d key storage and pairing hand-over · D-W4a golden JSON characterization · D-W4b `composer`
-alias kept · D-W4c no 100-message cap · D-W5a new kinds keep `type: other` · D-W5b previews server-side ·
+alias kept · D-W4c done: 100-message in-memory cap (`ChatPage.maxMsgs` + `Util.trimModel`, unit-tested) · D-W5a new kinds keep `type: other` · D-W5b previews server-side ·
 D-W5c files open only through `Downloads` · D-W5d (superseded by W7 save photo) · D-W6a stars are relay-local ·
 D-W6b no match highlight · D-W6c group info read-only · D-W7a no level meter · D-W7b quiet-hours presets ·
 D-W7c quick reply on foreground · D-W7d reminders off by default · D-W7e saved photos 1280 px · D-W8a text size as
-fixed offsets · D-W8b storage clears only app caches · D-W8c no relay media age limit yet.
+fixed offsets · D-W8b storage clears only app caches · D-W8c done: media cache age limit via `RELAY_MEDIA_DAYS` (default 30) + daily sweep.
 
 No bulk, broadcast, auto-reply, scheduled-send or scraping feature was added. Quick reply shares the existing send
 budget (`app.outbox`) and is held while sends are paused; the harness proves it.

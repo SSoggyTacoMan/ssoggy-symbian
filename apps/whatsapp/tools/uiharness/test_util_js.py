@@ -362,3 +362,36 @@ def test_quiet_and_remind_labels(util):
 
 def test_text_size_label(util):
     assert [util("textSizeLabel", n) for n in (0, 2, 4)] == ["Normal", "Large", "Larger"]
+
+
+# ---------------------------------------------------------------- trimModel (history cap, D-W4c)
+
+def test_trim_model_caps_both_ends(util):
+    # The util fixture calls a function with JSON args; trimModel needs a model with methods,
+    # so evaluate a small script that builds a fake ListModel instead.
+    engine = util.keep[1]
+    script = """
+    (function () {
+        function fake(n) {
+            var rows = [];
+            for (var i = 0; i < n; i++) rows.push(i);
+            return { rows: rows,
+                     get count() { return rows.length; },
+                     get: function (i) { return rows[i]; },
+                     remove: function (i) { rows.splice(i, 1); } };
+        }
+        var out = [];
+        var m = fake(150);
+        out.push(trimModel(m, 100, true));            // live growth: oldest leave first
+        out.push(m.count, m.get(0), m.get(m.count - 1));
+        m = fake(150);
+        out.push(trimModel(m, 100, false));           // scroll-up: newest (off-screen) leave
+        out.push(m.count, m.get(0), m.get(m.count - 1));
+        out.push(trimModel(m, 100, true));            // already at the cap: no-op
+        out.push(trimModel(fake(40), 100, true));     // under the cap: no-op
+        return out;
+    })()
+    """
+    value = engine.evaluate(script)
+    assert not value.isError(), value.toString()
+    assert value.toVariant() == [50, 100, 50, 149, 50, 100, 0, 99, 0, 0]

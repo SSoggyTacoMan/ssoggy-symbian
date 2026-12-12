@@ -29,6 +29,9 @@ Page {
     property bool loadingOlder: false
     property bool more: false
     property int unreadMarker: -1
+    // History cap (docs/PERFORMANCE.md): rows in memory per chat; older ones leave as the
+    // window grows, they stay on the relay and come back with loadOlder()/load().
+    property int maxMsgs: 100
     // The window's outbox holds what this chat still has to send; its state drives the banner.
     property int queued: app.outbox.items.length > 0 ? app.outbox.countFor(chatId) : 0
     property string slowDown: queued === 0 ? ""
@@ -163,6 +166,12 @@ Page {
         while (pos > 0 && msgs.get(pos - 1).ts > row.ts)
             pos--;
         msgs.insert(pos, row);
+        var trimmed = Util.trimModel(msgs, maxMsgs, true);  // live growth drops the oldest
+        if (trimmed > 0 && unreadMarker >= 0) {
+            unreadMarker -= trimmed;
+            if (unreadMarker < 0)
+                unreadMarker = -1;  // the marker row itself left memory
+        }
         if (scroll || stick)
             scrollToEnd();
         else if (!row.me)
@@ -256,6 +265,11 @@ Page {
                 msgs.insert(0, toRow(add[i]));
             if (unreadMarker >= 0)
                 unreadMarker += add.length;
+            // The user is at the top reading history: cap by dropping the newest (off-screen)
+            // rows instead of the ones being read.
+            Util.trimModel(msgs, maxMsgs, false);
+            if (unreadMarker >= msgs.count)
+                unreadMarker = -1;
             more = data.more && add.length > 0;
             if (add.length > 0) {
                 keepIndex = add.length;
