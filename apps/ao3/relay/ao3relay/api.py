@@ -135,7 +135,8 @@ def make_app(data_dir, key: str) -> web.Application:
         # Library is safe to call from threads: saves are atomic (tmp file + os.replace) and guarded by a lock.
         await asyncio.to_thread(lib.save, book)
         return web.json_response({"id": book["id"], "title": book["title"], "chapters": len(book["chapters"]),
-                                  "cover": book.get("cover")})
+                                  "pages": sum(len(c["chunks"]) for c in book["chapters"]),
+                                  "words": book.get("words", 0), "cover": book.get("cover")})
 
     async def library(_):
         books = await asyncio.to_thread(lib.list)
