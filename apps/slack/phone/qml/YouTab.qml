@@ -223,6 +223,13 @@ Item {
                 }
             }
 
+            SettingRow {
+                title: "Reduce animation"
+                detail: "Sheets and status pill switch instantly instead of sliding or pulsing"
+                toggle: true; checked: you.client && you.client.liteMode
+                onToggled: you.client.setFlag("liteMode", on)
+            }
+
             SectionLabel { text: "Connection" }
             SettingRow {
                 title: "Relay"

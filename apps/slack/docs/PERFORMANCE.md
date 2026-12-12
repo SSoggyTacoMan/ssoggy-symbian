@@ -26,8 +26,11 @@ N8 run (rows in [HARDWARE.md](HARDWARE.md)).
 - `Sheet.qml`: 150/170 ms slide-up of the bottom sheet.
 - `Skeleton.qml`: loading pulse.
 
-If the owner's N8 frame numbers come back bad, the kill list is: StatusPill pulse first, then
-Sheet slide, then Skeleton pulse — all are cosmetic; nothing in a delegate animates today.
+**Reduce animation (Lite mode)** — You tab, default ON until the owner's N8 frame numbers say
+otherwise — gates all three on `client.liteMode` (`Sheet`/`Skeleton` take a `lite` property).
+`check_qml.sh` fails on any ungated `Behavior on …` or ungated `Animation.Infinite` loop. If the
+N8 numbers come back bad anyway, the kill list order is: StatusPill pulse first, then Sheet
+slide, then Skeleton pulse — all cosmetic; nothing in a delegate animates today.
 
 ## Checks
 

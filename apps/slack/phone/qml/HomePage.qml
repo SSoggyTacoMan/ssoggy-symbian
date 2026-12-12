@@ -662,6 +662,7 @@ Page {
 
     // ---- before the first /bootstrap: loading, or why it can't connect ----------
     Skeleton {
+        lite: client ? client.liteMode : false
         x: T.pad; y: header.height + 24
         width: parent.width - 2 * T.pad
         avatars: false
