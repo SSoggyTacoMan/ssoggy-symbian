@@ -1117,7 +1117,10 @@ Item {
             var t = timerComponent.createObject(client, { interval: wait });
             t.triggered.connect(function () {
                 t.destroy();
-                if (gen === client.pollGen) client.pollNow(gen);   // issue the request, skip the delay
+                if (gen !== client.pollGen) return;
+                // "off" while hidden: keep waiting, send nothing (re-arms the 30 s timer).
+                if (!client.appActive && client.hiddenPoll === "off") { client.poll(gen); return; }
+                client.pollNow(gen);   // issue the request, skip the delay
             });
             t.start();
             return;
