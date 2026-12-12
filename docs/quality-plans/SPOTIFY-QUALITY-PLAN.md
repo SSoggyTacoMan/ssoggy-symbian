@@ -39,7 +39,7 @@ a **Phone test page** (HTTPS, tone per format, dropouts, key presses) that posts
 
 ## 1. Rules of engagement
 
-1. Work in `~/symbian-monorepo/apps/spotify` on branch `quality/spotify` from a clean `main`. A push to `main` touching `apps/spotify/phone/` builds a `.sis` that Symstore will serve; relay changes deploy by hand/`update.sh` (`.github/workflows/spotify-relay.yml` is tests only, check before relying on that).
+1. Work in `~/symbian-monorepo/apps/spotify` on branch `quality/spotify` from a clean `main`. A push to `main` touching `apps/spotify/phone/` builds a `.sis` that Symstore will serve; relay changes deploy automatically: `.github/workflows/spotify-relay.yml` runs the tests and, when they pass on `main` (push or "Run workflow"), its `deploy` job runs `apps/spotify/relay/deploy/update.sh` on the server. No manual deploy step exists.
    No push, no PR, no merge unless the owner asks.
 2. **Respect the existing BitChord markers**: `[x]` done and tested, `[~]` built, not tried on the N8, `[ ]` not started. Never turn `[~]` into `[x]`; only the owner can after a hardware run.
 3. **Three words, never mixed**: *compile-checked* (CI `.sis` + `tools/qml4check`), *rendered* (UI harness screenshot), *verified on N8* (owner only).

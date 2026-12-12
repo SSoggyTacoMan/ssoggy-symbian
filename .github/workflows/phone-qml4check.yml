@@ -26,7 +26,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # PR runs share a group per PR (cancel superseded ones); push runs get a unique
+  # group per run so a newer push can never replace a pending older push and skip it.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -47,10 +49,11 @@ jobs:
         run: |
           all="discord slack spotify store whatsapp ao3"
           zeros=0000000000000000000000000000000000000000
-          if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "$zeros" ]; then
+          if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "$zeros" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             picked="$all"
           else
-            files=$(git diff --name-only "$BASE" HEAD)
+            # --no-renames: a moved file must select both the app it left and the app it joined.
+            files=$(git diff --no-renames --name-only "$BASE" HEAD)
             if echo "$files" | grep -qE '^(tools/qml4check/|\.github/workflows/phone-qml4check\.yml)'; then
               picked="$all"
             else

@@ -24,6 +24,10 @@ for app in $apps; do
         ao3)      qml=apps/ao3/phone/qml ;;
         *) echo "unknown app $app"; exit 2 ;;
     esac
+    if [ ! -d "$qml" ]; then
+        echo "=== $app: no QML sources at $qml, skipped"
+        continue
+    fi
     stubs=dist/qml4check/stubs-$app
     rm -rf "$stubs"
     python3 tools/qml4check/gen_stubs.py "$app"
