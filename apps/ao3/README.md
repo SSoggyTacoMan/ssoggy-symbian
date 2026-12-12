@@ -43,7 +43,9 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
 - Nothing has run on an N8: the phone app is compile-checked by `qml4check` in CI, rendered in the Qt 6 harness
   (not the phone: Belle theme, fonts and Qt 4.7 quirks differ), and its JS is node-tested — but it has never run
   on the hardware. The relay has not been deployed to a1.
-- No `.sis` build workflow for the phone app yet (the other apps have Windows Qt-SDK workflows; add one before shipping).
+- `ao3-build-sis.yml` builds a self-signed `Symao3.sis` on a Windows runner (same pinned-SDK toolchain as the
+  other apps) and leaves it as a workflow artifact; it is deliberately **not** wired into `store-release.yml`,
+  so nothing is published to the store release until the catalog lists symao3.
 - `ao3relay/workpage.py` (parses an AO3 work *page*) is checked only against a hand-written fixture; it is not used by the API.
 
 ## Run the relay locally
