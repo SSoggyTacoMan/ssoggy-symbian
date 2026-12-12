@@ -1,6 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
+import "js/Store.js" as Store
 
 Page {
     id: page
@@ -224,7 +225,7 @@ Page {
         anchors { left: parent.left; right: parent.right; top: header.bottom }
         height: page.searchOpen ? 60 : 0
         clip: true
-        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
+        Behavior on height { enabled: !Store.liteMode();  NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
 
         TextField {
             id: searchField
@@ -232,7 +233,7 @@ Page {
             placeholderText: "Search chats and messages"
             inputMethodHints: Qt.ImhNoPredictiveText
             opacity: page.searchOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 180 } }
+            Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 180 } }
             onTextChanged: page.query = text.replace(/^\s+|\s+$/g, "")
         }
     }
@@ -253,9 +254,9 @@ Page {
                 radius: 16
                 smooth: true
                 color: on ? Qt.rgba(0.145, 0.827, 0.4, 0.25) : Qt.rgba(1, 1, 1, 0.08)
-                Behavior on color { ColorAnimation { duration: 150 } }
+                Behavior on color { enabled: !Store.liteMode();  ColorAnimation { duration: 150 } }
                 scale: chipMouse.pressed ? 0.94 : 1
-                Behavior on scale { NumberAnimation { duration: 80 } }
+                Behavior on scale { enabled: !Store.liteMode();  NumberAnimation { duration: 80 } }
                 Text {
                     id: chipText
                     anchors.centerIn: parent

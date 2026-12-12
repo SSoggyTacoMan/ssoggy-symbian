@@ -1,6 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
+import "js/Store.js" as Store
 
 // Link your WhatsApp account, like other linked-device clients: scan a QR, or type a code.
 Page {
@@ -161,12 +162,12 @@ Page {
                     }
 
                     color: shown ? "white" : "#1F2C34"
-                    Behavior on color { ColorAnimation { duration: 250 } }
+                    Behavior on color { enabled: !Store.liteMode();  ColorAnimation { duration: 250 } }
 
                     Item {
                         anchors.fill: parent
                         opacity: qrCard.shown ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 300 } }
+                        Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 300 } }
 
                         Repeater {
                             model: 2
@@ -322,7 +323,7 @@ Page {
         color: Qt.rgba(0, 0, 0, 0.82)
         opacity: page.done ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 200 } }
         MouseArea { anchors.fill: parent }  // nothing underneath reacts meanwhile
 
         Column {
@@ -336,7 +337,7 @@ Page {
                 smooth: true
                 color: app.green
                 scale: page.done ? 1 : 0.3
-                Behavior on scale { NumberAnimation { duration: 450; easing.type: Easing.OutBack } }
+                Behavior on scale { enabled: !Store.liteMode();  NumberAnimation { duration: 450; easing.type: Easing.OutBack } }
                 Item {  // a tick from two bars (the phone's font may not have the glyph)
                     anchors.centerIn: parent
                     width: 56

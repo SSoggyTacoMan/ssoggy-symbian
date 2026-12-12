@@ -1,5 +1,6 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "js/Store.js" as Store
 
 // "Replying to Mila" / "Edit message" above the composer, with a close button.
 // Part of ChatPage.qml: uses its ids (page, msgs, list, header, contextBar, ...).
@@ -16,7 +17,7 @@ Rectangle {
     height: shown ? 58 : 0
     clip: true
     color: Qt.rgba(0, 0, 0, 0.25)
-    Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+    Behavior on height { enabled: !Store.liteMode();  NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
 
     Rectangle {
         anchors { fill: parent; leftMargin: 8; rightMargin: 8; topMargin: 6; bottomMargin: 0 }

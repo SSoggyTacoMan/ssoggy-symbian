@@ -1,5 +1,6 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "js/Store.js" as Store
 
 // Scrolled up: a round button back to the newest message, with how many came in meanwhile.
 // Part of ChatPage.qml: uses its ids (page, msgs, list, header, contextBar, ...).
@@ -14,8 +15,8 @@ Item {
     opacity: shown ? 1 : 0
     visible: opacity > 0
     scale: shown ? 1 : 0.6
-    Behavior on opacity { NumberAnimation { duration: 150 } }
-    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
+    Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 150 } }
+    Behavior on scale { enabled: !Store.liteMode();  NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
 
     Rectangle {
         anchors.fill: parent

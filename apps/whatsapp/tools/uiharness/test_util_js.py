@@ -580,3 +580,31 @@ def test_qml_imports_stay_on_the_qt4_whitelist():
             if line.startswith("import ") and not IMPORT_OK.match(line.strip()):
                 bad.append(f"{qml.name}: {line.strip()}")
     assert bad == [], "imports outside the Qt Quick 1.1 whitelist: " + "; ".join(bad)
+
+
+# ------------------------------------------------- lite mode guard ("Reduce animation")
+def test_animations_are_gated_on_lite_mode():
+    """Settings > Appearance > "Reduce animation" (default on until the owner's N8 frame
+    numbers say otherwise): every Behavior must be gated on Store.liteMode() and every
+    endless animation must reference it, so the switch turns all continuous motion off
+    at once (it applies on next start)."""
+    bad = []
+    for qml in sorted(QML_DIR.glob("*.qml")):
+        src = qml.read_text()
+        for pat, what in ((r"\bBehavior on [\w.]+ \{", "Behavior"),
+                          (r"\b(?:Sequential|Parallel)Animation(?: on [\w.]+)? \{", "endless animation")):
+            for m in re.finditer(pat, src):
+                start = m.end()
+                depth, i = 1, start
+                while i < len(src) and depth:
+                    if src[i] == "{":
+                        depth += 1
+                    elif src[i] == "}":
+                        depth -= 1
+                    i += 1
+                block = src[start:i]
+                if what == "endless animation" and "Animation.Infinite" not in block:
+                    continue
+                if "liteMode" not in block:
+                    bad.append(f"{qml.name}:{src[: m.start()].count(chr(10)) + 1} {what} not gated on liteMode")
+    assert bad == [], "ungated animation: " + "; ".join(bad)

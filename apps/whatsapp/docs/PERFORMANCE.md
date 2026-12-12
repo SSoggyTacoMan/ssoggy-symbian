@@ -20,6 +20,7 @@ Verification words: **enforced** (a constant in code), **tested** (a relay or ha
 | Images loading at once | `asynchronous: true` on every network image | QML | enforced |
 | Timers | none per list row; the chat list has two page-level timers (search 400 ms, rebuild 150 ms) | QML | enforced (review rule) |
 | Animations in lists | none, except the swipe-to-reply offset of the one row being dragged | `MessageDelegate.qml` | enforced (review rule) |
+| Animations anywhere | **Reduce animation (Lite mode)**, Settings → Appearance, default **on** until the owner's N8 frame numbers say otherwise: every `Behavior` and every endless animation is gated on `Store.liteMode()` (applies on next start); finite one-shot fades (≤ 450 ms) stay. Guarded by `test_animations_are_gated_on_lite_mode` in `tools/uiharness/test_util_js.py` | all QML | enforced by test |
 | Long-poll | 25 s hold, backing off to 60 s idle in the background | `main.qml` polling | tested against the fake gateway (relay side); battery not verified on N8 (H32) |
 | Cached media on the phone | pictures: Qt network disk cache, 12 MB; played voice notes: own folder, pruned after 14 days; both shown and clearable in Settings → Storage (W8) | `relay.cpp RelayNam`, `audiocache.cpp prune()`, `storage.cpp` | enforced; rendered; not verified on N8 |
 | Text size | +0/+2/+4 px on bubble and chat-list text; chat rows grow with it | `main.qml textBoost` | rendered; not verified on N8 (H35) |
