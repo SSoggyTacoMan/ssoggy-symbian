@@ -31,6 +31,7 @@ for t in "ao3:apps/ao3/phone/tests" "discord:apps/discord/phone/tests" "spotify:
     app=${t%%:*}; dir=${t#*:}
     run "$app phone node tests" node --test "$dir"/tests/*.test.js "$dir"/tools/*.test.js "$dir"/tools/*.test.cjs 2>/dev/null || true
 done
+run "slack phone node tests" sh -c "cd apps/slack/phone && node --test tests/*.test.mjs"
 for app in ao3 slack discord; do
     run "$app check_qml" sh -c "cd apps/$app/phone && sh tools/check_qml.sh"
 done
