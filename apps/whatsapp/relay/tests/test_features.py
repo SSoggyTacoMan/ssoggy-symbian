@@ -56,6 +56,19 @@ async def test_open_signup_goes_straight_to_linking(env):
     assert (await u.get("/link/qr.png")).status_code == 200
 
 
+async def test_link_qr_is_served_from_cache_within_the_gap(env):
+    reopen(env, signup="open")
+    got = (await env.http.post("/signup")).json()
+    u = User(env, got["name"], got["key"])
+    await u.post("/link/start")
+    await settle()
+    env.fake.calls.clear()
+    r1 = await u.get("/link/qr.png")
+    r2 = await u.get("/link/qr.png")  # the phone re-asks on a retry: same PNG, no new gateway fetch
+    assert r1.status_code == r2.status_code == 200 and r1.content == r2.content
+    assert [c for c in env.fake.calls if c.startswith("qr ")] == [f"qr {u.sid}"]
+
+
 async def test_open_signup_caps(env):
     reopen(env, signup="open", max_users=5)
     for _ in range(3):
