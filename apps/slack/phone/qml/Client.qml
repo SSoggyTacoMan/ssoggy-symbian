@@ -1156,6 +1156,16 @@ Item {
 
     // Keep ~100 messages in memory while the user sits at the bottom.
     function trimModel() {
+        // Hard cap first: while scrolled up the soft trim below is paused, so a long busy
+        // session would otherwise grow the model without bound (the phone has little RAM).
+        if (messageModel.count > 400) {
+            while (messageModel.count > 400) messageModel.remove(0);
+            if (messageModel.count > 0) {
+                messageModel.setProperty(0, "grouped", false);
+                messageModel.setProperty(0, "day", U.dayLabel(messageModel.get(0).ts));
+            }
+            moreBefore = true;
+        }
         if (!viewerAtBottom || messageModel.count <= 150) return;
         while (messageModel.count > 100) messageModel.remove(0);
         if (messageModel.count > 0) {
