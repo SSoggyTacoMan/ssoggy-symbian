@@ -655,6 +655,10 @@ class Relay:
 
     async def delete(self, channel_id: str, ts: str) -> None:
         self._own_message(channel_id, ts)
+        # A delete is a mutation like an edit: it shares the send budget.
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         await self.backend.delete(channel_id, ts)
         self.ingest_delete(channel_id, ts)
 
@@ -700,6 +704,10 @@ class Relay:
 
     async def set_muted(self, channel_id: str, muted: bool) -> None:
         self._info(channel_id)
+        # A mute is written back to Slack: same send bucket as the discord app's mute.
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         await self.backend.set_muted(channel_id, muted)
         self.tree_changed()
 
