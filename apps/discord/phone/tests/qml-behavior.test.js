@@ -326,17 +326,19 @@ test("a tapped pop-up comes forward on that chat over Home, but never over sign-
         pop: () => stack.pop(),
     };
     const known = new Set(["10", "20", "30"]);
-    const client = { signedIn: true, currentChannel: "10", appActive: false,
+    let osActive = false;   // Qt.application.active, as the OS reports it
+    const client = { signedIn: true, currentChannel: "10",
+                     get appActive() { return osActive; },   // binding: follows the OS flag
                      hasChannel: (cid) => known.has(cid), restartPoll: () => calls.push("poll") };
     const ctx = methods("main.qml", "openFromPopup", {
         pageStack, client, toast: (message) => calls.push(["banner", message]),
-        nativeApi: { bringToForeground: () => calls.push("front") },
+        nativeApi: { bringToForeground: () => { calls.push("front"); osActive = true; } },
         openChat: (cid) => { calls.push(["open", cid]); stack.push({ objectName: "chat" }); client.currentChannel = cid; },
     });
 
     ctx.openFromPopup("10");                       // already reading it: just come forward
     assert.deepEqual(calls.splice(0), ["front", "poll"]);   // D7: foregrounding resumes polling
-    assert.equal(client.appActive, true);
+    assert.equal(client.appActive, true);          // via the OS flag, not an assignment
     assert.equal(stack.length, 3);
 
     ctx.openFromPopup("20");                       // another chat: Home underneath, chat on top
@@ -363,10 +365,11 @@ test("a tapped pop-up comes forward on that chat over Home, but never over sign-
 
 test("Back on Home hides like Messaging unless backAtHome says quit", () => {
     const calls = [];
-    const client = { appActive: true };
+    let osActive = true;   // Qt.application.active, as the OS reports it
+    const client = { get appActive() { return osActive; } };  // binding: follows the OS flag
     const ctx = methods("main.qml", "backAtHome leaveHome", {
         Qt: { quit: () => calls.push("quit") },
-        nativeApi: { sendToBackground: () => calls.push("hide") },
+        nativeApi: { sendToBackground: () => { calls.push("hide"); osActive = false; } },
         client,
     });
     ctx.leaveHome();
