@@ -114,3 +114,28 @@ test("every qml file is listed in symbiscord.qrc and vice versa", () => {
     assert.deepEqual([...listed].filter((f) => !fs.existsSync(path.join(qmlDir, f))).sort(), [],
         "qrc entries with no file on disk");
 });
+
+// Qt Quick's default textFormat is AutoText: rich text auto-detects on remote input
+// (and <a> becomes clickable). Only relay-rendered HTML may use StyledText.
+const REMOTE_TEXT = /\btext:\s*[^\n]*\b(author|replyAuthor|replyText|channelName|guildName|userName)\b/;
+
+test("Text showing remote roles is Text.PlainText, never AutoText", () => {
+    for (const rel of files.filter((f) => f.endsWith(".qml"))) {
+        const code = stripNonCode(read(rel));
+        for (const m of code.matchAll(/\bText\s*\{/g)) {
+            let depth = 1, i = m.index + m[0].length;
+            while (i < code.length && depth) {
+                if (code[i] === "{") depth++;
+                else if (code[i] === "}") depth--;
+                i++;
+            }
+            const block = code.slice(m.index + m[0].length, i);
+            if (/textFormat|StyledText|RichText/.test(block)) continue;
+            const t = block.match(/\btext:\s*([^\n]+)/);
+            if (t && REMOTE_TEXT.test(t[0])) {
+                const line = code.slice(0, m.index).split("\n").length;
+                assert.fail(rel + ":" + line + ": remote text without textFormat: Text.PlainText: " + t[1].trim());
+            }
+        }
+    }
+});
