@@ -106,7 +106,7 @@ def fake_clock(monkeypatch, now) -> None:
 
 def default_chats(tag: str) -> list[dict]:
     return [
-        {"id": f"31600000001@c.us", "name": f"Alice of {tag}", "isGroup": False, "kind": "individual", "unreadCount": 2,
+        {"id": "31600000001@c.us", "name": f"Alice of {tag}", "isGroup": False, "kind": "individual", "unreadCount": 2,
          "timestamp": 1_700_000_100, "lastMessage": "hi there", "lastMessageType": "text",
          "archived": False, "pinned": False, "muted": False},
         {"id": "1203630@g.us", "name": f"Group of {tag}", "isGroup": True, "kind": "group", "unreadCount": 0,

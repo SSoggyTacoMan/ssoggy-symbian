@@ -26,7 +26,11 @@ jobs:
       - name: Install ffmpeg and the emoji font
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-color-emoji
       - name: Install
-        run: pip install -r requirements.txt pytest==8.3.5 pytest-asyncio==0.26.0
+        run: pip install -r requirements.txt pytest==8.3.5 pytest-asyncio==0.26.0 ruff
+      - name: Lint
+        run: |
+          ruff check belle_relay tests
+          python -m compileall -q belle_relay tests
       - name: Test (incl. isolation suite)
         run: python -m pytest -q
       - name: Docker image builds
