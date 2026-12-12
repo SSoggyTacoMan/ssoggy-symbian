@@ -29,14 +29,19 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
   book page with cover and "Continue", paged reader with prev/next, font size, in-book search, settings page
   (relay URL + key, stored in QML LocalStorage, sent as a header only). JS logic lives in `qml/js/Api.js` and is
   unit-tested with node (`node --test phone/tests/*.test.js`); `sh phone/tools/check_qml.sh` checks Qt Quick 1.1
-  imports, ES3-only syntax and qrc completeness; `ao3` is in the Qt 4.8 `qml4check` matrix and `ao3-phone-tests.yml`.
+  imports, ES3-only syntax and qrc completeness; `ao3` is in the Qt 4.8 `qml4check` matrix; and
+  [tools/uiharness/run.py](tools/uiharness/run.py) renders the real QML on Qt 6 against the real relay seeded with
+  test EPUBs (screenshots in `dist/ui/`, fails on any QML error) — run it with
+  `relay/.venv/bin/python tools/uiharness/run.py --scenario all` after `uv pip install --python relay/.venv/bin/python PySide6-Essentials`.
+  `ao3-phone-tests.yml` runs all of these in CI.
 - **Deploy** ([relay/deploy/](relay/deploy/README.md)): systemd unit and nginx block for a1, plus an automatic deploy
   from GitHub Actions once set up.
 
 ## Not done / not verified
 
-- Nothing has run on an N8: the phone app is compile-checked by `qml4check` in CI and its JS is node-tested, but it has
-  never been rendered on the phone or in a harness. The relay has not been deployed to a1.
+- Nothing has run on an N8: the phone app is compile-checked by `qml4check` in CI, rendered in the Qt 6 harness
+  (not the phone: Belle theme, fonts and Qt 4.7 quirks differ), and its JS is node-tested — but it has never run
+  on the hardware. The relay has not been deployed to a1.
 - No `.sis` build workflow for the phone app yet (the other apps have Windows Qt-SDK workflows; add one before shipping).
 - `ao3relay/workpage.py` (parses an AO3 work *page*) is checked only against a hand-written fixture; it is not used by the API.
 
