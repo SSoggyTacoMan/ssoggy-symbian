@@ -157,16 +157,19 @@ def test_search_endpoint(tmp_path):
     run(tmp_path, s)
 
 
-def test_immutable_book_responses_are_cacheable(tmp_path):
+def test_only_the_cover_is_immutable_cacheable(tmp_path):
     async def s(c):
-        bid = await _upload(c, tmp_path)
-        r = await c.get("/v1/book/%s/ch/0" % bid, headers=H)
+        bid = await _upload(c, tmp_path, cover="meta")  # a book that actually has a cover
+        # the cover never changes for a book id: cacheable anywhere
+        r = await c.get("/v1/book/%s/cover" % bid, headers=H)
+        assert r.status == 200
         assert r.headers.get("Cache-Control") == "max-age=3600"
-        r = await c.get("/v1/book/" + bid, headers=H)
-        assert r.headers.get("Cache-Control") == "max-age=3600"
-        r = await c.get("/v1/book/%s/search?q=x" % bid, headers=H)
-        assert r.headers.get("Cache-Control") == "max-age=3600"
-        # but not the library (progress changes) or writes
+        # chapter text changes on re-chunk, book_info carries live progress, search is a query:
+        # all must revalidate so no cache serves a stale page or position
+        for path in ("/v1/book/%s/ch/0" % bid, "/v1/book/" + bid, "/v1/book/%s/search?q=x" % bid):
+            r = await c.get(path, headers=H)
+            assert r.headers.get("Cache-Control") == "no-cache", path
+        # and not the library (progress changes) or writes
         assert "Cache-Control" not in (await c.get("/v1/library", headers=H)).headers
         assert "Cache-Control" not in (await c.post("/v1/book/%s/progress" % bid, json={"ch": 0, "page": 0},
                                                    headers=H)).headers

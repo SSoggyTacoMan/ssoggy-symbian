@@ -110,10 +110,14 @@ def make_app(data_dir, key: str) -> web.Application:
     @web.middleware
     async def cache_headers(request, handler):
         resp = await handler(request)
-        # A book's id is the hash of its EPUB, so /v1/book/... GET responses never change:
-        # any cache (the phone's, nginx's) may keep them.
         if request.method == "GET" and request.path.startswith("/v1/book/"):
-            resp.headers.setdefault("Cache-Control", "max-age=3600")
+            if request.path.endswith("/cover"):
+                # The cover file never changes for a book id: safe to cache anywhere.
+                resp.headers.setdefault("Cache-Control", "max-age=3600")
+            else:
+                # Chapter text changes on re-chunk and book_info carries live progress:
+                # must-revalidate so no cache ever serves a stale page or position.
+                resp.headers.setdefault("Cache-Control", "no-cache")
         return resp
 
     # aiohttp handlers must be coroutines even when nothing is awaited (hence NOSONAR)
