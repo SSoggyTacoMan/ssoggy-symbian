@@ -317,9 +317,11 @@ class Harness:
         # a term that matches no title/author but exists inside a book: global search finds it
         step(100, lambda: self.pjs("filter = 'needle'; apply()"))
         step(2000, lambda: self.check(self.pjs("books.length") == 0, "no local title match for 'needle'"))
-        step(0, lambda: self.check(self.pjs("globalResults.length") == 1
+        # the relay rate-limits global search to 1 per 2 s and an earlier 'long' search may still
+        # be inside that window: the phone retries once after 2.1 s, so allow up to ~4 s here
+        step(2500, lambda: self.check(self.pjs("globalResults.length") == 1
                                    and "needle" in (self.pjs("Api.globalHitLabel(globalResults[0])") or ""),
-                                   "global /v1/search found the needle"))
+                                   "global /v1/search found the needle (results=%s)" % self.pjs("globalResults.length")))
         step(100, lambda: self.shot("01c-library-globalsearch"))
         # delete flow: removeBook opens the confirm dialog (ids don't resolve in page-scope
         # expressions, so the dialog is found as a child object and driven from Python)
