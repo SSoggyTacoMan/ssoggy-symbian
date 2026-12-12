@@ -448,6 +448,11 @@ def main(argv: list[str]) -> int:
             errors += 1
             continue
         snippets.extend(p.snippets)
+    # The shipped default must be lite ON (dev builds may flip it, the .sis may not).
+    store_qml = root / "components" / "Store.qml"
+    if store_qml.exists() and 'settings.value("ui/liteMode", true)' not in store_qml.read_text(encoding="utf-8"):
+        print(f"{store_qml.relative_to(root.parent)}: liteMode must default to true")
+        errors += 1
     # Directories imported over HTTP (developer mode) need a complete qmldir.
     for qmldir in sorted(root.rglob("qmldir")):
         listed = {line.split()[-1] for line in qmldir.read_text().splitlines() if line.strip()}
