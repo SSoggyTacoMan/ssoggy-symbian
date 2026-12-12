@@ -16,7 +16,7 @@ Verification words: **enforced** (a constant in code), **tested** (a relay or ha
 | Messages per page | 30 per request, older pages on scroll-up | `ChatPage.qml` `limit=30` | enforced |
 | Messages in memory per chat | 100 (PLAN.md) | enforced: `ChatPage.maxMsgs` + `Util.trimModel` drop the oldest on live growth and the newest (off-screen) on scroll-up; unit-tested | enforced; tested |
 | List delegates kept off-screen | `cacheBuffer` 600 px (chat), 400 px (chat list) | `ChatPage.qml`, `ChatListPage.qml` | enforced; H-row to tune (H46) |
-| Image decode size | relay sends 160/320/640 px wide JPEG (1280 only for Save to phone, written to disk, not decoded); the phone's own unsent photo decodes at `sourceSize.width: 320`; avatars 48/96 | `media.py WIDTHS`, `MessageDelegate.qml`, `Avatar.qml` | enforced; tested (relay sizes) |
+| Image decode size | relay sends 160/320/640 px wide JPEG (1280 only for Save to phone, written to disk, not decoded); the phone's own unsent photo decodes at `sourceSize.width: 320`; avatars 48/96; reaction emoji decode at `sourceSize` 16×16 | `media.py WIDTHS`, `MessageDelegate.qml`, `Avatar.qml` | enforced; tested (relay sizes) |
 | Images loading at once | `asynchronous: true` on every network image | QML | enforced |
 | Timers | none per list row; the chat list has two page-level timers (search 400 ms, rebuild 150 ms) | QML | enforced (review rule) |
 | Animations in lists | none, except the swipe-to-reply offset of the one row being dragged | `MessageDelegate.qml` | enforced (review rule) |
