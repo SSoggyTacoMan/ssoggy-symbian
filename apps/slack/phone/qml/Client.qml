@@ -735,6 +735,11 @@ Item {
         (S.homeIndex[cid] = S.homeIndex[cid] || []).push(homeModel.count);
         homeModel.append(homeRow(sid, cid));
     }
+    // Section moves rebuild the whole Home model, which is O(channels); a busy workspace
+    // sends unread events in bursts, so coalesce them into one rebuild per 200 ms.
+    Timer { id: homeRebuildTimer; interval: 200; onTriggered: client.rebuildHomeModel() }
+    function scheduleHomeRebuild() { homeRebuildTimer.restart(); }
+
     function rebuildHomeModel() {
         homeModel.clear();
         S.homeOrder = [];
@@ -1006,7 +1011,7 @@ Item {
         // A collapsed section shows only rows with mentions, so a row that gains or loses its first
         // mention appears or goes (it has no entry to patch). Rare, so a rebuild is fine.
         var mentionFlip = ch && ((before && before.mentions > 0) ? true : false) !== ((e.mentions | 0) > 0);
-        if (moved || mentionFlip) rebuildHomeModel();
+        if (moved || mentionFlip) scheduleHomeRebuild();
         else {
             var at = S.homeIndex[e.channel] || [];
             for (var i = 0; i < at.length; i++) {
