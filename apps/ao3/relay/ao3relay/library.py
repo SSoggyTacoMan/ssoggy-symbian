@@ -101,6 +101,7 @@ class Library:
         cover_data = book.get("cover_data")
         meta = dict(self._row(book), toc=self._toc(book))
         with self._lock:
+            self._cache.pop(book["id"], None)  # the (mtime, size) key would catch it, but don't hold stale parses
             if cover_data is not None:
                 self._atomic_write(self._cover_path(book["id"]), lambda f: f.write(cover_data))
             self._atomic_write(p, lambda f: f.write(json.dumps(payload, ensure_ascii=False).encode("utf-8")))
@@ -166,14 +167,24 @@ class Library:
                 self._cover_path(bid).unlink()
             with contextlib.suppress(FileNotFoundError):
                 self._meta_path(bid).unlink()
-            prog = self._load_progress()
-            if bid in prog:
-                del prog[bid]
-                self._save_progress(prog)
-            marks = self._load_marks()
-            if bid in marks:
-                del marks[bid]
-                self._save_marks(marks)
+            self._drop_reading_state(bid)
+
+    def _drop_reading_state(self, bid):
+        """Forget progress and bookmarks for a book (caller holds the lock). Used by delete and
+        by re-chunking: page numbers move, so old positions are meaningless."""
+        prog = self._load_progress()
+        if bid in prog:
+            del prog[bid]
+            self._save_progress(prog)
+        marks = self._load_marks()
+        if bid in marks:
+            del marks[bid]
+            self._save_marks(marks)
+
+    def reset_reading_state(self, bid):
+        self._path(bid)  # KeyError for an unknown book
+        with self._lock:
+            self._drop_reading_state(bid)
 
     def list(self):
         out = []
