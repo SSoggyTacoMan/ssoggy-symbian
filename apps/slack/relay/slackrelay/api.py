@@ -212,9 +212,9 @@ async def health(request: web.Request) -> web.Response:
 
 def _source(request: web.Request) -> str:
     """The caller's address. A proxy on this machine is believed when it names the real one."""
-    remote = request.remote or ""
+    remote = getattr(request, "remote", "") or ""
     if remote in ("127.0.0.1", "::1"):
-        return request.headers.get("X-Real-IP") or remote
+        return (request.headers.get("X-Real-IP") if hasattr(request, "headers") else None) or remote
     return remote
 
 
@@ -667,7 +667,7 @@ def _code_fail_check(request: web.Request) -> web.Response | None:
     """429 page when this address (or everyone) has tried too many wrong codes."""
     now = time.time()
     _code_fails[:] = [(t, ip) for t, ip in _code_fails if t > now - 3600]
-    ip = getattr(request, "remote", "") or ""
+    ip = _source(request)  # proxy-aware: behind nginx every remote is 127.0.0.1
     if (len(_code_fails) >= CODE_FAILS_GLOBAL
             or sum(1 for t, i in _code_fails if i == ip and t > now - 600) >= CODE_FAILS_PER_IP):
         action = "../auth" if request.path.startswith("/auth/") else "auth"
@@ -676,7 +676,7 @@ def _code_fail_check(request: web.Request) -> web.Response | None:
 
 
 def _code_fail_note(request: web.Request) -> None:
-    _code_fails.append((time.time(), getattr(request, "remote", "") or ""))
+    _code_fails.append((time.time(), _source(request)))
 
 
 def _handoff_account(request: web.Request):
