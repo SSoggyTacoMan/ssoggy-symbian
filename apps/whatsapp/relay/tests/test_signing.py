@@ -270,3 +270,15 @@ async def test_health_time_is_signed_for_a_known_phone(env):
     assert "time_sig" not in (await env.http.get("/health", params={"n": nonce}, headers={"X-Belle-Id": "0" * 32})).json()
     assert "time_sig" not in (await env.http.get("/health", params={"n": "short"},
                                                  headers={"X-Belle-Id": signing.sign_id(a.key)})).json()
+
+
+def test_db_file_is_created_0600(tmp_path):
+    import os
+    import stat
+
+    from belle_relay.db import DB
+
+    p = tmp_path / "belle.db"
+    DB(p)
+    mode = stat.S_IMODE(os.stat(p).st_mode)
+    assert mode == 0o600, oct(mode)
