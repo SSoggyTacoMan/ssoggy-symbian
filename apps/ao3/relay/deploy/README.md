@@ -76,8 +76,16 @@ curl -sk -H "X-Relay-Key: $KEY" --data-binary @fic.epub https://127.0.0.1:9448/v
 openssl s_client -connect 127.0.0.1:9448 -tls1 </dev/null 2>&1 | grep -E 'Protocol|Cipher'   # old phones' TLS
 ```
 
-The phone pins the certificate on first use. If you replace `relay.crt`, reset the pin on each phone. Compare
-the fingerprint it shows with `sudo openssl x509 -in /etc/nginx/ao3relay/relay.crt -outform DER | sha256sum`.
+**Certificate trust on the phone is an open item** (see [QUALITY-NOTES.md](../../docs/QUALITY-NOTES.md)): the
+current app relies on the system TLS stack (Reborn CFW's patch accepts the self-signed cert on old phones) and
+does not pin yet. If you replace `relay.crt`, note that phones will need the new cert accepted; compare
+fingerprints with `sudo openssl x509 -in /etc/nginx/ao3relay/relay.crt -outform DER | sha256sum`.
+
+## What lives in the data dir (back it up)
+
+`~/ao3relay/data/` holds one `<book-id>.json` (rendered book) and optional `<book-id>.cover` per book, plus
+`progress.json` (last reading position per book) and `bookmarks.json`. All are rewritten atomically
+(tmp + rename), so a crash never leaves half a file; deleting a book removes all three.
 
 ## Automatic deploys from GitHub (optional)
 
