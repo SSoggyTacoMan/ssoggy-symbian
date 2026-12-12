@@ -14,3 +14,4 @@
 - Never put the private signing key (`STORE_SIGNING_KEY`, kept in the 1Password Environment "ssoggy-symbian store signing") in chat, logs, tests or git; the tests sign with the RFC 8032 test key only.
 - `Fetcher` must check `catalog.json.sig` on the raw bytes before QML sees a catalog; set `STORE_ACCEPT_UNSIGNED_CATALOG` to 0 in any version after 1.1.0 (tested).
 - `store-bundle-sis.yml` only attaches `Symstore-full.sis` to a release `store-release.yml` already published; it never makes a release or edits `catalog.json`. The bundle folder name in `Symstore.pro` and `bundle.cpp` must stay equal (tested), and a bundled catalog is always taken signed.
+- Performance budget (N8, 680 MHz ARM11): heap cap 32 MB (`EPOCHEAPSIZE 0x40000 0x2000000` in `phone/Symstore.pro`) — the store lists whole catalogs, so keep rows shallow, `sourceSize` on every cover/icon `Image` (covers come from the signed catalog), and decode nothing large on the UI thread.

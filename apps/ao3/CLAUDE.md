@@ -10,3 +10,4 @@ Read [README.md](README.md) first.
 - Never commit `relay.env`, the relay key, or the `/etc/nginx/ao3relay` certificate and key.
 - The relay key goes in `AO3RELAY_KEY`; never log it or put it in a URL.
 - QML for the phone (when it exists) follows `apps/discord`: ES3 JS (no `let`/`const`/arrows), no animations or `Loader` in list delegates, 360x640 layout.
+- Performance budget (N8, 680 MHz ARM11): heap cap 32 MB (`EPOCHEAPSIZE 0x40000 0x2000000` in `phone/Symao3.pro`). The reader renders one page at a time (no whole-book text in memory), images get `sourceSize` + `asynchronous: true`, and delegates stay shallow with no `Loader`/per-row timers. Relay side, uploads are hard-capped in `epub.py` (`MAX_UNPACKED` / `MAX_MEMBER` / `MAX_COVER`).
