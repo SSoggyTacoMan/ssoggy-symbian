@@ -72,6 +72,12 @@ curl -H "X-Relay-Key: $AO3RELAY_KEY" --data-binary @fic.epub http://127.0.0.1:88
 
 Tests: `cd relay && uv run --python 3.13 --with defusedxml --with aiohttp --with pytest pytest -q`
 
+Performance notes (measured on a 9.6 MB book JSON, 60 chapters × 40 pages): `list()` and
+`book_info`/`progress`/`bookmark`/`cover` read a tiny `<id>.meta.json` sidecar instead of parsing
+the chunk-heavy book JSON (0.24 ms vs ~13 ms per call), and page turns hit a small in-memory LRU
+of parsed books keyed by (mtime, size) — 0.012 ms per `get()` after warm-up. Search memoizes the
+plain-text rendering of chunks (lru_cache, 2048 entries).
+
 Run every local check at once: `sh apps/ao3/run-checks.sh` (relay pytest + ruff, phone node tests,
 check_qml, shared qmlcheck guards, UI harness in both themes when PySide6 is in the relay venv).
 
