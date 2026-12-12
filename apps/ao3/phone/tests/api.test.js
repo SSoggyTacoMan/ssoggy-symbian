@@ -208,6 +208,21 @@ test("refToGlobal/globalToRef convert between {ch,page} and the book-wide page i
         assert.equal(A.refToGlobal(toc, A.globalToRef(toc, g).ch, A.globalToRef(toc, g).page), g);
 });
 
+test("continueBook picks the book with the newest progress", () => {
+    const books = [
+        { title: "a", progress: { ch: 0, page: 0, at: 100 } },
+        { title: "b", progress: null },
+        { title: "c", progress: { ch: 2, page: 1, at: 300 } },
+        { title: "d", progress: { ch: 1, page: 0, at: 200 } },
+    ];
+    assert.equal(A.continueBook(books).title, "c");
+    assert.equal(A.continueBook([{ title: "b", progress: null }]), null);
+    assert.equal(A.continueBook([]), null);
+    assert.equal(A.continueBook(null), null);
+    // no progress timestamps: first book with progress wins
+    assert.equal(A.continueBook([{ title: "x", progress: { ch: 0, page: 0 } }]).title, "x");
+});
+
 test("continueAt uses stored progress or the first page", () => {
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: { ch: 1, page: 3 } })), { ch: 1, page: 3 });
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: null })), { ch: 0, page: 0 });

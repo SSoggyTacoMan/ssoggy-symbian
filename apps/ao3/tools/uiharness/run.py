@@ -271,43 +271,6 @@ class Harness:
 
     # ---- scenarios
 
-    def _scenario_library(self, step):
-        step(2500, lambda: self.shot("01-library"))
-        step(0, lambda: self.check(self.js("app.pageStack.currentPage.books.length") == 2,
-                                   "two books in the list"))
-        # mark the long book as read-into, re-fetch, switch to "recent": it must come first
-        def seed_recent():
-            self._set_progress(self.js(self.OPEN_LONG), 1, 0)
-            self.pjs("refresh()")
-        step(200, seed_recent)
-        step(2000, lambda: (self.js("app.cycleSort()"), self.pjs("reSort()")))
-        step(500, lambda: self.check(self.pjs("books[0].title") == "Long Sample",
-                                     "recent sort puts the book with progress first"))
-        step(100, lambda: self.shot("01b-library-recent"))
-        # filter box: typing narrows the list by title/author
-        step(100, lambda: self.pjs("filter = 'long'; apply()"))
-        step(300, lambda: self.check(self.pjs("books.length") == 1 and self.pjs("books[0].title") == "Long Sample",
-                                     "filter narrows to the matching book"))
-        step(100, lambda: self.pjs("filter = ''; apply()"))
-        step(300, lambda: self.check(self.pjs("books.length") == 2, "clearing the filter restores the list"))
-        # a term that matches no title/author but exists inside a book: global search finds it
-        step(100, lambda: self.pjs("filter = 'needle'; apply()"))
-        step(2000, lambda: self.check(self.pjs("books.length") == 0, "no local title match for 'needle'"))
-        step(0, lambda: self.check(self.pjs("globalResults.length") == 1
-                                   and "needle" in (self.pjs("Api.globalHitLabel(globalResults[0])") or ""),
-                                   "global /v1/search found the needle"))
-        step(100, lambda: self.shot("01c-library-globalsearch"))
-        # delete flow: removeBook opens the confirm dialog (ids don't resolve in page-scope
-        # expressions, so the dialog is found as a child object and driven from Python)
-        step(100, lambda: self.pjs("filter = ''; apply()"))
-        step(500, lambda: self.long_press(180, 100))
-        step(1200, lambda: self._open_delete_dialog())
-        step(100, lambda: self.check(self._dialog is not None and self.js("visible", self._dialog) == True,
-                                     "delete dialog opened"))
-        step(100, lambda: self.js("accept()", self._dialog))
-        step(2500, lambda: self.check(self.pjs("books.length") == 1, "list dropped to one book"))
-        step(0, lambda: self.check(len(self._http_library()) == 1, "relay also has one book left"))
-
     def _open_delete_dialog(self):
         self._dialog = None
         for c in self.root().findChildren(QObject):
@@ -336,6 +299,10 @@ class Harness:
         step(2000, lambda: (self.js("app.cycleSort()"), self.pjs("reSort()")))
         step(500, lambda: self.check(self.pjs("books[0].title") == "Long Sample",
                                      "recent sort puts the book with progress first"))
+        # the "Continue" shortcut names the book with the newest progress
+        step(0, lambda: self.check(self.pjs("continueVisible") == True
+                                   and "Long Sample" in (self.pjs("continueText") or ""),
+                                   "continue button offers the in-progress book (text=%r)" % self.pjs("continueText")))
         step(100, lambda: self.shot("01b-library-recent"))
         # filter box: typing narrows the list by title/author
         step(100, lambda: self.pjs("filter = 'long'; apply()"))
@@ -353,7 +320,9 @@ class Harness:
         # delete flow: removeBook opens the confirm dialog (ids don't resolve in page-scope
         # expressions, so the dialog is found as a child object and driven from Python)
         step(100, lambda: self.pjs("filter = ''; apply()"))
-        step(500, lambda: self.long_press(180, 100))
+        # open the confirm dialog via the page function (layout-independent; a long-press on
+        # coordinates would shift whenever the continue button appears/disappears)
+        step(300, lambda: self.pjs("removeBook(books[0].id)"))
         step(1200, lambda: self._open_delete_dialog())
         step(100, lambda: self.check(self._dialog is not None and self.js("visible", self._dialog) == True,
                                      "delete dialog opened"))
