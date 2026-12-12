@@ -94,7 +94,7 @@ def test_redact_filter_covers_args_and_tracebacks(caplog):
     log = logging.getLogger("slackrelay.test")
     h = logging.Handler()
     seen = []
-    h.emit = lambda rec: seen.append(h.format(rec) if False else rec.getMessage() + (rec.exc_text or ""))
+    h.emit = lambda rec: seen.append(rec.getMessage() + (rec.exc_text or ""))
     h.addFilter(RedactFilter())
     log.addHandler(h)
     try:
