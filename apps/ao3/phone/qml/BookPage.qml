@@ -55,6 +55,20 @@ Page {
         });
     }
 
+    // Re-page this book at the page size from Settings (relay resets progress/bookmarks:
+    // page numbers move). The book keeps its id, so this page just reloads.
+    function repage() {
+        app.postJson("/v1/book/" + encodeURIComponent(bookId) + "/rechunk?chars=" + Api.clampChars(app.rechunkChars),
+                     {},
+                     function (status, data, err) {
+                         if (status >= 200 && status < 300 && data)
+                             app.toast("Re-paged: " + data.pages + " pages (progress reset)");
+                         else
+                             app.toast("Re-page failed: " + err);
+                         load();
+                     });
+    }
+
     function delBookmark(i) {
         app.request("DELETE", Api.bookmarkUrl(app.baseUrl, bookId, i), null, function (status) {
             if (status === 200 || status === 204)
@@ -199,6 +213,11 @@ text: "★ " + Api.bookmarkLabel(modelData)
         ToolButton {
             text: "Reload"
             onClicked: bookPage.load()
+        }
+        ToolButton {
+            text: "Re-page"
+            visible: book !== null
+            onClicked: bookPage.repage()
         }
     }
 

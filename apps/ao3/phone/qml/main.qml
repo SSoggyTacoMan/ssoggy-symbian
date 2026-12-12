@@ -18,6 +18,7 @@ PageStackWindow {
     property int fontBoost: Store.num("fontBoost", 0)
     property string theme: Store.get("theme", "dark")
     property string sortMode: Store.get("sortMode", "title")
+    property int rechunkChars: Store.num("rechunkChars", 5000)
     property bool configured: baseUrl !== "" && relayKey !== ""
 
     // ---- theme colors (the system chrome follows platformInverted; app text is ours)
@@ -32,6 +33,7 @@ PageStackWindow {
         fontBoost = Store.num("fontBoost", 0);
         theme = Store.get("theme", "dark");
         sortMode = Store.get("sortMode", "title");
+        rechunkChars = Store.num("rechunkChars", 5000);
         configured = baseUrl !== "" && relayKey !== "";
     }
 

@@ -165,6 +165,20 @@ test("bookStatsLabel: pages, words and % read", () => {
     assert.equal(A.bookStatsLabel({ pages: 3, words: 0, chapters: [{ pages: 3 }], progress: null }), "3 pages · 0 words");
 });
 
+test("clampChars clamps the re-chunk page size into [1000, 20000]", () => {
+    assert.equal(A.clampChars(5000), 5000);
+    assert.equal(A.clampChars(1), 1000);
+    assert.equal(A.clampChars(999999), 20000);
+    assert.equal(A.clampChars("abc"), 5000);       // not a number -> default
+    assert.equal(A.clampChars(undefined), 5000);
+    assert.equal(A.clampChars("  3000 "), 3000);   // parseInt tolerates spaces
+});
+
+test("rechunkUrl builds the re-page URL with a clamped chars param", () => {
+    assert.equal(A.rechunkUrl("http://r/", "abc", 5000), "http://r/v1/book/abc/rechunk?chars=5000");
+    assert.equal(A.rechunkUrl("http://r", "a b", 1), "http://r/v1/book/a%20b/rechunk?chars=1000");
+});
+
 test("continueAt uses stored progress or the first page", () => {
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: { ch: 1, page: 3 } })), { ch: 1, page: 3 });
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: null })), { ch: 0, page: 0 });

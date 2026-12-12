@@ -88,6 +88,7 @@ Page {
                 onClicked: {
                     Store.set("baseUrl", urlField.text.replace(/\s+/g, ""));
                     Store.set("relayKey", keyField.text);
+                    Store.setNum("rechunkChars", Api.clampChars(rechunkField.text));
                     app.reloadSettings();
                     app.toast("Saved.");
                     app.pageStack.pop();
@@ -97,6 +98,13 @@ Page {
                 text: "Test connection"
                 enabled: urlField.text !== "" && keyField.text !== ""
                 onClicked: settingsPage.testConnection()
+            }
+            Label { text: "Page size for re-chunking a book (1000–20000)"; font.bold: true }
+            TextField {
+                id: rechunkField
+                width: parent.width
+                text: "" + app.rechunkChars
+                inputMethodHints: Qt.ImhDigitsOnly
             }
             Label { text: "Cached book text on this phone"; font.bold: true }
             Button {
