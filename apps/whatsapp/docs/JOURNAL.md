@@ -322,3 +322,21 @@ D-W8b storage clears only the app's own caches; D-W8c the relay media cache stay
   `isLocalArchived(m.chat)` like the relay's `m.archived`.
 - Tested in the harness: archived-events (archived message silent, archived @mention pops,
   active message pops) and local-archive (phone-only archived silent, its @mention pops).
+
+## 2026-12-12 — Relay security audit (pairing/invite brute force, webhook, media paths)
+
+Audited `belle_relay` end to end; no gap found, no code change:
+
+- `/pair` is capped 5 per IP per hour and 30 per hour in total (`pairing.start`); the 8-char
+  code never crosses HTTP — approving is the owner's `admin approve` CLI — so there is no
+  code-guessing surface. `/pair/poll` needs the 32-byte token (stored hashed, length capped
+  at 100 in `pairing.collect`). Already covered by `test_pairing.py`.
+- `/invite` guessing is capped 5 per IP per 10 min and 30 per hour globally
+  (`routes/public.py`), covered by `test_invite.py::test_guessing_is_capped_per_ip_and_globally`.
+- `/hook/{uid}` verifies the OpenWA HMAC-SHA256 signature with `hmac.compare_digest`.
+- Media/avatar paths go through `media.cache_path`, which sha256-hashes the id — no path
+  traversal. `/events` takes `since` as `Query(ge=0)` and detects a reset relay.
+- All of the above is already documented in `docs/PROTOCOL.md`.
+- Full local pass after the audit: relay 329 passed + 4 skipped, UI harness 228 passed,
+  `test_util_js` 143 passed, `run.py --scenario all` exit 0. README test counts refreshed
+  (were 142/226).
