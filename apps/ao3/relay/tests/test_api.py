@@ -47,7 +47,7 @@ def test_upload_read_and_navigate(tmp_path):
         bid = info["id"]
 
         lib = await (await c.get("/v1/library", headers=H)).json()
-        assert lib["books"] == [{"id": bid, "title": "T", "author": "Au", "chapters": 2}]
+        assert lib["books"] == [{"id": bid, "title": "T", "author": "Au", "chapters": 2, "progress": None}]
 
         b = await (await c.get("/v1/book/" + bid, headers=H)).json()
         assert [x["title"] for x in b["chapters"]] == ["Two", "One"]
@@ -74,6 +74,106 @@ def test_bad_uploads_and_path_traversal(tmp_path):
         assert (await c.post("/v1/upload", data=b"not a zip", headers=H)).status == 400
         for bad in ("..%2f..%2fetc%2fpasswd", "ZZZZZZZZZZZZZZZZ", "0" * 17):
             assert (await c.get("/v1/book/" + bad, headers=H)).status == 404
+
+    run(tmp_path, s)
+
+
+async def _upload(c, tmp_path, name="w.epub", **kw):
+    epub = tmp_path / name
+    _make_epub(epub, **kw)
+    r = await c.post("/v1/upload", data=epub.read_bytes(), headers=H)
+    assert r.status == 200
+    return (await r.json())["id"]
+
+
+def test_progress_roundtrip_and_cleanup(tmp_path):
+    async def s(c):
+        bid = await _upload(c, tmp_path)
+        b = await (await c.get("/v1/book/" + bid, headers=H)).json()
+        assert b["progress"] is None and b["cover"] is None
+
+        r = await c.post("/v1/book/%s/progress" % bid, json={"ch": 1, "page": 0}, headers=H)
+        assert r.status == 200
+        prog = (await r.json())["progress"]
+        assert prog["ch"] == 1 and prog["page"] == 0 and prog["at"] > 0
+
+        b = await (await c.get("/v1/book/" + bid, headers=H)).json()
+        assert b["progress"]["ch"] == 1
+        lib = await (await c.get("/v1/library", headers=H)).json()
+        assert lib["books"][0]["progress"]["page"] == 0
+
+        # out-of-range and malformed writes are refused, not clamped silently
+        assert (await c.post("/v1/book/%s/progress" % bid, json={"ch": 99, "page": 0}, headers=H)).status == 400
+        assert (await c.post("/v1/book/%s/progress" % bid, json={"ch": 0, "page": 99}, headers=H)).status == 400
+        assert (await c.post("/v1/book/%s/progress" % bid, data="not json", headers=H)).status == 400
+        assert (await c.post("/v1/book/%s/progress" % bid, json={"ch": "x"}, headers=H)).status == 400
+        assert (await c.post("/v1/book/deadbeefdeadbeef/progress", json={"ch": 0, "page": 0}, headers=H)).status == 404
+
+        # deleting the book also forgets its progress
+        assert (await c.delete("/v1/book/" + bid, headers=H)).status == 200
+        assert (await c.post("/v1/book/%s/progress" % bid, json={"ch": 0, "page": 0}, headers=H)).status == 404
+
+    run(tmp_path, s)
+
+
+def test_search_endpoint(tmp_path):
+    async def s(c):
+        long_ch = "<html><body><h2>Two</h2>" + "".join("<p>%s</p>" % ("w" * 900) for _ in range(12)) + \
+                  "<p>a needle in the haystack</p></body></html>"
+        bid = await _upload(c, tmp_path, c2_html=long_ch)
+        r = await c.get("/v1/book/%s/search?q=needle" % bid, headers=H)
+        assert r.status == 200
+        res = (await r.json())["results"]
+        assert len(res) == 1 and res[0]["ch"] == 0 and "needle in the haystack" in res[0]["snippet"]
+        # case-insensitive, no match, and bad queries
+        assert len((await (await c.get("/v1/book/%s/search?q=NEEDLE" % bid, headers=H)).json())["results"]) == 1
+        assert (await (await c.get("/v1/book/%s/search?q=zebra" % bid, headers=H)).json())["results"] == []
+        assert (await c.get("/v1/book/%s/search" % bid, headers=H)).status == 400
+        assert (await c.get("/v1/book/%s/search?q=%s" % (bid, "x" * 121), headers=H)).status == 400
+        assert (await c.get("/v1/book/deadbeefdeadbeef/search?q=x", headers=H)).status == 404
+
+    run(tmp_path, s)
+
+
+def test_cover_endpoint(tmp_path):
+    async def s(c):
+        bid = await _upload(c, tmp_path, "cov.epub", cover="meta")
+        b = await (await c.get("/v1/book/" + bid, headers=H)).json()
+        assert b["cover"] == "image/png"
+        lib = await (await c.get("/v1/library", headers=H)).json()
+        assert lib["books"][0]["cover"] == "image/png"
+        r = await c.get("/v1/book/%s/cover" % bid, headers=H)
+        assert r.status == 200 and r.headers["Content-Type"].startswith("image/png")
+        assert (await r.read()).startswith(b"\x89PNG")
+
+        plain = await _upload(c, tmp_path, "plain.epub")
+        assert (await c.get("/v1/book/%s/cover" % plain, headers=H)).status == 404
+        assert (await c.get("/v1/book/deadbeefdeadbeef/cover", headers=H)).status == 404
+        # deleting the book removes the cover too
+        assert (await c.delete("/v1/book/" + bid, headers=H)).status == 200
+        assert (await c.get("/v1/book/%s/cover" % bid, headers=H)).status == 404
+
+    run(tmp_path, s)
+
+
+def test_upload_chars_parameter(tmp_path):
+    async def s(c):
+        # different bytes per upload: the book id is the hash of the file, so identical bytes would
+        # be the same book and the second upload would overwrite the first
+        body = "<html><body><h2>Two</h2>" + "".join("<p>%s</p>" % ("w" * 900) for _ in range(12)) + "</body></html>"
+        small = await _upload(c, tmp_path, "s.epub", c2_html=body)
+        tight_body = body.replace("w" * 900, "v" * 900)
+        epub = tmp_path / "t.epub"
+        _make_epub(epub, c2_html=tight_body)
+        # ?chars= clamps into range; a non-integer is a 400
+        r = await c.post("/v1/upload?chars=1200", data=epub.read_bytes(), headers=H)
+        assert r.status == 200
+        tight = (await r.json())["id"]
+        assert tight != small
+        assert (await c.post("/v1/upload?chars=abc", data=b"x", headers=H)).status == 400
+        b_small = await (await c.get("/v1/book/%s/ch/0" % small, headers=H)).json()
+        b_tight = await (await c.get("/v1/book/%s/ch/0" % tight, headers=H)).json()
+        assert b_tight["pages"] > b_small["pages"]  # smaller pages -> more of them
 
     run(tmp_path, s)
 

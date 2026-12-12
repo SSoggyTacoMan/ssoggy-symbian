@@ -1,4 +1,5 @@
-"""On-disk library: one JSON file per imported book, already rendered into phone-sized chunks."""
+"""On-disk library: one JSON file per imported book (already rendered into phone-sized chunks),
+one cover image file per book, and one progress.json holding where the reader stopped in each book."""
 import contextlib
 import hashlib
 import io
@@ -6,6 +7,8 @@ import json
 import os
 import re
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 from .epub import read_epub
@@ -19,7 +22,10 @@ def book_id(data: bytes) -> str:
 
 
 def build_book(data: bytes, max_chars: int = 5000) -> dict:
-    """Parse EPUB bytes into {id, title, author, chapters:[{title, chunks:[str]}]}. CPU-heavy."""
+    """Parse EPUB bytes into {id, title, author, cover, chapters:[{title, chunks:[str]}]}. CPU-heavy.
+
+    The cover rides along as "cover_data" (bytes) next to "cover" (its MIME type); Library.save
+    moves the bytes into their own file so the book JSON stays small."""
     book = read_epub(io.BytesIO(data))
     chapters = []
     for c in book["chapters"]:
@@ -28,29 +34,50 @@ def build_book(data: bytes, max_chars: int = 5000) -> dict:
             chapters.append({"title": c["title"], "chunks": chunks})
     if not chapters:
         raise ValueError("no readable chapters in this EPUB")
-    return {"id": book_id(data), "title": book["title"] or "Untitled", "author": book["author"], "chapters": chapters}
+    out = {"id": book_id(data), "title": book["title"] or "Untitled", "author": book["author"], "chapters": chapters}
+    if book.get("cover"):
+        out["cover"] = book["cover"]["mime"]
+        out["cover_data"] = book["cover"]["data"]
+    return out
 
 
 class Library:
     def __init__(self, root):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
+        # Handlers call us from worker threads (asyncio.to_thread): one lock for book files,
+        # covers and the progress map, so a save and a progress write can't interleave.
+        self._lock = threading.Lock()
 
     def _path(self, bid):
         if not _ID.match(bid):
             raise KeyError(bid)
         return self.root / (bid + ".json")
 
-    def save(self, book: dict):
-        p = self._path(book["id"])
-        fd, tmp = tempfile.mkstemp(dir=self.root, suffix=".tmp")
+    def _cover_path(self, bid):
+        if not _ID.match(bid):
+            raise KeyError(bid)
+        return self.root / (bid + ".cover")
+
+    @staticmethod
+    def _atomic_write(path, write):
+        fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(book, f, ensure_ascii=False)
-            os.replace(tmp, p)  # atomic: a crash never leaves half a book
+            with os.fdopen(fd, "wb") as f:
+                write(f)
+            os.replace(tmp, path)  # atomic: a crash never leaves half a file
         finally:
             with contextlib.suppress(FileNotFoundError):  # gone after a successful replace
                 os.unlink(tmp)
+
+    def save(self, book: dict):
+        p = self._path(book["id"])
+        payload = {k: v for k, v in book.items() if k != "cover_data"}  # bytes never enter the JSON
+        cover_data = book.get("cover_data")
+        with self._lock:
+            if cover_data is not None:
+                self._atomic_write(self._cover_path(book["id"]), lambda f: f.write(cover_data))
+            self._atomic_write(p, lambda f: f.write(json.dumps(payload, ensure_ascii=False).encode("utf-8")))
 
     def get(self, bid) -> dict:
         try:
@@ -58,20 +85,71 @@ class Library:
         except FileNotFoundError:
             raise KeyError(bid)
 
-    def delete(self, bid):
+    def cover(self, bid):
+        """(mime, bytes) of the book's cover image, or None when the book has none."""
+        b = self.get(bid)  # KeyError for an unknown book
+        mime = b.get("cover")
+        if not mime:
+            return None
         try:
-            self._path(bid).unlink()
+            return mime, self._cover_path(bid).read_bytes()
         except FileNotFoundError:
-            raise KeyError(bid)
+            return None  # JSON says cover, file is gone: treat as no cover
+
+    def delete(self, bid):
+        with self._lock:
+            try:
+                self._path(bid).unlink()
+            except FileNotFoundError:
+                raise KeyError(bid)
+            with contextlib.suppress(FileNotFoundError):
+                self._cover_path(bid).unlink()
+            prog = self._load_progress()
+            if bid in prog:
+                del prog[bid]
+                self._save_progress(prog)
 
     def list(self):
         out = []
         for p in sorted(self.root.glob("*.json")):
-            if not _ID.match(p.stem):
+            if not _ID.match(p.stem) or p.stem == "progress":
                 continue
             try:
                 b = json.loads(p.read_text(encoding="utf-8"))
             except (ValueError, FileNotFoundError):  # unreadable, or deleted since the glob
                 continue
-            out.append({"id": b["id"], "title": b["title"], "author": b["author"], "chapters": len(b["chapters"])})
+            row = {"id": b["id"], "title": b["title"], "author": b["author"], "chapters": len(b["chapters"])}
+            if b.get("cover"):
+                row["cover"] = b["cover"]
+            out.append(row)
         return sorted(out, key=lambda b: b["title"].lower())
+
+    # ---- reading progress: {book id: {"ch", "page", "at"}} in progress.json
+
+    def _progress_path(self):
+        return self.root / "progress.json"
+
+    def _load_progress(self):
+        try:
+            data = json.loads(self._progress_path().read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (ValueError, FileNotFoundError):
+            return {}  # corrupt or missing: start empty rather than refuse to work
+
+    def _save_progress(self, prog):
+        self._atomic_write(self._progress_path(),
+                           lambda f: f.write(json.dumps(prog, ensure_ascii=False).encode("utf-8")))
+
+    def get_progress(self, bid):
+        self._path(bid)  # validates the id format
+        with self._lock:
+            return self._load_progress().get(bid)
+
+    def set_progress(self, bid, ch, page) -> dict:
+        self._path(bid)
+        entry = {"ch": ch, "page": page, "at": time.time()}
+        with self._lock:
+            prog = self._load_progress()
+            prog[bid] = entry
+            self._save_progress(prog)
+        return entry
