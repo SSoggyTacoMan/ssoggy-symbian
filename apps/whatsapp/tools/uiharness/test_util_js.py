@@ -608,3 +608,9 @@ def test_animations_are_gated_on_lite_mode():
                 if "liteMode" not in block:
                     bad.append(f"{qml.name}:{src[: m.start()].count(chr(10)) + 1} {what} not gated on liteMode")
     assert bad == [], "ungated animation: " + "; ".join(bad)
+
+
+def test_lite_mode_defaults_on_in_the_shipped_app():
+    """The harness copy of Store.js flips the default to render animations; the shipped
+    app must keep it on (until the owner's N8 frame numbers say otherwise)."""
+    assert 'getJson("liteMode", true)' in (QML_DIR / "js" / "Store.js").read_text()

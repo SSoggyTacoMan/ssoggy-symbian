@@ -85,6 +85,8 @@ def prepare_qml(dst: Path) -> Path:
         if f.name == "Store.js":
             t = t.replace(".pragma library", ".pragma library\n.import QtQuick.LocalStorage 2.15 as Sql")
             t = t.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
+            # The harness renders the full UI, animations included; the shipped default is lite ON.
+            t = t.replace('getJson("liteMode", true)', 'getJson("liteMode", false)')
         for patch in filter(None, os.environ.get("HARNESS_PATCH", "").split(";;")):  # debugging aid: file|old|new
             name, old, new = patch.split("|")
             if f.name == name:
