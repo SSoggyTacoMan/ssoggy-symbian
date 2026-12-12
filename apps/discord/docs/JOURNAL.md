@@ -461,3 +461,16 @@ both ways, GIFs, images, good text input and some animation, all live.
   documents the `highlight` flag's meaning. `mute.js` comment updated.
 - Evidence: relay 110 pytest passed, phone 128 node tests passed, ruff clean,
   `check_qml.sh` ok. Not verified on N8.
+
+## 2026-12-12 — Reduce animation (Lite mode), default on
+
+Home menu (next to Theme/Font size) gains "Reduce animation: On/Off" — `Client.qml liteMode`,
+persisted as the `liteMode` setting, default **on** until the owner's N8 frame numbers say
+otherwise; applies at once (Behavior.enabled is reactive). Gates every animation: the message
+arrive slide (`MessageDelegate`), badge pop (`Badge.lite`), status-pill fade/pulse
+(`StatusPill`), recording-dot pulse (`ChatPage`), skeleton pulse (`Skeleton.lite`).
+`check_qml.sh` gained a lite guard (ungated `Behavior on …` or ungated `Animation.Infinite`
+fails; negative-tested). docs/PERFORMANCE.md updated.
+- Evidence: relay 111 pytest passed, phone 130 node tests passed, ruff clean, `check_qml.sh`
+  ok (28 QML, 11 JS), UI harness all scenarios exit 0 (49 screenshots, 0 QML errors).
+  Rendered; not verified on N8.
