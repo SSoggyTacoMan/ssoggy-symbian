@@ -250,6 +250,10 @@ class Harness:
         self.mouse("press", x, y)
         QTimer.singleShot(60, lambda: self.mouse("release", x, y))
 
+    def long_press(self, x, y, hold_ms=800):
+        self.mouse("press", x, y)
+        QTimer.singleShot(hold_ms, lambda: self.mouse("release", x, y))
+
     def at(self, ms, fn):
         self.steps.append((ms, fn))
 
@@ -293,6 +297,32 @@ class Harness:
                                    and "needle" in (self.pjs("Api.globalHitLabel(globalResults[0])") or ""),
                                    "global /v1/search found the needle"))
         step(100, lambda: self.shot("01c-library-globalsearch"))
+        # delete flow: removeBook opens the confirm dialog (ids don't resolve in page-scope
+        # expressions, so the dialog is found as a child object and driven from Python)
+        step(100, lambda: self.pjs("filter = ''; apply()"))
+        step(500, lambda: self.long_press(180, 100))
+        step(1200, lambda: self._open_delete_dialog())
+        step(100, lambda: self.check(self._dialog is not None and self.js("visible", self._dialog) == True,
+                                     "delete dialog opened"))
+        step(100, lambda: self.js("accept()", self._dialog))
+        step(2500, lambda: self.check(self.pjs("books.length") == 1, "list dropped to one book"))
+        step(0, lambda: self.check(len(self._http_library()) == 1, "relay also has one book left"))
+
+    def _open_delete_dialog(self):
+        self._dialog = None
+        for c in self.root().findChildren(QObject):
+            if c.metaObject().className().endswith("QueryDialog") or "QueryDialog" in c.metaObject().className():
+                self._dialog = c
+        if self._dialog is None:  # dialog not reparented yet: open it via the page function
+            self.pjs("removeBook(books[0].id)")
+            for c in self.root().findChildren(QObject):
+                if "QueryDialog" in c.metaObject().className():
+                    self._dialog = c
+
+    def _http_library(self):
+        req = urllib.request.Request(self.base + "/v1/library", headers={"X-Relay-Key": KEY})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)["books"]
 
     # the seeded "Long Sample" (2 chapters, cover, multi-page chapter); the list is title-sorted
     OPEN_LONG = ("(function(){ var bs = app.pageStack.currentPage.books;"
