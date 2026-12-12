@@ -371,6 +371,13 @@ class Harness:
         step(100, lambda: self.pjs("addBookmark()"))
         step(1500, lambda: self.check(len(self._get_book(self.pjs("bookId")).get("bookmarks", [])) >= 1,
                                        "★ bookmarked the page (seen over HTTP)"))
+        # chapter jump overlay: open, both chapters listed, jump to chapter 1
+        step(100, lambda: self.pjs("showToc = true"))
+        step(1500, lambda: self.check(self.pjs("bookInfo.chapters.length") == 2, "TOC overlay lists 2 chapters"))
+        step(100, lambda: self.shot("04b-reader-toc"))
+        step(100, lambda: self.pjs("go({ ch: 0, page: 0 })"))
+        step(1500, lambda: self.check(self.pjs("current.ch") == 0 and not self.pjs("showToc"),
+                                       "jumped to chapter 1, overlay closed"))
 
     def _check_progress(self):
         try:
