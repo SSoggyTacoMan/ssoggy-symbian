@@ -4,6 +4,7 @@ The phone (Qt Quick 1.1 Text, textFormat: StyledText) only understands a few tag
 so everything else is flattened to text. Output tags: <b> <i> <u> <br/>.
 """
 import re
+from functools import lru_cache
 from html import escape, unescape
 from html.parser import HTMLParser
 
@@ -127,6 +128,7 @@ def render_chunks(html, max_chars=5000):
     return chunk_paragraphs(html_to_paragraphs(html), max_chars)
 
 
+@lru_cache(maxsize=2048)  # chunks repeat across searches; ~5 KB each, so the cap is ~10 MB
 def plain_text(styled):
     """The readable text of a rendered chunk (tags out, entities back): what search matches on.
     Tags become spaces, so words split correctly and snippets don't glue words together."""
