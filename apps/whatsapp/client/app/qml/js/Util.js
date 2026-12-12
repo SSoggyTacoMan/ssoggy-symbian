@@ -269,18 +269,10 @@ function findLinks(text) {
     return links;
 }
 
-// What tapping a message opens: one URL per link, in order.
-function linkTargets(text) {
-    var links = findLinks(text), targets = [];
-    for (var i = 0; i < links.length; i++)
-        targets.push(links[i].target);
-    return targets;
-}
-
 // Rich text for a message body with its links coloured, or "" when it has none (the delegate then
 // keeps cheap plain text: rich text costs layout time on a 680 MHz phone). Styled spans, not <a href>:
 // Qt 4.7's Text takes the press on an anchor, and the bubble needs every press for hold and swipe.
-// A tap on the bubble opens the links (linkTargets).
+// A tap on the bubble opens the links (findLinks).
 function linkify(text, color) {
     var links = findLinks(text);
     if (links.length === 0)
