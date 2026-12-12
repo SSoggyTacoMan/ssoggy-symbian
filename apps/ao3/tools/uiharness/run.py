@@ -535,7 +535,7 @@ def main():
                     choices=["all", "library", "book", "reader", "search", "settings"])
     ap.add_argument("--size", default="360x640")
     # The light theme: e.g. --theme light --out dist/ui-light
-    ap.add_argument("--theme", default="", choices=["", "dark", "light"])
+    ap.add_argument("--theme", default="", choices=["", "dark", "light", "sepia"])
     a = ap.parse_args()
     size = tuple(int(v) for v in a.size.lower().split("x"))
     out = Path(a.out).resolve()
