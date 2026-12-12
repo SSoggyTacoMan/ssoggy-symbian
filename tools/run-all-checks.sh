@@ -40,7 +40,7 @@ run "ao3 shared qmlcheck guards" python3 apps/spotify/phone/tools/qmlcheck.py ap
 run "qmlcheck unit tests" sh -c "cd apps/spotify/phone/tools && ../../relay/.venv/bin/python -m pytest test_qmlcheck.py -q"
 
 if [ -x apps/ao3/relay/.venv/bin/python ] && apps/ao3/relay/.venv/bin/python -c "import PySide6" 2>/dev/null; then
-    run "ao3 UI harness (dark+light)" sh apps/ao3/run-checks.sh
+    run "ao3 UI harness (dark+light+sepia)" sh apps/ao3/run-checks.sh
 else
     skip "ao3 UI harness" "no PySide6 in apps/ao3/relay/.venv"
 fi
