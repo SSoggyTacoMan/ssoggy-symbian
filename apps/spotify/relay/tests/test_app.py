@@ -172,3 +172,11 @@ async def test_refused_requests_and_phone_hello_are_logged_without_tokens(client
     assert "phone connected" in text
     assert "/v1/home -> 401" in text or "/v1/home -> 403" in text
     assert "wrong-token" not in text and auth_headers["X-Symspot-Token"] not in text
+
+
+async def test_json_body_over_64k_is_413(client):
+    # Same cap as the discord/slack relays: every body here is small JSON.
+    resp = await client.post("/v1/pair", json={"name": "x" * (70 * 1024)})
+    assert resp.status == 413
+    resp = await client.post("/v1/pair", json={"name": "Nokia N8"})
+    assert resp.status == 200
