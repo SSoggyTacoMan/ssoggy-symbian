@@ -23,15 +23,27 @@ Page {
     function apply() {
         books = Api.sortBooks(Api.filterBooks(allBooks, filter), app.sortMode);
         globalResults = [];
+        searchRetry = false;
+        searchTimer.interval = 600;
         searchTimer.restart();  // debounced: the relay rate-limits global search to 1 per 2 s
     }
+
+    property bool searchRetry: false  // true while backing off after a 429
 
     function runGlobalSearch() {
         if (filter.replace(/^\s+|\s+$/g, "") === "" || !app.configured)
             return;
         app.getJson("/v1/search?q=" + encodeURIComponent(filter), function (status, data) {
-            if (status === 200 && data && data.results)
+            if (status === 200 && data && data.results) {
                 globalResults = data.results;
+                searchRetry = false;
+                searchTimer.interval = 600;
+            } else if (status === 429 && !searchRetry) {
+                // rate-limited (one global search per 2 s): retry the same query once, after the window
+                searchRetry = true;
+                searchTimer.interval = 2100;
+                searchTimer.restart();
+            }
         });
     }
 
