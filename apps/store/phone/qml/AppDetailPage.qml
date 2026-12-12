@@ -156,6 +156,7 @@ Page {
             spacing: platformStyle.paddingMedium
 
             Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                 width: parent.width
                 text: row ? row.name : ""
                 color: platformStyle.colorNormalLight

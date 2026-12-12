@@ -94,6 +94,7 @@ Page {
                     width: parent.width
                     height: who.paintedHeight
                     Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                         id: who
                         anchors { left: parent.left; right: when.left; rightMargin: 6 }
                         text: model.me ? "You · " + model.name

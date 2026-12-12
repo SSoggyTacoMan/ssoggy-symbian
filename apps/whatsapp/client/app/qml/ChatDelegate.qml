@@ -26,6 +26,7 @@ ListItem {
     }
 
     Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
         id: name
         anchors {
             left: avatar.right; leftMargin: platformStyle.paddingLarge
