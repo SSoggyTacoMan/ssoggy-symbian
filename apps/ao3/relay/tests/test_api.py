@@ -12,9 +12,10 @@ H = {"X-Relay-Key": KEY}
 
 
 @pytest.fixture(autouse=True)
-def no_upload_rate_limit(monkeypatch):
-    # most tests upload several books back to back; the rate limit gets its own test below
-    monkeypatch.setattr(api_mod, "UPLOAD_MIN_INTERVAL", 0.0)
+def no_rate_limits(monkeypatch):
+    # most tests upload/search back to back; the rate limits get their own tests below
+    monkeypatch.setattr(api_mod._uploads, "interval", 0.0)
+    monkeypatch.setattr(api_mod._searches, "interval", 0.0)
 
 
 def run(tmp_path, scenario):
@@ -189,6 +190,21 @@ def test_global_search_across_books(tmp_path):
     run(tmp_path, s)
 
 
+def test_global_search_is_rate_limited(tmp_path, monkeypatch):
+    async def s(c):
+        await _upload(c, tmp_path)
+        monkeypatch.setattr(api_mod._searches, "interval", 30.0)
+        api_mod._searches._last.clear()
+        assert (await c.get("/v1/search?q=x", headers=H)).status == 200
+        r = await c.get("/v1/search?q=x", headers=H)
+        assert r.status == 429
+        # per-book search and other endpoints are not throttled by the global-search limiter
+        bid = (await (await c.get("/v1/library", headers=H)).json())["books"][0]["id"]
+        assert (await c.get("/v1/book/%s/search?q=x" % bid, headers=H)).status == 200
+
+    run(tmp_path, s)
+
+
 def test_cover_endpoint(tmp_path):
     async def s(c):
         bid = await _upload(c, tmp_path, "cov.epub", cover="meta")
@@ -242,7 +258,7 @@ def test_upload_rate_limited_per_key(tmp_path, monkeypatch):
     async def s(c):
         epub = tmp_path / "w.epub"
         _make_epub(epub)
-        monkeypatch.setattr(api_mod, "UPLOAD_MIN_INTERVAL", 30.0)
+        monkeypatch.setattr(api_mod._uploads, "interval", 30.0)
         api_mod._uploads._last.clear()  # the limiter is module-global and earlier tests used this key
         r = await c.post("/v1/upload", data=epub.read_bytes(), headers=H)
         assert r.status == 200
