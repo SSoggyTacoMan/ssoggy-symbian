@@ -129,6 +129,17 @@ async def test_search_uses_ten_result_pages(client, auth_headers, signed_in, spo
     assert body["tracks"]["next"] == 10 and body["tracks"]["total"] == 25
 
 
+async def test_search_upstream_calls_are_rate_limited_but_cache_hits_are_free(client, auth_headers, signed_in, spotify):
+    r = await client.get("/v1/search", params={"q": "abba"}, headers=auth_headers)
+    assert r.status == 200
+    r = await client.get("/v1/search", params={"q": "abba"}, headers=auth_headers)  # cached
+    assert r.status == 200
+    r = await client.get("/v1/search", params={"q": "abba2"}, headers=auth_headers)  # new query, no token left
+    assert r.status == 429
+    assert (await r.json())["error"] == "rate_limited" and r.headers.get("Retry-After") == "2"
+    assert sum(1 for c in spotify.calls if c[1] == "/search") == 1
+
+
 async def test_browse_is_cached(client, auth_headers, signed_in, spotify):
     for _ in range(3):
         await client.get("/v1/playlists", headers=auth_headers)

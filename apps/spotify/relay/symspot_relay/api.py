@@ -139,6 +139,9 @@ class PhoneApi:
         # Player commands per account: burst 8, then 2 per second. Human taps never
         # notice; a runaway loop on the phone gets 429 instead of hammering Spotify.
         self.cmd_limit = diag.RateLimits(count=8, window=4.0)
+        # Upstream searches per account: 1 per 2 s (cache hits are free). A
+        # search-as-you-type loop with unique prefixes must not hammer the API.
+        self.search_limit = diag.RateLimits(count=1, window=2.0)
 
     def add_to(self, app: web.Application) -> None:
         r = app.router
@@ -316,6 +319,13 @@ class PhoneApi:
         a = request[ACCOUNT_KEY]
         body = a.cache.get(key)
         if body is None:
+            if not self.search_limit.allow(a.id):
+                return web.json_response(
+                    {"error": "rate_limited", "message": "Searching too fast, slow down.",
+                     "retry_after": 2.0},
+                    status=429,
+                    headers={"Retry-After": "2"},
+                )
             try:
                 body = await a.api.search(q, kind, _offset(request))
             except ApiError as exc:
