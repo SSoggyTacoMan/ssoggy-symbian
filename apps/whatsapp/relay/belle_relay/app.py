@@ -112,6 +112,8 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
                 await coro
             except OpenWAError as e:
                 log.info("%s: %s", what, e)
+            except Exception as e:  # noqa: BLE001 - a spawned task must never die silently
+                log.warning("%s failed: %s: %s", what, type(e).__name__, e)
 
         t = asyncio.create_task(run())
         background.add(t)

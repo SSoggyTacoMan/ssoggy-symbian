@@ -382,3 +382,13 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   ceiling; the declared Content-Length is checked first, so oversize is refused 413
   without reading). Test: `test_hook_body_is_capped_before_reading`.
 - Evidence: relay 337 passed + 4 skipped (was 336), ruff clean. README count refreshed.
+
+## 2026-12-12 — malformed webhooks can no longer 500 the gateway (quality/continuous-all-apps)
+
+- `POST /hook/{uid}` dispatched events inline: any exception from a malformed payload
+  (bad JSON, non-dict data, a KeyError in convert) answered 500, which makes the gateway
+  retry the same broken event forever. The dispatch is now wrapped: bad JSON -> 400,
+  non-dict payload/data tolerated, any handling error is logged and answered 200.
+  `spawn()` now catches every Exception (was OpenWAError only), so a background task can
+  never die as an unretrieved task exception. Test: `test_hook_survives_malformed_events`.
+- Evidence: relay 338 passed + 4 skipped (was 337), ruff clean. README count refreshed.

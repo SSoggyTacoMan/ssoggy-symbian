@@ -156,6 +156,36 @@ async def test_hook_body_is_capped_before_reading(env, monkeypatch):
     assert r.status_code == 200
 
 
+async def test_hook_survives_malformed_events(env):
+    """A signed but malformed hook must answer 200 (dropped, logged), not 500 —
+    a 500 would make the gateway retry the same broken event forever."""
+    import hashlib
+    import hmac as hmac_mod
+
+    a = env.user("ann")
+    await a.link()
+    secret = env.db.user(a.id)["hook_secret"].encode()
+
+    def post_raw(body: bytes, event=""):
+        sig = "sha256=" + hmac_mod.new(secret, body, hashlib.sha256).hexdigest()
+        return env.http.post(
+            f"/hook/{a.id}", content=body,
+            headers={"Content-Type": "application/json", "X-OpenWA-Signature": sig, "X-OpenWA-Event": event},
+        )
+
+    import json as json_mod
+    base = {"sessionId": a.sid, "deliveryId": "dlv-bad1"}
+    r = await post_raw(json_mod.dumps({**base, "event": "message.received", "data": "not-a-dict"}).encode())
+    assert r.status_code == 200
+    r = await post_raw(json_mod.dumps({**base, "deliveryId": "dlv-bad2", "event": "message.received",
+                                       "data": {"kind": "individual"}}).encode())
+    assert r.status_code == 200          # missing id: dropped by handle_event's guard
+    r = await post_raw(b"this is not json")
+    assert r.status_code == 400
+    # the relay is still alive and serving
+    assert (await a.get("/me")).status_code == 200
+
+
 async def test_webhook_signature_and_dedupe(env):
     a = env.user("ann")
     await a.link()
