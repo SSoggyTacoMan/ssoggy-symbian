@@ -1,0 +1,72 @@
+# The Discord app's relay and phone JS, checked off-device on every push and PR: lint +
+# compileall + the pytest suite for relay/symrelay, then the Node tests for phone/ (the
+# render-parity test needs relay/.venv) and the QML structure guard (imports, ES3, qrc).
+# The Qt 6 UI harness is discord-ui-tests.yml; the Qt 4 syntax check is phone-qml4check.yml
+# (docker). The .sis build is separate and manual (discord-build-sis.yml).
+name: discord / relay+phone tests
+
+on:
+  push:
+    branches: [main, quality/discord]
+    paths:
+      - "apps/discord/relay/**"
+      - "apps/discord/phone/**"
+      - ".github/workflows/discord-relay-tests.yml"
+  pull_request:
+    paths:
+      - "apps/discord/relay/**"
+      - "apps/discord/phone/**"
+      - ".github/workflows/discord-relay-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"     # the server's Python
+      - run: sudo apt-get install -y -qq ffmpeg
+      - name: Install
+        run: pip install -q -e 'apps/discord/relay[test]'
+      - name: Lint
+        working-directory: apps/discord/relay
+        run: |
+          ruff check symrelay tests
+          python -m compileall -q symrelay tests
+      - name: Tests
+        run: python -m pytest -q apps/discord/relay
+      - name: No Discord tokens or relay key in the tree
+        # Tests use fake values that do not match the token shape, but stay excluded anyway.
+        run: |
+          ! git grep -n -E '[MN][A-Za-z0-9]{23}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}|RELAY_KEY=[^[:space:]]+' \
+            -- apps/discord ':!apps/discord/relay/tests' ':!apps/discord/phone/tests' ':!**/docs/**' ':!**/README*'
+
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Relay virtualenv (the render-parity test runs relay's render.py)
+        run: |
+          python -m venv apps/discord/relay/.venv
+          apps/discord/relay/.venv/bin/pip install -q -e apps/discord/relay
+      - name: JS tests (direct mode, render parity, QML behavior, source guards)
+        run: node --test apps/discord/phone/tests/
+      - name: QML structure (Qt Quick 1.x imports, ES3 only, qrc completeness)
+        run: sh apps/discord/phone/tools/check_qml.sh
