@@ -69,3 +69,7 @@ curl -H "X-Relay-Key: $AO3RELAY_KEY" --data-binary @fic.epub http://127.0.0.1:88
 ```
 
 Tests: `cd relay && uv run --python 3.13 --with defusedxml --with aiohttp --with pytest pytest -q`
+
+Test counts (local run, 2026-12-12): relay **32 passed** (+ `ruff check` clean), phone JS **16 node
+tests**, `sh phone/tools/check_qml.sh` ok, UI harness 5 scenarios × 2 themes with **0 QML errors**
+(7 screenshots into `dist/ui*/`, gitignored).
