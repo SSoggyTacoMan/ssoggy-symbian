@@ -730,7 +730,8 @@ PageStackWindow {
         var c = chatById(m.chat);
         if (c && c.muted)
             return;
-        if (m.archived && !notifyArchived(m))  // from the relay: the chat may not be in either list
+        // Archived — in WhatsApp (m.archived, from the relay) or on this phone — stays silent.
+        if ((m.archived || isLocalArchived(m.chat)) && !notifyArchived(m))
             return;
         if (platform.active && openChat === m.chat)
             return;
@@ -760,10 +761,10 @@ PageStackWindow {
     }
 
     // Whether a new message in an archived chat gets a popup. Archived chats are the ones put out of
-    // sight, so by default they stay silent, as in WhatsApp. `m` is the message: m.chat, m.author, m.body.
+    // sight, so they stay silent, as in WhatsApp — except an @mention, which still interrupts.
+    // `m` is the message: m.chat, m.author, m.body, m.mentions_me (set by the relay).
     function notifyArchived(m) {
-        // TODO(maaren): return true here for the archived messages that should still interrupt.
-        return false;
+        return !!m.mentions_me;
     }
 
     // ---------------------------------------------------------------- quick reply and reminders (W7)
