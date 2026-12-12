@@ -69,7 +69,7 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
 | GET | `/activity/views` | `{views:[{id, label}]}` |
 | POST | `/activity/read` · `/activity/unread` | `{entries:[…]}` |
 | GET | `/mentions[?cursor=C]` | Alias of `/activity?view=mentions` |
-| GET | `/search?q=Q[&module=messages│people│channels│files][&sort=score│timestamp][&cursor=C]` | Search results with `channel`, `ts`, `author`, `user`, `avatar` and a highlighted snippet. |
+| GET | `/search?q=Q[&module=messages│people│channels│files][&sort=score│timestamp][&cursor=C]` | Search results with `channel`, `ts`, `author`, `user`, `avatar` and a highlighted snippet. Rate-limited: 1 per 2 s, no burst (`429 rate_limited`) — the most scraper-like call this app makes |
 
 ### You
 

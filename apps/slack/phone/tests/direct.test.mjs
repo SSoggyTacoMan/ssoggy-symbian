@@ -385,6 +385,17 @@ test("Slack errors map to the relay's codes, and 429s are retried or reported", 
     assert.equal(p.of("search.modules").length, n + 2);
 });
 
+test("search is rate-limited locally too: 1 per 2 s, mirroring the relay (parity)", () => {
+    const p = phone();
+    p.responses["search.modules"] = { items: [], module: "messages" };
+    const st = [];
+    p.D.request("GET", "/search?q=a", null, (s, d) => st.push([s, d && d.error]));
+    p.D.request("GET", "/search?q=b", null, (s, d) => st.push([s, d && d.error]));
+    p.run(100);  // flush the first answer (the bucket check already ran at issue time)
+    assert.deepEqual(st.map((x) => x[0]).sort(), [200, 429]);  // the 429 answers synchronously, so order varies
+    assert.equal(st.find((x) => x[0] === 429)[1], "rate_limited");
+});
+
 test("an invalid_auth answer ends the session everywhere", () => {
     const p = phone();
     assert.ok(p.store.session);

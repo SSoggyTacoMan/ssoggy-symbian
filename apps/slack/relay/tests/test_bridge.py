@@ -7,6 +7,7 @@ import pytest
 
 from slackrelay.core import BackendError
 from slackrelay.ids import DM_GUILD
+from slackrelay.ratelimit import TokenBucket
 
 
 def names(rows):
@@ -254,6 +255,7 @@ async def test_search_modules(bridged):
     assert c.params["count"] == 20 and c.params["sort"] == "timestamp"
     assert page["items"][0]["text"] == "the N8 rocks" and page["items"][0]["where"] == "#general"
     assert page["items"][1]["openable"] is False and page["next"] == "c2"
+    relay.search_bucket = TokenBucket(1, 2.0)  # refill: search is 1 per 2 s
     fake.responses["search.modules"] = {"mixed_results": [{"module_type": "people", "results": [
         {"id": "U0AINO", "profile": {"display_name": "Aino", "title": "Designer"}}]}]}
     page = await relay.search("ai", "people", "score", None)
