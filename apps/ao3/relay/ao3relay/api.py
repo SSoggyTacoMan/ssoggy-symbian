@@ -96,6 +96,15 @@ def make_app(data_dir, key: str) -> web.Application:
                 return web.json_response({"error": "bad key"}, status=403)
         return await handler(request)
 
+    @web.middleware
+    async def cache_headers(request, handler):
+        resp = await handler(request)
+        # A book's id is the hash of its EPUB, so /v1/book/... GET responses never change:
+        # any cache (the phone's, nginx's) may keep them.
+        if request.method == "GET" and request.path.startswith("/v1/book/"):
+            resp.headers.setdefault("Cache-Control", "max-age=3600")
+        return resp
+
     # aiohttp handlers must be coroutines even when nothing is awaited (hence NOSONAR)
     async def health(_):  # NOSONAR
         return web.json_response({"ok": True})
@@ -223,7 +232,7 @@ def make_app(data_dir, key: str) -> web.Application:
 
         return web.json_response({"q": q, "results": await asyncio.to_thread(work)})
 
-    app = web.Application(middlewares=[auth], client_max_size=MAX_UPLOAD)
+    app = web.Application(middlewares=[auth, cache_headers], client_max_size=MAX_UPLOAD)
     app.add_routes([
         web.get("/v1/health", health),
         web.get("/upload", upload_page),

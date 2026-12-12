@@ -155,6 +155,23 @@ def test_search_endpoint(tmp_path):
     run(tmp_path, s)
 
 
+def test_immutable_book_responses_are_cacheable(tmp_path):
+    async def s(c):
+        bid = await _upload(c, tmp_path)
+        r = await c.get("/v1/book/%s/ch/0" % bid, headers=H)
+        assert r.headers.get("Cache-Control") == "max-age=3600"
+        r = await c.get("/v1/book/" + bid, headers=H)
+        assert r.headers.get("Cache-Control") == "max-age=3600"
+        r = await c.get("/v1/book/%s/search?q=x" % bid, headers=H)
+        assert r.headers.get("Cache-Control") == "max-age=3600"
+        # but not the library (progress changes) or writes
+        assert "Cache-Control" not in (await c.get("/v1/library", headers=H)).headers
+        assert "Cache-Control" not in (await c.post("/v1/book/%s/progress" % bid, json={"ch": 0, "page": 0},
+                                                   headers=H)).headers
+
+    run(tmp_path, s)
+
+
 def test_global_search_across_books(tmp_path):
     async def s(c):
         a = await _upload(c, tmp_path, "a.epub", c2_html="<html><body><h2>Two</h2><p>a needle in book A</p></body></html>")
