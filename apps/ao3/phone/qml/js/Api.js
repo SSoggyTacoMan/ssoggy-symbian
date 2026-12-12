@@ -84,11 +84,21 @@ function bookProgressFrac(book) {
     return frac;
 }
 
+// 1234567 -> "1 234 567" (space group separator; Qt 4.7 has no toLocaleString)
+function fmtNum(n) {
+    var s = "" + (n || 0), out = "";
+    while (s.length > 3) {
+        out = " " + s.slice(-3) + out;
+        s = s.slice(0, -3);
+    }
+    return s + out;
+}
+
 // "1 234 pages · 56 789 words · 42% read" for the book page header; "" when nothing to show
 function bookStatsLabel(book) {
     if (!book || !book.chapters || book.chapters.length < 1)
         return "";
-    var s = book.pages + " pages · " + (book.words || 0) + " words";
+    var s = fmtNum(book.pages) + " pages · " + fmtNum(book.words || 0) + " words";
     if (book.progress)
         s += " · " + Math.round(bookProgressFrac(book) * 100) + "% read";
     return s;
