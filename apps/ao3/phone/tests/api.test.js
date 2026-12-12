@@ -157,12 +157,20 @@ test("bookProgressFrac: exact pages-based fraction, clamped", () => {
     assert.equal(A.bookProgressFrac({ pages: 10, chapters: [{ pages: 4 }], progress: null }), 0);
 });
 
+test("fmtNum groups thousands with spaces", () => {
+    assert.equal(A.fmtNum(0), "0");
+    assert.equal(A.fmtNum(999), "999");
+    assert.equal(A.fmtNum(1234), "1 234");
+    assert.equal(A.fmtNum(1234567), "1 234 567");
+    assert.equal(A.fmtNum(undefined), "0");
+});
+
 test("bookStatsLabel: pages, words and % read", () => {
     const book = { pages: 10, words: 5000, chapters: [{ pages: 4 }, { pages: 6 }], progress: { ch: 1, page: 2 } };
     assert.equal(A.bookStatsLabel(null), "");
     assert.equal(A.bookStatsLabel({}), "");
-    assert.equal(A.bookStatsLabel(book), "10 pages · 5000 words · 60% read");  // 4 + 2 = 6/10
-    assert.equal(A.bookStatsLabel({ pages: 3, words: 0, chapters: [{ pages: 3 }], progress: null }), "3 pages · 0 words");
+    assert.equal(A.bookStatsLabel(book), "10 pages · 5 000 words · 60% read");  // 4 + 2 = 6/10
+    assert.equal(A.bookStatsLabel({ pages: 1234, words: 0, chapters: [{ pages: 3 }], progress: null }), "1 234 pages · 0 words");
 });
 
 test("clampChars clamps the re-chunk page size into [1000, 20000]", () => {

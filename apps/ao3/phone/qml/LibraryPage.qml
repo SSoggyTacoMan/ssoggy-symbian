@@ -117,6 +117,7 @@ role: "SubTitle"
                 color: app.subColor
                 text: modelData.chapters + " chapter" + (modelData.chapters === 1 ? "" : "s")
                       + (modelData.pages ? " · " + modelData.pages + " p" : "")
+                      + (modelData.words ? " · " + Api.fmtNum(modelData.words) + " words" : "")
                       + (Api.rowProgressLabel(modelData) !== "" ? " · " + Api.rowProgressLabel(modelData) : "")
             }
         }
