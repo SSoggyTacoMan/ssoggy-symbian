@@ -567,7 +567,8 @@ def _highlighted(r: Rendered, text: str, words: list[str]) -> bool:
     if not words:
         return False
     low = text.lower()
-    return any(re.search(r"\b" + re.escape(w) + r"\b", low) for w in words)
+    # lookarounds, not \b: a word ending in punctuation ("c++") has no boundary after it
+    return any(re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", low) for w in words)
 
 
 def _thread_info(raw: dict, ts: str, thread_ts: str) -> dict | None:
