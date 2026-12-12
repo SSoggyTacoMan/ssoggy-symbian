@@ -176,10 +176,13 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
     async def housekeeping() -> None:
         while True:
             await asyncio.sleep(3600)
-            now = int(time.time())
-            db.prune(now)
-            await sweep_media(now)
-            await drop_stale_signups(now)
+            try:
+                now = int(time.time())
+                db.prune(now)
+                await sweep_media(now)
+                await drop_stale_signups(now)
+            except Exception as e:  # noqa: BLE001 - housekeeping must survive one bad pass
+                log.warning("housekeeping pass failed: %s: %s", type(e).__name__, e)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
