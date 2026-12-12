@@ -31,17 +31,18 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
     bookmarks (max 50/book, note ≤120 chars), listed in `/v1/book/<id>`, removed with the book
   - `DELETE /v1/book/<id>` — remove the book, its cover and its progress
   - `GET /v1/health` — open; every other `/v1/` path needs the `X-Relay-Key` header
-- **Phone app** ([phone/](phone)): pure-QML Qt Quick 1.1 reader — library list (with progress and offline cache),
-  book/page responses cached locally (content is immutable per book id, so cached pages are always valid — re-reading
-  works offline),
-  book page with cover, "Continue" and "Start over", paged reader with prev/next, edge-tap page turn,
-  "~min left" estimate, font size, in-book search, ★ bookmarks (reader button, list + delete on the book page), library filter box (also searches inside all books via /v1/search), sort (title / recently read), settings page
-  (relay URL + key, dark/light theme, stored in QML LocalStorage, key sent as a header only). JS logic lives in `qml/js/Api.js` and is
+- **Phone app** ([phone/](phone)): pure-QML Qt Quick 1.1 reader — library list with cover thumbnails, chapter/page/word
+  counts, progress labels and a "Continue reading" shortcut (book/page responses cached locally; content is immutable
+  per book id, so cached pages are always valid — re-reading works offline),
+  book page with cover, stats line, "Continue" / "Start over" / "Re-page", paged reader with prev/next, edge-tap and
+  volume-key page turn, book-wide page scrubber, top progress bar, next-page prefetch,
+  "~min left" estimate, font size, in-book search, ★ bookmarks (reader button / camera key, list + delete on the book page), library filter box (also searches inside all books via /v1/search), sort (title / recently read), settings page
+  (relay URL + key, dark/light/sepia theme, stored in QML LocalStorage, key sent as a header only). JS logic lives in `qml/js/Api.js` and is
   unit-tested with node (`node --test phone/tests/*.test.js`); `sh phone/tools/check_qml.sh` checks Qt Quick 1.1
   imports, ES3-only syntax and qrc completeness; `ao3` is in the Qt 4.8 `qml4check` matrix; and
   [tools/uiharness/run.py](tools/uiharness/run.py) renders the real QML on Qt 6 against the real relay seeded with
-  test EPUBs (screenshots in `dist/ui/`, fails on any QML error) — run it with
-  `relay/.venv/bin/python tools/uiharness/run.py --scenario all [--theme light --out dist/ui-light]` after
+  test EPUBs (screenshots in `dist/ui*/`, fails on any QML error) — run it with
+  `relay/.venv/bin/python tools/uiharness/run.py --scenario all [--theme light|sepia --out dist/ui-light]` after
   `uv pip install --python relay/.venv/bin/python PySide6-Essentials`.
   `ao3-phone-tests.yml` runs all of these in CI.
 - **Deploy** ([relay/deploy/](relay/deploy/README.md)): systemd unit and nginx block for a1, plus an automatic deploy
