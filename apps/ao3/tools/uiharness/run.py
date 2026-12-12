@@ -483,6 +483,15 @@ class Harness:
         step(100, lambda: self.pjs("go({ ch: 0, page: 0 })"))
         step(1500, lambda: self.check(self.pjs("current.ch") == 0 and not self.pjs("showToc"),
                                        "jumped to chapter 1, overlay closed"))
+        # page scrubber: global page index -> {ch, page} (toc: ch 1 has 1 page, ch 2 has 3)
+        step(100, lambda: self.pjs("scrubTo(3)"))
+        step(1500, lambda: self.check(self.pjs("current.ch") == 1 and self.pjs("current.page") == 2,
+                                       "scrubber jumped to global page 3 (ch 2, page 3)"))
+        step(100, lambda: self.pjs("scrubTo(0)"))
+        step(1500, lambda: self.check(self.pjs("current.ch") == 0 and self.pjs("current.page") == 0,
+                                       "scrubber back to global page 0 (ch 1, page 1)"))
+        step(0, lambda: self.check(self.pjs("scrubMax") == self.pjs("current.book_pages") - 1,
+                                   "scrubber range is the book's page count"))
 
     def _check_progress(self):
         try:

@@ -188,6 +188,34 @@ function fontPixelSize(boost) {
     return sizes[i];
 }
 
+// Global 0-based page index of a {ch, page} position within a book (toc carries per-chapter
+// page counts, from the book_info response). Used by the reader's page scrubber.
+function refToGlobal(toc, ch, page) {
+    if (!toc || toc.length < 1)
+        return 0;
+    if (ch < 0) ch = 0;
+    if (ch > toc.length - 1) ch = toc.length - 1;
+    var g = page || 0, i;
+    for (i = 0; i < ch; i++)
+        g += toc[i].pages || 0;
+    return g;
+}
+
+// Inverse of refToGlobal: which {ch, page} a global page index lands on.
+function globalToRef(toc, g) {
+    if (!toc || toc.length < 1)
+        return { ch: 0, page: 0 };
+    if (g < 0) g = 0;
+    var i, left = g;
+    for (i = 0; i < toc.length; i++) {
+        var p = toc[i].pages || 0;
+        if (left < p || i === toc.length - 1)
+            return { ch: i, page: Math.max(0, Math.min(left, Math.max(0, p - 1))) };
+        left -= p;
+    }
+    return { ch: toc.length - 1, page: 0 };
+}
+
 // next place to open a book: its stored progress, or the first page
 function continueAt(book) {
     if (book && book.progress && book.chapters && book.chapters.length > 0)
