@@ -117,6 +117,13 @@ test("filterBooks matches title or author, case-insensitive, empty q returns all
     assert.deepEqual(plain(A.filterBooks(null, "x")), []);
 });
 
+test("globalHitLabel formats a /v1/search hit", () => {
+    assert.equal(A.globalHitLabel({ title: "Long Sample", ch: 2, page: 4, snippet: "…a needle…" }),
+                 "Long Sample — Ch 3 p 5: …a needle…");
+    assert.equal(A.globalHitLabel(null), "");
+    assert.equal(A.globalHitLabel({}), "? — Ch 1 p 1: ");
+});
+
 test("continueAt uses stored progress or the first page", () => {
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: { ch: 1, page: 3 } })), { ch: 1, page: 3 });
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: null })), { ch: 0, page: 0 });

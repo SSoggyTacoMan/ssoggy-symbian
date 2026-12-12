@@ -286,6 +286,13 @@ class Harness:
                                      "filter narrows to the matching book"))
         step(100, lambda: self.pjs("filter = ''; apply()"))
         step(300, lambda: self.check(self.pjs("books.length") == 2, "clearing the filter restores the list"))
+        # a term that matches no title/author but exists inside a book: global search finds it
+        step(100, lambda: self.pjs("filter = 'needle'; apply()"))
+        step(2000, lambda: self.check(self.pjs("books.length") == 0, "no local title match for 'needle'"))
+        step(0, lambda: self.check(self.pjs("globalResults.length") == 1
+                                   and "needle" in (self.pjs("Api.globalHitLabel(globalResults[0])") or ""),
+                                   "global /v1/search found the needle"))
+        step(100, lambda: self.shot("01c-library-globalsearch"))
 
     # the seeded "Long Sample" (2 chapters, cover, multi-page chapter); the list is title-sorted
     OPEN_LONG = ("(function(){ var bs = app.pageStack.currentPage.books;"

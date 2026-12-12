@@ -13,11 +13,18 @@ Page {
     property bool loading: false
     property string error: ""
     property string filter: ""
-    property variant allBooks: []   // everything the relay sent, before the filter
-    property variant books: []      // what the list shows
+    property variant allBooks: []        // everything the relay sent, before the filter
+    property variant books: []           // local title/author matches shown in the list
+    property variant globalResults: []  // /v1/search hits inside all books
 
     function apply() {
         books = Api.sortBooks(Api.filterBooks(allBooks, filter), app.sortMode);
+        globalResults = [];
+        if (filter.replace(/^\s+|\s+$/g, "") !== "" && app.configured)
+            app.getJson("/v1/search?q=" + encodeURIComponent(filter), function (status, data) {
+                if (status === 200 && data && data.results)
+                    globalResults = data.results;
+            });
     }
 
     function refresh() {
@@ -74,7 +81,7 @@ Page {
 
     ListView {
         id: list
-        anchors { top: filterField.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors { top: filterField.bottom; left: parent.left; right: parent.right; bottom: hitsBox.top }
         model: books
         clip: true
         delegate: ListItem {
@@ -88,7 +95,7 @@ Page {
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: platformStyle.paddingMedium }
                 role: "Title"
                 color: app.textColor
-                text: modelData.title + (modelData.author ? " — " + modelData.author : "")
+                text: Api.esc(modelData.title) + (modelData.author ? " — " + Api.esc(modelData.author) : "")
             }
             ListItemText {
                 id: subText
@@ -109,16 +116,51 @@ Page {
             anchors.centerIn: parent
             visible: !libraryPage.loading && books.length === 0
             color: app.subColor
-            text: libraryPage.error !== "" ? libraryPage.error
-                 : "No books yet.\nUpload an EPUB from the relay's /upload page."
+            text: libraryPage.error !== "" ? Api.esc(libraryPage.error)
+                 : (libraryPage.allBooks.length === 0
+                    ? "No books yet.\nUpload an EPUB from the relay's /upload page."
+                    : "No title/author matches for \"" + Api.esc(libraryPage.filter) + "\".")
             horizontalAlignment: Text.AlignHCenter
         }
         Label {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; margins: platformStyle.paddingSmall }
             visible: libraryPage.error !== "" && books.length > 0
             color: app.subColor
-            text: libraryPage.error + " (showing the last good list)"
+            text: Api.esc(libraryPage.error) + " (showing the last good list)"
             font.italic: true
+        }
+    }
+
+    // global in-book search hits (relay /v1/search), shown under the filtered list
+    Item {
+        id: hitsBox
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        visible: globalResults.length > 0
+        height: visible ? Math.min(220, parent.height * 0.45) : 0
+        Label {
+            id: hitsTitle
+            anchors { top: parent.top; left: parent.left; right: parent.right }
+            text: "In all books (" + globalResults.length + "):"
+            color: app.subColor
+            font.italic: true
+        }
+        ListView {
+            anchors { top: hitsTitle.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            clip: true
+            model: globalResults
+            delegate: ListItem {
+                height: hitText.implicitHeight + 2 * platformStyle.paddingSmall
+                onClicked: app.pageStack.push(Qt.resolvedUrl("ReaderPage.qml"),
+                                               { bookId: modelData.book, ch: modelData.ch, page: modelData.page })
+                ListItemText {
+                    id: hitText
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
+                    role: "SubTitle"
+                    color: app.subColor
+                    wrapMode: Text.Wrap
+                    text: Api.globalHitLabel(modelData)
+                }
+            }
         }
     }
 

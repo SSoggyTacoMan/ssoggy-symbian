@@ -83,14 +83,14 @@ Page {
             Label {
                 width: parent.width
                 color: app.textColor
-                text: book ? book.title : ""
+                text: book ? Api.esc(book.title) : ""
                 font.bold: true
                 wrapMode: Text.Wrap
             }
             Label {
                 width: parent.width
                 color: app.subColor
-                text: book ? (book.author || "Anonymous") + " · " + book.chapters.length + " chapters" : ""
+                text: book ? Api.esc(book.author || "Anonymous") + " · " + book.chapters.length + " chapters" : ""
                 font.italic: true
             }
             Button {
@@ -110,7 +110,7 @@ Page {
             }
             Label {
                 color: app.subColor
-                text: bookPage.error
+                text: Api.esc(bookPage.error)
                 visible: bookPage.error !== ""
             }
         }
