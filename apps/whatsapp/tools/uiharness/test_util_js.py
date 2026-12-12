@@ -488,3 +488,46 @@ def test_qrc_lists_every_runtime_file_and_nothing_missing():
     not_listed = sorted(f for f in on_disk if f not in listed)
     assert missing_on_disk == [], "qrc entries with no file: " + ", ".join(missing_on_disk)
     assert not_listed == [], "runtime files missing from app.qrc: " + ", ".join(not_listed)
+
+
+# ---------------------------------------------------------------- ES3 guard for Qt 4.7
+ES3_BAD = re.compile(r"(^|[^A-Za-z_.])(let|const)\s+[A-Za-z_]|=>|`|\.\.\.[A-Za-z_\[]|Object\.(keys|assign|entries|values)\(")
+
+
+def _strip_comments(src):
+    out = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            out.append(c + " " * (j - i - 1) + c)  # blank the string body, keep the quotes
+            i = j + 1
+        elif src.startswith("//", i):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", src[i:j]))
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def test_qml_and_js_are_es3_only():
+    """The phone's Qt 4.7 JavaScriptCore parses ES3 only: let/const, arrows, template
+    strings, spread and the ES5 Object helpers would fail at QML load time on device."""
+    bad = []
+    for f in sorted(QML_DIR.glob("*.qml")) + sorted((QML_DIR / "js").glob("*.js")):
+        code = _strip_comments(f.read_text())
+        for m in ES3_BAD.finditer(code):
+            line = code[: m.start()].count("\n") + 1
+            bad.append(f"{f.name}:{line}: {m.group(0)!r}")
+    assert bad == [], "ES5+/ES6 syntax Qt 4.7 cannot parse: " + ", ".join(bad)
