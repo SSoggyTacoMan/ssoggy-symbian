@@ -325,6 +325,7 @@ Item {
         S.cache = {};
         S.cacheOrder = [];
         S.emojis = {};
+        S.emojiOrder = [];
         emojiGen++;
         S.typing = {};
         S.outbox = [];
@@ -682,6 +683,7 @@ Item {
             S.unread = {};
             S.cache = {};
             S.emojis = {};
+        S.emojiOrder = [];
             emojiGen++;
             S.cacheOrder = [];
             S.typing = {};
@@ -2012,7 +2014,17 @@ Item {
         request("GET", "/emojis?channel=" + cid, null, function (status, d) {
             if (conn !== client.connectionId || gen !== client.emojiGen) return;
             if (status !== 200 || !d || !d.emojis) { done(null); return; }
-            if (gid !== "") S.emojis[gid] = d.emojis;
+            if (gid !== "") {
+                // Cap the per-guild emoji caches (a big account can have hundreds per guild):
+                // keep the most recently used 8 guilds, drop the rest.
+                if (!S.emojis[gid]) {
+                    var oi = S.emojiOrder.indexOf(gid);
+                    if (oi >= 0) S.emojiOrder.splice(oi, 1);
+                    S.emojiOrder.push(gid);
+                    while (S.emojiOrder.length > 8) delete S.emojis[S.emojiOrder.shift()];
+                }
+                S.emojis[gid] = d.emojis;
+            }
             done(d.emojis);
         }, 20000);
     }
