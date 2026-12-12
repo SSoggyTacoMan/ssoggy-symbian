@@ -31,6 +31,7 @@ Item {
     // A message that just arrived at the bottom slides in once; history never animates.
     Component.onCompleted: {
         if (!client || !ListView.view || index !== ListView.view.count - 1 || !client.viewerAtBottom) return;
+        if (client.liteMode) return;   // lite mode: new messages just appear
         if (new Date().getTime() / 1000 - ts > 15 && sendState === "") return;
         arrive.start();
     }

@@ -70,6 +70,7 @@ Item {
     property string hiddenPoll: "normal"  // D7: while hidden — "normal" | "slow" (60 s) | "off"
     property bool remindMentions: false   // D7: repeat unread-mention pop-ups (≤3, 5 min apart)
     property bool lightTheme: false       // D9: light theme (applies at startup)
+    property bool liteMode: true         // "Reduce animation" (applies at once)
     property real fontScale: 1            // D9: Small 0.9 / Normal 1 / Large 1.15 (applies at startup)
     property int pendingRev: 0            // D9: bumps when the outbox changes; rows re-read waitingCount()
     property variant connLog: []              // D9: last 50 connection events {t, status, code} — no tokens, no text
@@ -264,6 +265,7 @@ Item {
         hiddenPoll = (hp === "slow" || hp === "off") ? hp : "normal";
         remindMentions = setting("remindMentions", "0") === "1";
         lightTheme = setting("lightTheme", "0") === "1";
+        liteMode = setting("liteMode", "1") === "1";
         var fs = parseFloat(setting("fontScale", "1"));
         fontScale = (fs === 0.9 || fs === 1.15) ? fs : 1;
     }
