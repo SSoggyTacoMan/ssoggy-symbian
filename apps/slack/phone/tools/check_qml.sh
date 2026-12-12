@@ -32,6 +32,18 @@ for f in qml/*.qml; do
     fi
 done
 
+
+# ms timestamps in a `property real` are mangled on Symbian/ARM (qreal = 32-bit float,
+# ~2 min spacing at ms-epoch): they must be `property variant` (JS doubles).
+for f in qml/*.qml; do
+    code=$(sed -e 's|//.*$||' "$f")
+    for name in $(printf "%s\n" "$code" | grep -oE 'property real [A-Za-z_][A-Za-z0-9_]*' | awk '{print $3}'); do
+        if printf "%s\n" "$code" | grep -qE "\b${name}[[:space:]]*=[^;]*(getTime\(\)|Date\.now\(\)|=[[:space:]]*now\()"; then
+            say "$f: property real $name holds ms - use property variant (qreal is float32 on ARM)"
+        fi
+    done
+done
+
 # The shipped default must be lite ON (the .sis ships it; harnesses may not test it).
 grep -q 'setting("liteMode", "1")' qml/Client.qml || say "Client.qml: liteMode must default to on"
 
