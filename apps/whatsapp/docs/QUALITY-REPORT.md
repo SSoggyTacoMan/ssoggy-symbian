@@ -22,9 +22,13 @@ on an N8 or against a real WhatsApp account.
 | W7 | Hold to record with slide to cancel, voice preview, quick reply, quiet hours, reminders, save photo (1280 px, no EXIF), 5-minute cap fix | tested against the fake gateway (relay side); rendered; C++ compile-checked; not verified on N8 |
 | W8 | Text size, Settings → Storage, theme contrast test, README status table, gateway README settings | rendered; contrast tested; C++ compile-checked; not verified on N8 |
 
-Not done (listed in the README status table too): no local Archive; no voice playback speed; no recording level
+Not done (listed in the README status table too): no voice playback speed; no recording level
 meter. Landed after W8: unread-first sort (opt-in setting, tested) in place of the old gap; Landed after W8: D-W4c (100-message in-memory cap, `Util.trimModel`, unit-tested)
-and D-W8c (relay media cache age limit, `RELAY_MEDIA_DAYS` default 30, daily sweep, tested).
+and D-W8c (relay media cache age limit, `RELAY_MEDIA_DAYS` default 30, daily sweep, tested). Landed 2026-12-12: local
+(phone-only) archive — long-press "Archive on this phone" moves a chat out of the main list into a third model
+(`localArchived`, pref `archivedChats`), the Archived page lists server- and phone-archived chats together
+(long-press to unarchive the phone-only ones), search still finds them, a server refresh keeps them archived
+(`local-archive` harness scenario + `Util.toggleInList` unit test).
 
 ## Test counts
 

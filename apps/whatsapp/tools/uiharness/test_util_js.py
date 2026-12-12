@@ -446,3 +446,17 @@ def test_unread_first_is_a_stable_partition(util):
     assert [r["id"] for r in util("unreadFirst", rows)] == ["b", "d", "a", "c", "e"]
     assert [r["id"] for r in util("unreadFirst", [])] == []
     assert [r["id"] for r in util("unreadFirst", [{"id": "x", "unread": 0}])] == ["x"]
+
+
+def test_toggle_in_list_adds_once_and_drops(util):
+    ids = util("toggleInList", [], "a@c", True)
+    assert ids == ["a@c"]
+    ids = util("toggleInList", ids, "a@c", True)          # no duplicate
+    assert ids == ["a@c"]
+    ids = util("toggleInList", ids, "b@c", True)
+    assert ids == ["a@c", "b@c"]
+    ids = util("toggleInList", ids, "a@c", False)          # dropped from the middle
+    assert ids == ["b@c"]
+    ids = util("toggleInList", ids, "zz@c", False)         # missing id is a no-op
+    assert ids == ["b@c"]
+    assert util("toggleInList", [], "x@c", False) == []

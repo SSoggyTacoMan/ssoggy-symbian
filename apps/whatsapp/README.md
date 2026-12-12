@@ -50,18 +50,18 @@ Quality plan W0-W8 (branch `quality/whatsapp`; [docs/QUALITY-REPORT.md](docs/QUA
 | W7 hold to record, voice preview, quick reply, quiet hours, reminders, save photo | tested against the fake gateway (1280 px save) | rendered; C++ compile-checked (recorder against QtMobility stand-ins) | not verified on N8 (H24-H31, H51-H54) |
 | W8 text size, storage settings, theme contrast | — | rendered; contrast tested; C++ compile-checked | not verified on N8 (H35, H36) |
 
-Not done (each is a follow-up, none is stubbed to look finished): no local Archive; no voice playback speed (QtMultimediaKit 1.1 on Belle may not support `playbackRate`; needs an N8 audit); no
+Not done (each is a follow-up, none is stubbed to look finished): no voice playback speed (QtMultimediaKit 1.1 on Belle may not support `playbackRate`; needs an N8 audit); no
 recording level meter (no input level on Belle). Messages in memory are capped at 100 per chat (D-W4c, `Util.trimModel`,
 tested); the chat list has an opt-in "Unread chats first" sort (Settings, default off, `Util.unreadFirst`, tested); the relay media cache has an age limit (`RELAY_MEDIA_DAYS`, default 30 days, swept daily; tested in
-`test_media_sweep.py`).
+`test_media_sweep.py`); chats can also be archived on this phone only (long-press → "Archive on this phone", kept in the
+`archivedChats` preference, shown on the Archived page next to the WhatsApp-archived ones, long-press there to undo; search still finds them; `Util.toggleInList`, tested).
 
-Test counts (local run, 2026-12-09): before the quality plan relay 160 passed, 4 skipped; `Util.js` 92; harness
-behaviour 10; harness screenshots 46; qml4check 0 compile errors. After W8: relay 293 passed, 4 skipped (3 need the
-Noto Color Emoji font, 1 needs an ffmpeg with AMR); `Util.js` 134; native helpers 59; theme contrast 8; harness
-behaviour 10; harness screenshots 73 across 9 scenarios; qml4check 0 compile errors (26 run-time messages,
-all from the stand-in stubs).
+Test counts (local run, 2026-12-12): before the quality plan relay 160 passed, 4 skipped; `Util.js` 92; harness
+behaviour 10; harness screenshots 46; qml4check 0 compile errors. Current: relay 329 passed, 4 skipped (3 need the
+Noto Color Emoji font, 1 needs an ffmpeg with AMR); `Util.js` 139; UI harness 224 passed (util, theme, behaviour
+scenarios incl. `local-archive`, native); qml4check not run locally (no Qt 4 toolchain here).
 
-The phone app does: chats and groups with profile pictures, search (chat names and cached messages), All / Unread / Groups filters, archived chats on their own page (opened from a row under the chat list or from the menu; they stay silent, and archiving is still done on your main phone), mark as unread, "typing..." and "recording audio..." both ways, text, photos both ways (viewer with zoom), stickers, voice notes both ways (recorded on the phone, converted on the server), delivery and read ticks, unread counts, notifications and vibration while in the background, drafts, web addresses, phone numbers and e-mail addresses in messages that open in the phone's own browser, dialler and mail, a Call option (and the green Call key) in one-to-one chats for an ordinary phone call, linking by QR code or phone number, videos and documents handed to the phone's own player and viewer, location, contact, poll and link-preview cards, group info, starred messages, hold-to-record voice notes with an optional preview, a quick-reply card for messages that arrived in the background, quiet hours and reminders, saving received photos, a text size setting and Settings → Storage. A fresh install needs no code: it opens on the QR code (servers can opt into invite codes with `RELAY_SIGNUP=invite`). It does not make WhatsApp calls or show statuses.
+The phone app does: chats and groups with profile pictures, search (chat names and cached messages), All / Unread / Groups filters, archived chats on their own page (opened from a row under the chat list or from the menu; they stay silent, and archiving in WhatsApp is still done on your main phone — long-press a chat to additionally archive it on this phone only), mark as unread, "typing..." and "recording audio..." both ways, text, photos both ways (viewer with zoom), stickers, voice notes both ways (recorded on the phone, converted on the server), delivery and read ticks, unread counts, notifications and vibration while in the background, drafts, web addresses, phone numbers and e-mail addresses in messages that open in the phone's own browser, dialler and mail, a Call option (and the green Call key) in one-to-one chats for an ordinary phone call, linking by QR code or phone number, videos and documents handed to the phone's own player and viewer, location, contact, poll and link-preview cards, group info, starred messages, hold-to-record voice notes with an optional preview, a quick-reply card for messages that arrived in the background, quiet hours and reminders, saving received photos, a text size setting and Settings → Storage. A fresh install needs no code: it opens on the QR code (servers can opt into invite codes with `RELAY_SIGNUP=invite`). It does not make WhatsApp calls or show statuses.
 
 Server setup, keys and installing the app: [gateway/README.md](gateway/README.md). Design and milestones: [docs/PLAN.md](docs/PLAN.md).
 

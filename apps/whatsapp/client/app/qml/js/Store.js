@@ -68,3 +68,8 @@ function num(name, fallback) {
     return isNaN(v) ? fallback : v;
 }
 function setNum(name, value) { set("pref:" + name, "" + value); }
+
+// chats archived on this phone only (the WhatsApp-side archive comes from the relay);
+// a JSON array of chat ids under one key, so a stray tap never corrupts the list
+function archivedIds() { return getJson("archivedChats", []); }
+function setArchivedIds(ids) { setJson("archivedChats", ids); }

@@ -284,3 +284,22 @@ D-W8b storage clears only the app's own caches; D-W8c the relay media cache stay
   and nothing changes unless the answer is 410. Checked in the UI harness (`expired-media`); the two C++ lines are
   not compiled here, and nothing is verified on the N8. Link preview pictures just disappear.
 - VERIFY-LIVE: what OpenWA answers for media WhatsApp no longer serves. Only 404 becomes 410; anything else stays 502.
+
+## 2026-12-12 — Local (phone-only) archive
+
+- Long-press a chat → "Archive on this phone": the row moves from `app.chats` to a third model
+  `app.localArchived` (`main.qml`), persisted as one JSON array under the `archivedChats` key
+  (`Store.archivedIds`/`setArchivedIds`, `Util.toggleInList`). Nothing is sent to the relay; unarchiving
+  is the same action on the Archived page (long-press a phone-only row).
+- The Archived page now lists WhatsApp-archived and phone-archived chats together (`combined` model,
+  refilled on show/`chatsUpdated`/`localArchiveChanged`, phone-only rows flagged `localArch`); the chat
+  list's "Archived (n)" footer counts both. Search still reaches phone-archived chats; the Unread/Groups
+  chips and the plain list do not.
+- `loadChats`/the chat cache re-place a locally archived chat into `localArchived` on every refresh
+  (`upsertChat` target), so a server update never resurrects it into the main list.
+- Gotcha found by the harness: a `ListModel.get()` map must be copied to a fresh object *before* `remove()`,
+  and `insert()` needs that fresh object — passing the map through inserts an empty row.
+- Tested: `test_toggle_in_list_adds_once_and_drops` (Util.js suite, 139 passed) and the `local-archive`
+  UI scenario (archive → moves models + pref + footer count, search/chips, Archived page combined model,
+  unarchive, server refresh keeps it archived); full phone suite 224 passed, relay 329 passed / 4 skipped,
+  ruff clean. Not verified on N8.

@@ -85,6 +85,7 @@ PageStackWindow {
     signal deleteEvent(variant d)
     signal statusMessage(string text)
     signal chatsUpdated               // anything in the chat list changed (filtered views rebuild)
+    signal localArchiveChanged        // local-archive membership changed (ArchivedPage refills)
     signal typingEvent(variant t)     // {chat, state: typing|recording|"", who}
 
     // phone-only preferences (Store.js), read once and kept here so pages can bind to them
@@ -132,6 +133,8 @@ PageStackWindow {
     property alias chats: chatModel
     ListModel { id: archivedModel }   // chats archived in WhatsApp, on their own page
     property alias archived: archivedModel
+    ListModel { id: localArchivedModel }  // archived on this phone only, kept out of the main list
+    property alias localArchived: localArchivedModel
 
     // What the phone still has to send, across all chats; kept on the phone (Outbox.qml).
     Outbox { id: outboxQueue }
@@ -191,6 +194,7 @@ PageStackWindow {
         var cached = Store.getJson("chats:" + config.relayUrl, []);
         chatModel.clear();
         archivedModel.clear();
+        localArchivedModel.clear();
         for (var i = 0; i < cached.length; i++)
             upsertChat(cached[i]);
         numberTag = Store.get(numberKey(), "");  // known while offline too
@@ -288,6 +292,7 @@ PageStackWindow {
             if (status === 200 && data && epoch === linkEpoch) {
                 chatModel.clear();
                 archivedModel.clear();
+                localArchivedModel.clear();
                 var all = data.chats.concat(data.archived || []);  // an older relay sends no "archived"
                 for (var i = 0; i < all.length; i++)
                     upsertChat(all[i]);
@@ -317,6 +322,7 @@ PageStackWindow {
         }
         keep(chatModel, 60, false);
         keep(archivedModel, 40, true);
+        keep(localArchivedModel, 40, false);  // placed back by isLocalArchived on load
         Store.setJson("chats:" + config.relayUrl, list);
     }
 
@@ -424,9 +430,43 @@ PageStackWindow {
         return -1;
     }
 
-    // The list holding this chat (main or archived), or null when neither does.
+    // The list holding this chat (main, archived in WhatsApp, or archived on this phone), or null.
     function modelOf(id) {
-        return indexIn(chatModel, id) >= 0 ? chatModel : indexIn(archivedModel, id) >= 0 ? archivedModel : null;
+        return indexIn(chatModel, id) >= 0 ? chatModel
+             : indexIn(archivedModel, id) >= 0 ? archivedModel
+             : indexIn(localArchivedModel, id) >= 0 ? localArchivedModel : null;
+    }
+
+    // Archive a chat on this phone only: it leaves the main list, nothing is sent anywhere,
+    // and unarchiving brings the row back where recency puts it.
+    function isLocalArchived(id) { return Store.archivedIds().indexOf(id) >= 0; }
+
+    function setLocalArchived(id, on) {
+        Store.setArchivedIds(Util.toggleInList(Store.archivedIds(), id, on));
+        moveLocalArchived(id);
+        localArchiveChanged();
+    }
+
+    function moveLocalArchived(id) {
+        var source = modelOf(id);
+        if (!source)
+            return;
+        var inLocal = source === localArchivedModel;
+        if (inLocal === isLocalArchived(id))
+            return;
+        // copy the fields before remove(): the map get() hands back does not survive it,
+        // and insert() needs a fresh object anyway
+        var old = source.get(indexIn(source, id));
+        var row = { chatId: old.chatId, name: old.name, initials: old.initials, group: old.group,
+                    snippet: old.snippet, snippetMe: old.snippetMe, snippetType: old.snippetType,
+                    ts: old.ts, unread: old.unread, muted: old.muted, typing: old.typing, typingUntil: old.typingUntil };
+        source.remove(indexIn(source, id));
+        var target = inLocal ? chatModel : localArchivedModel;
+        var pos = 0;
+        while (pos < target.count && target.get(pos).ts > row.ts)
+            pos++;
+        target.insert(pos, row);
+        chatsUpdated();
     }
 
     function chatById(id) {
@@ -443,7 +483,7 @@ PageStackWindow {
         var row = { chatId: c.id, name: c.name, initials: c.initials || "#", group: !!c.group,
                     snippet: c.snippet || "", snippetMe: !!c.snippet_me, snippetType: c.snippet_type || "text",
                     ts: c.ts || 0, unread: c.unread || 0, muted: !!c.muted, typing: "", typingUntil: 0 };
-        var target = c.archived ? archivedModel : chatModel;
+        var target = c.archived ? archivedModel : isLocalArchived(c.id) ? localArchivedModel : chatModel;
         var source = modelOf(c.id);
         var at = -1;
         if (source) {
