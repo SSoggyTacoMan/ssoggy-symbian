@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+
+from slackrelay.ratelimit import TokenBucket
 from aiohttp import web
 from PIL import Image
 
@@ -194,7 +196,7 @@ async def test_edit_delete_react_read(env):
 
 
 async def test_activity_search_dnd_status(env):
-    client, *_ = env
+    client, relay, _ = env
     act = await get(client, "/activity")
     assert act["items"] and {"key", "type", "feed_ts", "title", "where", "kind"} <= act["items"][0].keys()
     views = await get(client, "/activity/views")
@@ -206,6 +208,7 @@ async def test_activity_search_dnd_status(env):
     assert (await post(client, "/activity/read", {"entries": [{"key": "x"}]}, 400))["error"] == "bad_param"
     s = await get(client, "/search?q=n8")
     assert s["module"] == "messages" and s["items"] and all(i["where"] for i in s["items"])
+    relay.search_bucket = TokenBucket(1, 2.0)  # refill: search is 1 per 2 s
     s = await get(client, "/search?q=ai&module=people")
     assert s["items"][0]["name"] == "Aino" and s["items"][0]["dm"] == "D0AINO"
     assert (await client.get("/search?q=x&module=bogus", headers=H)).status == 400
@@ -214,6 +217,14 @@ async def test_activity_search_dnd_status(env):
     assert not (await post(client, "/dnd", {"minutes": "off"}))["active"]
     assert (await post(client, "/status", {"status": "away"}))["status"] == "away"
     assert (await post(client, "/status", {"status": "invisible"}, 400))
+
+
+async def test_search_is_rate_limited_one_per_2s(env):
+    client, *_ = env
+    assert (await client.get("/search?q=first", headers=H)).status == 200  # burst 1
+    r = await client.get("/search?q=second", headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    assert int(r.headers["Retry-After"]) >= 1
 
 
 async def test_mute_close_pins_permalink(env):

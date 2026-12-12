@@ -115,6 +115,7 @@ class Relay:
         self.backend = backend
         self.hub = Hub()
         self.bucket = TokenBucket(config.send_burst, config.send_interval)
+        self.search_bucket = TokenBucket(1, 2.0)  # search is the most scraper-like call: 1 per 2 s, no burst
         self.started_at = time.time()
         self._synced: set[str] = set()           # channels whose latest page we fetched this run
         self._floor: dict[str, str] = {}         # oldest ts from which the cache is gap-free ("" = none)
@@ -768,6 +769,9 @@ class Relay:
             raise BackendError(400, "bad_param", "module")
         if sort not in ("score", "timestamp"):
             raise BackendError(400, "bad_param", "sort")
+        wait = self.search_bucket.take()
+        if wait:
+            raise RateLimited(wait)
         page = await self.backend.search(query[:200], module, sort, cursor)
         items = []
         for it in page.get("items") or []:
