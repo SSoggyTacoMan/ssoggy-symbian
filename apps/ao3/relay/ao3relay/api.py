@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import hmac
+import time
 
 from aiohttp import web
 
@@ -13,6 +14,25 @@ MIN_CHARS = 1000    # page size the phone asks for with ?chars= (clamped into [M
 MAX_CHARS = 20000
 MAX_QUERY = 120     # longest search string accepted
 MAX_INLINE_COVER = 1_500_000  # cover bytes served as base64 JSON for QML Image data: URIs
+UPLOAD_MIN_INTERVAL = 5.0     # seconds between uploads per key (the relay is public-facing behind nginx)
+
+
+class _RateLimit:
+    """One upload per UPLOAD_MIN_INTERVAL per key. In-memory: a restart resets it, which is fine."""
+
+    def __init__(self):
+        self._last = {}
+
+    def allow(self, key) -> bool:
+        now = time.monotonic()
+        last = self._last.get(key)
+        if last is not None and now - last < UPLOAD_MIN_INTERVAL:
+            return False
+        self._last[key] = now
+        return True
+
+
+_uploads = _RateLimit()
 
 UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><title>Symao3 upload</title>
 <h3>Add an EPUB to Symao3</h3>
@@ -65,6 +85,9 @@ def make_app(data_dir, key: str) -> web.Application:
         return web.Response(text=UPLOAD_PAGE, content_type="text/html")
 
     async def upload(request):
+        if not _uploads.allow(request.headers.get("X-Relay-Key", "")):
+            return web.json_response({"error": "slow down: one upload per %d seconds" % UPLOAD_MIN_INTERVAL},
+                                     status=429)
         data = await request.read()
         if not data:
             return web.json_response({"error": "empty body"}, status=400)
@@ -104,6 +127,7 @@ def make_app(data_dir, key: str) -> web.Application:
         return web.json_response({"id": b["id"], "title": b["title"], "author": b["author"],
                                   "cover": b.get("cover"),
                                   "progress": await asyncio.to_thread(lib.get_progress, bid),
+                                  "pages": sum(len(c["chunks"]) for c in b["chapters"]),
                                   "chapters": [{"title": c["title"], "pages": len(c["chunks"])} for c in b["chapters"]]})
 
     async def chapter(request):

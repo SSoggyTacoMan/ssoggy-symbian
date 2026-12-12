@@ -118,7 +118,8 @@ class Library:
                 b = json.loads(p.read_text(encoding="utf-8"))
             except (ValueError, FileNotFoundError):  # unreadable, or deleted since the glob
                 continue
-            row = {"id": b["id"], "title": b["title"], "author": b["author"], "chapters": len(b["chapters"])}
+            row = {"id": b["id"], "title": b["title"], "author": b["author"], "chapters": len(b["chapters"]),
+                   "pages": sum(len(c["chunks"]) for c in b["chapters"])}
             if b.get("cover"):
                 row["cover"] = b["cover"]
             out.append(row)

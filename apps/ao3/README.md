@@ -15,7 +15,8 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
   download an EPUB yourself with AO3's own button and upload it. Findings: [relay/spike/M0-FINDINGS.md](relay/spike/M0-FINDINGS.md).
 - **Relay** ([relay/](relay)): EPUB import (zip-bomb limits, cover extraction), text rendering for the phone, reading
   progress, in-book search, and a small JSON API:
-  - `POST /v1/upload?chars=<1000..20000>` — import an EPUB (page size optional, default 5000 chars)
+  - `POST /v1/upload?chars=<1000..20000>` — import an EPUB (page size optional, default 5000 chars); rate-limited
+    to one upload per 5 s per key (HTTP 429)
   - `GET /v1/library` — books with chapter counts, cover MIME, and last reading position
   - `GET /v1/book/<id>` — metadata, TOC with page counts, cover, progress
   - `GET /v1/book/<id>/ch/<n>?page=<k>` — one page of rendered text with prev/next links
