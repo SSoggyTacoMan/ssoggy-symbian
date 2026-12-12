@@ -1468,6 +1468,33 @@ test("forward: shares the message send budget without charging for nonce replays
     assert.equal(sent, 4);
 });
 
+test("typing/react/delete share the send bucket with sends (relay parity)", () => {
+    let n = 0;
+    const { d, mine, theirs } = withMessages([
+        (r) => /\/(typing|reactions)/.test(r.url) ? [204, ""] : undefined,
+        (r) => r.method === "POST" && /\/messages$/.test(r.url)
+            ? [200, msg(snow(Date.UTC(2026, 11, 3, 12), 100 + (++n)), GENERAL, ME, r.body.content, { nonce: r.body.nonce })]
+            : undefined,
+        (r) => r.method === "DELETE" && /\/messages\//.test(r.url) ? [204, ""] : undefined,
+    ]);
+    // spend the burst of 4 on sends
+    for (let i = 0; i < 4; i++)
+        assert.equal(d.run("POST", "/messages", { channel: GENERAL, content: "x", nonce: "b" + i }).status, 200);
+    for (const [path, body] of [
+        ["/typing", { channel: GENERAL }],
+        ["/react", { channel: GENERAL, message: theirs, emoji: "\u{1F44D}" }],
+        ["/delete", { channel: GENERAL, message: mine }],
+    ]) {
+        const r = d.run("POST", path, body);
+        assert.equal(r.status, 429, path);
+        assert.equal(r.data.error, "rate_limited", path);
+        assert.ok(r.data.retry_after > 0, path);
+    }
+    // after the bucket refills, they go through again
+    d.env.advance(1600);
+    assert.equal(d.run("POST", "/typing", { channel: GENERAL }).status, 200);
+});
+
 test("forward: renders a GIF-only snapshot with a label and without a reply preview", () => {
     const { ctx } = boot();
     const link = "https://cdn.discordapp.com/attachments/1/2/loop.gif";
