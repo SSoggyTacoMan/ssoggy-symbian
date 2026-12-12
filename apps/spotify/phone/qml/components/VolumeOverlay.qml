@@ -13,7 +13,7 @@ Rectangle {
     opacity: 0
     visible: opacity > 0
 
-    Behavior on opacity { NumberAnimation { duration: 150 } }
+    Behavior on opacity { enabled: !overlay.store.liteMode; NumberAnimation { duration: 150 } }
 
     Text {
         textFormat: Text.PlainText   // remote string: never auto-detect rich text

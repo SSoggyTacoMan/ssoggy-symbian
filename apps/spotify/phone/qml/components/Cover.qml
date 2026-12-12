@@ -37,6 +37,6 @@ Item {
         source: root.store && root.url ? root.store.cover(root.url, root.size) : ""
         opacity: status === Image.Ready ? 1 : 0
 
-        Behavior on opacity { NumberAnimation { duration: 180 } }
+        Behavior on opacity { enabled: !store.liteMode; NumberAnimation { duration: 180 } }
     }
 }
