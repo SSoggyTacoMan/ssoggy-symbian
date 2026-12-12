@@ -465,6 +465,10 @@ class Harness:
         step(100, lambda: self.pjs("go(current.next)"))
         step(2000, lambda: self.shot("04-reader-next"))
         step(0, lambda: self.check(self.pjs("current.page") == 1, "moved to page 2"))
+        # the page after the current one was prefetched into the local cache
+        step(1500, lambda: self.check(
+            self.pjs("Store.getJson('page:' + bookId + ':' + current.ch + ':' + (current.page + 1), null) !== null"),
+            "next page prefetched into the local cache"))
         # edge tap turns the page back (left edge x=20; right edge would go forward again)
         step(100, lambda: self.tap(20, 300))
         step(1500, lambda: self.check(self.pjs("current.page") == 0, "left-edge tap went back to page 1"))

@@ -77,10 +77,26 @@ Page {
                 error = "";
                 // remember where we are (fire and forget: a lost write only costs the position)
                 app.postJson("/v1/book/" + bookId + "/progress", { ch: ch, page: page }, function () {});
+                prefetch(data.next);
             } else if (!cached) {
                 error = err === "" ? "Could not load the page." : err;
             }
         });
+    }
+
+    // Warm the local cache with the next page, so turning forward is instant (and works
+    // offline once read). Fire and forget: a failure just means the next turn loads normally.
+    function prefetch(ref) {
+        if (!ref)
+            return;
+        var key = "page:" + bookId + ":" + ref.ch + ":" + ref.page;
+        if (Store.getJson(key, null) !== null)
+            return;
+        app.getJson("/v1/book/" + bookId + "/ch/" + ref.ch + "?page=" + ref.page,
+                    function (status, data) {
+                        if (status === 200 && data)
+                            Store.setJson(key, data);
+                    });
     }
 
     function go(ref) {
