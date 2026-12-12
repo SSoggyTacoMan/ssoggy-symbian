@@ -83,7 +83,7 @@ Like `/invite`, the key travels once in clear on plain http.
 | POST | `/link/start` | `{state}`; starts the gateway session in the background |
 | POST | `/link/code` `{phone}` | `{code: "ABCD-EFGH"}` or `{state: "ready"}`. One request per 30 s (429) |
 | GET | `/link/qr.png` | PNG, `Cache-Control: no-store`; 404 while there is none |
-| POST | `/link/reset` | `{state: "unlinked", seq}`: logs out and forgets the cached chats |
+| POST | `/link/reset` | `{state: "unlinked", seq}`: logs out and forgets the cached chats. One per 30 s per phone → 429 `retry_after` (a gateway logout is not free) |
 
 ## Chats
 
