@@ -38,7 +38,7 @@ def test_metadata_tags_fall_out():
 
 def test_multi_stamp_line_is_sung_at_each_stamp():
     lines = parse_lrc("[00:01.00][00:03.00] [00:02.00]Chorus\n[00:01.50]verse")
-    assert [(l["t"], l["x"]) for l in lines] == [
+    assert [(ln["t"], ln["x"]) for ln in lines] == [
         (1000, "Chorus"), (1500, "verse"), (2000, "Chorus"), (3000, "Chorus"),
     ]
 
