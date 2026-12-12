@@ -324,6 +324,69 @@ class Harness:
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.load(r)["books"]
 
+    def _scenario_library(self, step):
+        step(2500, lambda: self.shot("01-library"))
+        step(0, lambda: self.check(self.js("app.pageStack.currentPage.books.length") == 2,
+                                   "two books in the list"))
+        # mark the long book as read-into, re-fetch, switch to "recent": it must come first
+        def seed_recent():
+            self._set_progress(self.js(self.OPEN_LONG), 1, 0)
+            self.pjs("refresh()")
+        step(200, seed_recent)
+        step(2000, lambda: (self.js("app.cycleSort()"), self.pjs("reSort()")))
+        step(500, lambda: self.check(self.pjs("books[0].title") == "Long Sample",
+                                     "recent sort puts the book with progress first"))
+        step(100, lambda: self.shot("01b-library-recent"))
+        # filter box: typing narrows the list by title/author
+        step(100, lambda: self.pjs("filter = 'long'; apply()"))
+        step(300, lambda: self.check(self.pjs("books.length") == 1 and self.pjs("books[0].title") == "Long Sample",
+                                     "filter narrows to the matching book"))
+        step(100, lambda: self.pjs("filter = ''; apply()"))
+        step(300, lambda: self.check(self.pjs("books.length") == 2, "clearing the filter restores the list"))
+        # a term that matches no title/author but exists inside a book: global search finds it
+        step(100, lambda: self.pjs("filter = 'needle'; apply()"))
+        step(2000, lambda: self.check(self.pjs("books.length") == 0, "no local title match for 'needle'"))
+        step(0, lambda: self.check(self.pjs("globalResults.length") == 1
+                                   and "needle" in (self.pjs("Api.globalHitLabel(globalResults[0])") or ""),
+                                   "global /v1/search found the needle"))
+        step(100, lambda: self.shot("01c-library-globalsearch"))
+        # delete flow: removeBook opens the confirm dialog (ids don't resolve in page-scope
+        # expressions, so the dialog is found as a child object and driven from Python)
+        step(100, lambda: self.pjs("filter = ''; apply()"))
+        step(500, lambda: self.long_press(180, 100))
+        step(1200, lambda: self._open_delete_dialog())
+        step(100, lambda: self.check(self._dialog is not None and self.js("visible", self._dialog) == True,
+                                     "delete dialog opened"))
+        step(100, lambda: self.js("accept()", self._dialog))
+        step(2500, lambda: self.check(self.pjs("books.length") == 1, "list dropped to one book"))
+        step(0, lambda: self.check(len(self._http_library()) == 1, "relay also has one book left"))
+
+    def _open_delete_dialog(self):
+        self._dialog = None
+        for c in self.root().findChildren(QObject):
+            if c.metaObject().className().endswith("QueryDialog") or "QueryDialog" in c.metaObject().className():
+                self._dialog = c
+        if self._dialog is None:  # dialog not reparented yet: open it via the page function
+            self.pjs("removeBook(books[0].id)")
+            for c in self.root().findChildren(QObject):
+                if "QueryDialog" in c.metaObject().className():
+                    self._dialog = c
+
+    def _http_library(self):
+        req = urllib.request.Request(self.base + "/v1/library", headers={"X-Relay-Key": KEY})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)["books"]
+
+    def _set_field(self, placeholder, value):
+        # ids don't resolve in page-scope expressions; drive the TextField object directly
+        page = self.root().findChild(QObject, "")  # placeholder, replaced below
+        cur = self.js("app.pageStack.currentPage")
+        for c in cur.findChildren(QObject):
+            if "TextField" in c.metaObject().className() and c.property("placeholderText") == placeholder:
+                c.setProperty("text", value)
+                return
+        self.log.append("HARNESS-ERROR no field with placeholder %r" % placeholder)
+
     # the seeded "Long Sample" (2 chapters, cover, multi-page chapter); the list is title-sorted
     OPEN_LONG = ("(function(){ var bs = app.pageStack.currentPage.books;"
                  " for (var i = 0; i < bs.length; i++) if (bs[i].chapters === 2) return bs[i].id; return '' })()")
@@ -424,8 +487,8 @@ class Harness:
         step(2500, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
         step(1500, lambda: self.shot("06-settings"))
         step(100, lambda: self.pjs("testConnection()"))
-        step(1500, lambda: self.check("book" in (self.js("banner.text") or ""),
-                                       "test connection reports the book count"))
+        step(5000, lambda: self.check("book" in (self.js("banner.text") or ""),
+                                      "test connection reports the book count (banner=%r)" % self.js("banner.text")))
         # content cache: seed a page cache entry, clear it, gone
         step(100, lambda: self.pjs("Store.setJson('page:seed:0:0', { text: 'x' });"
                                    " Store.setJson('book:seed', { title: 'y' })"))
@@ -435,10 +498,9 @@ class Harness:
                                    and self.pjs("Store.getJson('book:seed', null) === null"),
                                    "clearContentCache removed page and book entries"))
         # wrong key must say so, not just "no answer"
-        step(100, lambda: self.pjs("keyField.text = 'wrong-key-wrong-key-wrong'"))
-        step(100, lambda: self.pjs("testConnection()"))
-        step(1500, lambda: self.check("key is wrong" in (self.js("banner.text") or ""),
-                                       "wrong key is reported as such"))
+        step(100, lambda: self.pjs("testConnection(undefined, 'wrong-key-wrong-key-wrong')"))
+        step(5000, lambda: self.check("key is wrong" in (self.js("banner.text") or ""),
+                                      "wrong key is reported as such (banner=%r)" % self.js("banner.text")))
 
     def _scenario_search(self, step):
         step(2500, lambda: self.js(

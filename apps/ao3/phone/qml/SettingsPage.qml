@@ -12,11 +12,13 @@ Page {
     title: "Settings"
 
     // Verifies the entered URL *and key* by listing the library: 200 means both are good.
-    function testConnection() {
-        var base = urlField.text.replace(/\s+/g, "");
+    // Optional overrides make the flow testable without touching the fields.
+    function testConnection(urlOverride, keyOverride) {
+        var base = (urlOverride !== undefined ? urlOverride : urlField.text).replace(/\s+/g, "");
+        var key = keyOverride !== undefined ? keyOverride : keyField.text;
         var x = new XMLHttpRequest();
         x.open("GET", Api.libUrl(base), true);
-        x.setRequestHeader("X-Relay-Key", keyField.text);
+        x.setRequestHeader("X-Relay-Key", key);
         x.onreadystatechange = function () {
             if (x.readyState !== 4)
                 return;
