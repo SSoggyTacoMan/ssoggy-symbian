@@ -8,6 +8,7 @@ Written 2026-12-09. Read this file first, then hand **one** plan to an agent as 
 | [SPOTIFY-QUALITY-PLAN.md](SPOTIFY-QUALITY-PLAN.md) | Symspot | `apps/spotify` | GPL-3.0-only | phone QML/JS/C++ 11.7k lines, relay Python 9.2k lines (with tests) |
 | [WHATSAPP-QUALITY-PLAN.md](WHATSAPP-QUALITY-PLAN.md) | Symchat | `apps/whatsapp` | MIT | client 6.1k lines, relay 4.5k lines |
 | this file, section 7 | Symbslack | `apps/slack` | none chosen | not tested on a phone yet |
+| [apps/ao3/docs/QUALITY-NOTES.md](../../apps/ao3/docs/QUALITY-NOTES.md) | Symao3 | `apps/ao3` | MIT | relay + new phone app; verification ladder and open N8 items listed there |
 
 Why three plans and not one: the Slack plan worked as a `/goal` because it was one self-contained brief that
 an agent could hold in its head for a long run. Three apps in one brief would blur the rules (different licenses,
