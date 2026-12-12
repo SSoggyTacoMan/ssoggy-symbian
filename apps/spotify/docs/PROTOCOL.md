@@ -52,6 +52,16 @@ Transport: `play` (optional `context_uri`/`uris`/`offset`/`offset_uri`), `resume
 (`device_id`, `play`), `queue` (`uri`), `save` (`uri`/`uris`, `on`), `sleep` (`minutes`/`end_of_track`/`off`),
 `playlist_add`/`playlist_remove`/`playlist_create`.
 
+## Setup site (browser pages, not the phone API)
+
+The relay's own web UI, on the LAN (`/setup` and friends) and, when `public_url` is set, the
+public site (`/`, `/c/{code}`, …): `GET /setup`, `/setup/status`, `POST /setup/client-id`,
+`GET /setup/signin`, `GET /login` (OAuth callback), `POST /setup/signout`, `POST /setup/playback`
+and `/setup/playback/forget`, `POST /setup/phones/{key}/revoke`, `POST /setup/pair/{id}/{action}`
+(LAN) or, on the public site, `GET /`, `GET /c/{code}`, `POST /setup/code`, `POST /setup/logout`,
+`POST /setup/account/delete`, `POST /setup/playback/callback`. These serve HTML/JSON to the
+owner's browser; the phone never calls them.
+
 ## Rules the phone relies on
 
 - JSON only; unknown fields ignored, so the relay can add fields without breaking old phones.
