@@ -15,24 +15,27 @@ MAX_CHARS = 20000
 MAX_QUERY = 120     # longest search string accepted
 MAX_INLINE_COVER = 1_500_000  # cover bytes served as base64 JSON for QML Image data: URIs
 UPLOAD_MIN_INTERVAL = 5.0     # seconds between uploads per key (the relay is public-facing behind nginx)
+SEARCH_MIN_INTERVAL = 2.0     # /v1/search scans every book's pages: the expensive read endpoint
 
 
 class _RateLimit:
-    """One upload per UPLOAD_MIN_INTERVAL per key. In-memory: a restart resets it, which is fine."""
+    """One call per `interval` per key. In-memory: a restart resets it, which is fine."""
 
-    def __init__(self):
+    def __init__(self, interval):
+        self.interval = interval
         self._last = {}
 
     def allow(self, key) -> bool:
         now = time.monotonic()
         last = self._last.get(key)
-        if last is not None and now - last < UPLOAD_MIN_INTERVAL:
+        if last is not None and now - last < self.interval:
             return False
         self._last[key] = now
         return True
 
 
-_uploads = _RateLimit()
+_uploads = _RateLimit(UPLOAD_MIN_INTERVAL)
+_searches = _RateLimit(SEARCH_MIN_INTERVAL)
 
 UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Symao3</title>
@@ -215,7 +218,11 @@ def make_app(data_dir, key: str) -> web.Application:
         return web.json_response({"q": q, "results": results})
 
     async def search_all(request):
-        """Search every book in the library: [{book, title, ch, page, snippet}]."""
+        """Search every book in the library: [{book, title, ch, page, snippet}]. Rate-limited:
+        this scans every page of every book, so it is the one read endpoint worth throttling."""
+        if not _searches.allow(request.headers.get("X-Relay-Key", "")):
+            return web.json_response({"error": "slow down: one global search per %d seconds" % SEARCH_MIN_INTERVAL},
+                                     status=429)
         q = request.query.get("q", "").strip()
         if not q or len(q) > MAX_QUERY:
             return web.json_response({"error": "q must be 1..%d characters" % MAX_QUERY}, status=400)

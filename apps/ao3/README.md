@@ -23,7 +23,7 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
     book's total pages/words (the phone shows a "~N min left" estimate)
   - `GET /v1/book/<id>/cover` (`?inline=1` for a base64 JSON form QML Image can use) — cover image
   - `GET /v1/book/<id>/search?q=<text>` — case-insensitive search over all pages, with snippets
-  - `GET /v1/search?q=<text>` — the same across every book in the library (results carry book id/title)
+  - `GET /v1/search?q=<text>` — the same across every book in the library (results carry book id/title); rate-limited to one per 2 s per key (it scans every page)
   - `POST /v1/book/<id>/progress` `{"ch":n,"page":k}` — remember where the reader stopped
   - `DELETE /v1/book/<id>` — remove the book, its cover and its progress
   - `GET /v1/health` — open; every other `/v1/` path needs the `X-Relay-Key` header
