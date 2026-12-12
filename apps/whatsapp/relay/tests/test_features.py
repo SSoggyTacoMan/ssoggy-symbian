@@ -8,7 +8,6 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-import httpx
 import pytest
 from PIL import Image
 

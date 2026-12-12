@@ -1,8 +1,8 @@
-from .conftest import relay_client
 """The public signup configuration and download page agree on how to join."""
 
-import httpx
 import pytest
+
+from .conftest import relay_client
 
 from belle_relay import config
 from belle_relay.app import create_app

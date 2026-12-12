@@ -5,7 +5,6 @@ import shutil
 import sqlite3
 import time
 
-import httpx
 import pytest
 
 from belle_relay import admin, limits

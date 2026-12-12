@@ -131,7 +131,6 @@ async def recording_env(tmp_path):
     settings = dataclasses.replace(env.settings, record_dir=tmp_path / "record")
     env.settings = settings
     env.app = create_app(settings, wa=env.wa, db=env.db)
-    import httpx
     env.http = relay_client(env.app)
     yield env
     await env.http.aclose()
