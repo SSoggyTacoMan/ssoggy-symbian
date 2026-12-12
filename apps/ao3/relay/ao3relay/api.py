@@ -61,7 +61,7 @@ function list(){fetch('/v1/library',{headers:{'X-Relay-Key':key()}}).then(functi
 .then(function(d){var u=document.getElementById('lib');u.textContent='';
 (d.books||[]).forEach(function(b){var li=document.createElement('li');
 li.textContent=b.title+(b.author?' — '+b.author:'')+' · '+b.chapters+' ch'+(b.pages?', '+b.pages+' p':'')
-+(b.progress?' · at ch '+(b.progress.ch+1)+' p '+(b.progress.page+1):'');
++(b.words?', '+b.words+' words':'')+(b.progress?' · at ch '+(b.progress.ch+1)+' p '+(b.progress.page+1):'');
 var btn=document.createElement('button');btn.textContent='remove';btn.onclick=function(){del(b.id)};
 li.appendChild(btn);u.appendChild(li)})})}
 list();
