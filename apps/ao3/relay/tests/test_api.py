@@ -190,6 +190,17 @@ def test_global_search_across_books(tmp_path):
     run(tmp_path, s)
 
 
+def test_global_search_caps_total_hits(tmp_path, monkeypatch):
+    async def s(c):
+        body = "<html><body><h2>C</h2>" + "".join("<p>hit %d needle</p>" % i for i in range(60)) + "</body></html>"
+        await _upload(c, tmp_path, c2_html=body)
+        monkeypatch.setattr(api_mod, "MAX_GLOBAL_HITS", 10)
+        res = (await (await c.get("/v1/search?q=needle", headers=H)).json())["results"]
+        assert len(res) == 10  # bounded, not 60
+
+    run(tmp_path, s)
+
+
 def test_global_search_is_rate_limited(tmp_path, monkeypatch):
     async def s(c):
         await _upload(c, tmp_path)
