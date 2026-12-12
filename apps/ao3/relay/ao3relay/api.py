@@ -156,15 +156,18 @@ def make_app(data_dir, key: str) -> web.Application:
             raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
 
     async def book_info(request):
-        b = await _book(request)
         bid = request.match_info["id"]
-        return web.json_response({"id": b["id"], "title": b["title"], "author": b["author"],
-                                  "cover": b.get("cover"),
+        try:
+            m = await asyncio.to_thread(lib.meta, bid)  # sidecar: no chunk-heavy JSON parse
+        except KeyError:
+            raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
+        return web.json_response({"id": m["id"], "title": m["title"], "author": m["author"],
+                                  "cover": m.get("cover"),
                                   "progress": await asyncio.to_thread(lib.get_progress, bid),
                                   "bookmarks": await asyncio.to_thread(lib.get_bookmarks, bid),
-                                  "pages": sum(len(c["chunks"]) for c in b["chapters"]),
-                                  "words": b.get("words", 0),
-                                  "chapters": [{"title": c["title"], "pages": len(c["chunks"])} for c in b["chapters"]]})
+                                  "pages": m["pages"],
+                                  "words": m.get("words", 0),
+                                  "chapters": m["toc"]})
 
     async def chapter(request):
         b = await _book(request)
@@ -182,24 +185,30 @@ def make_app(data_dir, key: str) -> web.Application:
             raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
         return web.json_response({"ok": True})
 
+    async def _meta_or_404(request):
+        try:
+            return await asyncio.to_thread(lib.meta, request.match_info["id"])
+        except KeyError:
+            raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
+
     async def set_progress(request):
         bid = request.match_info["id"]
-        b = await _book(request)
+        m = await _meta_or_404(request)  # sidecar has the chapter/page bounds; no big JSON parse
         try:
             body = await request.json()
             ch = int(body["ch"])
             page = int(body["page"])
         except (ValueError, TypeError, KeyError):
             return web.json_response({"error": "body must be JSON with integer ch and page"}, status=400)
-        chapters = b["chapters"]
-        if not (0 <= ch < len(chapters)) or not (0 <= page < len(chapters[ch]["chunks"])):
+        toc = m["toc"]
+        if not (0 <= ch < len(toc)) or not (0 <= page < toc[ch]["pages"]):
             return web.json_response({"error": "no such chapter or page"}, status=400)
         prog = await asyncio.to_thread(lib.set_progress, bid, ch, page)
         return web.json_response({"ok": True, "progress": prog})
 
     async def add_bookmark(request):
         bid = request.match_info["id"]
-        b = await _book(request)
+        m = await _meta_or_404(request)
         try:
             body = await request.json()
             ch = int(body["ch"])
@@ -207,8 +216,8 @@ def make_app(data_dir, key: str) -> web.Application:
             note = str(body.get("note", ""))[:MAX_NOTE]
         except (ValueError, TypeError, KeyError):
             return web.json_response({"error": "body must be JSON with integer ch and page"}, status=400)
-        chapters = b["chapters"]
-        if not (0 <= ch < len(chapters)) or not (0 <= page < len(chapters[ch]["chunks"])):
+        toc = m["toc"]
+        if not (0 <= ch < len(toc)) or not (0 <= page < toc[ch]["pages"]):
             return web.json_response({"error": "no such chapter or page"}, status=400)
         try:
             entry = await asyncio.to_thread(lib.add_bookmark, bid, ch, page, note)
@@ -218,7 +227,8 @@ def make_app(data_dir, key: str) -> web.Application:
 
     async def del_bookmark(request):
         bid = request.match_info["id"]
-        await _book(request)
+        if not await asyncio.to_thread(lib.exists, bid):
+            raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
         try:
             index = int(request.match_info["i"])
         except ValueError:
@@ -231,8 +241,10 @@ def make_app(data_dir, key: str) -> web.Application:
 
     async def cover(request):
         bid = request.match_info["id"]
-        await _book(request)  # 404 for an unknown book
-        c = await asyncio.to_thread(lib.cover, bid)
+        try:
+            c = await asyncio.to_thread(lib.cover, bid)  # KeyError -> 404 below
+        except KeyError:
+            raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
         if c is None:
             raise web.HTTPNotFound(text='{"error":"no cover"}', content_type="application/json")
         mime, data = c
