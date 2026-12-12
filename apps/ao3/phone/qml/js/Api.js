@@ -37,12 +37,14 @@ function parseJson(text) {
     }
 }
 
-// "Ch 3/12 · p 2/5" for a library row (row.chapters is a count, row.progress may be null)
+// "Ch 3/12 · p 2 · 25%" for a library row (row.chapters is a count, row.progress may be null).
+// The % is chapter-based (rows don't carry per-chapter page counts); BookPage shows the exact one.
 function rowProgressLabel(row) {
     var p = row && row.progress;
     if (!p || typeof row.chapters !== "number" || row.chapters < 1)
         return "";
-    return "Ch " + (p.ch + 1) + "/" + row.chapters + " · p " + (p.page + 1);
+    var pct = Math.round(100 * Math.min(1, Math.max(0, p.ch / row.chapters)));
+    return "Ch " + (p.ch + 1) + "/" + row.chapters + " · p " + (p.page + 1) + " · " + pct + "%";
 }
 
 // same, for a book whose chapters are a list (book_info response)
@@ -51,6 +53,34 @@ function bookProgressLabel(book) {
     if (!p || !book.chapters || book.chapters.length < 1)
         return "";
     return "Ch " + (p.ch + 1) + "/" + book.chapters.length + " · p " + (p.page + 1);
+}
+
+// exact 0..1 fraction read for a book_info response: pages of the finished chapters plus the
+// current page, over the book's total pages (each chapter carries its page count)
+function bookProgressFrac(book) {
+    if (!book || !book.chapters || book.chapters.length < 1 || !book.pages)
+        return 0;
+    var p = book.progress;
+    var ch = p && p.ch ? p.ch : 0, page = p && p.page ? p.page : 0;
+    if (ch < 0) ch = 0;
+    if (ch > book.chapters.length - 1) ch = book.chapters.length - 1;
+    var done = page, i;
+    for (i = 0; i < ch; i++)
+        done += book.chapters[i].pages || 0;
+    var frac = done / book.pages;
+    if (frac < 0) frac = 0;
+    if (frac > 1) frac = 1;
+    return frac;
+}
+
+// "1 234 pages · 56 789 words · 42% read" for the book page header; "" when nothing to show
+function bookStatsLabel(book) {
+    if (!book || !book.chapters || book.chapters.length < 1)
+        return "";
+    var s = book.pages + " pages · " + (book.words || 0) + " words";
+    if (book.progress)
+        s += " · " + Math.round(bookProgressFrac(book) * 100) + "% read";
+    return s;
 }
 
 // Remote strings shown in Label/ListItemText/Button (AutoText inside those components):
@@ -65,16 +95,25 @@ function pageLabel(page) {
     return esc(page.title) + " · " + (page.page + 1) + "/" + page.pages;
 }
 
+// 0..1 fraction of the book read, for the reader's progress bar. Chapters are weighted
+// equally (each chapter counts as 1/chapters, its pages as the within-chapter fraction);
+// the page response carries chapters, ch, page and pages. Clamps to [0, 1].
+function progressFrac(page) {
+    if (!page || !page.chapters || page.chapters < 1)
+        return 0;
+    var frac = (page.ch + (page.pages > 0 ? page.page / page.pages : 0)) / page.chapters;
+    if (frac < 0) frac = 0;
+    if (frac > 1) frac = 1;
+    return frac;
+}
+
 // "~12 min left" from the book's word count and where we are (pages as the fraction read).
 // 200 wpm is a calm reading pace; returns "" when the relay didn't say the word count.
 function etaLabel(bookWords, chapters, ch, page, pages, wpm) {
     if (!bookWords || !chapters || chapters < 1)
         return "";
     wpm = wpm || 200;
-    var frac = (ch + (pages > 0 ? page / pages : 0)) / chapters;
-    if (frac < 0) frac = 0;
-    if (frac > 1) frac = 1;
-    var left = Math.round(bookWords * (1 - frac) / wpm);
+    var left = Math.round(bookWords * (1 - progressFrac({ chapters: chapters, ch: ch, page: page, pages: pages })) / wpm);
     return "~" + left + " min left";
 }
 

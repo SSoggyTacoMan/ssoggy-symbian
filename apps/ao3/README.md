@@ -75,6 +75,6 @@ Tests: `cd relay && uv run --python 3.13 --with defusedxml --with aiohttp --with
 Run every local check at once: `sh apps/ao3/run-checks.sh` (relay pytest + ruff, phone node tests,
 check_qml, shared qmlcheck guards, UI harness in both themes when PySide6 is in the relay venv).
 
-Test counts (local run, 2026-12-12): relay **35 passed** (+ `ruff check` clean), phone JS **17 node
+Test counts (local run, 2026-12-12): relay **35 passed** (+ `ruff check` clean), phone JS **20 node
 tests**, `sh phone/tools/check_qml.sh` ok, UI harness 5 scenarios × 2 themes with **0 QML errors**
 (7 screenshots into `dist/ui*/`, gitignored).

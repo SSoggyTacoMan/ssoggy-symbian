@@ -6,8 +6,33 @@ import "js/Store.js" as Store
 Page {
     id: readerPage
     anchors.margins: platformStyle.paddingMedium
+    focus: true  // so the hardware volume keys turn pages (Keys.onPressed below)
+
+    // N8 volume keys turn the page; camera key toggles a bookmark
+    Keys.onPressed: {
+        if (event.key === Qt.Key_VolumeUp || event.key === Qt.Key_Left) {
+            readerPage.go(readerPage.current ? readerPage.current.prev : null);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_VolumeDown || event.key === Qt.Key_Right) {
+            readerPage.go(readerPage.current ? readerPage.current.next : null);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Camera) {
+            readerPage.addBookmark();
+            event.accepted = true;
+        }
+    }
 
     Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
+
+    // thin reading-progress bar along the top edge (fraction of the book read so far)
+    Rectangle {
+        anchors { top: parent.top; left: parent.left }
+        height: 4
+        width: readerPage.current ? parent.width * Api.progressFrac(readerPage.current) : 0
+        color: "#5EA6FF"
+        visible: readerPage.current !== null
+        z: 2
+    }
 
     property string bookId: ""
     property int ch: 0
@@ -79,8 +104,9 @@ Page {
         if (!current)
             return loading ? "…" : "";
         var s = Api.pageLabel(current);
+        var pct = Math.round(Api.progressFrac(current) * 100) + "%";
         var eta = Api.etaLabel(current.book_words, current.chapters, current.ch, current.page, current.pages);
-        return eta === "" ? s : s + " · " + eta;
+        return eta === "" ? s + " · " + pct : s + " · " + pct + " · " + eta;
     }
 
     function search(q) {
