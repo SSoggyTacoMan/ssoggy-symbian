@@ -509,3 +509,13 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   for the pairing token (`?t=`).
 - Evidence: discord node 132 passed (was 131), slack 51 (was 50), spotify 35 (was 34),
   all 0 fail; `check_qml.sh` ok; relay suites unchanged and green.
+
+- 2026-12-12: memory hardening for the 64 MB heap: per-guild custom-emoji cache LRU-capped at 8 guilds
+  (`S.emojiOrder`), mentions/forum capped at 200 rows, chat model hard-capped at 400 rows even
+  while scrolled up (the soft 100-row trim only ran at the bottom). CodeRabbit re-review of
+  quality/discord fixed: hidden + poll "off" sends no requests, ping banner keeps its visibility
+  binding, sticker taps hit-tested in the full-row MouseArea, DeviceCheckPage rerun guard + TLS
+  row passes on any HTTP answer + probe callback kept as plain JS (Qt 4.7 variant-property
+  binding trap), relay `LoggedOut.channel_info_or_fetch` (404 not 500) and attachment lookup
+  via permission-checked REST resolution for archived threads. Evidence: relay 126 passed,
+  ruff clean, check_qml ok, node 132 passed.
