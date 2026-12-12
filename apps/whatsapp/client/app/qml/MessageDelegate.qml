@@ -2,6 +2,7 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
 import "js/Emoji.js" as Emoji
+import "js/Store.js" as Store
 
 // One message bubble. Outgoing: WhatsApp-green bubble on the right with ticks.
 // Incoming: theme-tinted bubble on the left; in groups the sender's name on top.
@@ -298,7 +299,7 @@ Item {
         opacity: Math.min(1, row.swipe / row.swipeAt)
         visible: row.swipe > 0
         scale: row.swipe >= row.swipeAt ? 1 : 0.6 + 0.4 * row.swipe / row.swipeAt
-        Behavior on scale { NumberAnimation { duration: 90 } }
+        Behavior on scale { enabled: !Store.liteMode();  NumberAnimation { duration: 90 } }
         Image { anchors.centerIn: parent; source: "../images/reply.png" }
     }
 

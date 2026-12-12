@@ -1,6 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
+import "js/Store.js" as Store
 
 // First run. The app asks the built-in server how phones join:
 //  - open server (RELAY_SIGNUP=open): it signs up by itself and goes straight to the QR code, nothing to type;
@@ -241,7 +242,7 @@ Page {
                     sourceSize.height: 88
                     smooth: true
                     SequentialAnimation on scale {
-                        running: page.autoJoining && !page.ok && page.status === PageStatus.Active
+                        running: page.autoJoining && !page.ok && page.status === PageStatus.Active && !Store.liteMode()
                         loops: Animation.Infinite
                         NumberAnimation { to: 1.08; duration: 700; easing.type: Easing.InOutQuad }
                         NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutQuad }

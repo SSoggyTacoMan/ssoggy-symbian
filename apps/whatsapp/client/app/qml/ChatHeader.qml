@@ -1,5 +1,6 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "js/Store.js" as Store
 
 // The conversation's top bar: avatar, name and the typing line.
 // Part of ChatPage.qml: uses its ids (page, msgs, list, header, contextBar, ...).
@@ -35,11 +36,11 @@ Rectangle {
             width: parent.width
             height: page.typingText !== "" ? typingLabel.paintedHeight : 0
             clip: true
-            Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+            Behavior on height { enabled: !Store.liteMode();  NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
             Row {
                 spacing: 5
                 opacity: page.typingText !== "" ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 150 } }
                 Text {
         textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                     id: typingLabel

@@ -1,6 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
+import "js/Store.js" as Store
 
 // The bar at the bottom of a chat: attach, the text box, the recording row and the send/mic button.
 // It owns no chat state: the page reads and writes field.text and answers the signals.
@@ -86,7 +87,7 @@ Rectangle {
             smooth: true
             color: "#E54848"
             SequentialAnimation on opacity {
-                running: bar.recording
+                running: bar.recording && !Store.liteMode()
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.2; duration: 600 }
                 NumberAnimation { to: 1; duration: 600 }
@@ -171,16 +172,16 @@ Rectangle {
         radius: 24
         smooth: true
         color: bar.recording ? "#E54848" : app.green
-        Behavior on color { ColorAnimation { duration: 150 } }
+        Behavior on color { enabled: !Store.liteMode();  ColorAnimation { duration: 150 } }
         scale: sendMouse.pressed ? 0.88 : 1
-        Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
+        Behavior on scale { enabled: !Store.liteMode();  NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
         Image {  // mic and send cross-fade and turn as the box fills or empties
             anchors.centerIn: parent
             source: "../images/mic.png"
             opacity: bar.mode === "mic" ? 1 : 0
             rotation: bar.mode === "mic" ? 0 : -90
-            Behavior on opacity { NumberAnimation { duration: 150 } }
-            Behavior on rotation { NumberAnimation { duration: 180 } }
+            Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 150 } }
+            Behavior on rotation { enabled: !Store.liteMode();  NumberAnimation { duration: 180 } }
         }
         Image {
             anchors.centerIn: parent
@@ -188,8 +189,8 @@ Rectangle {
             source: "../images/send.png"
             opacity: bar.mode === "mic" ? 0 : 1
             rotation: bar.mode === "mic" ? 90 : 0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
-            Behavior on rotation { NumberAnimation { duration: 180 } }
+            Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 150 } }
+            Behavior on rotation { enabled: !Store.liteMode();  NumberAnimation { duration: 180 } }
         }
         MouseArea {
             id: sendMouse

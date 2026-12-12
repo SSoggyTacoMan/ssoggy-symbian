@@ -1,4 +1,5 @@
 import QtQuick 1.1
+import "js/Store.js" as Store
 
 // One emoji to tap in the reaction picker; a soft ring when it's the reaction already chosen.
 Item {
@@ -27,7 +28,7 @@ Item {
         smooth: true
         asynchronous: true
         scale: mouse.pressed ? 1.25 : 1
-        Behavior on scale { NumberAnimation { duration: 90 } }
+        Behavior on scale { enabled: !Store.liteMode();  NumberAnimation { duration: 90 } }
     }
     MouseArea {
         id: mouse

@@ -1,6 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
+import "js/Store.js" as Store
 
 Page {
     id: page
@@ -66,6 +67,24 @@ Page {
                 ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Device check" }
                 ListItemText { anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"; text: "What this phone and the server can do" }
                 onClicked: pageStack.push(Qt.resolvedUrl("DeviceCheckPage.qml"))
+            }
+
+            ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Appearance" } }
+
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: liteSwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Reduce animation (Lite mode): screens switch instantly"
+                }
+                Switch {
+                    id: liteSwitch
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    Component.onCompleted: checked = Store.liteMode()
+                    onCheckedChanged: if (Store.liteMode() !== checked) Store.setLiteMode(checked)
+                }
             }
 
             ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Notifications" } }
