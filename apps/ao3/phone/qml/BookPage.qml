@@ -104,6 +104,14 @@ text: book ? Api.esc(book.title) : ""
 text: book ? Api.esc(book.author || "Anonymous") + " · " + book.chapters.length + " chapters" : ""
                 font.italic: true
             }
+            Label {
+                width: parent.width
+                color: app.subColor
+                textFormat: Text.PlainText
+text: book ? Api.bookStatsLabel(book) : ""
+                visible: text !== ""
+                font.italic: true
+            }
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: book !== null && Api.bookProgressLabel(book) !== ""
