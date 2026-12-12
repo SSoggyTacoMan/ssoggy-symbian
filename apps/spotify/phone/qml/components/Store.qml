@@ -67,6 +67,10 @@ Item {
 
     // Audio on this phone
     property string audioFormat: settings.value("audio/format", "pcm")
+    // Lite mode (quality plan 4.4): on by default until the owner's N8 frame numbers say
+    // otherwise. While on, the UI's animations are instant (see qmlcheck's lite guard);
+    // only short control-feedback fades stay.
+    property bool liteMode: String(settings.value("ui/liteMode", true)) === "true"
     // The phone's own media player can't check the relay's certificate or
     // send the token, so over HTTPS it plays through the app's local proxy.
     property bool proxyReady: streamProxy.local("http://127.0.0.1/v1/stream") !== ""
@@ -391,6 +395,11 @@ Item {
         settings.setValue("audio/format", fmt);
         audioFormat = fmt;
         syncAudio();
+    }
+
+    function setLiteMode(on) {
+        settings.setValue("ui/liteMode", on);
+        liteMode = on;
     }
 
     // Wait longer before starting across the internet; the player adds more

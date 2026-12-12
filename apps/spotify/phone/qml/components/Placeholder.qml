@@ -14,6 +14,8 @@ Item {
     signal retry()
 
     property bool skeleton: loading && skeletonRows > 0
+    // Lite mode: the skeleton pulse stops (set from the page's store).
+    property bool lite: false
 
     width: parent ? parent.width : 360
     height: skeleton ? skeletons.height
@@ -41,7 +43,7 @@ Item {
         property variant subtitleWidths: [0.34, 0.44, 0.27, 0.38, 0.31]
 
         SequentialAnimation on opacity {
-            running: root.skeleton && root.visible
+            running: root.skeleton && root.visible && !root.lite
             loops: Animation.Infinite
             NumberAnimation { from: 1; to: 0.5; duration: 700; easing.type: Easing.InOutSine }
             NumberAnimation { from: 0.5; to: 1; duration: 700; easing.type: Easing.InOutSine }

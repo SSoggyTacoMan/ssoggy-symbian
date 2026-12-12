@@ -384,6 +384,38 @@ def import_violations(rel: str, src: str) -> list[str]:
     return bad
 
 
+def _block(src: str, start: int) -> str:
+    """The text inside the braces that open at START (the char after the '{')."""
+    depth, i = 1, start
+    while i < len(src) and depth:
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+        i += 1
+    return src[start:i]
+
+
+# Lite mode (quality plan 4.4): while store.liteMode is on (the default until the owner's
+# N8 frame numbers say otherwise), every Behavior in a file that has the store must be
+# gated on it, and every endless animation must stop. The four store-less control
+# components (IconButton, PillSegmented, PlayActions, Scrubber) are exempt: their only
+# animations are <= 220 ms press feedback, the "short fades" lite mode keeps.
+def lite_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    has_store = "property Item store" in src or rel.endswith("main.qml")
+    if has_store:
+        for m in re.finditer(r"\bBehavior on [\w.]+ \{", src):
+            block = _block(src, m.end())
+            if "liteMode" not in block:
+                bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}: Behavior not gated on store.liteMode")
+    for m in re.finditer(r"\b(?:Sequential|Parallel)Animation(?: on [\w.]+)? \{", src):
+        block = _block(src, m.end())
+        if "Animation.Infinite" in block and "lite" not in block:
+            bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}: endless animation not gated on lite mode")
+    return bad
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else "phone/qml")
     files = sorted(root.rglob("*.qml"))
@@ -403,6 +435,9 @@ def main(argv: list[str]) -> int:
             errors += 1
         for line in import_violations(rel, raw):
             print(f"{line}  <- import outside the Qt Quick 1.1 whitelist")
+            errors += 1
+        for line in lite_violations(rel, raw):
+            print(f"{line}  <- lite mode (store.liteMode) must gate this animation")
             errors += 1
         p = Parser(rel, raw)
         try:

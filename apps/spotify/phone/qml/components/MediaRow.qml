@@ -33,7 +33,7 @@ ListItem {
     onArmedChanged: if (armed) Haptic.play("tick")
 
     Behavior on slide {
-        enabled: !swipeArea.dragging
+        enabled: !swipeArea.dragging && !row.store.liteMode
         NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
     }
 
@@ -96,7 +96,7 @@ ListItem {
         anchors.fill: parent
         visible: row.slide > 0
         color: row.armed ? "#1db954" : "#1c3326"
-        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on color { enabled: !row.store.liteMode; ColorAnimation { duration: 120 } }
 
         Row {
             anchors.left: parent.left
@@ -110,7 +110,7 @@ ListItem {
                 source: "../images/queue.png"
                 smooth: true
                 scale: row.armed ? 1.15 : 1
-                Behavior on scale { NumberAnimation { duration: 120 } }
+                Behavior on scale { enabled: !row.store.liteMode; NumberAnimation { duration: 120 } }
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter

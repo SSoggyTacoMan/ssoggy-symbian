@@ -96,6 +96,7 @@ Page {
         }
 
         footer: Placeholder {
+ lite: page.store.liteMode
             width: list.width
             loading: feed.loading
             error: feed.error

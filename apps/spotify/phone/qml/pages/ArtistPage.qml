@@ -99,7 +99,7 @@ Page {
     Rectangle {
         anchors.fill: parent
         color: page.pal ? page.pal.bg : "#000000"
-        Behavior on color { ColorAnimation { duration: 300 } }
+        Behavior on color { enabled: !page.store.liteMode; ColorAnimation { duration: 300 } }
     }
 
     ListView {
@@ -157,6 +157,7 @@ Page {
         }
 
         footer: Placeholder {
+ lite: page.store.liteMode
             width: list.width
             loading: page.loading
             error: page.error

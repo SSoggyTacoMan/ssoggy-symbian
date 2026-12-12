@@ -40,7 +40,7 @@ Item {
     property bool snapping: false
     property string skipFrom: ""
     Behavior on slide {
-        enabled: !swipeArea.pressed && !bar.snapping
+        enabled: !swipeArea.pressed && !bar.snapping && !bar.store.liteMode
         NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
     }
 
