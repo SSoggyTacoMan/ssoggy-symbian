@@ -50,13 +50,13 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
 | POST | `/messages` | `{channel, content, nonce?, thread_ts?, broadcast?}` → `{message}`. `broadcast` (also send to the channel) only with `thread_ts`. See *Sending*. |
 | POST | `/upload` | `multipart/form-data`: `channel, content?, nonce?, thread_ts?, file` (JPEG/PNG ≤ 1 MiB) → `{message}`. Re-encoded on the relay (EXIF stripped). `400 bad_photo`, `413 too_big`. |
 | POST | `/edit` | `{channel, ts, content}` → `{message}`. Your own messages only (`403 not_yours`). |
-| POST | `/delete` | `{channel, ts}` → `{ok}`. Your own messages only. |
-| POST | `/react` | `{channel, ts, emoji, on?}` → `{ok}`. `emoji` is a Slack name (`+1`, `partyparrot`, `wave::skin-tone-3`); `on:false` removes yours. The change arrives as an `edit` event. |
+| POST | `/delete` | `{channel, ts}` → `{ok}`. Your own messages only. Counts against the send limit |
+| POST | `/react` | `{channel, ts, emoji, on?}` → `{ok}`. `emoji` is a Slack name (`+1`, `partyparrot`, `wave::skin-tone-3`); `on:false` removes yours. The change arrives as an `edit` event. Counts against the send limit |
 | POST | `/typing` | `{channel}`. No-op while the relay is polling (no Slack WebSocket). Counts against the send limit, so `429 rate_limited` when the burst is spent |
 | POST | `/read` | `{channel, ts?}`: move the read marker (default: newest) → `{unread, mentions, has_unread}` |
 | POST | `/unread-from` | `{channel, ts}`: mark unread from that message on |
 | POST | `/close` | `{channel}`: close a DM (hide it from the list) |
-| POST | `/mute` | `{channel, on?}` |
+| POST | `/mute` | `{channel, on?}`. Written back to Slack through the send limit (`429 rate_limited`) |
 
 ### Threads, activity, search
 
@@ -171,7 +171,7 @@ phone sees the same events either way.
   `@here`, `@channel` and `@everyone` are defused (a zero-width space): never sent from the phone.
 - **Rate limit:** token bucket (`SEND_BURST`, default 4, then 1 per `SEND_INTERVAL` 1.5 s), plus
   Slack's own `429`. Over the limit → `429 {"error":"rate_limited","retry_after":1.23}` and a
-  `Retry-After` header. The phone shows an inline hint and retries itself. Typing pings draw from the same bucket.
+  `Retry-After` header. The phone shows an inline hint and retries itself. Sends, edits, deletes, reactions, typing pings and mute write-backs all draw from the same bucket.
 - **Idempotency:** a client `nonce` (≤ 64 chars); retrying with the same nonce within 10 minutes
   returns the original message instead of posting twice. Retry after a WLAN drop is safe.
 

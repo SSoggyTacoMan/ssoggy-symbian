@@ -132,6 +132,19 @@ async def test_typing_shares_send_rate_limit(env):
     assert r.status == 429
 
 
+async def test_delete_and_mute_share_send_rate_limit(env):
+    from slackrelay.ratelimit import TokenBucket
+
+    client, relay, _ = env
+    relay.bucket = TokenBucket(2, 60)
+    sent = (await post(client, "/messages", {"channel": GEN, "content": "x"}))["message"]
+    await post(client, "/react", {"channel": GEN, "message": sent["id"], "emoji": ":joy:"})  # burst of 2 now spent
+    r = await client.post("/delete", json={"channel": GEN, "message": sent["id"]}, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    r = await client.post("/mute", json={"channel": GEN, "on": True}, headers=H)
+    assert r.status == 429
+
+
 async def test_long_poll_wakes_on_send(env):
     client, relay, _ = env
     boot = await get(client, "/bootstrap")
