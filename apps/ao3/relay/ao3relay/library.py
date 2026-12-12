@@ -87,18 +87,40 @@ class Library:
             row["cover"] = b["cover"]
         return row
 
+    @staticmethod
+    def _toc(b: dict) -> list:
+        return [{"title": c["title"], "pages": len(c["chunks"])} for c in b["chapters"]]
+
     def save(self, book: dict):
         p = self._path(book["id"])
         payload = {k: v for k, v in book.items() if k != "cover_data"}  # bytes never enter the JSON
         cover_data = book.get("cover_data")
-        row = self._row(book)
+        meta = dict(self._row(book), toc=self._toc(book))
         with self._lock:
             if cover_data is not None:
                 self._atomic_write(self._cover_path(book["id"]), lambda f: f.write(cover_data))
             self._atomic_write(p, lambda f: f.write(json.dumps(payload, ensure_ascii=False).encode("utf-8")))
-            # sidecar so list() never has to parse the (chunk-heavy) book JSON
+            # sidecar so list()/book_info never have to parse the (chunk-heavy) book JSON
             self._atomic_write(self._meta_path(book["id"]),
-                               lambda f: f.write(json.dumps(row, ensure_ascii=False).encode("utf-8")))
+                               lambda f: f.write(json.dumps(meta, ensure_ascii=False).encode("utf-8")))
+
+    def meta(self, bid) -> dict:
+        """Listing row plus "toc" (per-chapter title/page counts), without parsing the big JSON.
+        Falls back to the full book for libraries saved before the sidecar existed."""
+        try:
+            return json.loads(self._meta_path(bid).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            b = self.get(bid)  # KeyError for an unknown book; parses the JSON once, then we re-save
+            return dict(self._row(b), toc=self._toc(b))
+        except ValueError:
+            b = self.get(bid)
+            return dict(self._row(b), toc=self._toc(b))
+
+    def exists(self, bid) -> bool:
+        try:
+            return self._path(bid).exists()
+        except KeyError:
+            return False
 
     def get(self, bid) -> dict:
         try:
@@ -108,8 +130,7 @@ class Library:
 
     def cover(self, bid):
         """(mime, bytes) of the book's cover image, or None when the book has none."""
-        b = self.get(bid)  # KeyError for an unknown book
-        mime = b.get("cover")
+        mime = self.meta(bid).get("cover")  # KeyError for an unknown book; sidecar, not the big JSON
         if not mime:
             return None
         try:
@@ -144,7 +165,8 @@ class Library:
             # Prefer the tiny meta sidecar: the book JSON itself carries every rendered chunk
             # and can be megabytes, which listing must not parse.
             try:
-                row = json.loads(self._meta_path(p.stem).read_text(encoding="utf-8"))
+                meta = json.loads(self._meta_path(p.stem).read_text(encoding="utf-8"))
+                row = {k: v for k, v in meta.items() if k != "toc"}
             except (ValueError, FileNotFoundError):
                 try:
                     row = self._row(json.loads(p.read_text(encoding="utf-8")))  # legacy library, no sidecar yet
