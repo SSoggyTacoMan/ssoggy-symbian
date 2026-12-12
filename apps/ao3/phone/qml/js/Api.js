@@ -136,6 +136,17 @@ function continueAt(book) {
     return { ch: 0, page: 0 };
 }
 
+// Case-insensitive substring filter over title+author for the library list. Pure; new array.
+function filterBooks(books, q) {
+    q = ("" + (q || "")).replace(/^\s+|\s+$/g, "").toLowerCase();  // no String.trim on Qt 4.7
+    if (q === "")
+        return books || [];
+    return (books || []).filter(function (b) {
+        var hay = ((b.title || "") + " " + (b.author || "")).toLowerCase();
+        return hay.indexOf(q) >= 0;
+    });
+}
+
 // Library ordering. "title" is what the relay already sends (case-insensitive); "recent" puts
 // books with reading progress first, newest progress first, then the rest by title.
 // Returns a new array; never mutates the input.

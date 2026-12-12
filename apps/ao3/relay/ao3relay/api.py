@@ -204,6 +204,25 @@ def make_app(data_dir, key: str) -> web.Application:
         results = await asyncio.to_thread(search_book, b["chapters"], q)
         return web.json_response({"q": q, "results": results})
 
+    async def search_all(request):
+        """Search every book in the library: [{book, title, ch, page, snippet}]."""
+        q = request.query.get("q", "").strip()
+        if not q or len(q) > MAX_QUERY:
+            return web.json_response({"error": "q must be 1..%d characters" % MAX_QUERY}, status=400)
+
+        def work():
+            out = []
+            for row in lib.list():
+                b = lib.get(row["id"])
+                for hit in search_book(b["chapters"], q):
+                    hit = dict(hit)
+                    hit["book"] = row["id"]
+                    hit["title"] = row["title"]
+                    out.append(hit)
+            return out
+
+        return web.json_response({"q": q, "results": await asyncio.to_thread(work)})
+
     app = web.Application(middlewares=[auth], client_max_size=MAX_UPLOAD)
     app.add_routes([
         web.get("/v1/health", health),
@@ -214,6 +233,7 @@ def make_app(data_dir, key: str) -> web.Application:
         web.get("/v1/book/{id}/ch/{n}", chapter),
         web.get("/v1/book/{id}/cover", cover),
         web.get("/v1/book/{id}/search", search),
+        web.get("/v1/search", search_all),
         web.post("/v1/book/{id}/progress", set_progress),
         web.delete("/v1/book/{id}", delete),
     ])

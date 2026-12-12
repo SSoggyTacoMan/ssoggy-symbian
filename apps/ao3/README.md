@@ -23,6 +23,7 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
     book's total pages/words (the phone shows a "~N min left" estimate)
   - `GET /v1/book/<id>/cover` (`?inline=1` for a base64 JSON form QML Image can use) — cover image
   - `GET /v1/book/<id>/search?q=<text>` — case-insensitive search over all pages, with snippets
+  - `GET /v1/search?q=<text>` — the same across every book in the library (results carry book id/title)
   - `POST /v1/book/<id>/progress` `{"ch":n,"page":k}` — remember where the reader stopped
   - `DELETE /v1/book/<id>` — remove the book, its cover and its progress
   - `GET /v1/health` — open; every other `/v1/` path needs the `X-Relay-Key` header
@@ -30,7 +31,7 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
   book/page responses cached locally (content is immutable per book id, so cached pages are always valid — re-reading
   works offline),
   book page with cover, "Continue" and "Start over", paged reader with prev/next, edge-tap page turn,
-  "~min left" estimate, font size, in-book search, library sort (title / recently read), settings page
+  "~min left" estimate, font size, in-book search, library filter box and sort (title / recently read), settings page
   (relay URL + key, dark/light theme, stored in QML LocalStorage, key sent as a header only). JS logic lives in `qml/js/Api.js` and is
   unit-tested with node (`node --test phone/tests/*.test.js`); `sh phone/tools/check_qml.sh` checks Qt Quick 1.1
   imports, ES3-only syntax and qrc completeness; `ao3` is in the Qt 4.8 `qml4check` matrix; and

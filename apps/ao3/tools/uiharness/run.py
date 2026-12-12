@@ -280,6 +280,12 @@ class Harness:
         step(500, lambda: self.check(self.pjs("books[0].title") == "Long Sample",
                                      "recent sort puts the book with progress first"))
         step(100, lambda: self.shot("01b-library-recent"))
+        # filter box: typing narrows the list by title/author
+        step(100, lambda: self.pjs("filter = 'long'; apply()"))
+        step(300, lambda: self.check(self.pjs("books.length") == 1 and self.pjs("books[0].title") == "Long Sample",
+                                     "filter narrows to the matching book"))
+        step(100, lambda: self.pjs("filter = ''; apply()"))
+        step(300, lambda: self.check(self.pjs("books.length") == 2, "clearing the filter restores the list"))
 
     # the seeded "Long Sample" (2 chapters, cover, multi-page chapter); the list is title-sorted
     OPEN_LONG = ("(function(){ var bs = app.pageStack.currentPage.books;"
