@@ -106,7 +106,9 @@ def to_html(raw: str, r: Resolvers) -> str:
         stash.append(fragment)
         return "\x00" + str(len(stash) - 1) + "\x00"
 
-    s = raw
+    # Stash placeholders are \x00<index>\x00: a NUL in the message itself must never
+    # be read back as one (it would inject another fragment, or crash the restore).
+    s = raw.replace("\x00", "")
     # 1) Code first, so nothing inside it is treated as markdown or mentions.
     s = re.sub(
         r"```(?:\w+\n)?(.*?)```",
@@ -139,7 +141,11 @@ def to_html(raw: str, r: Resolvers) -> str:
     s = re.sub(r"^-#\s+(.*)$", lambda m: _font(DIM_COLOR, m.group(1)), s, flags=re.M)
     s = s.replace("\n", "<br>")
     # 4) Put the stashed fragments back.
-    return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], s)
+    def restore(m: re.Match) -> str:
+        i = int(m.group(1))
+        return stash[i] if i < len(stash) else m.group(0)
+
+    return re.sub(r"\x00(\d+)\x00", restore, s)
 
 
 def snippet(text: str, n: int = 80) -> str:

@@ -110,7 +110,9 @@ Differences:
 
 `html` renders a small markdown subset per line: `#`–`###` headers become `<b>`, `- `/`* `/`+ ` bullets
 become `• `, ordered lists keep their number, and `-# ` subtext is dimmed (`render.to_html`; direct mode
-mirrors it in `direct.js toHtml`, kept equal by a parity test). Polls are read-only on the phone:
+mirrors it in `direct.js toHtml`, kept equal by a parity test). NUL bytes are stripped from
+message text before rendering (they are the relay's internal stash markers; a message
+containing them renders without them, both modes). Polls are read-only on the phone:
 `poll` is `render.poll_view` of the raw poll (`question`, `answers` with `answer_id`/`poll_media.text`,
 `results.answer_counts` `id`/`count`/`me_voted`, `expiry`, `allow_multiselect`).
 
