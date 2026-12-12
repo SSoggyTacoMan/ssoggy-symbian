@@ -614,3 +614,52 @@ def test_lite_mode_defaults_on_in_the_shipped_app():
     """The harness copy of Store.js flips the default to render animations; the shipped
     app must keep it on (until the owner's N8 frame numbers say otherwise)."""
     assert 'getJson("liteMode", true)' in (QML_DIR / "js" / "Store.js").read_text()
+
+
+# ---------------------------------------------------------------- Store.js prefs
+STORE_JS = QML_DIR / "js" / "Store.js"
+
+STUB = """
+var __kv = {};
+function openDatabaseSync() {
+    function tx() {
+        return { executeSql: function (sql, args) {
+            if (sql.indexOf("CREATE TABLE") === 0) return { rows: { length: 0 } };
+            if (sql.indexOf("SELECT v FROM kv") === 0) {
+                var v = __kv[args[0]];
+                return { rows: { length: v === undefined ? 0 : 1,
+                                item: function () { return { v: v }; } } };
+            }
+            if (sql.indexOf("INSERT OR REPLACE INTO kv") === 0) { __kv[args[0]] = args[1]; return { rows: { length: 0 } }; }
+            if (sql.indexOf("DELETE FROM kv") === 0) { delete __kv[args[0]]; return { rows: { length: 0 } }; }
+            throw new Error("unexpected sql: " + sql);
+        } };
+    }
+    return { transaction: function (fn) { fn(tx()); }, readTransaction: function (fn) { fn(tx()); } };
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def store():
+    app = QCoreApplication.instance() or QCoreApplication([])
+    engine = QJSEngine()
+    source = STORE_JS.read_text().replace(".pragma library", "", 1)
+    result = engine.evaluate(STUB + "\n" + source, str(STORE_JS))
+    assert not result.isError(), result.toString()
+
+    def call(name, *args):
+        value = engine.evaluate(f"{name}({', '.join(json.dumps(a) for a in args)})")
+        assert not value.isError(), value.toString()
+        return value.toVariant()
+
+    call.keep = (app, engine)
+    return call
+
+
+def test_lite_mode_pref_defaults_on_and_round_trips(store):
+    assert store("liteMode") is True                 # default when never set
+    store("setLiteMode", False)
+    assert store("liteMode") is False
+    store("setLiteMode", True)
+    assert store("liteMode") is True
