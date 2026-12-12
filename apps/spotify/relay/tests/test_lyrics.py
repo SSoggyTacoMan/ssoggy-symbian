@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import os
 
 import pytest
 from aiohttp import web
@@ -339,3 +340,19 @@ async def test_same_track_shares_one_lookup(services, lrclib, monkeypatch):
 
     a, b = await asyncio.gather(services.lyrics.get(TRACK7, query), services.lyrics.get(TRACK7, query))
     assert a == b and asked == 1
+
+
+def test_lyrics_cache_is_bounded(tmp_path, monkeypatch):
+    """Past MAX_FILES the oldest entries are trimmed, so the cache cannot grow forever."""
+    cache = lyrics.LyricsCache(tmp_path)
+    monkeypatch.setattr(lyrics.LyricsCache, "MAX_FILES", 10)
+    monkeypatch.setattr(lyrics.LyricsCache, "TRIM_EVERY", 1)  # trim on every put
+    body = {"lines": [{"t": 0, "text": "x"}]}
+    for i in range(25):
+        cache.put(f"track{i:03d}", body)
+        # keep mtimes distinct and increasing
+        p = tmp_path / f"track{i:03d}.json"
+        os.utime(p, (1000 + i, 1000 + i))
+    remaining = sorted(p.name for p in tmp_path.glob("*.json"))
+    assert len(remaining) == 10
+    assert "track000.json" not in remaining and "track024.json" in remaining
