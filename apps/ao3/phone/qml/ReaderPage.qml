@@ -146,7 +146,7 @@ Page {
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
                         role: "Title"
                         color: app.textColor
-                        text: "Ch " + (modelData.ch + 1) + " p " + (modelData.page + 1) + ": " + modelData.snippet
+                        text: "Ch " + (modelData.ch + 1) + " p " + (modelData.page + 1) + ": " + Api.esc(modelData.snippet)
                     }
                 }
             }

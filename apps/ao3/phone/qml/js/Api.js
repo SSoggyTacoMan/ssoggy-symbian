@@ -50,10 +50,16 @@ function bookProgressLabel(book) {
     return "Ch " + (p.ch + 1) + "/" + book.chapters.length + " · p " + (p.page + 1);
 }
 
+// Remote strings shown in Label/ListItemText/Button (AutoText inside those components):
+// escape so markup in a title, author or snippet can never render as rich text or a link.
+function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function pageLabel(page) {
     if (!page)
         return "";
-    return page.title + " · " + (page.page + 1) + "/" + page.pages;
+    return esc(page.title) + " · " + (page.page + 1) + "/" + page.pages;
 }
 
 // "~12 min left" from the book's word count and where we are (pages as the fraction read).
@@ -71,7 +77,7 @@ function etaLabel(bookWords, chapters, ch, page, pages, wpm) {
 
 function tocLabel(ch, index) {
     var pages = ch && typeof ch.pages === "number" ? " (" + ch.pages + " p)" : "";
-    return (index + 1) + ". " + (ch && ch.title ? ch.title : "Chapter " + (index + 1)) + pages;
+    return (index + 1) + ". " + (ch && ch.title ? esc(ch.title) : "Chapter " + (index + 1)) + pages;
 }
 
 function dataUri(mime, b64) {
@@ -134,6 +140,14 @@ function continueAt(book) {
     if (book && book.progress && book.chapters && book.chapters.length > 0)
         return { ch: book.progress.ch, page: book.progress.page };
     return { ch: 0, page: 0 };
+}
+
+// Label for a global-search hit: "Title — Ch 3 p 2: …snippet…"
+function globalHitLabel(hit) {
+    if (!hit)
+        return "";
+    var ch = hit.ch || 0, page = hit.page || 0;  // missing fields must not print NaN
+    return esc(hit.title || "?") + " — Ch " + (ch + 1) + " p " + (page + 1) + ": " + esc(hit.snippet || "");
 }
 
 // Case-insensitive substring filter over title+author for the library list. Pure; new array.
