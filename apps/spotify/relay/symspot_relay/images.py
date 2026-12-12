@@ -77,6 +77,7 @@ class ImageCache:
 
     def __init__(self, directory: Path, max_bytes: int = 200 * 1024 * 1024) -> None:
         self.directory = directory
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)  # holds decrypted covers
         self.max_bytes = max_bytes
         self._puts = 0
 

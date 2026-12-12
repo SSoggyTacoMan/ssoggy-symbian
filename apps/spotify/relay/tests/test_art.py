@@ -239,3 +239,15 @@ async def test_header_endpoint_checks_its_input(client, auth_headers):
     assert (await client.get(f"/v1/header?u={COVER}")).status == 401
     assert (await client.get("/v1/header?u=https://evil.example/x.jpg", headers=auth_headers)).status == 400
     assert (await client.get(f"/v1/header?u={COVER}&w=wide", headers=auth_headers)).status == 400
+
+
+def test_image_cache_root_is_created_0700(tmp_path):
+    import os
+    import stat
+
+    from symspot_relay.images import ImageCache
+
+    c = ImageCache(tmp_path / "img")
+    c.put("https://i.scdn.co/x", 72, b"\xff\xd8\xff")  # any bytes; put writes them
+    mode = stat.S_IMODE(os.stat(tmp_path / "img").st_mode)
+    assert mode == 0o700, oct(mode)

@@ -356,3 +356,13 @@ def test_lyrics_cache_is_bounded(tmp_path, monkeypatch):
     remaining = sorted(p.name for p in tmp_path.glob("*.json"))
     assert len(remaining) == 10
     assert "track000.json" not in remaining and "track024.json" in remaining
+
+
+def test_lyrics_cache_root_is_created_0700(tmp_path):
+    import os
+    import stat
+
+    cache = lyrics.LyricsCache(tmp_path / "lyr")
+    cache.put("t1", {"lines": []})
+    mode = stat.S_IMODE(os.stat(tmp_path / "lyr").st_mode)
+    assert mode == 0o700, oct(mode)

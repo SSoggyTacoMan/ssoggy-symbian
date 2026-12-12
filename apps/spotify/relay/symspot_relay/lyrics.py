@@ -372,7 +372,7 @@ class LyricsCache:
         return entry["body"]
 
     def put(self, track_id: str, body: Obj) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)  # cached lyrics files
         fd, tmp = tempfile.mkstemp(dir=self.root, suffix=".tmp")
         try:
             with os.fdopen(fd, "w") as f:
