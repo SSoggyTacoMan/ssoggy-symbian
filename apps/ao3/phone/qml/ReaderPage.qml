@@ -44,6 +44,14 @@ Page {
         load();
     }
 
+    function navLabel() {
+        if (!current)
+            return loading ? "…" : "";
+        var s = Api.pageLabel(current);
+        var eta = Api.etaLabel(current.book_words, current.chapters, current.ch, current.page, current.pages);
+        return eta === "" ? s : s + " · " + eta;
+    }
+
     function search(q) {
         if (q === "")
             return;
@@ -153,7 +161,7 @@ Page {
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 color: app.subColor
-                text: readerPage.loading ? "…" : (readerPage.current ? Api.pageLabel(readerPage.current) : "")
+                text: readerPage.navLabel()
             }
             Button {
                 text: "Next ›"

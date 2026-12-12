@@ -38,6 +38,15 @@ Page {
         app.pageStack.push(Qt.resolvedUrl("ReaderPage.qml"), { bookId: bookId, ch: ch, page: page });
     }
 
+    function startOver() {
+        app.postJson("/v1/book/" + bookId + "/progress", { ch: 0, page: 0 }, function (status, data, err) {
+            if (status >= 200 && status < 300)
+                load();
+            else
+                app.toast("Could not reset progress: " + err);
+        });
+    }
+
     title: book ? book.title : "Book"
 
     Flickable {
@@ -84,6 +93,12 @@ Page {
                     var at = Api.continueAt(book);
                     bookPage.openAt(at.ch, at.page);
                 }
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: book !== null && Api.bookProgressLabel(book) !== ""
+                text: "Start over"
+                onClicked: bookPage.startOver()
             }
             Label {
                 color: app.subColor

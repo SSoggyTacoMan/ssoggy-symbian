@@ -115,7 +115,8 @@ def test_epub_cover_wrong_mime_is_ignored(tmp_path):
 
 def test_plain_text_strips_tags_and_entities():
     from ao3relay.render import plain_text
-    assert plain_text("a <b>b</b><br/>c &lt;x&gt; &amp; …") == "a bc <x> & …"
+    # tags become spaces: words stay separate (this is what the word count splits on)
+    assert plain_text("a <b>b</b><br/>c &lt;x&gt; &amp; …") == "a b c <x> & …"
 
 
 def test_search_book_finds_pages_and_limits(tmp_path):

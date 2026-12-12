@@ -79,6 +79,17 @@ test("fontPixelSize clamps the boost", () => {
     assert.equal(A.fontPixelSize(1), 21);
 });
 
+test("etaLabel estimates minutes left from the fraction read", () => {
+    // 10 000 words, 10 chapters, 200 wpm
+    assert.equal(A.etaLabel(10000, 10, 4, 0, 2), "~30 min left");   // 40% read -> 6000/200
+    assert.equal(A.etaLabel(0, 10, 0, 0, 1), "");
+    assert.equal(A.etaLabel(10000, 0, 0, 0, 1), "");
+    assert.equal(A.etaLabel(10000, 10, 0, 0, 1), "~50 min left");   // at the start
+    assert.equal(A.etaLabel(10000, 10, 9, 0, 1), "~5 min left");     // 90% read
+    assert.equal(A.etaLabel(10000, 10, 99, 0, 1), "~0 min left");    // past the end clamps
+    assert.equal(A.etaLabel(10000, 10, -5, 0, 1), "~50 min left");   // negative clamps to start
+});
+
 test("continueAt uses stored progress or the first page", () => {
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: { ch: 1, page: 3 } })), { ch: 1, page: 3 });
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: null })), { ch: 0, page: 0 });

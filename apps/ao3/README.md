@@ -17,16 +17,18 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
   progress, in-book search, and a small JSON API:
   - `POST /v1/upload?chars=<1000..20000>` — import an EPUB (page size optional, default 5000 chars); rate-limited
     to one upload per 5 s per key (HTTP 429)
-  - `GET /v1/library` — books with chapter counts, cover MIME, and last reading position
-  - `GET /v1/book/<id>` — metadata, TOC with page counts, cover, progress
-  - `GET /v1/book/<id>/ch/<n>?page=<k>` — one page of rendered text with prev/next links
+  - `GET /v1/library` — books with chapter/page/word counts, cover MIME, and last reading position
+  - `GET /v1/book/<id>` — metadata, TOC with page counts, cover, progress, word count
+  - `GET /v1/book/<id>/ch/<n>?page=<k>` — one page of rendered text with prev/next links and the
+    book's total pages/words (the phone shows a "~N min left" estimate)
   - `GET /v1/book/<id>/cover` (`?inline=1` for a base64 JSON form QML Image can use) — cover image
   - `GET /v1/book/<id>/search?q=<text>` — case-insensitive search over all pages, with snippets
   - `POST /v1/book/<id>/progress` `{"ch":n,"page":k}` — remember where the reader stopped
   - `DELETE /v1/book/<id>` — remove the book, its cover and its progress
   - `GET /v1/health` — open; every other `/v1/` path needs the `X-Relay-Key` header
 - **Phone app** ([phone/](phone)): pure-QML Qt Quick 1.1 reader — library list (with progress and offline cache),
-  book page with cover and "Continue", paged reader with prev/next, font size, in-book search, settings page
+  book page with cover, "Continue" and "Start over", paged reader with prev/next, edge-tap page turn,
+  "~min left" estimate, font size, in-book search, settings page
   (relay URL + key, dark/light theme, stored in QML LocalStorage, key sent as a header only). JS logic lives in `qml/js/Api.js` and is
   unit-tested with node (`node --test phone/tests/*.test.js`); `sh phone/tools/check_qml.sh` checks Qt Quick 1.1
   imports, ES3-only syntax and qrc completeness; `ao3` is in the Qt 4.8 `qml4check` matrix; and
