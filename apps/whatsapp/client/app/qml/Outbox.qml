@@ -16,8 +16,8 @@ Item {
     property int backoff: 0               // ms before the next try after a network error
     property string why: ""               // "", "slow", "cooldown", "paused", "offline", "unlinked": what holds the queue
     property int retryIn: 0               // seconds until the next try, for the "sending in" banner
-    property real nextAt: 0
-    property real lastProgressAt: 0
+    property variant nextAt: 0   // ms; variant, qreal is float32 on ARM
+    property variant lastProgressAt: 0   // ms
     property string storeKey: ""
     property int serial: 0                // tells a late answer from the current try's
     property int maxTries: 6              // server errors (5xx) only; waiting and offline never give up

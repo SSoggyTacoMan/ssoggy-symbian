@@ -10,7 +10,7 @@ Item {
     property bool running: false
     property real seconds: 10
     property int frames: 0
-    property real startedAt: 0
+    property variant startedAt: 0   // ms; variant, qreal is float32 on ARM
     property real lastTick: 0
     property real worstMs: 0
     signal done(real avgFps, real worstMs)
