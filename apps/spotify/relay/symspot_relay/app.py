@@ -252,7 +252,9 @@ def create_app(
 ) -> web.Application:
     """`background=False` skips librespot, the poller and discovery (for tests)."""
     config = config or Config.from_env()
-    app = web.Application(middlewares=[log_phone_trouble, no_store_for_qml, require_pairing])
+    # 64 KiB like the other relays: every body here is small JSON (diag has its own 64 KiB cap).
+    app = web.Application(middlewares=[log_phone_trouble, no_store_for_qml, require_pairing],
+                          client_max_size=64 * 1024)
     services = Services(config, fetch=fetch, background=background)
     app[SERVICES_KEY] = services
     app[HELLO_KEY] = {}
