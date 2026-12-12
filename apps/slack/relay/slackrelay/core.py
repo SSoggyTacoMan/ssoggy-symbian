@@ -501,7 +501,12 @@ class Relay:
                     q = quote_of(found, where(info))
                     if p["thread_ts"]:
                         q["thread_ts"] = p["thread_ts"]
-        self._quotes[url] = (time.monotonic(), q)
+        now = time.monotonic()
+        # keep the cache bounded: entries past their TTL are dead weight
+        for u, (t, _) in list(self._quotes.items()):
+            if now - t >= QUOTE_TTL:
+                del self._quotes[u]
+        self._quotes[url] = (now, q)
         return q
 
     async def _quoted(self, msgs: list[dict]) -> list[dict]:
