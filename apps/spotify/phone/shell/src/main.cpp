@@ -39,8 +39,11 @@
 static const char kVersion[] = "0.3.0";
 
 // The first line of E:\Data\Symspot\dev.txt (or C:), if it is an http URL.
+// Debug/dev builds only: release .sis builds (tools/symbuild.py sets NDEBUG) must never
+// load QML from the memory card — same hardening as Symbiscord's "no QML from the card".
 static QString devQmlBase()
 {
+#ifndef NDEBUG
     const char *paths[] = {"E:/Data/Symspot/dev.txt", "C:/Data/Symspot/dev.txt"};
     for (unsigned i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
         QFile file(QString::fromLatin1(paths[i]));
@@ -50,6 +53,7 @@ static QString devQmlBase()
         if (line.startsWith(QLatin1String("http://")))
             return line.endsWith(QLatin1Char('/')) ? line.left(line.size() - 1) : line;
     }
+#endif
     return QString();
 }
 
