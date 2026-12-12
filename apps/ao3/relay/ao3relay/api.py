@@ -34,14 +34,32 @@ class _RateLimit:
 
 _uploads = _RateLimit()
 
-UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><title>Symao3 upload</title>
-<h3>Add an EPUB to Symao3</h3>
+UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Symao3</title>
+<style>body{font-family:sans-serif;max-width:34em;margin:1em auto;padding:0 .5em}li{margin:.4em 0}
+button{margin-left:.5em}pre{white-space:pre-wrap;background:#eee;padding:.5em}</style>
+<h3>Symao3 — EPUB library</h3>
 <p>Relay key: <input id=k type=password size=40></p>
-<p><input id=f type=file accept=".epub"> <button onclick=up()>Upload</button></p><pre id=o></pre>
+<p><input id=f type=file accept=".epub"> <button onclick=up()>Upload</button> <span id=s></span></p>
+<pre id=o></pre>
+<ul id=lib></ul>
 <script>
+function key(){return document.getElementById('k').value}
 function up(){var f=document.getElementById('f').files[0];if(!f)return;
-fetch('/v1/upload',{method:'POST',headers:{'X-Relay-Key':document.getElementById('k').value},body:f})
-.then(function(r){return r.text()}).then(function(t){document.getElementById('o').textContent=t})}
+document.getElementById('s').textContent='uploading…';
+fetch('/v1/upload',{method:'POST',headers:{'X-Relay-Key':key()},body:f})
+.then(function(r){return r.text().then(function(t){return {s:r.status,t:t}})})
+.then(function(r){document.getElementById('o').textContent=r.t;
+document.getElementById('s').textContent=r.s===200?'uploaded':'failed ('+r.s+')';list()})}
+function del(id){fetch('/v1/book/'+id,{method:'DELETE',headers:{'X-Relay-Key':key()}}).then(list)}
+function list(){fetch('/v1/library',{headers:{'X-Relay-Key':key()}}).then(function(r){return r.json()})
+.then(function(d){var u=document.getElementById('lib');u.textContent='';
+(d.books||[]).forEach(function(b){var li=document.createElement('li');
+li.textContent=b.title+(b.author?' — '+b.author:'')+' · '+b.chapters+' ch'+(b.pages?', '+b.pages+' p':'')
++(b.progress?' · at ch '+(b.progress.ch+1)+' p '+(b.progress.page+1):'');
+var btn=document.createElement('button');btn.textContent='remove';btn.onclick=function(){del(b.id)};
+li.appendChild(btn);u.appendChild(li)})})}
+list();
 </script>"""
 
 

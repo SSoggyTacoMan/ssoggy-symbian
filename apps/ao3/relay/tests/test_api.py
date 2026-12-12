@@ -42,6 +42,16 @@ def test_short_key_refused(tmp_path):
         make_app(tmp_path, "short")
 
 
+def test_upload_page_lists_and_deletes_books(tmp_path):
+    async def s(c):
+        r = await c.get("/upload")  # the page itself is open, like /v1/health
+        assert r.status == 200
+        page = await r.text()
+        assert "/v1/library" in page and "DELETE" in page and "/v1/upload" in page
+
+    run(tmp_path, s)
+
+
 def test_upload_read_and_navigate(tmp_path):
     epub = tmp_path / "w.epub"
     # chapter "Two" (first in the spine) is long enough to need several pages
