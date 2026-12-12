@@ -680,6 +680,11 @@ class Relay:
 
     async def typing(self, channel_id: str) -> None:
         self._info(channel_id)
+        # Typing indicators are rate-sensitive on Slack too: they share the send
+        # budget (the phone already pings at most once per 8 s while composing).
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         await self.backend.typing(channel_id)
 
     async def pins(self, channel_id: str) -> dict:
