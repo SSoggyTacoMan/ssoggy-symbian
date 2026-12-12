@@ -400,3 +400,9 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   default umask. Both are now 0700. Tests: `test_data_dir_is_created_0700`,
   `test_recording_dir_is_created_0700`.
 - Evidence: relay 341 passed + 4 skipped (was 339), ruff clean. README count refreshed.
+
+- 2026-12-12: reaction emoji in message rows now decode at `sourceSize` 16x16 (relay already draws
+  them at s=40). Enrollment is TLS-only: `/invite`, `/signup`, `/pair/poll` answer
+  403 {enroll: "tls"} on plain HTTP instead of returning the API key; the HMAC already binds
+  method + full request target (documented in PROTOCOL.md, tamper-tested in test_signing.py).
+  Evidence: relay 338 passed, ruff clean, qmlcheck OK, uiharness 231 passed.
