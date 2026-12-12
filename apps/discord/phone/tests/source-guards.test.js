@@ -139,3 +139,25 @@ test("Text showing remote roles is Text.PlainText, never AutoText", () => {
         }
     }
 });
+
+// Protocol parity is the first law: every route the relay serves must be answered by
+// direct.js too — or be on the allowlist below, where DIRECT-MODE.md documents the
+// deliberate difference (media/avatar/gif/voice bytes are fetched by the phone itself
+// through the image provider or the raw allow-listed CDN URL; the QR png is drawn by
+// the image provider as well).
+const PARITY_ALLOWLIST = new Set([
+    "GET /avatar", "GET /gif", "GET /login/qr.png", "GET /media", "GET /voice",
+]);
+
+test("every relay route is answered by direct.js (or on the DIRECT-MODE allowlist)", () => {
+    const api = fs.readFileSync(path.join(__dirname, "..", "..", "relay", "symrelay", "api.py"), "utf8");
+    const routes = new Set();
+    for (const m of api.matchAll(/add_(?:get|post)\("([^"]+)"/g)) {
+        routes.add((m[0].includes("add_get") ? "GET " : "POST ") + m[1]);
+    }
+    const direct = read(path.join("qml", "js", "direct.js"));
+    const handled = new Set();
+    for (const m of direct.matchAll(/case "((?:GET|POST) \/[^"]+)"/g)) handled.add(m[1]);
+    const missing = [...routes].filter((r) => !handled.has(r) && !PARITY_ALLOWLIST.has(r)).sort();
+    assert.deepEqual(missing, [], "relay routes direct.js does not answer: " + missing.join(", "));
+});
