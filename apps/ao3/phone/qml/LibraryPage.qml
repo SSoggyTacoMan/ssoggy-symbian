@@ -131,8 +131,12 @@ Page {
             // (base64) form once per row and turn it into a data: URI
             property string coverUri: ""
             Component.onCompleted: {
-                if (modelData && modelData.cover)  // modelData is null transiently on model changes
-                    app.getJson("/v1/book/" + encodeURIComponent(modelData.id) + "/cover?inline=1",
+                // modelData is null transiently on model changes (reading it then throws in the
+                // Qt 4.7 engine), so capture what we need now and never touch it in the callback
+                var id = modelData ? modelData.id : "";
+                var hasCover = modelData ? !!modelData.cover : false;
+                if (hasCover && id !== "")
+                    app.getJson("/v1/book/" + encodeURIComponent(id) + "/cover?inline=1",
                                 function (status, data) {
                                     if (status === 200 && data && data.b64) {
                                         row.coverUri = Api.dataUri(data.mime, data.b64);
