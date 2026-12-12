@@ -17,7 +17,7 @@ from belle_relay.app import create_app
 from belle_relay.db import DB
 from belle_relay.openwa import HOOK_EVENTS, OpenWAError
 
-from .conftest import User, wa_msg
+from .conftest import User, wa_msg, relay_client
 
 ALICE = "31600000001@c.us"
 GROUP = "1203630@g.us"
@@ -27,7 +27,7 @@ def reopen(env, **settings):
     """Same database and gateway, relay restarted with other settings."""
     env.settings = dataclasses.replace(env.settings, **settings)
     env.app = create_app(env.settings, wa=env.wa, db=env.db)
-    env.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://relay")
+    env.http = relay_client(env.app)
 
 
 async def settle():
@@ -104,7 +104,9 @@ async def test_stale_open_signups_are_removed(env):
 
 
 async def test_forged_real_ip_is_ignored_without_a_proxy(env):
-    reopen(env, signup="open", trust_proxy=False)  # home server: phones reach the relay directly
+    # home server with its own TLS, reached directly: no proxy headers are honoured, but the
+    # connection itself is TLS, so sign-up may hand out the key
+    reopen(env, signup="open", trust_proxy=False, tls=True)
     for ip in ("1.1.1.1", "2.2.2.2", "3.3.3.3"):
         assert (await env.http.post("/signup", headers={"X-Real-IP": ip})).status_code == 200
     r = await env.http.post("/signup", headers={"X-Real-IP": "4.4.4.4"})

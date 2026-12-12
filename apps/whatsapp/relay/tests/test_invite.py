@@ -90,3 +90,18 @@ async def test_authed_body_is_capped_too(env):
     r = await env.http.post("/messages", content=b'{"chat": "x", "text": "hi", "client_id": "c"}',
                             headers={**u.h, "Content-Length": str(9 * 1024 * 1024)})
     assert r.status_code == 413
+
+
+async def test_enrollment_refuses_plain_http(env):
+    # The API key must never cross a plain-HTTP hop in a response body, HMAC or not.
+    plain = {"X-Forwarded-Proto": "http"}
+    code = env.db.invite("tls")
+    r = await env.http.post("/invite", json={"code": code}, headers=plain)
+    assert r.status_code == 403 and r.json()["enroll"] == "tls"
+    assert "key" not in r.json()
+    # The code was not burned by the refused attempt: over TLS it still works.
+    assert (await redeem(env, code)).status_code == 200
+    # Pairing's key delivery is guarded the same way.
+    p = (await env.http.post("/pair", headers={"X-Real-IP": "203.0.113.8"})).json()
+    r = await env.http.post("/pair/poll", headers={"X-Pair-Token": p["token"], **plain})
+    assert r.status_code == 403 and r.json()["enroll"] == "tls"

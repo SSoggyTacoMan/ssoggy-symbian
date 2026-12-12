@@ -13,7 +13,7 @@ from belle_relay import redact
 from belle_relay.app import create_app
 from belle_relay.record import route_of
 
-from .conftest import Env, wa_msg
+from .conftest import Env, wa_msg, relay_client
 
 ALICE = "31600000001@c.us"
 APP = Path(__file__).resolve().parents[2]  # apps/whatsapp
@@ -132,7 +132,7 @@ async def recording_env(tmp_path):
     env.settings = settings
     env.app = create_app(settings, wa=env.wa, db=env.db)
     import httpx
-    env.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://relay")
+    env.http = relay_client(env.app)
     yield env
     await env.http.aclose()
     await env.wa.close()

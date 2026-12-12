@@ -28,10 +28,10 @@ None of it is verified with a real WhatsApp account yet (see [VERIFY-LIVE.md](VE
 | GET | `/health?n=` | `{ok, version, proto, tls, signup: "open"\|"invite", time, time_sig?}`; `time` (proto 2) is the relay's clock, epoch s; `time_sig` see below |
 | GET | `/dl` | HTML install page |
 | GET | `/dl/app.sis` | the uploaded `Symchat.sis`, or 404 |
-| POST | `/invite` `{code}` | `{name, key}`. Wrong code 403; brute force capped (5 per IP per 10 min, 30 per hour in total) → 429 |
-| POST | `/signup` | Open servers only: `{name, key}`. Invite-only 403 `{signup: "invite"}`; full 403 `{signup: "full"}`; capped 429 |
+| POST | `/invite` `{code}` | `{name, key}`. Wrong code 403; brute force capped (5 per IP per 10 min, 30 per hour in total) → 429. Over plain HTTP 403 `{enroll: "tls"}`: the key is never sent in clear, not even once |
+| POST | `/signup` | Open servers only: `{name, key}`. Invite-only 403 `{signup: "invite"}`; full 403 `{signup: "full"}`; capped 429; plain HTTP 403 `{enroll: "tls"}` |
 | POST | `/pair` | proto 2. `{code: "ABCD-EFGH", token, expires_in: 900, poll: 5}`. 5 per IP per hour, 30 per hour in total → 429 |
-| POST | `/pair/poll` | proto 2. Token in `X-Pair-Token` or the JSON body `{token}`, never the URL. 202 `{state: "waiting"}`; 200 `{name, key}` once, after the owner ran `admin approve CODE`; 404 when expired, unknown or already collected |
+| POST | `/pair/poll` | proto 2. Token in `X-Pair-Token` or the JSON body `{token}`, never the URL. 202 `{state: "waiting"}`; 200 `{name, key}` once, after the owner ran `admin approve CODE`; 404 when expired, unknown or already collected; plain HTTP 403 `{enroll: "tls"}` |
 
 ## Signed requests (proto 2)
 
@@ -45,7 +45,8 @@ string = METHOD "\n" target "\n" time "\n" nonce "\n" hex(SHA-256(body))
 sig    = hex(HMAC-SHA-256(secret, string))                # X-Belle-Sig
 ```
 
-- `target` is the path and query exactly as sent (`/messages?chat=31600000001%40c.us`), no scheme or host.
+- `target` is the path and query exactly as sent (`/messages?chat=31600000001%40c.us`), no scheme or host. Method and target are bound, so a signed `POST /link/start` cannot be re-targeted to `POST /link/reset` (which logs out) without invalidating the signature.
+- Enrollment is TLS-only: `/invite`, `/signup` and `/pair/poll` answer 403 `{enroll: "tls"}` on a plain-HTTP request instead of returning the key, which an on-path reader could take from the response body. "TLS" means the relay terminates TLS itself (`RELAY_TLS=1`) or a trusted proxy (`RELAY_TRUST_PROXY=1`) reports `X-Forwarded-Proto: https`.
 - `time` (`X-Belle-Time`) is epoch seconds by the relay's clock: the phone keeps the offset from `/health` `time`. More than 300 s off → 401.
 - The phone trusts that clock only with proof. It asks `/health?n=NONCE` (16-64 letters and digits, fresh each time) with
   its `X-Belle-Id`; the relay adds `time_sig = hex(HMAC-SHA-256(secret, "symchat-time\n" time "\n" nonce))`. Without a valid

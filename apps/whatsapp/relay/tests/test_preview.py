@@ -14,7 +14,7 @@ from PIL import Image
 from belle_relay import preview
 from belle_relay.app import create_app
 
-from .conftest import wa_msg
+from .conftest import wa_msg, relay_client
 
 ALICE = "31600000001@c.us"
 PUBLIC = "93.184.216.34"
@@ -83,7 +83,7 @@ async def test_preview_finishing_after_delete_keeps_nothing(env):
             return b"\xff\xd8jpeg"
 
     env.app = create_app(env.settings, wa=env.wa, db=env.db, previewer=Slow())
-    env.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://relay")
+    env.http = relay_client(env.app)
     a = env.user("ann")
     await a.link()
     await a.hook("message.received", wa_msg("T1", ALICE, "https://example.com/a", int(time.time())))
@@ -202,7 +202,7 @@ async def test_card_reaches_the_phone_with_thumb(env):
     net = Net(pages={("example.com", "/a"): html(), ("example.com", "/pic.png"): lambda: httpx.Response(
         200, content=png(), headers={"content-type": "image/png"})})
     env.app = create_app(env.settings, wa=env.wa, db=env.db, previewer=net.fetcher())
-    env.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://relay")
+    env.http = relay_client(env.app)
     a = env.user("ann")
     await a.link()
     now = int(time.time())
@@ -225,7 +225,7 @@ async def test_previews_off(env):
     net = Net(pages={("example.com", "/a"): html()})
     env.settings = dataclasses.replace(env.settings, previews=False)
     env.app = create_app(env.settings, wa=env.wa, db=env.db, previewer=net.fetcher())
-    env.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://relay")
+    env.http = relay_client(env.app)
     a = env.user("ann")
     await a.link()
     await a.hook("message.received", wa_msg("T1", ALICE, "https://example.com/a", int(time.time())))

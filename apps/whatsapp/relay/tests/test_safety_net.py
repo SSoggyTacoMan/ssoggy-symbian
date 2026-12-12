@@ -11,7 +11,7 @@ import pytest
 from belle_relay import admin, limits
 from belle_relay.app import create_app
 
-from .conftest import Env, wa_msg
+from .conftest import Env, wa_msg, relay_client
 from .test_media_send import jpeg, recording
 
 ALICE = "31600000001@c.us"
@@ -77,7 +77,7 @@ async def test_kill_switch_from_the_environment(tmp_path):
     await env.http.aclose()
     env.settings = dataclasses.replace(env.settings, sends=False)
     env.app = create_app(env.settings, wa=env.wa, db=env.db)
-    env.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://relay")
+    env.http = relay_client(env.app)
     try:
         a = await ready(env)
         env.db.set_meta("sends", "on")  # the CLI cannot override the environment
@@ -210,7 +210,7 @@ async def test_restore_from_backup_keeps_the_phone_working(env, tmp_path):
         restored.db = DB(restored_path)
         restored.app = create_app(restored.settings, wa=restored.wa, db=restored.db)
         await restored.http.aclose()
-        restored.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=restored.app), base_url="http://relay")
+        restored.http = relay_client(restored.app)
         r = await restored.http.get("/me", headers={"X-Api-Key": a.key})
         assert r.status_code == 200, r.text
     finally:

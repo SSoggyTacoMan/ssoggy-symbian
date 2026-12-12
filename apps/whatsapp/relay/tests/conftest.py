@@ -19,6 +19,13 @@ from . import fake_openwa
 _delivery = itertools.count(1)
 
 
+def relay_client(app) -> httpx.AsyncClient:
+    """Test client for the relay, behind the cloud nginx's TLS front by default
+    (enrollment routes refuse to hand out a key without X-Forwarded-Proto: https)."""
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://relay",
+                             headers={"X-Forwarded-Proto": "https"})
+
+
 class Env:
     def __init__(self, tmp_path):
         self.fake = fake_openwa.FakeState()
@@ -38,7 +45,7 @@ class Env:
         )
         self.db = DB(tmp_path / "relay.db")
         self.app = create_app(self.settings, wa=self.wa, db=self.db)
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://relay")
+        self.http = relay_client(self.app)
 
     def user(self, name: str) -> "User":
         return User(self, name, self.db.issue(name))

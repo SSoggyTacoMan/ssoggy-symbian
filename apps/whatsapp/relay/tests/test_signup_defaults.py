@@ -1,3 +1,4 @@
+from .conftest import relay_client
 """The public signup configuration and download page agree on how to join."""
 
 import httpx
@@ -38,13 +39,14 @@ def test_settings_constructed_without_signup_are_open(tmp_path):
 async def test_loaded_signup_mode_controls_health_and_signup(env, monkeypatch, mode):
     monkeypatch.setenv("OPENWA_KEY", "test-key")
     monkeypatch.setenv("RELAY_DATA", str(env.settings.data_dir))
+    monkeypatch.setenv("RELAY_TLS", "1")  # the relay terminates TLS: enrollment may hand out the key
     if mode == "open":
         monkeypatch.delenv("RELAY_SIGNUP", raising=False)
     else:
         monkeypatch.setenv("RELAY_SIGNUP", " Invite ")
     settings = config.load()
     app = create_app(settings, wa=env.wa, db=env.db)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://relay") as client:
+    async with relay_client(app) as client:
         assert (await client.get("/health")).json()["signup"] == mode
         response = await client.post("/signup")
         if mode == "open":
@@ -64,7 +66,7 @@ async def test_download_page_instructions_and_build_link(env, mode, has_build):
     if has_build:
         settings.app_sis.write_bytes(b"test build")
     app = create_app(settings, wa=env.wa, db=env.db)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://relay") as client:
+    async with relay_client(app) as client:
         page = await client.get("/dl")
         assert page.status_code == 200
         assert "text/html" in page.headers["content-type"]

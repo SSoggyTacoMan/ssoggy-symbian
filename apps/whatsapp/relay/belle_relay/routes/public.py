@@ -25,6 +25,21 @@ def register(app, c) -> None:
     read_capped = c.read_capped
     settings = c.settings
 
+    def over_tls(request: Request) -> bool:
+        """True when the request arrived over TLS: the relay terminates it itself, or a trusted proxy
+        (RELAY_TRUST_PROXY) fronted it. API keys are handed out on this path only — over plain HTTP
+        anyone on the wire reads the key out of the response body, HMAC or not."""
+        if settings.tls:
+            return True
+        if settings.trust_proxy and request.headers.get("x-forwarded-proto", "").strip().lower() == "https":
+            return True
+        return request.url.scheme == "https"
+
+    def refuse_plain_enrollment(request: Request) -> None:
+        if not over_tls(request):
+            raise err(403, "Enrollment needs HTTPS: the API key is only ever sent over a TLS connection.",
+                      enroll="tls")
+
     # -- invites ---------------------------------------------------------
     redeem_fails: list[tuple[float, str]] = []
 
@@ -42,6 +57,7 @@ def register(app, c) -> None:
             body = await request.json()
         except ValueError:
             raise err(400, "bad request")
+        refuse_plain_enrollment(request)
         got = db.redeem(str(body.get("code", ""))[:32]) if isinstance(body, dict) else None
         if not got:
             redeem_fails.append((now, ip))
@@ -64,6 +80,7 @@ def register(app, c) -> None:
             raise err(429, "Too many new phones right now, try again later.", retry_after=3600)
         if db.active_users() >= settings.max_users:
             raise err(403, "This server is full. Ask its owner for an invite code.", signup="full")
+        refuse_plain_enrollment(request)
         name, key = db.signup(ip)
         log.info("open sign-up: %s from %s", name, ip)
         return {"name": name, "key": key}
@@ -102,6 +119,7 @@ def register(app, c) -> None:
             except ValueError:
                 body = None
             token = str(body.get("token", "")) if isinstance(body, dict) else ""
+        refuse_plain_enrollment(request)
         state, got = pairing.collect(db, token)
         if state == "waiting":
             return JSONResponse({"state": "waiting"}, status_code=202)

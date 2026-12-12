@@ -12,7 +12,7 @@ import pytest
 from belle_relay import signing
 from belle_relay.app import create_app
 
-from .conftest import Env, wa_msg
+from .conftest import Env, wa_msg, relay_client
 
 ALICE = "31600000001@c.us"
 
@@ -157,7 +157,7 @@ async def test_signed_only_mode_refuses_the_key_on_plain_http(tmp_path):
     await env.http.aclose()
     env.settings = dataclasses.replace(env.settings, http_auth="signed", tls=False)
     env.app = create_app(env.settings, wa=env.wa, db=env.db)
-    env.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://relay")
+    env.http = relay_client(env.app)
     try:
         a = env.user("ann")
         r = await a.get("/me")
