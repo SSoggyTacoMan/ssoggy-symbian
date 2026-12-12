@@ -291,6 +291,10 @@ class Harness:
         step(2500, lambda: self.shot("01-library"))
         step(0, lambda: self.check(self.js("app.pageStack.currentPage.books.length") == 2,
                                    "two books in the list"))
+        # the book with a cover gets a thumbnail (inline base64 -> data: URI)
+        step(2000, lambda: self.check(self.pjs("coversLoaded") >= 1,
+                                      "cover thumbnail loaded for the book that has one (coversLoaded=%s)"
+                                      % self.pjs("coversLoaded")))
         # mark the long book as read-into, re-fetch, switch to "recent": it must come first
         def seed_recent():
             self._set_progress(self.js(self.OPEN_LONG), 1, 0)
