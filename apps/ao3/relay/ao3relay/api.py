@@ -14,6 +14,7 @@ MIN_CHARS = 1000    # page size the phone asks for with ?chars= (clamped into [M
 MAX_CHARS = 20000
 MAX_QUERY = 120     # longest search string accepted
 MAX_NOTE = 120      # longest bookmark note
+MAX_GLOBAL_HITS = 100  # cap for /v1/search across all books (per-book search stays at 25)
 MAX_INLINE_COVER = 1_500_000  # cover bytes served as base64 JSON for QML Image data: URIs
 UPLOAD_MIN_INTERVAL = 5.0     # seconds between uploads per key (the relay is public-facing behind nginx)
 SEARCH_MIN_INTERVAL = 2.0     # /v1/search scans every book's pages: the expensive read endpoint
@@ -264,8 +265,10 @@ def make_app(data_dir, key: str) -> web.Application:
         def work():
             out = []
             for row in lib.list():
+                if len(out) >= MAX_GLOBAL_HITS:
+                    break
                 b = lib.get(row["id"])
-                for hit in search_book(b["chapters"], q):
+                for hit in search_book(b["chapters"], q, limit=MAX_GLOBAL_HITS - len(out)):
                     hit = dict(hit)
                     hit["book"] = row["id"]
                     hit["title"] = row["title"]
