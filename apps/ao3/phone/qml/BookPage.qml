@@ -92,14 +92,16 @@ Page {
             Label {
                 width: parent.width
                 color: app.textColor
-                text: book ? Api.esc(book.title) : ""
+                textFormat: Text.PlainText
+text: book ? Api.esc(book.title) : ""
                 font.bold: true
                 wrapMode: Text.Wrap
             }
             Label {
                 width: parent.width
                 color: app.subColor
-                text: book ? Api.esc(book.author || "Anonymous") + " · " + book.chapters.length + " chapters" : ""
+                textFormat: Text.PlainText
+text: book ? Api.esc(book.author || "Anonymous") + " · " + book.chapters.length + " chapters" : ""
                 font.italic: true
             }
             Button {
@@ -119,7 +121,8 @@ Page {
             }
             Label {
                 color: app.subColor
-                text: Api.esc(bookPage.error)
+                textFormat: Text.PlainText
+text: Api.esc(bookPage.error)
                 visible: bookPage.error !== ""
             }
         }
@@ -139,7 +142,8 @@ Page {
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingMedium }
                     role: "Title"
                     color: app.textColor
-                    text: Api.tocLabel(modelData, index)
+                    textFormat: Text.PlainText
+text: Api.tocLabel(modelData, index)
                 }
             }
         }
@@ -171,7 +175,8 @@ Page {
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
                         role: "SubTitle"
                         color: app.subColor
-                        text: "★ " + Api.bookmarkLabel(modelData)
+                        textFormat: Text.PlainText
+text: "★ " + Api.bookmarkLabel(modelData)
                     }
                 }
             }
