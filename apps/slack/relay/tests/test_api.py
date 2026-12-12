@@ -331,6 +331,9 @@ async def test_wrong_handoff_codes_are_capped_per_ip(signed_out):
         assert (await client.get("/auth/WRONG%d" % i)).status == 404
     assert (await client.get("/auth/WRONGX")).status == 429   # capped now
     assert (await client.get("/?code=WRONGX")).status == 429  # the code box too
+    # Behind our own proxy the bucket key is X-Real-IP, not 127.0.0.1: another
+    # address still has its own budget.
+    assert (await client.get("/auth/WRONGZ", headers={"X-Real-IP": "203.0.113.9"})).status == 404
     text = await (await client.get("/auth/WRONGY")).text()
     assert "Too many wrong codes" in text
     # a real code is still accepted once the window is clear (fails count only on misses)
