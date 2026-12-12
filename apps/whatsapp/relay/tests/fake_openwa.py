@@ -92,6 +92,7 @@ def build(state: FakeState) -> FastAPI:
     async def qr(sid: str, x_api_key: str = Header("")):
         auth(x_api_key)
         s = sess(sid)
+        state.calls.append(f"qr {sid}")
         if s["status"] != "qr_ready":
             raise HTTPException(400, "not in qr state")
         return {"qrCode": "data:image/png;base64," + base64.b64encode(state.qr_png).decode(), "status": s["status"]}
