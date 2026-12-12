@@ -16,6 +16,8 @@ Page {
     property variant allBooks: []        // everything the relay sent, before the filter
     property variant books: []           // local title/author matches shown in the list
     property variant globalResults: []  // /v1/search hits inside all books
+    property alias continueVisible: continueBtn.visible  // exposed for the UI harness
+    property alias continueText: continueBtn.text
 
     function apply() {
         books = Api.sortBooks(Api.filterBooks(allBooks, filter), app.sortMode);
@@ -82,9 +84,20 @@ Page {
 
     title: "Symao3"
 
+    // "Continue reading" shortcut: the book with the newest progress, when there is one
+    Button {
+        id: continueBtn
+        anchors { top: parent.top; left: parent.left; right: parent.right }
+        property variant cont: Api.continueBook(libraryPage.allBooks)
+        visible: cont !== null
+        text: cont ? "Continue: " + Api.esc(cont.title)
+                     + (Api.rowProgressLabel(cont) !== "" ? " (" + Api.rowProgressLabel(cont) + ")" : "") : ""
+        onClicked: if (cont) app.pageStack.push(Qt.resolvedUrl("BookPage.qml"), { bookId: cont.id })
+    }
+
     TextField {
         id: filterField
-        anchors { top: parent.top; left: parent.left; right: parent.right }
+        anchors { top: continueBtn.visible ? continueBtn.bottom : parent.top; left: parent.left; right: parent.right }
         placeholderText: "Filter by title or author"
         text: libraryPage.filter
         onTextChanged: { libraryPage.filter = text; libraryPage.apply(); }

@@ -260,6 +260,20 @@ function filterBooks(books, q) {
     });
 }
 
+// The book to offer "Continue reading" for: the one with the newest progress, or null.
+function continueBook(books) {
+    var best = null, bestAt = -1;
+    for (var i = 0; i < (books || []).length; i++) {
+        var b = books[i];
+        var at = b && b.progress ? b.progress.at || 0 : -1;
+        if (at > bestAt) {
+            bestAt = at;
+            best = b;
+        }
+    }
+    return best;
+}
+
 // Library ordering. "title" is what the relay already sends (case-insensitive); "recent" puts
 // books with reading progress first, newest progress first, then the rest by title.
 // Returns a new array; never mutates the input.
