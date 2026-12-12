@@ -76,7 +76,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | History, "load older", catch-up after a gap | REST `GET /channels/{id}/messages` (before/after/limit), same `gap` rule |
 | Optimistic send, outbox, offline queue | Unchanged (it lives in QML) |
 | Nonces: retries never double-post | Discord echoes the nonce; the backend also keeps a 10-minute nonce → message map like the relay |
-| Rate limit with inline hint and auto-retry | Local token bucket (burst 4, 1 per 1.5 s) **plus** Discord's own `429 retry_after` |
+| Rate limit with inline hint and auto-retry | Local token bucket (burst 4, 1 per 1.5 s) **plus** Discord's own `429 retry_after`. Sends, edits, forwards, DM opens, mute write-backs, reactions, deletes and typing pings all draw from it, exactly like the relay's send bucket |
 | `@Name` → real ping; never `@everyone`/`@here`/roles | Same resolution from recent authors; `allowed_mentions` set on every send |
 | Replies (send and show), edited flag, system messages, embeds | Mapped from the message payload exactly like `discord_bridge.py` (embed thumbnails included) |
 | Markdown, mentions, emoji → Belle-safe StyledText | Port of `render.py` to JS (runs per message): headers `#`–`###`, bullets, ordered lists, `-#` subtext included — parity-tested against `render.to_html` |

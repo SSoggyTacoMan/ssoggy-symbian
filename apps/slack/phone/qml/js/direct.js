@@ -2465,6 +2465,8 @@ function edit(cid, ts, content) {
 }
 function remove(cid, ts) {
     ownMessage(cid, ts);
+    var wait = bucketTake();   // the relay counts deletes against the send bucket too
+    if (wait) throw new RateLimited(wait);
     return bDelete(cid, ts).then(function () { ingestDelete(cid, ts); return null; });
 }
 function react(cid, ts, name, on) {
@@ -2672,6 +2674,8 @@ function route(method, path, body) {
         if (!POST) return null;
         var mch = pChannel(b.channel);
         info(mch);
+        var mw = bucketTake();   // mute write-backs share the send bucket, like the relay
+        if (mw) throw new RateLimited(mw);
         return bSetMuted(mch, bool(b.on, true)).then(function () { publish("tree"); return { ok: true }; });
     case "/permalink":
         if (!GET) return null;
