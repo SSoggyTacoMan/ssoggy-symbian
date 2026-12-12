@@ -46,8 +46,11 @@ test("every qml/js/image file is in app.qrc and no qrc entry is orphaned", () =>
 });
 
 test("Text showing catalog/remote data is Text.PlainText, never AutoText", () => {
-    const remote = /\btext:\s*[^\n]*\b(row\.name|row\.desc|modelData\.(name|summary)|model\.(name|detail|label)|app\.name|title)\b/;
+    const remote = /\btext:\s*[^\n]*\b(row\.name|row\.desc|row\.changelog|row\.version|modelData\.(name|summary)|model\.(name|detail|label|text)|app\.name|title)\b/;
+    // device-local diagnostics output, nothing remote there
+    const localPages = new Set(["qml/DiagnosticsPage.qml"]);
     for (const rel of qmlFiles) {
+        if (localPages.has(rel)) continue;
         const src = read(rel);
         for (const m of src.matchAll(/\b(?:ListItemText|Text|Label|Button)\s*\{/g)) {
             let depth = 1, i = m.index + m[0].length;

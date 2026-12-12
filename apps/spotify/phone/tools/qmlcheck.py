@@ -302,7 +302,7 @@ process.exit(bad ? 1 : 0);
 REMOTE_TEXT = re.compile(
     r'text:\s*(?!")[^\n]*(hero\.|store\.|row\.entry|tile\.entry|model\.(label|value|name)'
     r'|entry\.(name|hint)|page\.name|page\.subtitle|topCard\.|rankRow\.|page\.track'
-    r'|model\.(name|url|label)|row\.(entry|subtitle)|section\.title|store\.[a-z]+)'
+    r'|model\.(name|url|label)|modelData\.title|row\.(entry|subtitle)|section\.title|store\.[a-z]+|page\.(title|error))'
 )
 
 

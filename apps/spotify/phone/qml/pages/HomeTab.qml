@@ -129,6 +129,7 @@ Item {
                         font.family: platformStyle.fontFamilyRegular
                         font.pixelSize: platformStyle.fontSizeLarge
                         font.bold: true
+                        textFormat: Text.PlainText   // remote string: never auto-detect rich text
                         text: modelData.title
                     }
 
