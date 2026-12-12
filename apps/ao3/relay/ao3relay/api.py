@@ -5,8 +5,12 @@ import hmac
 from aiohttp import web
 
 from .library import Library, build_book
+from .render import search_book
 
 MAX_UPLOAD = 25 * 1024 * 1024
+MIN_CHARS = 1000    # page size the phone asks for with ?chars= (clamped into [MIN_CHARS, MAX_CHARS])
+MAX_CHARS = 20000
+MAX_QUERY = 120     # longest search string accepted
 
 UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><title>Symao3 upload</title>
 <h3>Add an EPUB to Symao3</h3>
@@ -62,17 +66,29 @@ def make_app(data_dir, key: str) -> web.Application:
         data = await request.read()
         if not data:
             return web.json_response({"error": "empty body"}, status=400)
+        raw_chars = request.query.get("chars")
+        if raw_chars is None:
+            max_chars = 5000
+        else:
+            try:
+                max_chars = min(MAX_CHARS, max(MIN_CHARS, int(raw_chars)))
+            except ValueError:
+                return web.json_response({"error": "chars must be an integer"}, status=400)
         try:
-            book = await asyncio.to_thread(build_book, data)
+            book = await asyncio.to_thread(build_book, data, max_chars)
         except Exception as e:  # bad zip, bad xml, too large, no chapters: the user's file is the problem
             return web.json_response({"error": "cannot import: %s" % e}, status=400)
         # Library I/O reads and writes whole books: keep it off the event loop so health checks stay responsive.
-        # Library is safe to call from threads: saves are atomic (tmp file + os.replace), the rest only read or unlink.
+        # Library is safe to call from threads: saves are atomic (tmp file + os.replace) and guarded by a lock.
         await asyncio.to_thread(lib.save, book)
-        return web.json_response({"id": book["id"], "title": book["title"], "chapters": len(book["chapters"])})
+        return web.json_response({"id": book["id"], "title": book["title"], "chapters": len(book["chapters"]),
+                                  "cover": book.get("cover")})
 
     async def library(_):
-        return web.json_response({"books": await asyncio.to_thread(lib.list)})
+        books = await asyncio.to_thread(lib.list)
+        for b in books:  # where the reader stopped, so the list can show "continue" without opening the book
+            b["progress"] = await asyncio.to_thread(lib.get_progress, b["id"])
+        return web.json_response({"books": books})
 
     async def _book(request):
         try:
@@ -82,7 +98,10 @@ def make_app(data_dir, key: str) -> web.Application:
 
     async def book_info(request):
         b = await _book(request)
+        bid = request.match_info["id"]
         return web.json_response({"id": b["id"], "title": b["title"], "author": b["author"],
+                                  "cover": b.get("cover"),
+                                  "progress": await asyncio.to_thread(lib.get_progress, bid),
                                   "chapters": [{"title": c["title"], "pages": len(c["chunks"])} for c in b["chapters"]]})
 
     async def chapter(request):
@@ -101,6 +120,38 @@ def make_app(data_dir, key: str) -> web.Application:
             raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
         return web.json_response({"ok": True})
 
+    async def set_progress(request):
+        bid = request.match_info["id"]
+        b = await _book(request)
+        try:
+            body = await request.json()
+            ch = int(body["ch"])
+            page = int(body["page"])
+        except (ValueError, TypeError, KeyError):
+            return web.json_response({"error": "body must be JSON with integer ch and page"}, status=400)
+        chapters = b["chapters"]
+        if not (0 <= ch < len(chapters)) or not (0 <= page < len(chapters[ch]["chunks"])):
+            return web.json_response({"error": "no such chapter or page"}, status=400)
+        prog = await asyncio.to_thread(lib.set_progress, bid, ch, page)
+        return web.json_response({"ok": True, "progress": prog})
+
+    async def cover(request):
+        bid = request.match_info["id"]
+        await _book(request)  # 404 for an unknown book
+        c = await asyncio.to_thread(lib.cover, bid)
+        if c is None:
+            raise web.HTTPNotFound(text='{"error":"no cover"}', content_type="application/json")
+        mime, data = c
+        return web.Response(body=data, content_type=mime)
+
+    async def search(request):
+        b = await _book(request)
+        q = request.query.get("q", "").strip()
+        if not q or len(q) > MAX_QUERY:
+            return web.json_response({"error": "q must be 1..%d characters" % MAX_QUERY}, status=400)
+        results = await asyncio.to_thread(search_book, b["chapters"], q)
+        return web.json_response({"q": q, "results": results})
+
     app = web.Application(middlewares=[auth], client_max_size=MAX_UPLOAD)
     app.add_routes([
         web.get("/v1/health", health),
@@ -109,6 +160,9 @@ def make_app(data_dir, key: str) -> web.Application:
         web.get("/v1/library", library),
         web.get("/v1/book/{id}", book_info),
         web.get("/v1/book/{id}/ch/{n}", chapter),
+        web.get("/v1/book/{id}/cover", cover),
+        web.get("/v1/book/{id}/search", search),
+        web.post("/v1/book/{id}/progress", set_progress),
         web.delete("/v1/book/{id}", delete),
     ])
     return app
