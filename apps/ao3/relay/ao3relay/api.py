@@ -7,7 +7,7 @@ import time
 from aiohttp import web
 
 from .library import Library, build_book
-from .render import search_book
+from .render import chunk_paragraphs, search_book
 
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_CHARS = 1000    # page size the phone asks for with ?chars= (clamped into [MIN_CHARS, MAX_CHARS])
@@ -57,13 +57,19 @@ fetch('/v1/upload',{method:'POST',headers:{'X-Relay-Key':key()},body:f})
 .then(function(r){document.getElementById('o').textContent=r.t;
 document.getElementById('s').textContent=r.s===200?'uploaded':'failed ('+r.s+')';list()})}
 function del(id){fetch('/v1/book/'+id,{method:'DELETE',headers:{'X-Relay-Key':key()}}).then(list)}
+function rechunk(id){var n=prompt('Page size in characters (1000-20000, default 5000):','5000');if(!n)return;
+fetch('/v1/book/'+id+'/rechunk?chars='+encodeURIComponent(n),{method:'POST',headers:{'X-Relay-Key':key()}})
+.then(function(r){return r.text().then(function(t){return {s:r.status,t:t}})})
+.then(function(r){document.getElementById('o').textContent=r.s===200?'re-chunked (progress and bookmarks reset): '+r.t:'failed ('+r.s+') '+r.t;list()})}
 function list(){fetch('/v1/library',{headers:{'X-Relay-Key':key()}}).then(function(r){return r.json()})
 .then(function(d){var u=document.getElementById('lib');u.textContent='';
 (d.books||[]).forEach(function(b){var li=document.createElement('li');
 li.textContent=b.title+(b.author?' — '+b.author:'')+' · '+b.chapters+' ch'+(b.pages?', '+b.pages+' p':'')
 +(b.words?', '+b.words+' words':'')+(b.progress?' · at ch '+(b.progress.ch+1)+' p '+(b.progress.page+1):'');
 var btn=document.createElement('button');btn.textContent='remove';btn.onclick=function(){del(b.id)};
-li.appendChild(btn);u.appendChild(li)})})}
+li.appendChild(btn);
+var rb=document.createElement('button');rb.textContent='re-chunk';rb.onclick=function(){rechunk(b.id)};
+li.appendChild(rb);u.appendChild(li)})})}
 list();
 </script>"""
 
@@ -142,6 +148,42 @@ def make_app(data_dir, key: str) -> web.Application:
         return web.json_response({"id": book["id"], "title": book["title"], "chapters": len(book["chapters"]),
                                   "pages": sum(len(c["chunks"]) for c in book["chapters"]),
                                   "words": book.get("words", 0), "cover": book.get("cover")})
+
+    async def rechunk(request):
+        """Re-page an existing book (POST /v1/book/<id>/rechunk?chars=N) without re-uploading.
+        Page numbers move, so the book's progress and bookmarks are reset."""
+        if not _uploads.allow(request.headers.get("X-Relay-Key", "")):
+            return web.json_response({"error": "slow down: one rechunk per %d seconds" % UPLOAD_MIN_INTERVAL},
+                                     status=429)
+        bid = request.match_info["id"]
+        try:
+            raw = request.query.get("chars")
+            if raw is None:
+                return web.json_response({"error": "chars query parameter required"}, status=400)
+            max_chars = min(MAX_CHARS, max(MIN_CHARS, int(raw)))
+        except ValueError:
+            return web.json_response({"error": "chars must be an integer"}, status=400)
+
+        def work():
+            b = lib.get(bid)  # KeyError -> 404 below
+            for ch in b["chapters"]:
+                # chunks were joined with <br/><br/> between paragraphs, so splitting on it
+                # recovers the paragraph list exactly (a paragraph's own <br/>s are single)
+                paras = []
+                for c in ch["chunks"]:
+                    paras.extend(c.split("<br/><br/>"))
+                ch["chunks"] = chunk_paragraphs(paras, max_chars)
+            lib.save(b)  # same id: content-addressed by the original EPUB bytes
+            lib.reset_reading_state(bid)
+            return b
+
+        try:
+            b = await asyncio.to_thread(work)
+        except KeyError:
+            raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
+        return web.json_response({"ok": True, "id": b["id"], "chars": max_chars,
+                                  "chapters": len(b["chapters"]),
+                                  "pages": sum(len(c["chunks"]) for c in b["chapters"])})
 
     async def library(_):
         books = await asyncio.to_thread(lib.list)
@@ -294,6 +336,7 @@ def make_app(data_dir, key: str) -> web.Application:
         web.get("/v1/health", health),
         web.get("/upload", upload_page),
         web.post("/v1/upload", upload),
+        web.post("/v1/book/{id}/rechunk", rechunk),
         web.get("/v1/library", library),
         web.get("/v1/book/{id}", book_info),
         web.get("/v1/book/{id}/ch/{n}", chapter),
