@@ -101,6 +101,7 @@ Item {
             spacing: 2
 
             Text {
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 width: parent.width
                 elide: Text.ElideRight
                 color: platformStyle.colorNormalLight
@@ -132,6 +133,7 @@ Item {
                 }
 
                 Text {
+                    textFormat: Text.PlainText   // remote string: never auto-detect rich text
                     width: parent.width - (phoneIcon.visible ? phoneIcon.width + parent.spacing : 0)
                            - (miniBadge.visible ? miniBadge.width + parent.spacing : 0)
                     elide: Text.ElideRight

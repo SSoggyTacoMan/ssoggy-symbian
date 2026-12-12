@@ -165,6 +165,7 @@ PageStackWindow {
         visible: appStore.paired && appStore.reconnecting && (appStore.failures >= 2 || appStore.certChanged)
 
         Text {
+            textFormat: Text.PlainText   // remote string: never auto-detect rich text
             anchors.centerIn: parent
             width: parent.width - 16
             horizontalAlignment: Text.AlignHCenter
