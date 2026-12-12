@@ -645,7 +645,9 @@ class Relay:
         wait = self.read_bucket.take()
         if wait:
             raise RateLimited(wait)
-        if self.backend.channel_info(channel_id) is None:
+        # REST fallback too: an archived thread resolved over REST is not in the gateway
+        # cache, and its attachments must still download (permission-checked in the backend).
+        if await self.backend.channel_info_or_fetch(channel_id) is None:
             raise BackendError(404, "unknown_channel")
         meta = await self.backend.attachment(channel_id, message_id, idx)
         if not isinstance(meta, dict):

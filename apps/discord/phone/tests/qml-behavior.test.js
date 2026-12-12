@@ -273,7 +273,10 @@ test("mention alerts follow the profile and app visibility, with a fallback when
     const pageStack = { currentPage: { objectName: "chat" } };
     const client = { currentChannel: "10", viewerAtBottom: false, remindMentions: false };
     // D7: pings queue up for the quick-action banner instead of a plain toast
-    const pingState = { pingQueue: [], pingIndex: 0, pingBanner: { visible: false }, remindCount: 0 };
+    // main.qml binds the banner to `pingQueue.length > 0 && Qt.application.active`; the mock
+    // reproduces that binding with a getter (assigning visible would break the binding in QML).
+    const pingState = { pingQueue: [], pingIndex: 0, remindCount: 0 };
+    pingState.pingBanner = { get visible() { return pingState.pingQueue.length > 0 && Qt.application.active; } };
     const remindTimer = { running: false, start() { this.running = true; }, stop() { this.running = false; } };
     const ctx = methods("main.qml", "mentioned", {
         profile, Qt, pageStack, client, Loader: { Ready: "ready" },

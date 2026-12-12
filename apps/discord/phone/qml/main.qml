@@ -232,7 +232,8 @@ PageStackWindow {
             if (pingQueue.length >= 20) pingQueue.shift();   // a flood can't grow this forever
             pingQueue.push(ping);
             if (pingIndex >= pingQueue.length) pingIndex = pingQueue.length - 1;
-            pingBanner.visible = true;
+            // no pingBanner.visible assignment: it would break the visibility binding
+            // (queue non-empty && app active), leaving an empty banner with Open/Mark read.
         } else {
             // In the background the in-app banner can't be seen: ask the system instead.
             nativeApi.systemNotify(ping.author + where, ping.text, channelId);
