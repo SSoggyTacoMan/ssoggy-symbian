@@ -298,4 +298,5 @@ class DB:
         self.x("DELETE FROM events WHERE ts<?", (now - 7 * 86400,))
         self.x("DELETE FROM sends WHERE ts<?", (now - 2 * 86400,))
         self.x("DELETE FROM deliveries WHERE ts<?", (now - 86400,))
+        self.x("DELETE FROM strikes WHERE ts<?", (now - 7 * 86400,))  # cooldowns only look back 10 min
         self.x("DELETE FROM watch WHERE ts<?", (now - 30 * 86400,))
