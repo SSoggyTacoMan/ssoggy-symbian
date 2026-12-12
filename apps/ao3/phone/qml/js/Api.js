@@ -135,3 +135,25 @@ function continueAt(book) {
         return { ch: book.progress.ch, page: book.progress.page };
     return { ch: 0, page: 0 };
 }
+
+// Library ordering. "title" is what the relay already sends (case-insensitive); "recent" puts
+// books with reading progress first, newest progress first, then the rest by title.
+// Returns a new array; never mutates the input.
+function sortBooks(books, mode) {
+    var out = (books || []).slice();
+    if (mode === "recent") {
+        out.sort(function (a, b) {
+            var pa = a && a.progress ? a.progress.at || 0 : -1;
+            var pb = b && b.progress ? b.progress.at || 0 : -1;
+            if (pa !== pb)
+                return pb - pa;
+            return ("" + (a.title || "")).toLowerCase() < ("" + (b.title || "")).toLowerCase() ? -1 : 1;
+        });
+    } else {
+        out.sort(function (a, b) {
+            var ta = ("" + (a.title || "")).toLowerCase(), tb = ("" + (b.title || "")).toLowerCase();
+            return ta < tb ? -1 : (ta > tb ? 1 : 0);
+        });
+    }
+    return out;
+}

@@ -25,7 +25,7 @@ Page {
         app.getJson("/v1/library", function (status, data, err) {
             loading = false;
             if (status === 200 && data && data.books) {
-                books = data.books;
+                books = Api.sortBooks(data.books, app.sortMode);
                 Store.cacheLibrary(JSON.stringify(data));
                 error = "";
             } else {
@@ -41,7 +41,11 @@ Page {
             return;
         var p = Api.parseJson(text);
         if (p.ok && p.data.books)
-            books = p.data.books;
+            books = Api.sortBooks(p.data.books, app.sortMode);
+    }
+
+    function reSort() {
+        books = Api.sortBooks(books, app.sortMode);
     }
 
     function removeBook(id) {
@@ -119,6 +123,10 @@ Page {
         ToolButton {
             text: "Refresh"
             onClicked: libraryPage.refresh()
+        }
+        ToolButton {
+            text: app.sortMode === "recent" ? "Sort: recent" : "Sort: title"
+            onClicked: { app.cycleSort(); libraryPage.reSort(); }
         }
         ToolButton {
             text: "Settings"
