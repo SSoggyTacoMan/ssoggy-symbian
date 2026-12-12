@@ -95,6 +95,11 @@ Item {
     // Neither format playable (no PCM in this build, MP3 not allowed over HTTPS
     // without the proxy): syncAudio stops and says so once, not on every poll.
     property bool audioFormatWarned: false
+    // The MP3 player failed to load (this build has no Qt Mobility multimedia):
+    // syncAudio says so once per playback attempt, instead of falling back to
+    // the idle PCM player.
+    property bool mp3LoaderWarned: false
+    property bool lastServerPlaying: false
     property string audioStatus: localMode ? (localLoader.item ? localLoader.item.status : "stopped")
                                  : playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: localMode || playFormat === "mp3" ? 0 : pcm.bufferedMs
@@ -385,6 +390,9 @@ Item {
     function syncAudio() {
         if (mp3Allowed || pcmBuilt)
             audioFormatWarned = false;
+        if (serverPlaying && !lastServerPlaying)
+            mp3LoaderWarned = false;
+        lastServerPlaying = serverPlaying;
         if (soundTest)
             return;
         if (!phoneIsPlayer || !paired || localMode) {
@@ -401,9 +409,15 @@ Item {
         }
         if (playFormat === "mp3") {
             pcm.stop();
-            if (mp3Loader.item)
+            if (mp3Loader.item) {
+                mp3LoaderWarned = false;
                 mp3Loader.item.sync(streamUrl("mp3"), serverPlaying, epoch);
+            } else if (mp3Loader.status === Loader.Error && !mp3LoaderWarned) {
+                mp3LoaderWarned = true;
+                toast("This phone can't play MP3 streams: Qt Mobility's multimedia is missing in this build.");
+            }
         } else {
+            mp3LoaderWarned = false;
             if (mp3Loader.item)
                 mp3Loader.item.stop();
             if (serverPlaying || pcm.active) {
