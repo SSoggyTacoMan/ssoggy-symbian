@@ -75,6 +75,7 @@ Page {
 
     // ---- Quick reply: a thread reply without leaving the channel ------------------------
     Sheet {
+        lite: client ? client.liteMode : false
         id: quick
         property string rootTs: ""
         property string author: ""
@@ -141,6 +142,7 @@ Page {
 
     // ---- long-press: quick reactions, then actions -------------------------------------
     Sheet {
+        lite: client ? client.liteMode : false
         id: msgMenu
         property int index: -1
         property string author: ""
@@ -724,6 +726,7 @@ Page {
     }
 
     Skeleton {
+        lite: client ? client.liteMode : false
         x: T.pad; y: header.height + 24
         width: parent.width - 2 * T.pad
         visible: page.client && page.client.loadingMessages
