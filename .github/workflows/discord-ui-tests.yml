@@ -6,7 +6,7 @@
 # check, which needs docker). Screenshots land in dist/ui and as an artifact.
 on:
   push:
-    branches: [main, quality/discord]
+    branches: [main, quality/discord, quality/continuous-all-apps]
     paths:
       - "apps/discord/phone/qml/**"
       - "apps/discord/tools/uiharness/**"
