@@ -36,8 +36,21 @@ class Snippet:
     code: str
 
 
+_REGEX_PRECEDERS = set("(,=:[!&|?{};+-*%<>~^")  # after these, '/' opens a regex, not division
+
+
+def _regex_likely(out: list) -> bool:
+    """True when a '/' at this point opens a regex literal (heuristic on the last significant char)."""
+    tail = "".join(out).rstrip()
+    if not tail:
+        return True
+    return tail[-1] in _REGEX_PRECEDERS or tail.split()[-1] in ("return", "typeof", "case", "in", "of", "new", "delete", "void", "do", "else", "yield")
+
+
 def strip_comments(src: str) -> str:
-    """Blank out comments (keeping newlines, so line numbers stay right)."""
+    """Blank out comments (keeping newlines, so line numbers stay right). Regex literals are
+    kept too: a '/' after an operator/keyword opens a regex, and one inside it (e.g. /"/g)
+    must not be mistaken for a string or comment start."""
     out = []
     i, n = 0, len(src)
     while i < n:
@@ -48,6 +61,30 @@ def strip_comments(src: str) -> str:
                 j += 2 if src[j] == "\\" else 1
             out.append(src[i : j + 1])
             i = j + 1
+        elif c == "/" and i + 1 < n and src[i + 1] not in "/*" and _regex_likely(out):
+            # regex literal: scan to the closing unescaped '/', honoring [..] classes
+            j = i + 1
+            in_class = False
+            while j < n:
+                ch = src[j]
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == "[":
+                    in_class = True
+                elif ch == "]":
+                    in_class = False
+                elif ch == "/" and not in_class:
+                    break
+                elif ch == "\n":
+                    break  # not a regex after all; bail out
+                j += 1
+            if j < n and src[j] == "/":
+                out.append(src[i : j + 1])
+                i = j + 1
+            else:
+                out.append(c)
+                i += 1
         elif src.startswith("//", i):
             j = src.find("\n", i)
             j = n if j < 0 else j
