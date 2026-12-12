@@ -766,3 +766,29 @@ test("autocomplete ranking: prefix first, then contains (2+ chars), order kept, 
     assert.deepEqual(ids(ctx.rankChannels(channels, "", 3)), ["c1", "c2", "c3"]);
     assert.deepEqual(plain(ctx.rankChannels(channels, "zzz", 10)), []);
 });
+
+test("trimModel hard-caps the chat at 400 while scrolled up, soft-trims to 100 at the bottom", () => {
+    const messageModel = listModel();
+    for (let i = 0; i < 450; i++)
+        messageModel.append({ ts: String(1700000000 + i), grouped: true, day: "" });
+    const ctx = methods("Client.qml", "trimModel", {
+        messageModel,
+        viewerAtBottom: false,   // scrolled up: the soft trim is paused, the hard cap still applies
+        moreBefore: false,
+        U: { dayLabel: (ts) => "day-" + ts },
+    });
+    ctx.trimModel();
+    assert.equal(messageModel.count, 400, "hard cap at 400 even when not at the bottom");
+    assert.equal(ctx.moreBefore, true);
+    assert.equal(messageModel.get(0).ts, "1700000050", "oldest 50 dropped");
+    assert.equal(messageModel.get(0).day, "day-1700000050", "first row's day heading fixed up");
+    assert.equal(messageModel.get(0).grouped, false);
+
+    messageModel.clear();
+    for (let i = 0; i < 160; i++)
+        messageModel.append({ ts: String(1700000000 + i), grouped: true, day: "" });
+    ctx.viewerAtBottom = true;
+    ctx.trimModel();
+    assert.equal(messageModel.count, 100, "soft trim to 100 at the bottom");
+    assert.equal(messageModel.get(0).ts, "1700000060");
+});
