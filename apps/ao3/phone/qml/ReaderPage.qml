@@ -68,6 +68,7 @@ Page {
             text: readerPage.current ? readerPage.current.text : ""
             textFormat: Text.StyledText
             wrapMode: Text.Wrap
+            color: platformStyle.colorNormalLight
             font.pixelSize: Api.fontPixelSize(app.fontBoost)
         }
 
@@ -78,39 +79,43 @@ Page {
         }
     }
 
-    // search overlay: replaces the chapter text while open
-    Column {
+    // search overlay: replaces the chapter text while open (opaque, so results stay readable)
+    Item {
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         visible: readerPage.searching
-        spacing: platformStyle.paddingSmall
-        Row {
-            width: parent.width
+        Rectangle { anchors.fill: parent; color: "#F0000000" }
+        Column {
+            anchors.fill: parent
             spacing: platformStyle.paddingSmall
-            TextField {
-                id: searchField
-                width: parent.width - searchGo.width - parent.spacing
-                placeholderText: "Search in this book"
-                onAccepted: readerPage.search(text)
+            Row {
+                width: parent.width
+                spacing: platformStyle.paddingSmall
+                TextField {
+                    id: searchField
+                    width: parent.width - searchGo.width - parent.spacing
+                    placeholderText: "Search in this book"
+                    onAccepted: readerPage.search(text)
+                }
+                Button {
+                    id: searchGo
+                    text: "Go"
+                    onClicked: readerPage.search(searchField.text)
+                }
             }
-            Button {
-                id: searchGo
-                text: "Go"
-                onClicked: readerPage.search(searchField.text)
-            }
-        }
-        ListView {
-            width: parent.width
-            height: readerPage.height - navBar.height - searchField.height - 3 * platformStyle.paddingSmall
-            clip: true
-            model: readerPage.results
-            delegate: ListItem {
-                height: snip.height + 2 * platformStyle.paddingSmall
-                onClicked: readerPage.go({ ch: modelData.ch, page: modelData.page })
-                ListItemText {
-                    id: snip
-                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
-                    role: "Title"
-                    text: "Ch " + (modelData.ch + 1) + " p " + (modelData.page + 1) + ": " + modelData.snippet
+            ListView {
+                width: parent.width
+                height: readerPage.height - navBar.height - searchField.height - 3 * platformStyle.paddingSmall
+                clip: true
+                model: readerPage.results
+                delegate: ListItem {
+                    height: snip.height + 2 * platformStyle.paddingSmall
+                    onClicked: readerPage.go({ ch: modelData.ch, page: modelData.page })
+                    ListItemText {
+                        id: snip
+                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
+                        role: "Title"
+                        text: "Ch " + (modelData.ch + 1) + " p " + (modelData.page + 1) + ": " + modelData.snippet
+                    }
                 }
             }
         }
