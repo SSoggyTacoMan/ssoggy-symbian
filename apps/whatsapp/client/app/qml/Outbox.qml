@@ -235,7 +235,8 @@ Item {
         }
     }
 
-    Timer {  // a request that never answers (Qt 4.7's XHR has no timeout): give it up and try again
+    Timer {  // a request that stops making progress (request() itself times out at 15 s,
+        // this also covers the C++ uploader, which has its own abort): give up and try again
         id: watchdog
         interval: 5000
         repeat: true
