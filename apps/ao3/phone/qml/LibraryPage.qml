@@ -116,6 +116,7 @@ text: Api.esc(modelData.title) + (modelData.author ? " — " + Api.esc(modelData
 role: "SubTitle"
                 color: app.subColor
                 text: modelData.chapters + " chapter" + (modelData.chapters === 1 ? "" : "s")
+                      + (modelData.pages ? " · " + modelData.pages + " p" : "")
                       + (Api.rowProgressLabel(modelData) !== "" ? " · " + Api.rowProgressLabel(modelData) : "")
             }
         }
