@@ -35,7 +35,9 @@ for app in ao3 slack discord; do
     run "$app check_qml" sh -c "cd apps/$app/phone && sh tools/check_qml.sh"
 done
 run "spotify qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/spotify/phone/qml
+run "store qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml
 run "ao3 shared qmlcheck guards" python3 apps/spotify/phone/tools/qmlcheck.py apps/ao3/phone/qml
+run "qmlcheck unit tests" sh -c "cd apps/spotify/phone/tools && ../../relay/.venv/bin/python -m pytest test_qmlcheck.py -q"
 
 if [ -x apps/ao3/relay/.venv/bin/python ] && apps/ao3/relay/.venv/bin/python -c "import PySide6" 2>/dev/null; then
     run "ao3 UI harness (dark+light)" sh apps/ao3/run-checks.sh
