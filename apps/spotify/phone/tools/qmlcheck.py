@@ -409,10 +409,11 @@ def lite_violations(rel: str, src: str) -> list[str]:
             block = _block(src, m.end())
             if "liteMode" not in block:
                 bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}: Behavior not gated on store.liteMode")
-    for m in re.finditer(r"\b(?:Sequential|Parallel)Animation(?: on [\w.]+)? \{", src):
-        block = _block(src, m.end())
-        if "Animation.Infinite" in block and "lite" not in block:
-            bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}: endless animation not gated on lite mode")
+    if not rel.endswith("components/FrameMeter.qml"):  # the meter must animate even in lite mode
+        for m in re.finditer(r"\b(?:Sequential|Parallel)Animation(?: on [\w.]+)? \{", src):
+            block = _block(src, m.end())
+            if "Animation.Infinite" in block and "lite" not in block:
+                bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}: endless animation not gated on lite mode")
     return bad
 
 
