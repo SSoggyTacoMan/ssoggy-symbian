@@ -340,3 +340,16 @@ Audited `belle_relay` end to end; no gap found, no code change:
 - Full local pass after the audit: relay 329 passed + 4 skipped, UI harness 228 passed,
   `test_util_js` 143 passed, `run.py --scenario all` exit 0. README test counts refreshed
   (were 142/226).
+
+## 2026-12-12 — Reduce animation (Lite mode), default on
+
+Settings gains an Appearance section with the switch (`Store.liteMode()`, persisted as the
+`liteMode` pref, default **on** until the owner's N8 frame numbers say otherwise; applies on
+next start). All 26 `Behavior` sites and all 3 endless animations across 13 QML files are
+gated on it; finite one-shot fades (≤ 450 ms) stay. New guard
+`test_animations_are_gated_on_lite_mode` (negative-tested), plus
+`test_lite_mode_defaults_on_in_the_shipped_app` (the harness copy of Store.js flips the
+default to false so the render check exercises the animations). docs/PERFORMANCE.md updated.
+- Evidence: relay 329 passed + 4 skipped, uiharness 230 passed, `test_util_js` 145 passed,
+  `run.py --scenario all` exit 0 (76 screenshots, 0 errors in all 9 scenarios).
+  Rendered; not verified on N8.
