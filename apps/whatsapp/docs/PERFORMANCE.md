@@ -14,7 +14,7 @@ Verification words: **enforced** (a constant in code), **tested** (a relay or ha
 | Cold start to chat list | < 4 s from tap, cached chats shown before the network answers | `main.qml` `start()`: cached list from `Store.js` first, then `/me`, `/chats` | rendered; not verified on N8 (H1) |
 | Chat list with 200 chats | builds without copying the model when unfiltered; filter rebuild debounced 150 ms | `ChatListPage.qml` `rebuild()`, `rebuildTimer` | rendered; not verified on N8 |
 | Messages per page | 30 per request, older pages on scroll-up | `ChatPage.qml` `limit=30` | enforced |
-| Messages in memory per chat | 100 (PLAN.md) | **not enforced**: older pages are appended without trimming (decision D-W4c) | open |
+| Messages in memory per chat | 100 (PLAN.md) | enforced: `ChatPage.maxMsgs` + `Util.trimModel` drop the oldest on live growth and the newest (off-screen) on scroll-up; unit-tested | enforced; tested |
 | List delegates kept off-screen | `cacheBuffer` 600 px (chat), 400 px (chat list) | `ChatPage.qml`, `ChatListPage.qml` | enforced; H-row to tune (H46) |
 | Image decode size | relay sends 160/320/640 px wide JPEG (1280 only for Save to phone, written to disk, not decoded); the phone's own unsent photo decodes at `sourceSize.width: 320`; avatars 48/96 | `media.py WIDTHS`, `MessageDelegate.qml`, `Avatar.qml` | enforced; tested (relay sizes) |
 | Images loading at once | `asynchronous: true` on every network image | QML | enforced |
