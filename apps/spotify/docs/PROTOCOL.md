@@ -33,7 +33,7 @@ phone's whole access. Tokens are stored hashed in `~/.config/symspot/phones.json
 | GET | `/v1/state?since=N&wait=S` | Long-poll (wait ≤ 30 s) for the player state: `{rev, playing, track, device, position_ms, epoch, …}`; the phone sends its last `rev` |
 | POST | `/v1/cmd` `{op, …}` | One command; see ops below. Errors: 400 `{ok:false, error, message}`. Rate-limited per account (burst 8, then 2/s): `429 {"error":"rate_limited","retry_after":…}` with a `Retry-After` header |
 | GET | `/v1/home` `/v1/playlists` `/v1/playlist/{id}` `/v1/album/{id}` `/v1/artist/{id}` `/v1/liked` `/v1/albums` `/v1/artists` `/v1/history` | Browse sections (Spotify API shapes, cached; `?offset=`/`?after=` for paging) |
-| GET | `/v1/search?q=&type=all\|track\|album\|artist\|playlist&offset=` | `q` capped at 100 chars; results cached per (type, offset, query) |
+| GET | `/v1/search?q=&type=all\|track\|album\|artist\|playlist&offset=` | `q` capped at 100 chars; results cached per (type, offset, query). Upstream calls rate-limited per account: 1 per 2 s (cache hits free) → `429 {"error":"rate_limited","retry_after":2}` |
 | GET | `/v1/devices` `/v1/queue` `/v1/saved` `/v1/replay` | Devices, queue, saved tracks, replay queue |
 | GET | `/v1/img?u=&s=` | Cover art: `u` must be an https Spotify image URL (allow-list), `s` the box size (clamped); returns JPEG, cached on disk |
 | GET | `/v1/mesh?u=&w=&h=` | Blurred cover backdrop, fixed mesh size |
