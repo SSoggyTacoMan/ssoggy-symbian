@@ -21,9 +21,13 @@ for f in qml/*.qml qml/js/*.js; do
     printf "%s\n" "$code" | grep -nE 'Object\.(keys|assign|entries|values)\(' >/dev/null && say "$f: ES5+ Object helper"
 done
 
-# Every file the app loads is compiled into the .sis through the qrc.
+# Every file the app loads is compiled into the .sis through the qrc — and no qrc entry
+# may point at a file that does not exist.
 for f in qml/*.qml qml/js/*.js qml/images/*.png qml/sounds/*.wav; do
     grep -q "<file>$f</file>" symbslack.qrc || say "$f is not in symbslack.qrc"
+done
+grep -o '<file>[^<]*</file>' symbslack.qrc | sed 's/<file>//;s|</file>||' | while read -r f; do
+    [ -f "$f" ] || say "symbslack.qrc lists $f, which does not exist"
 done
 
 [ $fail -eq 0 ] && echo "check_qml: ok ($(ls qml/*.qml | wc -l | tr -d ' ') QML, $(ls qml/js/*.js | wc -l | tr -d ' ') JS files)"
