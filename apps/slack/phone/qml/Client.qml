@@ -192,6 +192,7 @@ Item {
     property bool alertAll: false
     property bool alertTone: true
     property bool alertVibrate: true
+    property bool liteMode: true      // "Reduce animation" (You tab); on until the N8 frame numbers say otherwise
     property bool unreadsSection: true
     property bool emojiInText: true        // emoji as pictures in message text (RichText rows)
     property int fontStep: 0                // -1 small, 0 normal, +1 large
@@ -212,6 +213,7 @@ Item {
         alertAll = setting("alertAll", "0") === "1";
         alertTone = setting("alertTone", "1") === "1";
         alertVibrate = setting("alertVibrate", "1") === "1";
+        liteMode = setting("liteMode", "1") === "1";
         unreadsSection = setting("unreadsSection", "1") === "1";
         emojiInText = setting("emojiInText", "1") === "1";
         fontStep = parseInt(setting("fontStep", "0"), 10) || 0;
