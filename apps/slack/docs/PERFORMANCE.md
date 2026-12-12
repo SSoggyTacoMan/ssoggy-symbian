@@ -12,7 +12,9 @@ N8 run (rows in [HARDWARE.md](HARDWARE.md)).
 - No `clip`, `Loader` or animations inside list delegates; images are `asynchronous` with
   `sourceSize` set to the display size (relay pre-sizes and rounds avatars/covers).
 - Reaction and emoji images share one small pool.
-- Recent conversations cached in JS (up to 8); switching back is instant, then a quiet catch-up.
+- Recent conversations cached in JS (4 channels × 60 messages); switching back is instant, then a quiet catch-up.
+- All paged lists are count-capped, not just the chat view: the activity feed at 200 rows, live
+  thread replies at 300 (root kept), so paging "load more" can never grow the heap without bound.
 - All mrkdwn rendering, mention detection, link shortening and emoji decisions happen on the
   relay, never in phone JS. Message lookups stop early (`Client.indexIn`); an edit event only
   sets the roles that changed.

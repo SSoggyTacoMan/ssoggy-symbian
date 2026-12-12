@@ -18,6 +18,7 @@ owner's N8 run (row P-H5 in [HARDWARE.md](HARDWARE.md)).
 - Nothing animates while a page is hidden; endless animations exist only for the skeleton
   pulse and the title marquee, both gated by Lite mode.
 - No per-frame JavaScript: scrubber position updates come from the relay's state poll, not a timer.
+- Every paged `Feed` is count-capped at 300 rows, so paging `more` never grows the heap without bound.
 - Audio runs through librespot/the relay, never decoded in QML.
 
 ## Lite mode (Settings → Appearance → "Reduce animation", default ON)
