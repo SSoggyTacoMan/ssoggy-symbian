@@ -71,6 +71,7 @@ class Backend(Protocol):
     def guilds(self) -> list[dict]: ...
     def channels(self, guild_id: int) -> list[dict]: ...
     def channel_info(self, channel_id: int) -> dict | None: ...
+    async def channel_info_or_fetch(self, channel_id: int) -> dict | None: ...
     def bot_role_ids(self, guild_id: int) -> set[int]: ...
     async def history(
         self, channel_id: int, limit: int, before: int | None = None, after: int | None = None
@@ -329,7 +330,8 @@ class Relay:
     async def messages(
         self, channel_id: int, after: int | None = None, before: int | None = None, limit: int = 50
     ) -> dict:
-        if self.backend.channel_info(channel_id) is None:
+        # REST fallback so archived threads / forum posts (listed but never gateway-cached) open too
+        if await self.backend.channel_info_or_fetch(channel_id) is None:
             raise BackendError(404, "unknown_channel")
         limit = max(1, min(100, limit))
 
