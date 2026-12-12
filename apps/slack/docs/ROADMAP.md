@@ -14,6 +14,10 @@
 - The picker's ~450 emoji ship inside the app as Noto pictures (`gen_emoji_pics.py`): instant,
   offline, the same in both modes.
 
+- **Reduce animation (Lite mode)**, You tab, default on until the owner's N8 frame numbers say
+  otherwise: gates the status-pill pulse, sheet slide and skeleton pulse (`client.liteMode`);
+  `check_qml.sh` fails on any ungated animation. See [PERFORMANCE.md](PERFORMANCE.md).
+
 ## Next
 
 1. **Real-Slack run** of [VERIFY-LIVE.md](VERIFY-LIVE.md), then fix what it finds.
