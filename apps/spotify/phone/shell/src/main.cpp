@@ -16,7 +16,9 @@
 #include <QDeclarativeView>
 #include <QDir>
 #include <QFile>
+#include <QStringList>
 #include <QTextStream>
+#include <QTimer>
 #include <QUrl>
 #ifndef QT_NO_OPENSSL
 #include <QSslConfiguration>
@@ -25,6 +27,7 @@
 
 #include "loader.h"
 #include "startuplog.h"
+#include "startupguard.h"
 #include "locallibrary.h"
 #include "mediakeys.h"
 #include "nowplaying.h"
@@ -58,6 +61,22 @@ static QString cacheDir()
     return QDir::tempPath() + QLatin1String("/symspot-cache");
 }
 
+// What this build left out (tools/symbuild.py features), for the Phone test page and Settings.
+static QString buildFeatures()
+{
+    QStringList off;
+#ifdef SYMSPOT_NO_HSWIDGET
+    off << QLatin1String("widget");
+#endif
+#ifdef SYMSPOT_NO_REMCON
+    off << QLatin1String("keys");
+#endif
+#ifdef SYMSPOT_NO_PCM
+    off << QLatin1String("pcm");
+#endif
+    return off.isEmpty() ? QString(QLatin1String("full")) : QString(QLatin1String("without ")) + off.join(QLatin1String(", "));
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -65,7 +84,13 @@ int main(int argc, char *argv[])
     app.setOrganizationName(QLatin1String("Symspot"));
     app.setApplicationVersion(QLatin1String(kVersion));
     Q_INIT_RESOURCE(qml);
+    // Read how the last launch ended before this one rewrites startup.log: a launch that died in
+    // an optional native part leaves that part out now (startupguard.h).
+    StartupGuard guard = StartupGuard::decide(
+        StartupGuard::readLog(dataDir() + QLatin1String("/startup.log")));
     startupStep("start");
+    foreach (const QString &line, guard.skipLines())
+        startupStep(line.toLatin1().constData());
     startupStep("ssl, view, network cache");
 
     bool sslSupported = false;
@@ -101,19 +126,24 @@ int main(int argc, char *argv[])
     relay.setBase(settings.value(QLatin1String("relay/base")).toString());
     relay.setToken(settings.value(QLatin1String("relay/token")).toString());
     relay.setPin(settings.value(QLatin1String("relay/pin")).toString());
-    startupStep("media keys");
-    MediaKeys keys;
+    startupStep(guard.skipKeys ? "media keys skipped" : "media keys");
+    MediaKeys keys(0, !guard.skipKeys);
     startupStep("players");
     RelayNam audioNam;  // the stream gets its own manager: no cache, own connection
     PcmPlayer pcm(&audioNam);
     RelayNam proxyNam;  // MP3 through the local proxy (see streamproxy.h)
     StreamProxy streamProxy(&proxyNam);
     // Music files on the phone itself, played without the relay.
+    const QString libraryFile = dataDir() + QLatin1String("/library.dat");
+    if (guard.skipLibrary && !QFile::remove(libraryFile))
+        // Report it, and don't load the damaged cache below either way.
+        guard.notes << QLatin1String("Symspot couldn't delete the damaged music list, so it started without it this once.");
     startupStep("library");
-    LocalLibrary library(dataDir() + QLatin1String("/library.dat"), cache + QLatin1String("/art"));
+    LocalLibrary library(guard.skipLibrary ? QString() : libraryFile, cache + QLatin1String("/art"));
     RelayNam artNam;    // the home screen widget's covers
     startupStep("now playing");
     NowPlaying nowPlaying(&artNam, &keys, &settings);
+    nowPlaying.setWidgetAllowed(!guard.skipWidget);
 
     QString devBase = devQmlBase();
     QDeclarativeContext *ctx = view.rootContext();
@@ -127,6 +157,13 @@ int main(int argc, char *argv[])
     ctx->setContextProperty("appVersion", QLatin1String(kVersion));
     ctx->setContextProperty("qtVersion", QLatin1String(qVersion()));
     ctx->setContextProperty("sslSupported", sslSupported);
+    ctx->setContextProperty("startupNotes", guard.notes.join(QLatin1String("\n")));
+#ifdef SYMSPOT_NO_PCM
+    ctx->setContextProperty("pcmAvailable", false);
+#else
+    ctx->setContextProperty("pcmAvailable", true);
+#endif
+    ctx->setContextProperty("buildFeatures", buildFeatures());
     ctx->setContextProperty("devMode", !devBase.isEmpty());
     ctx->setContextProperty("loadErrors", QString());
     ctx->setContextProperty("loadSource", QString());
@@ -140,8 +177,12 @@ int main(int argc, char *argv[])
     startupStep("showing window");
     view.showFullScreen();
     startupStep("shown");
+    // A launch that is still up after the widget's start (2 s) counts as a good one.
+    StartupMarker running("running");
+    QTimer::singleShot(8000, &running, SLOT(write()));
 
     int rc = app.exec();
+    startupStep("closed");
     pcm.stop();
     nowPlaying.shutdown();
     return rc;

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
-import dataclasses
 import ipaddress
 import logging
 import re
@@ -95,9 +94,13 @@ def main() -> None:
         help="accounts people may make on the public setup site (each runs a player)",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument(
+        "--demo", action="store_true",
+        help="made-up Spotify, lyrics and covers, a pre-paired phone; no account or network (UI work)",
+    )
     args = parser.parse_args()
-    config = dataclasses.replace(
-        config, host=args.host, port=args.port, tls_port=args.tls_port, device_name=args.name,
+    config = config.with_changes(
+        host=args.host, port=args.port, tls_port=args.tls_port, device_name=args.name,
         public_url=args.public_url.rstrip("/"), public_port=args.public_port,
         max_accounts=args.max_accounts,
     )
@@ -107,12 +110,38 @@ def main() -> None:
     )
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(serve(config))
+        asyncio.run(serve_demo(config) if args.demo else serve(config))
 
 
-async def serve(config: Config) -> None:
-    app = create_app(config)
+async def serve_demo(config: Config) -> None:
+    """--demo: the real relay against demo.DemoSpotify, state in a temporary folder."""
+    import tempfile
+
+    from . import demo
+
+    _fake, upstream, base = await demo.start_upstream()
+    with tempfile.TemporaryDirectory(prefix="symspot-demo-") as state_dir:
+        config = demo.demo_config(config, base, state_dir)
+        try:
+            await serve(config, fetch=demo.demo_fetch, prepare=_demo_prepare, discovery=False)
+        finally:
+            await upstream.cleanup()
+
+
+def _demo_prepare(services) -> None:
+    from . import demo
+
+    demo.sign_in(services)
+    token = demo.pair_phone(services)
+    # A demo token is not a secret (made-up account on loopback); the harness and dev.txt need it.
+    print(f"  Demo mode: made-up library. Phone token: {token}", flush=True)
+
+
+async def serve(config: Config, fetch=None, prepare=None, *, discovery: bool = True) -> None:
+    app = create_app(config, fetch=fetch, discovery=discovery)
     services = app[SERVICES_KEY]
+    if prepare:
+        prepare(services)
     runner = web.AppRunner(app)
     await runner.setup()
     runners = [runner]

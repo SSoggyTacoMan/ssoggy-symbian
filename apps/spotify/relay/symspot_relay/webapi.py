@@ -73,7 +73,7 @@ class WebApi:
                     status = resp.status
                     retry_after = resp.headers.get("Retry-After")
                     text = await resp.text()
-            except (ClientError, asyncio.TimeoutError) as exc:
+            except (TimeoutError, ClientError) as exc:
                 if retry_ambiguous and attempts < 2:
                     await asyncio.sleep(0.5)
                     continue

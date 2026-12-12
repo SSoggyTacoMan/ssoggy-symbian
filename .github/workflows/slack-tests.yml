@@ -7,10 +7,12 @@ on:
   push:
     paths:
       - "apps/slack/**"
+      - "tools/uiharness/**"
       - ".github/workflows/slack-tests.yml"
   pull_request:
     paths:
       - "apps/slack/**"
+      - "tools/uiharness/**"
       - ".github/workflows/slack-tests.yml"
   workflow_dispatch:
 

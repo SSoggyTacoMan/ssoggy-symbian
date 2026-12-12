@@ -1,3 +1,5 @@
+import asyncio
+
 """Code links and QR codes: the phone's pairing screen opens the setup site
 with its code filled in."""
 
@@ -58,7 +60,7 @@ async def test_link_fills_in_only_the_new_account_box(site):
     """A link someone sends you must not be one click from pairing their
     phone to your account: it only fills "Get started", with a warning."""
     page = await (await site.get("/setup")).text()
-    script = re.search(r"if \(linkCode\) \{(.*?)\n\}", page, re.S).group(1)
+    script = re.search(r"if \(linkCode\) \{(.*?)\n\}", page, re.DOTALL).group(1)
     assert 'getElementById("lockcode").value' in script
     assert "paircode" not in script
     assert 'getElementById("linkwarn").hidden = false' in script
@@ -89,8 +91,9 @@ async def test_playback_setup_page_follows_polled_status(site):
     if node is None:
         pytest.skip("Node.js is required to run the setup page script")
     page = await (await site.get("/setup")).text()
-    result = subprocess.run(
+    result = await asyncio.to_thread(
+        subprocess.run,
         [node, str(Path(__file__).with_name("setup_playback.test.cjs"))],
-        input=page, capture_output=True, text=True, timeout=15,
+        input=page, capture_output=True, text=True, timeout=15, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr

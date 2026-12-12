@@ -24,8 +24,6 @@ import binascii
 import json
 import os
 import re
-import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -41,44 +39,21 @@ POP_PAGE = "app.pageStack.pop()"  # QML: back one page
 ROOT = Path(__file__).resolve().parents[2]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
+sys.path.insert(0, str(ROOT.parents[1] / "tools" / "uiharness"))
 
 from PySide6.QtCore import Property, QEventLoop, QObject, QPointF, QEvent, QTimer, Qt, QUrl, Signal, Slot  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QFontDatabase, QPainter  # noqa: E402
-from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression  # noqa: E402
+from PySide6.QtQml import QQmlComponent  # noqa: E402
 from PySide6.QtQuick import QQuickImageProvider, QQuickView  # noqa: E402
+from qt6 import HarnessBase, free_port, prepare_qml_tree  # noqa: E402
 
 KEY = "harness-key-0123456789abcdef"
 
 
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 # ----------------------------------------------------------------------------- QML preprocessing
 
-ENUMS = {
-    "PageStatus.Inactive": "0", "PageStatus.Activating": "1", "PageStatus.Active": "2", "PageStatus.Deactivating": "3",
-    "PageOrientation.Automatic": "0", "PageOrientation.LockPortrait": "1", "PageOrientation.LockLandscape": "2",
-    "DialogStatus.Closed": "0", "DialogStatus.Opening": "1", "DialogStatus.Open": "2", "DialogStatus.Closing": "3",
-}
-
-
 def prepare_qml(dst: Path, slack: str) -> Path:
-    shutil.copytree(ROOT / "phone" / "qml", dst / "qml")
-    for f in (dst / "qml").rglob("*"):
-        if f.suffix not in (".qml", ".js"):
-            continue
-        t = f.read_text()
-        t = t.replace("import QtQuick 1.1", "import QtQuick 2.15")
-        for k, v in ENUMS.items():
-            t = t.replace(k, v)
-        # Qt 6 dropped Qt.application.active; the harness app is always in front.
-        t = t.replace("Qt.application.active", "(Qt.application.state === Qt.ApplicationActive)")
-        # Qt 6 dropped TextInput's open/closeSoftwareInputPanel(); Qt.inputMethod does the same.
-        t = re.sub(r"\b(?:\w+\.)+openSoftwareInputPanel\(\)", "Qt.inputMethod.show()", t)
-        t = re.sub(r"\b(?:\w+\.)+closeSoftwareInputPanel\(\)", "Qt.inputMethod.hide()", t)
+    def patch(f: Path, t: str) -> str:
         # slack.com is the local fake (direct mode's API base and the Setup page's probe).
         t = t.replace('"https://slack.com/api/api.test"', json.dumps(slack + "/api/api.test"))
         if f.name == "DirectBackend.qml":
@@ -86,8 +61,9 @@ def prepare_qml(dst: Path, slack: str) -> Path:
         if "openDatabaseSync(" in t and f.suffix == ".qml":
             t = t.replace("import QtQuick 2.15", "import QtQuick 2.15\nimport QtQuick.LocalStorage 2.15 as Sql", 1)
             t = t.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
-        f.write_text(t)
-    return dst / "qml" / "main.qml"
+        return t
+
+    return prepare_qml_tree(ROOT / "phone" / "qml", dst, patch)
 
 
 # Stand-ins for the pairing page's address (native/pair.cpp serves plain HTTP on the phone's LAN
@@ -227,7 +203,7 @@ class SlackImages(QQuickImageProvider):
 
 # ----------------------------------------------------------------------------- scenarios
 
-class Harness:
+class Harness(HarnessBase):
     def __init__(self, out: Path, scenario: str, port: int, slack: str, size: tuple[int, int] = (360, 640),
                  theme: str = ""):
         self.out, self.scenario, self.port, self.slack, self.size = out, scenario, port, slack, size
@@ -237,13 +213,12 @@ class Harness:
         self.shots: list[str] = []
         self.steps: list[tuple[int, callable]] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="symbslack-ui-"))
-        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
-        self.qtlog = self.tmp / "qt.log"
         os.environ["QT_MESSAGE_PATTERN"] = ("%{if-warning}WARN%{endif}%{if-critical}ERROR%{endif}"
                                             "%{if-fatal}FATAL%{endif}%{if-info}INFO%{endif}%{if-debug}INFO%{endif} %{message}")
+        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
+        self.qtlog = self.tmp / "qt.log"
         self._saved_err = os.dup(2)
-        if not os.environ.get("HARNESS_LIVE"):
-            os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
+        os.dup2(os.open(self.qtlog, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
         main = prepare_qml(self.tmp / "app", slack)
         self.view = QQuickView()
         eng = self.view.engine()
@@ -292,24 +267,6 @@ class Harness:
         setattr(self, slot, obj)
 
     # helpers: everything is driven through JS evaluated in the app's own QML scopes
-    def root(self):
-        return self.view.rootObject()
-
-    def js(self, expr, obj=None):
-        obj = obj or self.root()
-        if obj is None:  # main.qml failed to load: the log says why
-            self.log.append(f"HARNESS-ERROR no root object for {expr!r}")
-            return None
-        e = QQmlExpression(QQmlEngine.contextForObject(obj), obj, expr)
-        v = e.evaluate()
-        if isinstance(v, tuple):
-            v = v[0]
-        if e.hasError():
-            self.log.append(f"HARNESS-ERROR js {expr!r}: {e.error().toString()}")
-        if hasattr(v, "toVariant"):
-            v = v.toVariant()
-        return v
-
     def pjs(self, expr):
         """Evaluate in the current page's scope (its ids and functions)."""
         self._n = getattr(self, "_n", 0) + 1
@@ -349,7 +306,9 @@ class Harness:
     def shot(self, name):
         img = self.view.grabWindow()
         p = self.out / f"{self.scenario}-{name}.png"
-        img.save(str(p))
+        if not img.save(str(p)):
+            self.log.append(f"HARNESS-ERROR screenshot save failed: {p}")
+            return
         self.shots.append(str(p))
 
     def mouse(self, kind, x, y):
@@ -729,25 +688,7 @@ class Harness:
             self.at(t[0], fn)
 
         getattr(self, "_scenario_" + s)(step)
-        end = t[0] + 400
-        for ms, fn in self.steps:
-            QTimer.singleShot(ms, self._safe(fn))
-        QTimer.singleShot(end, self.app.quit)
-        self.app.exec()
-        self.view.setSource(QUrl())
-        sys.stderr.flush()
-        os.dup2(self._saved_err, 2)
-        if self.qtlog.exists():
-            self.log = [ln for ln in self.qtlog.read_text(errors="replace").splitlines() if ln.strip()] + self.log
-        return self.log, self.shots
-
-    def _safe(self, fn):
-        def go():
-            try:
-                fn()
-            except Exception as e:  # report and keep going
-                self.log.append(f"HARNESS-ERROR {type(e).__name__}: {e}")
-        return go
+        return self._run_steps(t[0] + 400)
 
 
 def start_relay(port: int, tmp: Path, slack: str = "") -> subprocess.Popen:

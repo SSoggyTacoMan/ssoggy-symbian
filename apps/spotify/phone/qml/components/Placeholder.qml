@@ -2,6 +2,7 @@
 // empty-list message.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "../js/motion.js" as Motion
 
 Item {
     id: root
@@ -14,6 +15,8 @@ Item {
     signal retry()
 
     property bool skeleton: loading && skeletonRows > 0
+    // Lite mode: the grey rows stay still instead of pulsing (read once, at creation).
+    property bool lite: Motion.lite
 
     width: parent ? parent.width : 360
     height: skeleton ? skeletons.height
@@ -41,7 +44,7 @@ Item {
         property variant subtitleWidths: [0.34, 0.44, 0.27, 0.38, 0.31]
 
         SequentialAnimation on opacity {
-            running: root.skeleton && root.visible
+            running: root.skeleton && root.visible && !root.lite
             loops: Animation.Infinite
             NumberAnimation { from: 1; to: 0.5; duration: 700; easing.type: Easing.InOutSine }
             NumberAnimation { from: 0.5; to: 1; duration: 700; easing.type: Easing.InOutSine }

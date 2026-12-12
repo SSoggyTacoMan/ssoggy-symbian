@@ -3,7 +3,7 @@
 #include <QByteArray>
 #include <QString>
 
-#ifdef Q_OS_SYMBIAN
+#if defined(Q_OS_SYMBIAN) && !defined(SYMSPOT_NO_REMCON)
 #include <playerinformationtarget.h>
 #include <remcon/playertype.h>
 #include <remconcoreapitarget.h>
@@ -16,11 +16,13 @@ class MediaKeysPrivate : public MRemConCoreApiTargetObserver,
                          public MPlayerApplicationSettingsNotify
 {
 public:
-    explicit MediaKeysPrivate(MediaKeys *owner)
+    MediaKeysPrivate(MediaKeys *owner, bool native)
         : q(owner), iSelector(0), iTarget(0), iInfo(0), iPlayer(0),
           iCaps(0), iSettings(0), iEvents(0), iTrackId(0), iDurationMs(0),
           iState(MPlayerEventsObserver::EStopped)
     {
+        if (!native)
+            return;
         TRAPD(err, iSelector = CRemConInterfaceSelector::NewL());
         if (err != KErrNone) {
             iSelector = 0;
@@ -174,7 +176,7 @@ private:
 class MediaKeysPrivate
 {
 public:
-    explicit MediaKeysPrivate(MediaKeys *) {}
+    MediaKeysPrivate(MediaKeys *, bool) {}
     bool ok() const { return false; }
     bool songInfo() const { return false; }
     void setSong(quint64, const QString &, const QString &, const QString &, int) {}
@@ -183,8 +185,8 @@ public:
 
 #endif
 
-MediaKeys::MediaKeys(QObject *parent)
-    : QObject(parent), d(new MediaKeysPrivate(this)), m_held(-1)
+MediaKeys::MediaKeys(QObject *parent, bool native)
+    : QObject(parent), d(new MediaKeysPrivate(this, native)), m_held(-1)
 {
     connect(&m_repeat, SIGNAL(timeout()), this, SLOT(repeat()));
 }

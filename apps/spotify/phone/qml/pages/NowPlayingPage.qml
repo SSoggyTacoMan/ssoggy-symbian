@@ -216,7 +216,7 @@ Page {
         property int h: page.height > 0 ? Math.round(page.height / 8) * 8 : 640
         property string want: page.track && page.track.img ? page.store.mesh(page.track.img, w, h) : ""
         property bool aOnTop: true
-        property int fadeMs: 900   // MESH_FADE_MS
+        property int fadeMs: page.store.lite ? 0 : 900   // MESH_FADE_MS; Lite mode cuts
 
         function arrived(img) {
             if (img.wanted !== want || img.status !== Image.Ready)
@@ -384,7 +384,7 @@ Page {
                     height: titleText.paintedHeight
                     clip: true
                     property bool overflows: titleText.paintedWidth > width + 1
-                    property bool run: overflows && page.status === PageStatus.Active
+                    property bool run: overflows && !page.store.lite && page.status === PageStatus.Active
                                        && Qt.application.active && artBox.offset === 0
                     onRunChanged: if (!run) titleText.x = 0
 
@@ -542,7 +542,10 @@ Page {
                 width: 76
                 height: 76
                 scale: bigPlay.pressed ? 0.9 : 1
-                Behavior on scale { SpringAnimation { spring: 4; damping: 0.25; epsilon: 0.002 } }
+                Behavior on scale {
+                    enabled: !page.store.lite
+                    SpringAnimation { spring: 4; damping: 0.25; epsilon: 0.002 }
+                }
 
                 IconButton {
                     id: bigPlay
@@ -705,8 +708,11 @@ Page {
         property variant nextTrack: page.store.upNext
         // The sleeve shrinks back while paused (BitChord's artScale: 0.86
         // on a low-bouncy spring).
-        property real breathe: page.store.playing || page.waiting ? 1 : 0.86
-        Behavior on breathe { SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 } }
+        property real breathe: page.store.lite || page.store.playing || page.waiting ? 1 : 0.86
+        Behavior on breathe {
+            enabled: !page.store.lite
+            SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 }
+        }
 
         Behavior on offset {
             enabled: !swipe.pressed && !artBox.snapping

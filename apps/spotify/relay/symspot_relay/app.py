@@ -22,7 +22,14 @@ from aiohttp import ClientSession, ClientTimeout, web
 
 from . import tls
 from .accounts import MAIN, UNUSED_TTL, Accounts, account_dir
-from .api import SERVICES_KEY, PhoneApi, TtlCache, UpstreamError, require_pairing, token_of
+from .api import (
+    SERVICES_KEY,
+    PhoneApi,
+    TtlCache,
+    UpstreamError,
+    require_pairing,
+    token_of,
+)
 from .audio import AudioHub
 from .auth import SpotifyAuth
 from .commands import Commands
@@ -32,6 +39,7 @@ from .images import MAX_SOURCE_BYTES, ImageCache
 from .librespot import Librespot
 from .lyrics import LrcLib, Lyrics, LyricsCache
 from .pairing import Pairing
+from .quality import QualitySettings, QualityStore
 from .replay import ReplayLog
 from .setup import SetupRoutes
 from .sleep import SleepTimer
@@ -57,6 +65,8 @@ class Account:
         self.hub = StateHub()
         self.sync = PlayerSync(self.hub, self.api, config.device_name)
         self.audio = AudioHub()
+        self.quality = QualityStore(JsonStore(config.config_dir / "quality.json"))
+        self.apply_quality(self.quality.get())
         self.librespot = Librespot(
             config, self.audio, self.hub, self.sync, f"http://127.0.0.1:{config.port}/internal/event"
         )
@@ -67,6 +77,9 @@ class Account:
         self.replay = ReplayLog(config.config_dir / "replay", self.api)
         self.cache = TtlCache()  # browse results for the phone
         self.running = False
+
+    def apply_quality(self, settings: QualitySettings) -> None:
+        self.audio.configure(settings.lead_s, settings.max_behind_s)
 
     def start(self) -> None:
         self.sync.start()
@@ -249,8 +262,10 @@ def create_app(
     fetch: Fetcher | None = None,
     *,
     background: bool = True,
+    discovery: bool = True,
 ) -> web.Application:
-    """`background=False` skips librespot, the poller and discovery (for tests)."""
+    """`background=False` skips librespot, the poller and discovery (for tests).
+    `discovery=False` alone (demo mode) keeps the poller but answers no LAN probes."""
     config = config or Config.from_env()
     app = web.Application(middlewares=[log_phone_trouble, no_store_for_qml, require_pairing])
     services = Services(config, fetch=fetch, background=background)
@@ -259,9 +274,9 @@ def create_app(
 
     async def lifecycle(app: web.Application):
         services.session = ClientSession(timeout=ClientTimeout(total=15))
-        discovery = None
-        if background:
-            discovery = await start_discovery(config.port, config.discovery_port, config.tls_port)
+        discovery_transport = None
+        if background and discovery:
+            discovery_transport = await start_discovery(config.port, config.discovery_port, config.tls_port)
         services.start()
         sweeper = None
         if background and config.public_url:
@@ -272,8 +287,8 @@ def create_app(
             with contextlib.suppress(asyncio.CancelledError):
                 await sweeper
         await services.stop()
-        if discovery:
-            discovery.close()
+        if discovery_transport:
+            discovery_transport.close()
         await services.session.close()
 
     app.cleanup_ctx.append(lifecycle)

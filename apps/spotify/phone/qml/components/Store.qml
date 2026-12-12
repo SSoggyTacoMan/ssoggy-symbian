@@ -9,6 +9,8 @@ import "../js/util.js" as Util
 import "../js/pending.js" as Pending
 import "../js/haptic.js" as Haptic
 import "../js/localqueue.js" as LocalQueue
+import "../js/quality.js" as Quality
+import "../js/motion.js" as Motion
 
 Item {
     id: store
@@ -66,12 +68,33 @@ Item {
     property int durationMs: localMode ? localDurationMs : (track ? track.ms : 0)
 
     // Audio on this phone
-    property string audioFormat: settings.value("audio/format", "pcm")
+    // Lite mode (quality plan S4): less motion until the N8's frame numbers
+    // say the full effects keep up. On by default; Settings → Lite mode.
+    property bool lite: Motion.parseFlag(settings.value("ui/lite", ""), true)
+    onLiteChanged: Motion.setLite(lite)
+
+    function setLite(on) {
+        lite = !!on;
+        settings.setValue("ui/lite", lite ? "true" : "false");
+    }
+
+    // Streaming quality (js/quality.js): auto | high | low. The older
+    // audio/format setting (pcm | mp3) seeds it once.
+    property string quality: Quality.fromOldFormat(settings.value("audio/quality", ""),
+                                                   settings.value("audio/format", "pcm"))
+    // wlan | mobile: how much the relay buffers ahead and how late a stream may fall.
+    property string bufferPreset: settings.value("audio/buffer", "wlan") === "mobile" ? "mobile" : "wlan"
     // The phone's own media player can't check the relay's certificate or
     // send the token, so over HTTPS it plays through the app's local proxy.
     property bool proxyReady: streamProxy.local("http://127.0.0.1/v1/stream") !== ""
     property bool mp3Allowed: !secure || proxyReady
-    property string playFormat: mp3Allowed ? audioFormat : "pcm"
+    // A test build without PCM (tools/symbuild.py --variant safe) plays MP3 whatever the setting says.
+    property bool pcmBuilt: typeof pcmAvailable === "undefined" || pcmAvailable
+    property variant streamChoice: Quality.choose(quality, remote, pcmBuilt, mp3Allowed)
+    property string playFormat: streamChoice.fmt
+    // Neither format playable (no PCM in this build, MP3 not allowed over HTTPS
+    // without the proxy): syncAudio stops and says so once, not on every poll.
+    property bool audioFormatWarned: false
     property string audioStatus: localMode ? (localLoader.item ? localLoader.item.status : "stopped")
                                  : playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: localMode || playFormat === "mp3" ? 0 : pcm.bufferedMs
@@ -350,6 +373,7 @@ Item {
         var u = url("/v1/stream?fmt=" + fmt);
         if (fmt !== "mp3")
             return u;
+        u += "&br=" + streamChoice.kbps;
         // The media player makes its own requests: over HTTPS through the
         // local proxy (which adds the token), on the LAN with the token in
         // the URL.
@@ -359,10 +383,20 @@ Item {
     }
 
     function syncAudio() {
+        if (mp3Allowed || pcmBuilt)
+            audioFormatWarned = false;
         if (soundTest)
             return;
         if (!phoneIsPlayer || !paired || localMode) {
             stopAudio();
+            return;
+        }
+        if (!mp3Allowed && !pcmBuilt) {
+            stopAudio();
+            if (!audioFormatWarned) {
+                audioFormatWarned = true;
+                toast("Sound can't play here: this build has no PCM player and MP3 over HTTPS needs the local proxy. Install the full build or use the relay on this WLAN.");
+            }
             return;
         }
         if (playFormat === "mp3") {
@@ -386,11 +420,52 @@ Item {
             mp3Loader.item.stop();
     }
 
-    function setAudioFormat(fmt) {
+    function setQuality(q) {
+        if (Quality.QUALITIES.indexOf(q) < 0)
+            return;
         stopAudio();
-        settings.setValue("audio/format", fmt);
-        audioFormat = fmt;
+        settings.setValue("audio/quality", q);
+        quality = q;
         syncAudio();
+    }
+
+    // Relay.attach() has run (Component.onCompleted): before that, Relay.url()
+    // returns a bare path, which would post to a local-file URL.
+    property bool relayReady: false
+    // Sequence of setBufferPreset calls: a failure callback from an older call
+    // must not revert a newer selection.
+    property int bufferPresetSeq: 0
+
+    // Tell the relay this phone's buffer preset (it keeps lead and drop-after per account).
+    function postBufferPreset(onFailure) {
+        if (!relayReady || !paired || !base)
+            return;
+        Relay.post("/v1/quality", Quality.BUFFERS[bufferPreset], function (error) {
+            if (error && error.code !== "unpaired") {
+                if (onFailure)
+                    onFailure();
+                else
+                    toast("Couldn't change the relay's buffer.");
+            }
+        });
+    }
+
+    function setBufferPreset(preset) {
+        var previous = bufferPreset;
+        var wanted = preset === "mobile" ? "mobile" : "wlan";
+        bufferPreset = wanted;
+        settings.setValue("audio/buffer", wanted);
+        // Not unpaired: the saved choice is applied when pairing completes.
+        // Any other failure restores the preset the relay confirmed — unless a
+        // newer selection has superseded this one in the meantime.
+        var seq = ++bufferPresetSeq;
+        postBufferPreset(function () {
+            if (seq !== bufferPresetSeq)
+                return;
+            bufferPreset = previous;
+            settings.setValue("audio/buffer", previous);
+            toast("Couldn't change the relay's buffer.");
+        });
     }
 
     // Wait longer before starting across the internet; the player adds more
@@ -828,18 +903,26 @@ Item {
     }
 
     Component.onCompleted: {
+        Motion.setLite(lite);
         Relay.attach(store);
-        if (paired)
+        relayReady = true;
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
 
     onPairedChanged: {
-        if (paired)
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
     onBaseChanged: {
         rev = 0;
-        if (paired)
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
 }

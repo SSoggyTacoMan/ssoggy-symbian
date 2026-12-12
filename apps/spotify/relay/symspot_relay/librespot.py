@@ -38,8 +38,8 @@ log = logging.getLogger(__name__)
 
 HOOK_SCRIPT = Path(__file__).with_name("hook.py")
 _BROWSE = re.compile(r"Browse to:\s*(https://\S+)")
-_BAD_CREDS = re.compile(r"bad credentials|authentication failed|invalid credentials", re.I)
-_PREMIUM = re.compile(r"premium", re.I)
+_BAD_CREDS = re.compile(r"bad credentials|authentication failed|invalid credentials", re.IGNORECASE)
+_PREMIUM = re.compile(r"premium", re.IGNORECASE)
 # A natural track change ("end_of_track" then "loading") is not a skip.
 NATURAL_WINDOW = 3.0
 # A skip the phone itself sent has already flushed the audio.
@@ -416,7 +416,7 @@ class Librespot:
         proc.terminate()
         try:
             await asyncio.wait_for(proc.wait(), 5)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
             await proc.wait()
 
