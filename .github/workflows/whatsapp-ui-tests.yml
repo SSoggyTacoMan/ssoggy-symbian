@@ -5,7 +5,7 @@ name: whatsapp / ui-tests
 # so relay changes run it too.
 on:
   push:
-    branches: [main]
+    branches: [main, quality/continuous-all-apps]
     paths:
       - "apps/whatsapp/client/app/qml/**"
       - "apps/whatsapp/client/app/images/**"

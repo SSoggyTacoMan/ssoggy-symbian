@@ -15,7 +15,7 @@ on:
       - "tools/qml4check/**"
       - ".github/workflows/phone-qml4check.yml"
   push:
-    branches: [main]
+    branches: [main, quality/continuous-all-apps]
     paths:
       - "apps/*/phone/qml/**"
       - "apps/whatsapp/client/app/qml/**"
