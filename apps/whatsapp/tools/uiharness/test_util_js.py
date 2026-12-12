@@ -95,7 +95,7 @@ def test_escape_html(util):
     assert util("escapeHtml", '<b class="x">Tom & Jerry</b>') == "&lt;b class=&quot;x&quot;&gt;Tom &amp; Jerry&lt;/b&gt;"
 
 
-# ---------------------------------------------------------------- linkTargets
+# ---------------------------------------------------------------- findLinks targets
 
 @pytest.mark.parametrize("text, targets", [
     ("", []),
@@ -113,8 +113,8 @@ def test_escape_html(util):
     ("web www.x.org mail a@b.cd tel +3161234567", ["http://www.x.org", "mailto:a@b.cd", "tel:+3161234567"]),
     ('www.x.org/?a=1&b=<2>', ["http://www.x.org/?a=1&b="]),
 ])
-def test_link_targets(util, text, targets):
-    assert util("linkTargets", text) == targets
+def test_find_links_targets(util, text, targets):
+    assert [l["target"] for l in util("findLinks", text)] == targets
 
 
 def test_find_links_gives_where_each_link_is(util):
@@ -215,7 +215,7 @@ def test_markup_in_the_message_is_shown_not_rendered(util):
 def test_a_quote_ends_the_address(util):
     out = util("linkify", 'https://x.org/"onclick="evil', LINK)
     assert out == rich(a("https://x.org/") + "&quot;onclick=&quot;evil")
-    assert util("linkTargets", 'https://x.org/"onclick="evil') == ["https://x.org/"]
+    assert [l["target"] for l in util("findLinks", 'https://x.org/"onclick="evil')] == ["https://x.org/"]
 
 
 def test_links_are_not_anchors(util):

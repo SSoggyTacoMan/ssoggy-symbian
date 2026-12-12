@@ -58,9 +58,6 @@ function flag(name, fallback) {
 }
 function setFlag(name, on) { set("pref:" + name, on ? "1" : "0"); }
 
-function clearAll() {
-    db().transaction(function (tx) { tx.executeSql("DELETE FROM kv"); });
-}
 
 // whole-number preferences (quiet hours, reminder interval); fallback when unset or not a number
 function num(name, fallback) {
