@@ -152,6 +152,9 @@ class PhoneApi:
         # All unpaired senders together, so new addresses can't get around
         # the per-sender limit (disk use is capped anyway: KEEP_REPORTS).
         self.diag_unpaired = diag.RateLimit(count=diag.REPORTS_PER_WINDOW)
+        # Player commands per account: burst 8, then 2 per second. Human taps never
+        # notice; a runaway loop on the phone gets 429 instead of hammering Spotify.
+        self.cmd_limit = diag.RateLimits(count=8, window=4.0)
 
     def add_to(self, app: web.Application) -> None:
         r = app.router
@@ -287,8 +290,15 @@ class PhoneApi:
             raise web.HTTPBadRequest(text="JSON body expected") from None
         if not isinstance(body, dict) or not isinstance(body.get("op"), str):
             raise web.HTTPBadRequest(text="{op: ...} expected")
+        a = request[ACCOUNT_KEY]
+        if not self.cmd_limit.allow(a.id):
+            return web.json_response(
+                {"ok": False, "error": "rate_limited", "message": "Too many commands, slow down.",
+                 "retry_after": 1.0},
+                status=429,
+                headers={"Retry-After": "1"},
+            )
         try:
-            a = request[ACCOUNT_KEY]
             result = await a.commands.run(body["op"], body)
         except CommandError as exc:
             return web.json_response(
