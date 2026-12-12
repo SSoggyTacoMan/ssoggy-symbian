@@ -301,13 +301,14 @@ process.exit(bad ? 1 : 0);
 # a name like "<a href=…>" would render styled and clickable. Those Texts must be PlainText.
 REMOTE_TEXT = re.compile(
     r'text:\s*(?!")[^\n]*(hero\.|store\.|row\.entry|tile\.entry|model\.(label|value|name)'
-    r'|entry\.(name|hint)|page\.name|page\.subtitle|topCard\.|rankRow\.|page\.track)'
+    r'|entry\.(name|hint)|page\.name|page\.subtitle|topCard\.|rankRow\.|page\.track'
+    r'|model\.(name|url|label)|row\.(entry|subtitle)|section\.title|store\.[a-z]+)'
 )
 
 
 def plain_text_violations(rel: str, src: str) -> list[str]:
     bad = []
-    for m in re.finditer(r"\bText\s*\{", src):
+    for m in re.finditer(r"\b(?:ListItemText|Text|Label|Button)\s*\{", src):
         start = m.end()
         depth, i = 1, start
         while i < len(src) and depth:
@@ -319,6 +320,8 @@ def plain_text_violations(rel: str, src: str) -> list[str]:
         block = src[start:i]
         if "textFormat" in block or "StyledText" in block or "RichText" in block:
             continue
+        if re.search(r"text:\s*[^\n]*\b(formatTime|formatSize|formatDuration)\(", block):
+            continue  # numeric labels, not remote strings
         if REMOTE_TEXT.search(block):
             bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}")
     return bad

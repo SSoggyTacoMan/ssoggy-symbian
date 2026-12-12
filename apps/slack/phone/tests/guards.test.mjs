@@ -29,7 +29,7 @@ test("Text showing remote roles is Text.PlainText, never AutoText", async () => 
     const { readdirSync, readFileSync } = await import("node:fs");
     for (const name of readdirSync(new URL("../qml/", import.meta.url)).filter((f) => f.endsWith(".qml")).sort()) {
         const src = readFileSync(new URL(name, new URL("../qml/", import.meta.url)), "utf8");
-        for (const m of src.matchAll(/\bText\s*\{/g)) {
+        for (const m of src.matchAll(/\b(?:ListItemText|Text|Label|Button)\s*\{/g)) {
             let depth = 1, i = m.index + m[0].length;
             while (i < src.length && depth) {
                 if (src[i] === "{") depth++;

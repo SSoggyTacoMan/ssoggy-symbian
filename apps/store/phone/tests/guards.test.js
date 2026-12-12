@@ -46,10 +46,10 @@ test("every qml/js/image file is in app.qrc and no qrc entry is orphaned", () =>
 });
 
 test("Text showing catalog/remote data is Text.PlainText, never AutoText", () => {
-    const remote = /\btext:\s*[^\n]*\b(row\.name|row\.desc|modelData\.(name|summary)|app\.name|title)\b/;
+    const remote = /\btext:\s*[^\n]*\b(row\.name|row\.desc|modelData\.(name|summary)|model\.(name|detail|label)|app\.name|title)\b/;
     for (const rel of qmlFiles) {
         const src = read(rel);
-        for (const m of src.matchAll(/\bText\s*\{/g)) {
+        for (const m of src.matchAll(/\b(?:ListItemText|Text|Label|Button)\s*\{/g)) {
             let depth = 1, i = m.index + m[0].length;
             while (i < src.length && depth) {
                 if (src[i] === "{") depth++;

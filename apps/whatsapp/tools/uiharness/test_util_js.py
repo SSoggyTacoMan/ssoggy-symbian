@@ -406,7 +406,7 @@ QML_DIR = Path(__file__).resolve().parents[2] / "client" / "app" / "qml"
 REMOTE_TEXT = re.compile(
     r"text:\s*[^\n]*\b(model\.(name|author|snippet|title|body|text|lastMessage)"
     r"|card\.ex\.(file\.name|location\.label|contact\.name|poll\.q)"
-    r"|chatName|typingText|cur\.name|row\.name)\b")
+    r"|chatName|typingText|cur\.name|row\.name|page\.error)\b")
 # Pages whose rows are built locally (device check, diagnostics): nothing remote there.
 LOCAL_PAGES = {"DeviceCheckPage.qml", "DiagnosticsPage.qml"}
 
@@ -420,7 +420,7 @@ def test_remote_strings_render_as_plain_text():
         if qml.name in LOCAL_PAGES:
             continue
         src = qml.read_text()
-        for m in re.finditer(r"\bText\s*\{", src):
+        for m in re.finditer(r"\b(?:ListItemText|Text|Label|Button)\s*\{", src):
             start = m.end()
             depth, i = 1, start
             while i < len(src) and depth:

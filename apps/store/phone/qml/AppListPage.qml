@@ -138,12 +138,12 @@ Page {
         delegate: ListItem {
             subItemIndicator: false
             onClicked: pageStack.push(Qt.resolvedUrl("AppDetailPage.qml"), { appId: model.appId })
-            ListItemText {
+            ListItemText { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 anchors { left: parent.paddingItem.left; right: pill.left; top: parent.paddingItem.top }
                 role: "Title"
                 text: model.name
             }
-            ListItemText {
+            ListItemText { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 anchors { left: parent.paddingItem.left; right: pill.left; bottom: parent.paddingItem.bottom }
                 role: "SubTitle"
                 text: model.detail

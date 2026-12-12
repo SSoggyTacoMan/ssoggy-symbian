@@ -200,7 +200,7 @@ ListItem {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
 
-            ListItemText {
+            ListItemText { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 width: parent.width
                 mode: row.mode
                 role: "Title"
@@ -221,7 +221,7 @@ ListItem {
                     size: 15
                 }
 
-                ListItemText {
+                ListItemText { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                     id: subtitleText
                     width: parent.width - (badge.visible ? badge.width + parent.spacing : 0)
                     mode: row.mode

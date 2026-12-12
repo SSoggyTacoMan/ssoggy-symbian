@@ -299,7 +299,7 @@ Page {
 
                     ListHeading {
                         width: parent.width
-                        ListItemText {
+                        ListItemText { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                             anchors.fill: parent.paddingItem
                             role: "Heading"
                             text: section.title

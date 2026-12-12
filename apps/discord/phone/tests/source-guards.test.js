@@ -122,7 +122,7 @@ const REMOTE_TEXT = /\btext:\s*[^\n]*\b(author|replyAuthor|replyText|channelName
 test("Text showing remote roles is Text.PlainText, never AutoText", () => {
     for (const rel of files.filter((f) => f.endsWith(".qml"))) {
         const code = stripNonCode(read(rel));
-        for (const m of code.matchAll(/\bText\s*\{/g)) {
+        for (const m of code.matchAll(/\b(?:ListItemText|Text|Label|Button)\s*\{/g)) {
             let depth = 1, i = m.index + m[0].length;
             while (i < code.length && depth) {
                 if (code[i] === "{") depth++;
