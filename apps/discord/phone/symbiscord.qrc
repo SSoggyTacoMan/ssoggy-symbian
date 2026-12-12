@@ -21,6 +21,13 @@
         <file>qml/Profile.qml</file>
         <file>qml/VoicePlayer.qml</file>
         <file>qml/DirectBackend.qml</file>
+        <file>qml/DeviceCheckPage.qml</file>
+        <file>qml/DiagnosticsPage.qml</file>
+        <file>qml/ForumPage.qml</file>
+        <file>qml/ImageViewerPage.qml</file>
+        <file>qml/SearchPage.qml</file>
+        <file>qml/TrustDialog.qml</file>
+        <file>qml/UserProfilePage.qml</file>
         <file>qml/js/theme.js</file>
         <file>qml/js/util.js</file>
         <file>qml/js/state.js</file>
@@ -31,6 +38,7 @@
         <file>qml/js/config.js</file>
         <file>qml/js/emojipics.js</file>
         <file>qml/js/emojibar.js</file>
+        <file>qml/js/errors.js</file>
         <file>qml/sounds/ping.wav</file>
         <file>qml/icons/reply.png</file>
         <file>qml/icons/edit.png</file>

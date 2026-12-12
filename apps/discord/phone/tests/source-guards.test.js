@@ -1,0 +1,116 @@
+// Source guards for the phone code: the Qt 4.7 JavaScript engine on the N8 parses ES3
+// only, and in a .pragma library js file a redefined top-level function *silently replaces*
+// the earlier one (apps/discord/CLAUDE.md). Both are invisible to the desktop harness.
+//
+//   node --test phone/tests/
+//
+// The shell twin (phone/tools/check_qml.sh) checks imports and the qrc; this file owns the
+// syntax scan and the duplicate-name scan.
+
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const QML = path.join(__dirname, "..", "qml");
+const files = [];
+for (const name of fs.readdirSync(QML).sort()) {
+    if (name.endsWith(".qml")) files.push(path.join("qml", name));
+}
+for (const name of fs.readdirSync(path.join(QML, "js")).sort()) {
+    if (name.endsWith(".js")) files.push(path.join("qml", "js", name));
+}
+const read = (rel) => fs.readFileSync(path.join(QML, "..", rel), "utf8");
+
+// Replace comments, string literals, template literals and regex literals with spaces so
+// only real code is scanned. A "/" is a regex when the previous significant token cannot
+// end an expression (identifier, number, ), ], }, string), otherwise it is division.
+function stripNonCode(src) {
+    const out = src.split("");
+    let i = 0, prev = "";
+    const blank = (a, b) => { for (let k = a; k < b; k++) if (out[k] !== "\n") out[k] = " "; };
+    while (i < src.length) {
+        const c = src[i], n = src[i + 1];
+        if (c === "/" && n === "/") { const s = i; while (i < src.length && src[i] !== "\n") i++; blank(s, i); continue; }
+        if (c === "/" && n === "*") { const s = i; i += 2; while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) i++; i = Math.min(i + 2, src.length); blank(s, i); continue; }
+        if (c === "'" || c === '"' || c === "`") {
+            const q = c, s = i; i++;
+            while (i < src.length && src[i] !== q) { if (src[i] === "\\") i++; i++; }
+            i = Math.min(i + 1, src.length); blank(s, i); prev = q; continue;
+        }
+        if (c === "/" && n !== "/" && n !== "*" && !/[A-Za-z0-9_$\)\]\}"'"`]/.test(prev)) {
+            const s = i; i++;
+            let inClass = false;
+            while (i < src.length) {
+                if (src[i] === "\\") { i += 2; continue; }
+                if (src[i] === "[") inClass = true;
+                else if (src[i] === "]") inClass = false;
+                else if (src[i] === "/" && !inClass) { i++; break; }
+                else if (src[i] === "\n") break;  // not a regex after all; bail out
+                i++;
+            }
+            while (i < src.length && /[a-z]/.test(src[i])) i++;  // flags
+            blank(s, i); prev = "/"; continue;
+        }
+        if (!/\s/.test(c)) prev = c;
+        i++;
+    }
+    return out.join("");
+}
+
+const ES_SYNTAX = [
+    [/\blet\s+[A-Za-z_$]/, "let"],
+    [/\bconst\s+[A-Za-z_$]/, "const"],
+    [/=>/, "arrow function"],
+    [/`/, "template string"],
+    [/\.\.\./, "spread/rest"],
+    [/\bclass\s+[A-Za-z_$]/, "class"],
+    [/\bObject\.(keys|assign|entries|values|fromEntries)\s*\(/, "ES5+ Object helper"],
+    // JSON is fine: Qt 4.7's JavaScriptCore already has it and the app relies on it
+    // (util.js, direct.js, mute.js all call JSON.parse/stringify).
+];
+
+test("QML and JS parse as ES3 (Qt 4.7 JavaScriptCore)", () => {
+    for (const rel of files) {
+        const code = stripNonCode(read(rel));
+        for (const [re, what] of ES_SYNTAX) {
+            const m = code.match(new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"));
+            if (m) {
+                const line = code.slice(0, m.index).split("\n").length;
+                assert.fail(rel + ":" + line + ": " + what + " — Qt 4.7 JSC is ES3 only");
+            }
+        }
+    }
+});
+
+test("no duplicate top-level names in the .pragma library js files", () => {
+    // A redefinition silently replaces the earlier binding; direct.js is the file the
+    // app's own CLAUDE.md warns about (a second B64 helper broke an unrelated test once).
+    for (const rel of files.filter((f) => f.endsWith(".js"))) {
+        const code = stripNonCode(read(rel));
+        const names = [];
+        for (const m of code.matchAll(/^(?:function|var)\s+([A-Za-z_$][\w$]*)/gm)) names.push(m[1]);
+        const seen = new Set(), dupes = new Set();
+        for (const n of names) { if (seen.has(n)) dupes.add(n); seen.add(n); }
+        assert.deepEqual([...dupes], [], rel + ": duplicate top-level name(s) " + [...dupes].join(", "));
+    }
+});
+
+test("every qml file is listed in symbiscord.qrc and vice versa", () => {
+    // The release build loads qrc:/qml/main.qml: a file missing from the qrc is a page
+    // that cannot open on the phone while the desktop harness (a copied tree) is fine.
+    const qrc = fs.readFileSync(path.join(QML, "..", "symbiscord.qrc"), "utf8");
+    const listed = new Set([...qrc.matchAll(/<file>([^<]+)<\/file>/g)].map((m) => m[1]));
+    const onDisk = [];
+    for (const dir of ["", "js", "icons", "sounds", "emoji"]) {
+        const d = path.join(QML, dir);
+        for (const name of fs.readdirSync(d)) {
+            if (/\.(qml|js|png|wav)$/.test(name)) onDisk.push(path.posix.join("qml", dir, name));
+        }
+    }
+    assert.deepEqual(onDisk.filter((f) => !listed.has(f)).sort(), [], "files missing from symbiscord.qrc");
+    const qmlDir = path.join(QML, "..");
+    assert.deepEqual([...listed].filter((f) => !fs.existsSync(path.join(qmlDir, f))).sort(), [],
+        "qrc entries with no file on disk");
+});
