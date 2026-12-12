@@ -65,11 +65,15 @@ jobs:
         run: "pip install --only-binary :all: --require-hashes -r apps/discord/tools/uiharness/requirements-ci.txt"
       - name: Every screen renders without QML errors
         run: python apps/discord/tools/uiharness/run.py --out dist/ui
+      - name: Same screens in the light theme (D9)
+        run: python apps/discord/tools/uiharness/run.py --out dist/ui-light --theme light
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: discord-ui-screenshots
-          path: dist/ui
+          path: |
+            dist/ui
+            dist/ui-light
           if-no-files-found: ignore
           retention-days: 14

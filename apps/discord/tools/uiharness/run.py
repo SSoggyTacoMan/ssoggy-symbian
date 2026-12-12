@@ -395,9 +395,10 @@ DM_AINO = "940000000000000001"
 
 
 class Harness:
-    def __init__(self, out: Path, scenario: str):
+    def __init__(self, out: Path, scenario: str, theme: str = ""):
         self.out = out
         self.scenario = scenario
+        self.theme = theme
         self.log: list[str] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="symbiscord-ui-"))
         self.long_history = scenario == "chat-long"
@@ -423,6 +424,9 @@ class Harness:
         self.view.setResizeMode(QQuickView.SizeRootObjectToView)
         self.view.resize(360, 640)
         kv = self.settings_for(scenario)
+        if self.theme and kv:  # D9 light theme, read at start-up (main.qml: T.apply(client.lightTheme, ...))
+            kv = dict(kv)
+            kv["lightTheme"] = "1" if self.theme == "light" else "0"
         seed = seed_qml(main, kv) if kv else None
         if seed:
             self.view.setSource(QUrl.fromLocalFile(str(seed)))
@@ -799,6 +803,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
     ap.add_argument("--scenario", default="all")
+    # The light theme: e.g. --theme light --out dist/ui-light
+    ap.add_argument("--theme", default="", choices=["", "dark", "light"])
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -806,9 +812,10 @@ def main():
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:
-            bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s]).returncode
+            bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s,
+                                   "--theme", a.theme]).returncode
         sys.exit(bad)
-    log, shots = Harness(out, scenarios[0]).run()
+    log, shots = Harness(out, scenarios[0], a.theme).run()
     # Qt 6-only noise that Qt 4.7 (the phone) does not emit; everything else fails the run.
     warn_allow = ("Implicitly defined onFoo properties in Connections are deprecated",
                   "Populating font family aliases",
