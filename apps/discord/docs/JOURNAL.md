@@ -3,6 +3,27 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-12 — Hygiene pass (branch `quality/continuous-all-apps`)
+
+- **Packaging bug fixed:** 8 files were missing from `phone/symbiscord.qrc` —
+  DeviceCheckPage, DiagnosticsPage, ForumPage, ImageViewerPage, SearchPage, TrustDialog,
+  UserProfilePage and `js/errors.js` (imported by Client.qml). The release build loads
+  `qrc:/qml/main.qml`, so on a phone the failed `js/errors.js` import alone would have
+  dropped the app to the LoadError screen; the desktop harness copies the qml tree and
+  never noticed. New `phone/tools/check_qml.sh` (import whitelist, ES3 scan, qrc
+  completeness both directions) and `phone/tests/source-guards.test.js` (same guards in
+  the Node suite, comments/strings/regexes stripped, plus a duplicate-top-level-name scan
+  for the `.pragma library` files) keep it from regressing.
+- **CI gap closed:** new `.github/workflows/discord-relay-tests.yml` runs ruff +
+  compileall + the 98 relay pytest and the 124 Node phone tests on push/PR (previously
+  only inside the main-branch deploy), plus a no-tokens/no-RELAY_KEY grep.
+- Relay linted with ruff like the slack relay (7 findings fixed: unused import/loop vars,
+  two stray f-strings); ruff added to the relay's test extra.
+- Phone: `sourceSize` added where missing (chat GIF, QR code, GIF preview, image viewer
+  capped at 2048 px for the 4x zoom cap); dead `str()` helper removed from direct.js.
+- Tests: relay 98 pytest, phone 124 Node, C slim/ws OK, UI harness 19 scenarios 0 errors.
+  Compile-checked + rendered; not verified on N8.
+
 ## 2026-12-11 — Quality plan D9: health and polish (branch `quality/discord`)
 
 - Errors: `js/errors.js` catalogue (one sentence + one action per failure kind; tested to contain
