@@ -1,18 +1,18 @@
 # Symbian apps
 
-Four hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay, and **Symstore**, an on-phone store that installs and updates them. One repo, one folder per app, full git history of each kept.
+Five hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay, and **Symstore**, an on-phone store that installs and updates them. One repo, one folder per app, full git history of each kept.
 
 | App | Folder | What it is | Phone app | Relay | Original repo (archived) |
 |---|---|---|---|---|---|
 | **Symchat** | [`apps/whatsapp`](apps/whatsapp) | Unofficial WhatsApp client | `client/` | `relay/`, `gateway/` | [belle-chat](https://github.com/SSoggyTacoMan/belle-chat) |
 | **Symspot** | [`apps/spotify`](apps/spotify) | Spotify client and Connect player | `phone/` | `relay/` | [symspot](https://github.com/SSoggyTacoMan/symspot) |
 | **Symbiscord** | [`apps/discord`](apps/discord) | Discord client | `phone/` | `relay/` | [symbiscord](https://github.com/SSoggyTacoMan/symbiscord) |
-| **Symao3** | [`apps/ao3`](apps/ao3) | AO3 reader: upload an EPUB, read it on the phone | not built yet | `relay/` | new here |
+| **Symao3** | [`apps/ao3`](apps/ao3) | AO3 reader: upload an EPUB, read it on the phone | `phone/` (Qt Quick 1.1, not yet on a device) | `relay/` | new here |
 | **Symbslack** | [`apps/slack`](apps/slack) | Slack client (relay mode, plus an experimental direct mode) | `phone/` | `relay/` | [symbslack](https://github.com/SSoggyTacoMan/symbslack) |
 
 | **Symstore** | [`apps/store`](apps/store) | On-phone app store for the three above | `phone/` | `relay/deploy` (an nginx block, no code) | new here |
 
-Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the three relays are separate Python packages.
+Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the relays are separate Python packages.
 
 ## Licenses
 
@@ -29,9 +29,15 @@ Each app is licensed on its own, and they share no code:
 
 Vendored third-party code, such as mbedtls in `apps/discord/phone/3rdparty`, keeps its own license.
 
+## Phone UI rules shared by the four client apps
+
+Qt Quick 1.1, ES3 JavaScript, no secrets in git, and **Reduce animation (Lite mode)** — a settings switch in each app, default on until the owner's N8 frame numbers say otherwise, gating every animation; each app's QML guard (`check_qml.sh` / `qmlcheck.py` / `test_util_js.py`) fails on an ungated one. See each app's `docs/PERFORMANCE.md`.
+
+Every phone→relay HTTP request also has a **client-side timeout** (default 15 s: the request is aborted and reported as a network error instead of hanging a screen forever), and every long-poll gets a **watchdog** that cuts a hung poll and re-asks (the poll's own client timeout is disabled or set above the server's hold time: discord/slack 32 s vs 25 s server, whatsapp 40 s, spotify 35 s). New requests must follow the same pattern.
+
 ## CI
 
-Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`). Each one only runs when files under its own `apps/<name>/` change. The Symchat, Symspot and Symbiscord build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symbslack's build (`slack-build-sis.yml`) is manual-only and is not in the store yet.
+Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`). Each one only runs when files under its own `apps/<name>/` change. The test workflows (relay tests, phone node tests, UI harnesses, `phone-qml4check.yml`) also run on `quality/continuous-all-apps`; build, deploy and release workflows stay `main`-only. The Symchat, Symspot and Symbiscord build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symbslack's build (`slack-build-sis.yml`) is manual-only and is not in the store yet. Symao3's build (`ao3-build-sis.yml`) is artifact-only as well, until the store catalog lists `symao3` (see `apps/ao3/README.md`).
 
 ## Releases
 
