@@ -2139,3 +2139,24 @@ test("isHighlight mirrors relay highlight.py policy (Discord defaults)", () => {
     assert.equal(call({ text: "i like c++ a lot" }, null, ["c++"]), true, "keyword with punctuation");
     assert.equal(call({ text: "nothing" }, null, ["c++"]), false);
 });
+
+test("renderMsg highlight policy end-to-end: reply-to-mine and role ping highlight, @everyone does not", () => {
+    const d = boot();
+    const b = d.run("GET", "/bootstrap").data;
+    const poll = d.req("GET", "/events?since=" + b.seq + "&epoch=" + b.epoch + "&channel=" + GENERAL + "&timeout=25");
+    const mine = msg(snow(Date.UTC(2026, 11, 3, 11), 1), GENERAL, ME, "my question");
+    d.dispatch("MESSAGE_CREATE", mine);  // lands in the store as mine
+    d.dispatch("MESSAGE_CREATE", msg(snow(Date.UTC(2026, 11, 3, 12), 1), GENERAL, ALICE, "answer", {
+        guild_id: GUILD, type: 19, message_reference: { message_id: mine.id }, referenced_message: mine,
+    }));
+    d.dispatch("MESSAGE_CREATE", msg(snow(Date.UTC(2026, 11, 3, 12), 2), GENERAL, BOB, "ping <@&" + ROLE_STAFF + ">", {
+        guild_id: GUILD, mention_roles: [ROLE_STAFF],
+    }));
+    d.dispatch("MESSAGE_CREATE", msg(snow(Date.UTC(2026, 11, 3, 12), 3), GENERAL, BOB, "@everyone look", {
+        guild_id: GUILD, mention_everyone: true,
+    }));
+    d.env.advance(10);
+    const msgs = poll.data.events.filter((e) => e.type === "msg").map((e) => e.message);
+    assert.deepEqual(msgs.map((m) => m.highlight), [false, true, true, false],
+                     "own msg never, reply-to-mine yes, role ping on my role yes, @everyone no");
+});
