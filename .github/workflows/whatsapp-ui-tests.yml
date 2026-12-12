@@ -48,6 +48,8 @@ jobs:
         run: "pip install --only-binary :all: --require-hashes -r apps/whatsapp/tools/uiharness/requirements-ci.txt"
       - name: Test
         run: python -m pytest -q apps/whatsapp/tools/uiharness/test_util_js.py
+      - name: QML structure + ES3 guard (node is preinstalled on the runner)
+        run: python3 apps/spotify/phone/tools/qmlcheck.py apps/whatsapp/client/app/qml
 
   harness:
     name: UI harness
