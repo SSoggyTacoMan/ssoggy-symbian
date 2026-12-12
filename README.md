@@ -29,6 +29,10 @@ Each app is licensed on its own, and they share no code:
 
 Vendored third-party code, such as mbedtls in `apps/discord/phone/3rdparty`, keeps its own license.
 
+## Phone UI rules shared by the four client apps
+
+Qt Quick 1.1, ES3 JavaScript, no secrets in git, and **Reduce animation (Lite mode)** — a settings switch in each app, default on until the owner's N8 frame numbers say otherwise, gating every animation; each app's QML guard (`check_qml.sh` / `qmlcheck.py` / `test_util_js.py`) fails on an ungated one. See each app's `docs/PERFORMANCE.md`.
+
 ## CI
 
 Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`). Each one only runs when files under its own `apps/<name>/` change. The test workflows (relay tests, phone node tests, UI harnesses, `phone-qml4check.yml`) also run on `quality/continuous-all-apps`; build, deploy and release workflows stay `main`-only. The Symchat, Symspot and Symbiscord build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symbslack's build (`slack-build-sis.yml`) is manual-only and is not in the store yet. Symao3's build (`ao3-build-sis.yml`) is artifact-only as well, until the store catalog lists `symao3` (see `apps/ao3/README.md`).
