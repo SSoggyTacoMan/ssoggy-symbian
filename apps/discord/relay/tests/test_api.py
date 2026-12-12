@@ -845,7 +845,7 @@ async def test_search_profile_and_dm_open(env):
     d2 = await r.json()
     assert len(d2["messages"]) == max(0, d["total"] - 1)
     # guild scope + author filter
-    r = await client.get(f"/search?q=nokia&guild=920000000000000001", headers=H)
+    r = await client.get("/search?q=nokia&guild=920000000000000001", headers=H)
     assert (await r.json())["guild"] == "920000000000000001"
     r = await client.get(f"/search?q=nokia&channel={GENERAL}&author=910000000000000001", headers=H)
     d3 = await r.json()
@@ -853,7 +853,7 @@ async def test_search_profile_and_dm_open(env):
     # validation
     assert (await client.get(f"/search?q=&channel={GENERAL}", headers=H)).status == 400
     assert (await client.get("/search?q=x", headers=H)).status == 400
-    assert (await client.get(f"/search?q=x&channel=424242", headers=H)).status == 404
+    assert (await client.get("/search?q=x&channel=424242", headers=H)).status == 404
     assert (await client.get(f"/search?q=x&channel={GENERAL}&has=bad;rm", headers=H)).status == 400
     # search bucket: burst 1, then 429
     relay.search_bucket.interval = 2.0

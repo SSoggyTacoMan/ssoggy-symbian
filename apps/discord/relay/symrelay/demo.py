@@ -114,7 +114,6 @@ class DemoBackend:
     ]
 
     def _seed_threads(self) -> None:
-        from .render import thread_view
         now = time.time()
         for tid, parent, name, archived, locked, mcount, memcount, tags in self.THREADS:
             is_post = parent == 930000000000000015
@@ -127,7 +126,7 @@ class DemoBackend:
             }
             self._history[tid] = []
             t = now - 1800
-            for i in range(mcount):
+            for _ in range(mcount):
                 t += 60
                 self._history[tid].append(self._make(tid, self._author_for(parent, seeding=True),
                                                      self.rng.choice(LINES), ts=t))
@@ -255,7 +254,7 @@ class DemoBackend:
         for cid in self._channels:
             t = now - 3600 * 3
             count = 200 if (long and cid == 930000000000000001) else self.rng.randint(25, 70)
-            for i in range(count):
+            for _ in range(count):
                 t = min(t + self.rng.randint(20, 240), now - 120)  # leave the newest ids to the curated set
                 author = self._author_for(cid, seeding=True)
                 msg = self._make(cid, author, self.rng.choice(LINES), ts=t)
@@ -421,7 +420,7 @@ class DemoBackend:
         is created for anyone else."""
         if user_id != ME_ID and user_id not in USERS:
             return None
-        for cid, c in self._channels.items():
+        for _cid, c in self._channels.items():
             if c["guild"] == str(DM_GUILD) and c["name"] == (USERS.get(user_id, ("You",))[0]
                                                               if user_id != ME_ID else "You"):
                 return dict(c)

@@ -8,7 +8,7 @@ import os
 import stat
 
 import pytest
-from aiohttp import WSMsgType, web
+from aiohttp import web
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
