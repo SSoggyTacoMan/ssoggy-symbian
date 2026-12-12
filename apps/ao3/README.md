@@ -27,12 +27,13 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
   - `GET /v1/health` — open; every other `/v1/` path needs the `X-Relay-Key` header
 - **Phone app** ([phone/](phone)): pure-QML Qt Quick 1.1 reader — library list (with progress and offline cache),
   book page with cover and "Continue", paged reader with prev/next, font size, in-book search, settings page
-  (relay URL + key, stored in QML LocalStorage, sent as a header only). JS logic lives in `qml/js/Api.js` and is
+  (relay URL + key, dark/light theme, stored in QML LocalStorage, key sent as a header only). JS logic lives in `qml/js/Api.js` and is
   unit-tested with node (`node --test phone/tests/*.test.js`); `sh phone/tools/check_qml.sh` checks Qt Quick 1.1
   imports, ES3-only syntax and qrc completeness; `ao3` is in the Qt 4.8 `qml4check` matrix; and
   [tools/uiharness/run.py](tools/uiharness/run.py) renders the real QML on Qt 6 against the real relay seeded with
   test EPUBs (screenshots in `dist/ui/`, fails on any QML error) — run it with
-  `relay/.venv/bin/python tools/uiharness/run.py --scenario all` after `uv pip install --python relay/.venv/bin/python PySide6-Essentials`.
+  `relay/.venv/bin/python tools/uiharness/run.py --scenario all [--theme light --out dist/ui-light]` after
+  `uv pip install --python relay/.venv/bin/python PySide6-Essentials`.
   `ao3-phone-tests.yml` runs all of these in CI.
 - **Deploy** ([relay/deploy/](relay/deploy/README.md)): systemd unit and nginx block for a1, plus an automatic deploy
   from GitHub Actions once set up.

@@ -10,17 +10,26 @@ PageStackWindow {
     showStatusBar: true
     showToolBar: true
     initialPage: LibraryPage { }
+    platformInverted: light   // Belle's light chrome (status bar, toolbar)
 
     // ---- state shared by the pages
     property string baseUrl: Store.get("baseUrl", "")
     property string relayKey: Store.get("relayKey", "")
     property int fontBoost: Store.num("fontBoost", 0)
+    property string theme: Store.get("theme", "dark")
     property bool configured: baseUrl !== "" && relayKey !== ""
+
+    // ---- theme colors (the system chrome follows platformInverted; app text is ours)
+    property bool light: theme === "light"
+    property color textColor: light ? "#1A1A1A" : "#FFFFFF"
+    property color subColor: light ? "#4D4D4D" : "#A6A6A6"
+    property color pageColor: light ? "#F2F2F2" : "#0B0B0B"
 
     function reloadSettings() {
         baseUrl = Store.get("baseUrl", "");
         relayKey = Store.get("relayKey", "");
         fontBoost = Store.num("fontBoost", 0);
+        theme = Store.get("theme", "dark");
         configured = baseUrl !== "" && relayKey !== "";
     }
 
