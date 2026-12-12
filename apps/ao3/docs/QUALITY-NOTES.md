@@ -21,8 +21,8 @@ What "verified" means for this app, and what is still open. Written after the
 - **Nothing has run on an N8.** Qt 4.7.4 quirks (e.g. whether `Image` accepts `data:` URIs on
   Belle — the app hides the cover on `Image.Error`, so worst case is no cover), TLS to the
   self-signed relay cert (needs Reborn CFW's patch or pinning, not implemented in the app),
-  and real font metrics are all unproven. A hardware pass with a results table is the next
-  step, same as the other apps' plans.
+  and real font metrics are all unproven. The hardware pass now has a written protocol with a
+  results table: [HARDWARE.md](HARDWARE.md) — 16 rows, all "untested".
 - The harness is Qt 6 with stand-ins, not the phone (Belle theme, fonts, Qt 4.7 parser differ).
 - `workpage.py` (AO3 work-page scraping) is still fixture-only and unused by the API — by
   design, since the relay never contacts AO3 (see README "Why EPUB upload").
