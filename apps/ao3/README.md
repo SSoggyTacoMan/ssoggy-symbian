@@ -27,6 +27,8 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
   - `DELETE /v1/book/<id>` — remove the book, its cover and its progress
   - `GET /v1/health` — open; every other `/v1/` path needs the `X-Relay-Key` header
 - **Phone app** ([phone/](phone)): pure-QML Qt Quick 1.1 reader — library list (with progress and offline cache),
+  book/page responses cached locally (content is immutable per book id, so cached pages are always valid — re-reading
+  works offline),
   book page with cover, "Continue" and "Start over", paged reader with prev/next, edge-tap page turn,
   "~min left" estimate, font size, in-book search, settings page
   (relay URL + key, dark/light theme, stored in QML LocalStorage, key sent as a header only). JS logic lives in `qml/js/Api.js` and is

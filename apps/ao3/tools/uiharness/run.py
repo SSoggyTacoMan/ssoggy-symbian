@@ -312,6 +312,8 @@ class Harness:
         step(2500, lambda: self.shot("03-reader"))
         step(0, lambda: self.check(self.pjs("current !== null && current.ch === 1"), "reader on chapter 2"))
         step(0, lambda: self.check("min left" in (self.pjs("navLabel()") or ""), "ETA label shows minutes left"))
+        step(0, lambda: self.check(self.pjs("Store.getJson('page:' + bookId + ':' + ch + ':' + page, null) !== null"),
+                                   "viewed page is cached locally"))
         step(0, lambda: self.check(bool(self.pjs("current.pages")) and self.pjs("current.pages") > 1,
                                    "multi-page chapter"))
         step(100, lambda: self.pjs("go(current.next)"))
