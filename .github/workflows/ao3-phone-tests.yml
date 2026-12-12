@@ -37,6 +37,9 @@ jobs:
         run: node --test 'phone/tests/*.test.js'
       - name: QML structure (Qt Quick 1.1 imports, ES3 only, qrc complete)
         run: sh phone/tools/check_qml.sh
+      - name: Shared qmlcheck guards (ES5+/ES6, remote-text PlainText, remote-image sourceSize)
+        # spotify's qmlcheck.py is app-agnostic (takes the qml dir); reuse it rather than duplicating
+        run: python3 ../spotify/phone/tools/qmlcheck.py phone/qml
 
   ui:
     runs-on: ubuntu-24.04
