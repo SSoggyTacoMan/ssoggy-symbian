@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import getpass
 import logging
+import signal
 import socket
 import sys
 from pathlib import Path
@@ -71,9 +72,19 @@ async def run(cfg: Config) -> None:
     log.info("symrelay %s%s listening on %s:%d", __version__, " (DEMO)" if cfg.demo else "", cfg.host, cfg.port)
     log.info("phone setup: relay address http://%s:%d  key: %s", lan_ip(), cfg.port,
              "(set)" if cfg.relay_key else "(none; set RELAY_KEY!)")
+    # SIGTERM/SIGINT must reach the finally below: the deploy script stops the unit
+    # with SIGTERM and expects a clean close of the SQLite handle (X6 relay hygiene).
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):  # not the main thread / no loop support
+            pass
     try:
-        await asyncio.Event().wait()
+        await stop.wait()
     finally:
+        log.info("shutting down")
         await relay.backend.stop()
         await runner.cleanup()
         store.close()
