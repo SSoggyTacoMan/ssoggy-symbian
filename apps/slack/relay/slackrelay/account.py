@@ -227,7 +227,7 @@ class Account:
     def bridge_failed(self, reason: str, backend=None) -> None:
         """Slack refused the session (invalid_auth, token_revoked, ...): it is dead, so it is
         deleted. A late failure from a backend that is no longer current is ignored."""
-        asyncio.get_running_loop().create_task(self._fail(reason, backend))
+        self.relay._spawn(self._fail(reason, backend))   # held: a bare create_task can be GC'd mid-run
 
     async def _fail(self, reason: str, backend) -> None:
         if backend is not None and backend is not self.relay.backend:
