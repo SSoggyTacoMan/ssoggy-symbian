@@ -373,3 +373,12 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
 - Evidence: relay 336 passed + 4 skipped, ruff clean; uiharness 231 passed
   (`test_util_js` 146, others 85), `run.py --scenario all` exit 0 (0 QML errors, 9 scenarios).
   README test counts refreshed.
+
+## 2026-12-12 — cap the webhook body before reading it (quality/continuous-all-apps)
+
+- `POST /hook/{uid}` read the whole body into memory before the HMAC check; an
+  oversized post from anyone who can reach the port was a memory spike. The body now
+  goes through `read_capped(MAX_HOOK_BODY)` (inline-media base64 size + 1 MB, ~86 MB
+  ceiling; the declared Content-Length is checked first, so oversize is refused 413
+  without reading). Test: `test_hook_body_is_capped_before_reading`.
+- Evidence: relay 337 passed + 4 skipped (was 336), ruff clean. README count refreshed.
