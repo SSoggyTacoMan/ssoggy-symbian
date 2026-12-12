@@ -582,7 +582,8 @@ function buildMessage(raw, ctx) {
             var low = text.toLowerCase();
             for (i = 0; i < ctx.words.length && !highlight; i++) {
                 var w = ctx.words[i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                highlight = new RegExp("\\b" + w + "\\b").test(low);
+                // (^|\W)w(\W|$), not \b: a word ending in punctuation ("c++") has no boundary after it
+                highlight = new RegExp("(^|\\W)" + w + "(\\W|$)").test(low);
             }
         }
     }

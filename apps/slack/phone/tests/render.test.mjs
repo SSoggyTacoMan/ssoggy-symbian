@@ -69,3 +69,12 @@ test("tsCmp orders Slack timestamps as strings, never floats", () => {
     assert.equal(R.tsCmp("1700000000.0001", "1700000000.000100"), 0);
     assert.equal(R.tsCmp("", "1.0"), -1);
 });
+
+test("highlight words match whole words, including punctuation-ending ones", () => {
+    const mk = (text, words) => R.buildMessage({ ts: "1700000000.000100", user: "U0AINO", text },
+        { channel: "C0GEN", guild: "T0", me: "U0ME", names: names(), users: () => null, words });
+    assert.equal(mk("i like c++ a lot", ["c++"]).highlight, true);   // \b would never match after '+'
+    assert.equal(mk("deployment went fine", ["deploy"]).highlight, false);
+    assert.equal(mk("the n8x is new", ["n8"]).highlight, false);
+    assert.equal(mk("my *N8*", ["n8"]).highlight, true);
+});
