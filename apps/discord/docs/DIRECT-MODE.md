@@ -70,7 +70,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | Read state syncs both ways | `MESSAGE_ACK` gateway events move the marker; reading on the N8 acks on Discord. Markers kept in the app's SQLite (LocalStorage) |
 | Threads and forum channels (D4) | Same routes: `/threads` → `GET /guilds|channels/{id}/threads/{active,search,archived/public}`, `/forum` → `/channels/{id}/threads/search?sort_order&tags&offset`, `/thread/messages` → plain `/channels/{id}/messages`. `threadView` is the parity-tested port of `render.thread_view`; threads are registered locally on listing (`rememberThread`) so they open like channels. Read-listing calls get the same local bucket (burst 2, 1 per 2 s) as the relay's `read_bucket` |
 | Unread dots, mention counts per server/channel, "first sight counts as read" | Port of `core.py` unread logic + READY `read_state` + `last_message_id` |
-| Mention highlight, tone + vibration + banner when not in that channel | Port of `highlight.py` (same open TODO), emits `unread` with `ping` |
+| Mention highlight, tone + vibration + banner when not in that channel | Port of `highlight.py` (same policy, parity-tested), emits `unread` with `ping` |
 | Live messages, edits, deletes | Gateway `MESSAGE_CREATE/UPDATE/DELETE` → `msg/edit/del` events |
 | Typing indicator in the header | `TYPING_START` → `typing` (name from the event's member data) |
 | History, "load older", catch-up after a gap | REST `GET /channels/{id}/messages` (before/after/limit), same `gap` rule |
