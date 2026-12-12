@@ -28,9 +28,6 @@ STATUSES = ("active", "away")
 NONCE_TTL = 600             # seconds a send nonce is remembered for retry de-duplication
 QUOTE_TTL = 600             # permalink previews are cached this long
 QUOTE_WAIT = 1.5            # history waits this long for quotes before answering without them
-PING_KINDS = ("mention", "dm", "thread", "channel")
-
-
 def where(ch: dict) -> str:
     """Where a message was posted, for lists that mix channels: "#general", "@Aino" for a
     DM, the members for a group DM."""
@@ -800,10 +797,3 @@ def ts_after(ts: str) -> str:
     k = ts_key(ts) + 1000
     return "%d.%06d" % (k // 1_000_000_000, (k % 1_000_000_000) // 1000)
 
-
-PING_DOC = {
-    "mention": "you were @mentioned, @here/@channel, or a highlight word matched",
-    "dm": "a direct or group message",
-    "thread": "a reply in a thread you follow",
-    "channel": "any other new message (only rings with 'All activity' on)",
-}

@@ -151,7 +151,7 @@ The relay keeps a numbered log (last 2000 events). The phone holds one `/events`
 | `del` | `channel, id` |
 | `typing` | `channel, user, user_id` (show for ~9 s) |
 | `thread` | `channel, ts, message` (a new reply; `edit:true` for an edited one) or `channel, ts, deleted`: for the open channel's thread rows and the open thread |
-| `unread` | `channel, guild, unread, mentions, has_unread, ping?{author, text, channel_name, id, kind}`. `ping` = play the tone |
+| `unread` | `channel, guild, unread, mentions, has_unread, ping?{author, text, channel_name, id, kind}`. `ping` = play the tone. `ping.kind` is one of `mention` (you were @mentioned, @here/@channel, or a highlight word matched), `dm` (a direct or group message), `thread` (a reply in a thread you follow), `channel` (anything else; only rings with 'All activity' on) |
 | `activity` | the Activity badge changed |
 | `presence` | your status, or a shown user's |
 | `dnd` | `active, until, snoozed` |
