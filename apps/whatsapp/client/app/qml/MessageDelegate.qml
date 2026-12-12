@@ -336,6 +336,8 @@ Item {
                         source: Emoji.image(modelData.e, config.relayUrl)
                         width: 16
                         height: 16
+                        sourceSize.width: 16; sourceSize.height: 16
+                        asynchronous: true
                         smooth: true
                     }
                     Text {  // not even the relay has a picture: the emoji as text
