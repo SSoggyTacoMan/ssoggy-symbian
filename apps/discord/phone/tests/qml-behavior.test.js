@@ -736,3 +736,27 @@ test("D9 outbox counters: waitingCount counts queued/waiting/sending, retryAll r
     for (let i = 0; i < 60; i++) ctx.logConn(0, "x");
     assert.equal(ctx.connLog.length, 50, "ring capped at 50");
 });
+
+test("autocomplete ranking: prefix first, then contains (2+ chars), order kept, capped", () => {
+    const ctx = methods("ChatPage.qml", "rankPeople rankChannels", {});
+    const people = [
+        { id: "1", name: "nokia" }, { id: "2", name: "Nokia N8" }, { id: "3", name: "anna" },
+        { id: "4", name: "banana" }, { id: "5", name: "Nokia Belle" },
+    ];
+    // one letter: only prefix matches; "n" is in banana/anna too but contains needs 2+
+    const ids = (rows) => plain(rows).map((p) => p.id);  // plain(): vm realm arrays
+    assert.deepEqual(ids(ctx.rankPeople(people, "n", 10)), ["1", "2", "5"]);
+    // "no" prefixes nokia/Nokia N8/Nokia Belle; nothing contains it from two letters on
+    assert.deepEqual(ids(ctx.rankPeople(people, "no", 10)), ["1", "2", "5"]);
+    // "na" prefixes nothing; banana and anna contain it, in input order
+    assert.deepEqual(ids(ctx.rankPeople(people, "na", 10)), ["3", "4"]);
+    // the caller lowercases the query (ChatPage updateSuggestions); max caps the result
+    assert.deepEqual(ids(ctx.rankPeople(people, "nok", 2)), ["1", "2"]);
+    // channels: same rules, sidebar order preserved inside each group
+    const channels = [{ id: "c1", name: "general" }, { id: "c2", name: "off-topic" },
+                      { id: "c3", name: "general-chat" }, { id: "c4", name: "memes" }];
+    assert.deepEqual(ids(ctx.rankChannels(channels, "ge", 10)), ["c1", "c3"]);
+    assert.deepEqual(ids(ctx.rankChannels(channels, "to", 10)), ["c2"]);
+    assert.deepEqual(ids(ctx.rankChannels(channels, "", 3)), ["c1", "c2", "c3"]);
+    assert.deepEqual(plain(ctx.rankChannels(channels, "zzz", 10)), []);
+});
