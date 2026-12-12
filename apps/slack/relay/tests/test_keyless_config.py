@@ -55,3 +55,9 @@ def test_single_account_commands_require_a_key(monkeypatch, tmp_path, flag):
         cli.main()
 
     assert token_file.read_text() == "saved session"
+
+
+def test_bad_numeric_env_var_is_a_clear_error(monkeypatch):
+    monkeypatch.setenv("RELAY_PORT", "eighty")
+    with pytest.raises(SystemExit, match="RELAY_PORT must be a whole number"):
+        Config.from_env(None)

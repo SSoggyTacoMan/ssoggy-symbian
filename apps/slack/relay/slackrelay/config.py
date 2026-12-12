@@ -32,6 +32,22 @@ def _csv(name: str) -> list[str]:
     return [p.strip() for p in os.environ.get(name, "").split(",") if p.strip()]
 
 
+def _env_int(name: str, default: object) -> int:
+    raw = os.environ.get(name, default)
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{name} must be a whole number, got {raw!r}") from None
+
+
+def _env_float(name: str, default: object) -> float:
+    raw = os.environ.get(name, default)
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{name} must be a number, got {raw!r}") from None
+
+
 @dataclass
 class Config:
     token_file: Path = Path("session.json")
@@ -68,20 +84,20 @@ class Config:
             token_file=Path(e("RELAY_TOKEN_FILE", "session.json")),
             relay_key=e("RELAY_KEY", ""),
             host=e("RELAY_HOST", "0.0.0.0"),
-            port=int(e("RELAY_PORT", "8080")),
+            port=_env_int("RELAY_PORT", "8080"),
             db_path=Path(e("RELAY_DB", "relay.db")),
             media_cache=Path(e("RELAY_MEDIA_CACHE", "media-cache")),
-            media_days=max(0, int(e("RELAY_MEDIA_DAYS", "30"))),
+            media_days=max(0, _env_int("RELAY_MEDIA_DAYS", "30")),
             emoji_dir=Path(e("RELAY_EMOJI_DIR", "emoji-png")),
             emoji_font=e("RELAY_EMOJI_FONT", ""),
             highlight_words=[w.lower() for w in _csv("HIGHLIGHT_WORDS")],
             live=live if live in ("auto", "ws", "poll") else "auto",
-            send_burst=int(e("SEND_BURST", "4")),
-            send_interval=float(e("SEND_INTERVAL", "1.5")),
+            send_burst=_env_int("SEND_BURST", "4"),
+            send_interval=_env_float("SEND_INTERVAL", "1.5"),
             api_base=e("SLACK_API_BASE", "") or SLACK_API,
             ws_url=e("SLACK_WS_URL", "") or SLACK_WS,
             workspaces=[w.lower() for w in _csv("SLACK_WORKSPACES")],
             users_dir=Path(e("RELAY_USERS_DIR", "users")),
-            max_users=int(e("RELAY_MAX_USERS", "25")),
+            max_users=_env_int("RELAY_MAX_USERS", "25"),
             public_url=e("RELAY_PUBLIC_URL", "").rstrip("/"),
         )

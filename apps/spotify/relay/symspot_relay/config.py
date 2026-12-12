@@ -10,6 +10,14 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _env_int(name: str, default: object) -> int:
+    raw = os.environ.get(name, default)
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{name} must be a whole number, got {raw!r}") from None
+
+
 @dataclass(frozen=True)
 class Config:
     # 0.0.0.0 so the phone can reach it. Plain HTTP (`port`) is for the home
@@ -61,17 +69,17 @@ class Config:
         env = os.environ.get
         return cls(
             host=env("SYMSPOT_HOST", base.host),
-            port=int(env("SYMSPOT_PORT", base.port)),
-            tls_port=int(env("SYMSPOT_TLS_PORT", base.tls_port)),
+            port=_env_int("SYMSPOT_PORT", base.port),
+            tls_port=_env_int("SYMSPOT_TLS_PORT", base.tls_port),
             qml_dir=Path(env("SYMSPOT_QML_DIR", base.qml_dir)),
             cache_dir=Path(env("SYMSPOT_CACHE_DIR", base.cache_dir)),
             config_dir=Path(env("SYMSPOT_CONFIG_DIR", base.config_dir)),
             device_name=env("SYMSPOT_DEVICE_NAME", base.device_name),
             librespot=env("SYMSPOT_LIBRESPOT", base.librespot),
             ffmpeg=env("SYMSPOT_FFMPEG", base.ffmpeg),
-            discovery_port=int(env("SYMSPOT_DISCOVERY_PORT", base.discovery_port)),
+            discovery_port=_env_int("SYMSPOT_DISCOVERY_PORT", base.discovery_port),
             public_url=env("SYMSPOT_PUBLIC_URL", base.public_url).rstrip("/"),
-            public_port=int(env("SYMSPOT_PUBLIC_PORT", base.public_port)),
-            max_accounts=int(env("SYMSPOT_MAX_ACCOUNTS", base.max_accounts)),
+            public_port=_env_int("SYMSPOT_PUBLIC_PORT", base.public_port),
+            max_accounts=_env_int("SYMSPOT_MAX_ACCOUNTS", base.max_accounts),
             lrclib_base=env("SYMSPOT_LRCLIB_BASE", base.lrclib_base),
         )
