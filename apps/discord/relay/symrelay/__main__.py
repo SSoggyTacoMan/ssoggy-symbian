@@ -59,6 +59,18 @@ async def run(cfg: Config) -> None:
 
         account = relay.account = Account(relay, cfg.token_file, lambda t: Bridge(t, cfg.guild_allowlist))
     media = MediaCache(cfg.media_cache)
+    # X6 hygiene: the on-disk media cache grows forever otherwise; sweep at startup and hourly.
+    if cfg.media_days > 0:
+        removed, freed, _ = await asyncio.to_thread(media.sweep, cfg.media_days)
+        if removed:
+            log.info("media cache sweep: removed %d files, freed %.1f MiB", removed, freed / 1048576)
+
+    async def cache_sweeper() -> None:
+        while True:
+            await asyncio.sleep(3600)
+            await asyncio.to_thread(media.sweep, cfg.media_days)
+
+    sweeper = asyncio.create_task(cache_sweeper()) if cfg.media_days > 0 else None
     app = make_app(relay, media)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
@@ -85,7 +97,10 @@ async def run(cfg: Config) -> None:
         await stop.wait()
     finally:
         log.info("shutting down")
+        if sweeper:
+            sweeper.cancel()
         await relay.backend.stop()
+        await media.close()
         await runner.cleanup()
         store.close()
 

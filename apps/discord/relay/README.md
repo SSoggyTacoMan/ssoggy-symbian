@@ -85,6 +85,7 @@ Then run `sudo systemctl enable --now symrelay`. Give the machine a fixed LAN IP
   (the N8 can do TLS 1.0; the app pins the relay's certificate on first use).
 - Set a long `RELAY_KEY`. Anyone who knows it can read and send as you.
 - `/media` only proxies Discord CDN hosts, so it can't be abused as an open proxy into your network.
+- The on-disk media cache is swept hourly: files older than `RELAY_MEDIA_DAYS` (default 30, `0` = keep forever) are deleted, so the cache cannot grow without bound.
 - Phone sends can never ping `@everyone`/`@here`/roles.
 
 ## Files

@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import io
 import logging
 import re
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -281,6 +283,26 @@ class MediaCache:
     async def close(self) -> None:
         if self._session:
             await self._session.close()
+
+    def sweep(self, days: int, now: float | None = None) -> tuple[int, int, int]:
+        """Remove cache files older than DAYS days (0: nothing). Symlinks are judged and
+        removed as themselves, never followed. Returns (removed, bytes freed, failed)."""
+        removed = freed = failed = 0
+        if days <= 0 or not self.root.is_dir():
+            return removed, freed, failed
+        cutoff = (now if now is not None else time.time()) - days * 86400
+        for folder, _, names in os.walk(self.root):
+            for name in names:
+                path = os.path.join(folder, name)
+                try:
+                    info = os.lstat(path)
+                    if info.st_mtime < cutoff:
+                        os.unlink(path)
+                        removed += 1
+                        freed += info.st_size
+                except OSError:
+                    failed += 1
+        return removed, freed, failed
 
     def _path(self, key: str) -> Path:
         h = hashlib.sha1(key.encode()).hexdigest()
