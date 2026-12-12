@@ -293,6 +293,22 @@ async def test_bad_team_is_a_400_with_message(signed_out):
     assert body["error"] == "team_not_found" and "detail" in body
 
 
+async def test_wrong_handoff_codes_are_capped_per_ip(signed_out):
+    client, relay, fake, started = signed_out
+    st = await post(client, "/login/handoff", {})
+    code = st["login"]["handoff"]
+    for i in range(5):                       # 5 wrong codes per IP per 10 min are answered 404
+        assert (await client.get("/auth/WRONG%d" % i)).status == 404
+    assert (await client.get("/auth/WRONGX")).status == 429   # capped now
+    assert (await client.get("/?code=WRONGX")).status == 429  # the code box too
+    text = await (await client.get("/auth/WRONGY")).text()
+    assert "Too many wrong codes" in text
+    # a real code is still accepted once the window is clear (fails count only on misses)
+    from slackrelay import api
+    api._code_fails.clear()
+    assert (await client.get("/auth/" + code)).status == 200
+
+
 async def test_handoff_page_token_paste(signed_out):
     client, relay, fake, started = signed_out
     st = await post(client, "/login/handoff", {})
