@@ -447,3 +447,17 @@ both ways, GIFs, images, good text input and some animation, all live.
 - PyS60 pipe test, protocol doc, README with the deviations from the brief.
 - Hardening: no rich-text auto-detection on remote strings, no QML loaded from the memory card
   in release builds, relay certificate pinned on first use.
+
+## 2026-12-12 — Highlight policy decided (was TODO(you))
+
+- `symrelay/highlight.py is_highlight` now follows Discord's own default notification settings:
+  an @you / @your-real-account (`HIGHLIGHT_USER_IDS`), a reply to one of your phone-sent
+  messages, or a role ping on a role the account holds all highlight; `@everyone`/`@here`
+  alone never does; `HIGHLIGHT_WORDS` match on whole words, case-insensitively, via
+  lookarounds so keywords ending in punctuation (`c++`) still match.
+- Mirrored in `direct.js isHighlight` (direct mode passes the account's own guild roles;
+  keyword words stay relay-only — the phone has no `HIGHLIGHT_WORDS` of its own), with a
+  parity test on each side (`relay/tests/test_highlight.py`, `direct.test.js`). PROTOCOL.md
+  documents the `highlight` flag's meaning. `mute.js` comment updated.
+- Evidence: relay 110 pytest passed, phone 128 node tests passed, ruff clean,
+  `check_qml.sh` ok. Not verified on N8.
