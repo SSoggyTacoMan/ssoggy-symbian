@@ -211,6 +211,8 @@ Page {
                     anchors.centerIn: parent
                     visible: page.qrState === "qr"
                     source: page.qrState === "qr" ? page.client.qrUrl(page.serial) : ""
+                    // Shown 1:1 in a 300x300 box; do not decode a larger QR at full size.
+                    sourceSize: Qt.size(300, 300)
                     smooth: false
                     asynchronous: true
                 }
