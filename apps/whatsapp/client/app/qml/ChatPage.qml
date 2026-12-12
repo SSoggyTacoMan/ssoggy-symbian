@@ -42,6 +42,7 @@ Page {
                               : app.outbox.why === "unlinked" ? "Waiting for WhatsApp"
                               : app.outbox.retryIn > 0 ? "Queued" : ""
     property int retryIn: app.outbox.why !== "" ? app.outbox.retryIn : 0  // the relay said wait
+    property string sendNote: ""   // one-shot composer feedback (e.g. message too long)
     property string menuId: ""
     property int menuIndex: menuId !== "" && msgs.count > 0 ? indexOf(menuId) : -1
     property real menuNow: 0               // when the menu opened: edit/unsend have time limits
@@ -283,6 +284,11 @@ Page {
         var text = composer.text;
         if (text.replace(/\s+/g, "") === "")
             return;
+        if (text.length > 4096) {  // the relay's MAX_TEXT: refuse here, not with a 400 after the fact
+            sendNote = "Message too long - the limit is 4096 characters";
+            noteTimer.restart();
+            return;
+        }
         if (editId !== "") {
             saveEdit(editId, text);
             return;
@@ -658,6 +664,18 @@ Page {
         visible: page.slowDown !== ""
         kind: "warn"
         text: page.slowDown + " - sending in " + Util.waitText(page.retryIn)
+    }
+    Banner {
+        id: noteBanner
+        anchors.top: header.bottom
+        visible: page.sendNote !== ""
+        kind: "warn"
+        text: page.sendNote
+    }
+    Timer {
+        id: noteTimer
+        interval: 4000
+        onTriggered: page.sendNote = ""
     }
     Banner {
         id: offlineBanner

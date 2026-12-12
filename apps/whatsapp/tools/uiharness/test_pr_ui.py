@@ -264,6 +264,16 @@ def check_composer_actions(ui):
     assert ui.pjs("composer.text") == "Unsent draft"
     assert ui.pjs("msgs.get(1).edited") is False
 
+    # Over the relay's 4096-char cap: refused on the phone with a note, nothing queued.
+    ui.pjs("editId = ''; composer.text = 'x'.repeat(4097)")
+    queued_before = ui.js("app.outbox.items.length")
+    ui.pjs("send()")
+    assert ui.pjs("sendNote") != ""
+    assert ui.js("app.outbox.items.length") == queued_before
+    assert ui.pjs("composer.text.length") == 4097  # text kept, not silently truncated
+    ui.pjs("composer.text = 'short enough'; send()")
+    assert ui.js("app.outbox.items.length") == queued_before + 1
+
 
 def check_reaction_preview(ui):
     ui.js("app.pageStack.push(Qt.resolvedUrl('ChatPage.qml'), "
