@@ -373,6 +373,9 @@ class DemoBackend:
         c = self._channels.get(channel_id)
         return dict(c) if c else None
 
+    async def channel_info_or_fetch(self, channel_id: int) -> dict | None:
+        return self.channel_info(channel_id)
+
     def bot_role_ids(self, guild_id: int) -> set[int]:
         return set()
 
