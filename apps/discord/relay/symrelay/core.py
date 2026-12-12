@@ -125,6 +125,20 @@ class Relay:
         self._session_gen = 0
         self._sends: dict[str, tuple[float, asyncio.Future]] = {}
         self.account = None                  # account.Account, when sign-in is managed
+        self._bg: set[asyncio.Task] = set()  # strong refs for fire-and-forget tasks
+
+    def _spawn(self, coro, what: str) -> None:
+        """Fire-and-forget that survives: a bare create_task with no reference can be
+        garbage-collected mid-run, silently dropping the work."""
+        t = asyncio.get_running_loop().create_task(coro)
+        self._bg.add(t)
+
+        def done(task: asyncio.Task) -> None:
+            self._bg.discard(task)
+            if not task.cancelled() and task.exception():
+                log.warning("%s failed: %r", what, task.exception())
+
+        t.add_done_callback(done)
 
     def reset_session(self) -> None:
         """The backend was swapped (sign-in/out): nothing fetched so far is trustworthy."""
@@ -257,9 +271,7 @@ class Relay:
         ack = getattr(self.backend, "ack", None)
         if ack and message_id:
             # Tell Discord too, so your other devices stop showing it as unread.
-            task = asyncio.get_running_loop().create_task(ack(channel_id, message_id))
-            task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.warning(
-                "ack failed: %r", t.exception())))
+            self._spawn(ack(channel_id, message_id), "ack")
         self._publish_unread(channel_id)
         info = self.backend.channel_info(channel_id) or {}
         return self.unread_state(channel_id, info.get("last_message_id"), info.get("acked_id"))
@@ -278,9 +290,7 @@ class Relay:
             self.store.set_last_read(channel_id, target, force=True)  # mark-as-unread moves it back
         mu = getattr(self.backend, "mark_unread", None)
         if mu and target > 0:
-            task = asyncio.get_running_loop().create_task(mu(channel_id, target))
-            task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.warning(
-                "mark-unread ack failed: %r", t.exception())))
+            self._spawn(mu(channel_id, target), "mark-unread ack")
         self._publish_unread(channel_id)
         return self.unread_state(channel_id, info.get("last_message_id"), info.get("acked_id"))
 

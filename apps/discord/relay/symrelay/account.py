@@ -143,9 +143,7 @@ class Account:
         A failure from a bridge that is no longer the current one (a late 401 from
         before a newer sign-in) is ignored. The check runs again inside the task,
         right before signing out, so a sign-in that lands in between is never undone."""
-        import asyncio
-
-        asyncio.get_running_loop().create_task(self._fail(reason, backend))
+        self.relay._spawn(self._fail(reason, backend), "session-failure handling")
 
     async def _fail(self, reason: str, backend) -> None:
         if backend is not None and backend is not self.relay.backend:
