@@ -276,7 +276,7 @@ def letter_avatar(name: str, size: int) -> bytes:
 class MediaCache:
     def __init__(self, root: Path):
         self.root = root
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)  # holds decrypted CDN images
         self._session: aiohttp.ClientSession | None = None
         self._inflight: dict[str, asyncio.Future] = {}
 

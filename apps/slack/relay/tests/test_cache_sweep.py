@@ -59,3 +59,12 @@ def test_config_media_days_default_and_env(monkeypatch):
     assert Config.from_env(None).media_days == 7
     monkeypatch.setenv("RELAY_MEDIA_DAYS", "-3")
     assert Config.from_env(None).media_days == 0
+
+
+def test_cache_root_is_created_0700(tmp_path):
+    """The cache holds decrypted CDN images: other local users must not read them."""
+    import stat
+
+    MediaCache(tmp_path / "cache")
+    mode = stat.S_IMODE(os.stat(tmp_path / "cache").st_mode)
+    assert mode == 0o700, oct(mode)

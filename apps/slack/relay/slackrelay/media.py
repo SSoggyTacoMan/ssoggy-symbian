@@ -217,7 +217,7 @@ SessionHeaders = Callable[[], dict]
 class MediaCache:
     def __init__(self, root: Path, emoji_dir: Path | None = None, emoji_font: str = ""):
         self.root = root
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)  # holds decrypted CDN images
         self.emoji_dir = emoji_dir
         self.emoji_font = emoji_font
         self.session_headers: SessionHeaders = lambda: {}
