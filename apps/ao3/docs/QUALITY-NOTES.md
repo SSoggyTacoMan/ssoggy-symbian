@@ -7,7 +7,7 @@ What "verified" means for this app, and what is still open. Written after the
 
 | Level | Evidence |
 |---|---|
-| Relay unit/integration tests | `cd apps/ao3/relay && .venv/bin/python -m pytest -q` → 35 passed (auth, path traversal, zip-bomb, entity bomb, progress, bookmarks, search incl. global /v1/search, cover incl. inline base64, rate limits 429 (upload + global search), page-size param, word counts, upload page) |
+| Relay unit/integration tests | `cd apps/ao3/relay && .venv/bin/python -m pytest -q` → 36 passed (auth, path traversal, zip-bomb, entity bomb, progress, bookmarks, search incl. global /v1/search, cover incl. inline base64, rate limits 429 (upload + global search), page-size param, word counts, upload page) |
 | Relay lint/byte-compile | `ruff check ao3relay tests` clean; `python -m compileall` clean; both in `ao3-relay-tests.yml` |
 | Relay smoke over HTTP | ran `python -m ao3relay` locally, curl: health open / library 403 without key / upload / library / book / progress / search / cover / page — all as expected |
 | Phone JS unit tests | `node --test apps/ao3/phone/tests/*.test.js` → 20 passed (URLs, labels, base64 round-trip incl. 1-2 byte tails, font clamp, continue-at, ETA estimate, progress fractions, book stats, library sort, library filter, bookmark labels) |
