@@ -29,10 +29,10 @@ cd apps/ao3 && relay/.venv/bin/python tools/uiharness/run.py --scenario all   # 
 ```
 
 The Qt 4.8 compile runs in CI (`phone-qml4check.yml`, ao3 is in the matrix); `ao3-phone-tests.yml`
-runs the node tests, check_qml and the harness (both themes). `ao3-build-sis.yml` builds the
+runs the node tests, check_qml and the harness (all three themes). `ao3-build-sis.yml` builds the
 `.sis` on a Windows runner (artifact only until the store catalog lists symao3).
 
 ## Status
 
-Rendered in the Qt 6 harness (both themes, 0 QML errors) and node-tested, but **never run on an
+Rendered in the Qt 6 harness (all three themes, 0 QML errors) and node-tested, but **never run on an
 N8** — the hardware protocol with a results table is [../docs/HARDWARE.md](../docs/HARDWARE.md).
