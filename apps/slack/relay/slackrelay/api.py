@@ -16,6 +16,7 @@ import hmac
 import html
 import json
 import logging
+import time
 
 from aiohttp import BodyPartReader, web
 
@@ -654,6 +655,30 @@ def _handoff_html(acc, error: str = "") -> str:
                                warning=warning)
 
 
+# Wrong handoff codes are capped per IP and in total (like belle_relay's /invite): the
+# code is 6+ chars, so guessing is already hopeless — the cap just keeps the code box
+# from being a free oracle and the logs clean.
+CODE_FAILS_PER_IP = 5      # wrong codes per IP per 10 minutes
+CODE_FAILS_GLOBAL = 30     # wrong codes per hour from everyone
+_code_fails: list[tuple[float, str]] = []
+
+
+def _code_fail_check(request: web.Request) -> web.Response | None:
+    """429 page when this address (or everyone) has tried too many wrong codes."""
+    now = time.time()
+    _code_fails[:] = [(t, ip) for t, ip in _code_fails if t > now - 3600]
+    ip = getattr(request, "remote", "") or ""
+    if (len(_code_fails) >= CODE_FAILS_GLOBAL
+            or sum(1 for t, i in _code_fails if i == ip and t > now - 600) >= CODE_FAILS_PER_IP):
+        action = "../auth" if request.path.startswith("/auth/") else "auth"
+        return _code_page(action, "Too many wrong codes, wait a while.", 429)
+    return None
+
+
+def _code_fail_note(request: web.Request) -> None:
+    _code_fails.append((time.time(), getattr(request, "remote", "") or ""))
+
+
 def _handoff_account(request: web.Request):
     code = request.match_info.get("code", "")
     if USERS in request.app:
@@ -680,15 +705,23 @@ async def code_page(request: web.Request) -> web.Response:  # NOSONAR
     code = "".join(c for c in request.query.get("code", "")[:40].upper() if c.isalnum() and c.isascii())
     if "code" not in request.query:
         return _code_page("auth")
+    capped = _code_fail_check(request)
+    if capped:
+        return capped
     request.match_info["code"] = code
     if _handoff_account(request)[0] is None:
+        _code_fail_note(request)
         return _code_page("auth", BAD_CODE, 404)
     raise web.HTTPFound("auth/" + code, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 async def auth_page(request: web.Request) -> web.Response:
+    capped = _code_fail_check(request)
+    if capped:
+        return capped
     acc, code = _handoff_account(request)
     if acc is None:
+        _code_fail_note(request)
         return _code_page("../auth", BAD_CODE, 404)
     if request.method == "GET":
         return _page(_handoff_html(acc))
@@ -717,8 +750,12 @@ async def auth_page(request: web.Request) -> web.Response:
 
 
 async def auth_sso(request: web.Request) -> web.Response:
+    capped = _code_fail_check(request)
+    if capped:
+        return capped
     acc, _ = _handoff_account(request)
     if acc is None:
+        _code_fail_note(request)
         return _page("<!DOCTYPE html><p>This sign-in page has expired. Ask the phone for a new code.</p>", 404)
     try:
         url = await acc.login.fresh_sso_url()
