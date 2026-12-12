@@ -1,0 +1,72 @@
+import QtQuick 1.1
+import com.nokia.symbian 1.1
+import com.nokia.extras 1.1
+import "js/Api.js" as Api
+import "js/Store.js" as Store
+
+PageStackWindow {
+    id: app
+
+    showStatusBar: true
+    showToolBar: true
+    initialPage: LibraryPage { }
+
+    // ---- state shared by the pages
+    property string baseUrl: Store.get("baseUrl", "")
+    property string relayKey: Store.get("relayKey", "")
+    property int fontBoost: Store.num("fontBoost", 0)
+    property bool configured: baseUrl !== "" && relayKey !== ""
+
+    function reloadSettings() {
+        baseUrl = Store.get("baseUrl", "");
+        relayKey = Store.get("relayKey", "");
+        fontBoost = Store.num("fontBoost", 0);
+        configured = baseUrl !== "" && relayKey !== "";
+    }
+
+    function toast(text) {
+        banner.text = text;
+        banner.open();
+    }
+
+    // One XHR per call; cb(status, text). The key rides in a header, never in the URL.
+    function request(method, url, body, cb) {
+        var x = new XMLHttpRequest();
+        x.open(method, url, true);
+        x.setRequestHeader("X-Relay-Key", relayKey);
+        if (body !== null && body !== undefined)
+            x.setRequestHeader("Content-Type", "application/json");
+        x.onreadystatechange = function () {
+            if (x.readyState === 4) {
+                var status = x.status === 1223 ? 204 : x.status; // old IE-style code, some Symbian builds report it
+                cb(status, x.responseText);
+            }
+        };
+        x.send(body === null || body === undefined ? null : body);
+    }
+
+    function getJson(path, cb) {
+        request("GET", Api.joinUrl(baseUrl, path), null, function (status, text) {
+            var p = Api.parseJson(text);
+            cb(status, p.ok ? p.data : null, status === 200 && p.ok ? "" : (p.ok ? "HTTP " + status : text));
+        });
+    }
+
+    function postJson(path, obj, cb) {
+        request("POST", Api.joinUrl(baseUrl, path), JSON.stringify(obj), function (status, text) {
+            var p = Api.parseJson(text);
+            cb(status, p.ok ? p.data : null, status >= 200 && status < 300 && p.ok ? "" : (p.ok ? "HTTP " + status : text));
+        });
+    }
+
+    function deleteBook(id, cb) {
+        request("DELETE", Api.bookUrl(baseUrl, id), null, function (status, text) {
+            cb(status === 200 || status === 204, status >= 400 ? text : "");
+        });
+    }
+
+    InfoBanner {
+        id: banner
+        z: 10
+    }
+}
