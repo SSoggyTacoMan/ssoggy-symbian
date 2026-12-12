@@ -79,6 +79,18 @@ Page {
             running: readerPage.loading
             visible: readerPage.loading
         }
+
+        // tap the left/right edge to turn the page (drags still flick)
+        MouseArea {
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+            width: 56
+            onClicked: readerPage.go(readerPage.current ? readerPage.current.prev : null)
+        }
+        MouseArea {
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+            width: 56
+            onClicked: readerPage.go(readerPage.current ? readerPage.current.next : null)
+        }
     }
 
     // search overlay: replaces the chapter text while open (opaque, so results stay readable)

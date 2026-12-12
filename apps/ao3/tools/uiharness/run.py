@@ -31,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[2]  # apps/ao3
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QEventLoop, QObject, QTimer, QUrl  # noqa: E402
-from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtCore import QEventLoop, QObject, QPointF, QEvent, QTimer, Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QGuiApplication, QMouseEvent  # noqa: E402
 from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
 
@@ -237,6 +237,19 @@ class Harness:
         img.save(str(p))
         self.shots.append(str(p))
 
+    def mouse(self, kind, x, y):
+        types = {"press": QEvent.Type.MouseButtonPress, "move": QEvent.Type.MouseMove,
+                 "release": QEvent.Type.MouseButtonRelease}
+        held = Qt.MouseButton.NoButton if kind == "release" else Qt.MouseButton.LeftButton
+        button = Qt.MouseButton.NoButton if kind == "move" else Qt.MouseButton.LeftButton
+        pos = QPointF(x, y)
+        QGuiApplication.sendEvent(self.view, QMouseEvent(types[kind], pos, pos, self.view.mapToGlobal(pos),
+                                                         button, held, Qt.KeyboardModifier.NoModifier))
+
+    def tap(self, x, y):
+        self.mouse("press", x, y)
+        QTimer.singleShot(60, lambda: self.mouse("release", x, y))
+
     def at(self, ms, fn):
         self.steps.append((ms, fn))
 
@@ -282,6 +295,11 @@ class Harness:
         step(100, lambda: self.pjs("go(current.next)"))
         step(2000, lambda: self.shot("04-reader-next"))
         step(0, lambda: self.check(self.pjs("current.page") == 1, "moved to page 2"))
+        # edge tap turns the page back (left edge x=20; right edge would go forward again)
+        step(100, lambda: self.tap(20, 300))
+        step(1500, lambda: self.check(self.pjs("current.page") == 0, "left-edge tap went back to page 1"))
+        step(100, lambda: self.tap(340, 300))
+        step(1500, lambda: self.check(self.pjs("current.page") == 1, "right-edge tap went forward again"))
         # progress was written back for the page just shown: ask the relay directly, from outside the app
         step(500, lambda: self._check_progress())
 
