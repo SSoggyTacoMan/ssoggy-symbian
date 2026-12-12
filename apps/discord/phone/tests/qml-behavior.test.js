@@ -51,12 +51,13 @@ const OTHER = "1100000000000000002";
 function clientFixture(initialSettings = {}) {
     const settings = new Map(Object.entries(initialSettings));
     const pings = [];
+    const requests = [];
     const S = lib("state.js");
     const chatModel = listModel();
     const ctx = methods("Client.qml",
         "chatOpens noteChatOpen rankChats guildOf chatRow syncChats prefixFor " +
         "handleEvents applyUnread dmTotals updateDmRow moveDmToTop guildTotals " +
-        "loadSettings isMuted channelMuted setMuted clearMutes pingAllowedIn react emojiUses noteEmoji", {
+        "loadSettings isMuted channelMuted setMuted clearMutes pingAllowedIn react emojiUses noteEmoji syncMutes", {
             S, chatModel, dmModel: listModel(), guildModel: listModel(), channelModel: listModel(),
             Mute: lib("mute.js"), EB: lib("emojibar.js"),
             dmGuild: "0", meId: ACCOUNT, muteRev: 0, chatsDirty: false,
@@ -65,8 +66,11 @@ function clientFixture(initialSettings = {}) {
             setting: (key, fallback) => settings.get(key) ?? fallback,
             setSetting: (key, value) => settings.set(key, value),
             ping: (...args) => pings.push(args),
+            // D7: setMuted/syncMutes now talk to the relay; the fixture just records it
+            request: (method, path, body, cb) => { requests.push([method, path, body]); if (cb) cb(200, method === "GET" ? { guilds: {}, channels: {} } : {}); },
+            note: () => {},
         });
-    return { ctx, S, settings, chatModel, pings };
+    return { ctx, S, settings, chatModel, pings, requests };
 }
 
 const unread = (channel, count, mentions, extra = {}) => ({
@@ -267,9 +271,14 @@ test("mention alerts follow the profile and app visibility, with a fallback when
     const profile = { status: "ready", item: methods("Profile.qml", "toneAllowed", { info, DeviceInfo }) };
     const Qt = { application: { active: true } };
     const pageStack = { currentPage: { objectName: "chat" } };
-    const client = { currentChannel: "10", viewerAtBottom: false };
+    const client = { currentChannel: "10", viewerAtBottom: false, remindMentions: false };
+    // D7: pings queue up for the quick-action banner instead of a plain toast
+    const pingState = { pingQueue: [], pingIndex: 0, pingBanner: { visible: false }, remindCount: 0 };
+    const remindTimer = { running: false, start() { this.running = true; }, stop() { this.running = false; } };
     const ctx = methods("main.qml", "mentioned", {
         profile, Qt, pageStack, client, Loader: { Ready: "ready" },
+        pingQueue: pingState.pingQueue, pingIndex: 0, pingBanner: pingState.pingBanner,
+        remindTimer, remindCount: 0,
         sound: { status: "ready", item: { ping: () => calls.push("sound") } },
         buzz: () => calls.push("buzz"), tap: () => calls.push("tap"),
         toast: (message) => calls.push(["banner", message]),
@@ -277,13 +286,22 @@ test("mention alerts follow the profile and app visibility, with a fallback when
     });
 
     ctx.mentioned("Kai", "Hello", "#help", "10");
-    assert.deepEqual(calls.splice(0), ["buzz", ["banner", "Kai in #help: Hello"]]);
+    assert.deepEqual(calls.splice(0), ["buzz"]);
+    assert.equal(pingState.pingQueue.length, 1, "ping queued for the quick-action banner");
+    assert.equal(pingState.pingQueue[0].text, "Hello");
+    assert.equal(pingState.pingBanner.visible, true);
 
     Qt.application.active = false;
     client.viewerAtBottom = true;
     info.currentProfile = DeviceInfo.VibProfile;
     ctx.mentioned("Kai", "Hello", "Kai", "10");
     assert.deepEqual(calls.splice(0), ["buzz", ["system", "Kai", "Hello", "10"]]);
+    assert.equal(remindTimer.running, false, "reminders off by default");
+    client.remindMentions = true;
+    ctx.mentioned("Kai", "Hello", "Kai", "11");
+    assert.deepEqual(calls.splice(0), ["buzz", ["system", "Kai", "Hello", "11"]]);
+    assert.equal(remindTimer.running, true, "reminders start when the setting is on");
+    assert.equal(pingState.pingQueue.length, 2, "hidden pings also queue for the reminder");
 
     info.currentProfile = 99;
     ctx.mentioned("Kai", "Hello", "Study group", "10");
@@ -293,7 +311,8 @@ test("mention alerts follow the profile and app visibility, with a fallback when
     profile.item = null;
     Qt.application.active = true;
     ctx.mentioned("Kai", "Hello", "#help", "20");
-    assert.deepEqual(calls.splice(0), ["sound", "buzz", ["banner", "Kai in #help: Hello"]]);
+    assert.deepEqual(calls.splice(0), ["sound", "buzz"]);
+    assert.equal(pingState.pingQueue.length, 4);
     ctx.mentioned("Kai", "Hello", "#help", "10");
     assert.deepEqual(calls, ["tap"]);
 });
@@ -307,47 +326,55 @@ test("a tapped pop-up comes forward on that chat over Home, but never over sign-
         pop: () => stack.pop(),
     };
     const known = new Set(["10", "20", "30"]);
-    const client = { signedIn: true, currentChannel: "10", hasChannel: (cid) => known.has(cid) };
+    let osActive = false;   // Qt.application.active, as the OS reports it
+    const client = { signedIn: true, currentChannel: "10",
+                     get appActive() { return osActive; },   // binding: follows the OS flag
+                     hasChannel: (cid) => known.has(cid), restartPoll: () => calls.push("poll") };
     const ctx = methods("main.qml", "openFromPopup", {
         pageStack, client, toast: (message) => calls.push(["banner", message]),
-        nativeApi: { bringToForeground: () => calls.push("front") },
+        nativeApi: { bringToForeground: () => { calls.push("front"); osActive = true; } },
         openChat: (cid) => { calls.push(["open", cid]); stack.push({ objectName: "chat" }); client.currentChannel = cid; },
     });
 
     ctx.openFromPopup("10");                       // already reading it: just come forward
-    assert.deepEqual(calls.splice(0), ["front"]);
+    assert.deepEqual(calls.splice(0), ["front", "poll"]);   // D7: foregrounding resumes polling
+    assert.equal(client.appActive, true);          // via the OS flag, not an assignment
     assert.equal(stack.length, 3);
 
     ctx.openFromPopup("20");                       // another chat: Home underneath, chat on top
-    assert.deepEqual(calls.splice(0), ["front", ["open", "20"]]);
+    assert.deepEqual(calls.splice(0), ["front", "poll", ["open", "20"]]);
     assert.deepEqual(stack.map((p) => p.objectName), ["home", "chat"]);
 
     stack.push({ objectName: "pins" });            // unknown channel: pages stay as they are
     ctx.openFromPopup("99");
-    assert.deepEqual(calls.splice(0), ["front", ["banner", "That conversation isn't available."]]);
+    assert.deepEqual(calls.splice(0), ["front", "poll", ["banner", "That conversation isn't available."]]);
     assert.deepEqual(stack.map((p) => p.objectName), ["home", "chat", "pins"]);
 
     stack.splice(0, stack.length, { objectName: "login" });
     ctx.openFromPopup("30");
-    assert.deepEqual(calls.splice(0), ["front"]);
+    assert.deepEqual(calls.splice(0), ["front", "poll"]);
     stack.splice(0, stack.length, { objectName: "setup" });
     ctx.openFromPopup("30");
-    assert.deepEqual(calls.splice(0), ["front"]);
+    assert.deepEqual(calls.splice(0), ["front", "poll"]);
 
     stack.splice(0, stack.length, { objectName: "home" });
     client.signedIn = false;
     ctx.openFromPopup("30");
-    assert.deepEqual(calls.splice(0), ["front"]);
+    assert.deepEqual(calls.splice(0), ["front", "poll"]);
 });
 
 test("Back on Home hides like Messaging unless backAtHome says quit", () => {
     const calls = [];
+    let osActive = true;   // Qt.application.active, as the OS reports it
+    const client = { get appActive() { return osActive; } };  // binding: follows the OS flag
     const ctx = methods("main.qml", "backAtHome leaveHome", {
         Qt: { quit: () => calls.push("quit") },
-        nativeApi: { sendToBackground: () => calls.push("hide") },
+        nativeApi: { sendToBackground: () => { calls.push("hide"); osActive = false; } },
+        client,
     });
     ctx.leaveHome();
     assert.deepEqual(calls.splice(0), ["hide"]);
+    assert.equal(client.appActive, false, "D7: hiding the app marks it inactive (background cadence)");
     ctx.backAtHome = () => "quit";
     ctx.leaveHome();
     assert.deepEqual(calls, ["quit"]);
@@ -422,6 +449,9 @@ test("Reconnect distinguishes a changed certificate, an unreachable relay, and H
         connState: "",
         connDetail: "",
         backoffStep: 0,
+        Err: lib("errors.js"),          // D9: failure wording comes from the catalogue
+        connLog: [],
+        logConn: function () {},         // D9: ring buffer is covered by its own test
         nativeApi: { relayCertChanged: () => mismatched },
         reconnectTimer: { restart: () => { retries++; } },
     });
@@ -434,17 +464,17 @@ test("Reconnect distinguishes a changed certificate, an unreachable relay, and H
     ctx.everOnline = true;
     ctx.failConnection(503);
     assert.equal(ctx.connState, "connecting");
-    assert.equal(ctx.connDetail, "Relay error 503");
+    assert.equal(ctx.connDetail, "Discord returned an error (503).");   // D9 catalogue wording
     assert.equal(retries, 2);
 
     ctx.failConnection(401);
     assert.equal(ctx.connState, "auth");
-    assert.match(ctx.connDetail, /rejected the key/i);
+    assert.match(ctx.connDetail, /key was rejected/i);   // D9 catalogue wording
     assert.equal(retries, 2);
 
     mismatched = false;
     ctx.failConnection(0);
-    assert.equal(ctx.connDetail, "Relay unreachable");
+    assert.equal(ctx.connDetail, "Can't reach the relay. Check the connection or the relay address.");   // D9 catalogue
     assert.equal(retries, 3);
 });
 
@@ -598,4 +628,138 @@ test("setup can forget only the relay whose certificate failed the check", () =>
     finish(false, "Certificate changed", true);
     ctx.forgetCheckedRelayCert();
     assert.deepEqual(forgotten, [first]);
+});
+
+// ---------------------------------------------------------------- trust dialog (D2)
+
+test("TrustDialog: opens only with a pending cert; Trust pins and closes, Cancel just closes", () => {
+    const trusted = [];
+    let pending = "";
+    const U = lib("util.js");
+    const dlg = { visible: false, infoJson: "" };
+    const ctx = methods("TrustDialog.qml", "open close info fingerprint problemText accept reject", {
+        U, dlg,
+        nativeApi: {
+            pendingCertInfo: () => pending,
+            trustPendingCert: () => trusted.push(pending),
+        },
+        trusted: () => {},
+        cancelled: () => {},
+    });
+    ctx.open();
+    assert.equal(dlg.visible, false, "nothing pending: dialog stays closed");
+    assert.equal(trusted.length, 0);
+
+    pending = JSON.stringify({ host: "relay.example", port: 9443, cn: "relay", issuer: "Me",
+                               sha256: "AB".repeat(32), problem: "new" });
+    ctx.open();
+    assert.equal(dlg.visible, true, "a pending certificate opens the dialog");
+    assert.equal(ctx.fingerprint(), Array(16).fill("abab").join(" "));
+    assert.match(ctx.problemText(), /hasn't connected/);
+
+    pending = JSON.stringify({ host: "relay.example", port: 9443, cn: "relay", issuer: "Me",
+                               sha256: "CD".repeat(32), problem: "changed" });
+    ctx.open();
+    assert.match(ctx.problemText(), /different from the one this phone pinned/);
+
+    ctx.accept();
+    assert.deepEqual(trusted.length, 1, "Trust pins the pending certificate");
+    assert.equal(dlg.visible, false, "accept closes the dialog");
+
+    pending = JSON.stringify({ host: "relay.example", port: 9443, sha256: "EF".repeat(32), problem: "new" });
+    ctx.open();
+    ctx.reject();
+    assert.equal(trusted.length, 1, "Cancel never pins");
+    assert.equal(dlg.visible, false);
+});
+
+test("util.groupHex groups hex in fours and strips non-hex", () => {
+    const U = lib("util.js");
+    assert.equal(U.groupHex("a1B2c3d4", 4), "a1b2 c3d4");
+    assert.equal(U.groupHex("ab".repeat(32), 4), Array(16).fill("abab").join(" "));
+    assert.equal(U.groupHex("zz", 4), "");
+    assert.equal(U.groupHex("", 4), "");
+});
+
+test("D9 error catalogue: one sentence + action per failure kind, no secrets in wording", () => {
+    const Err = lib("errors.js");
+    const cases = [
+        [401, "", "signin"], [403, "", "signin"], [0, "signed_out", "signin"],
+        [0, "bad_key", "settings"], [0, "cert_changed", "trust"], [0, "no_tls", "settings"],
+        [429, "rate_limited", "retry"], [500, "discord_error", "retry"], [413, "", ""],
+        [0, "", "settings"], [404, "", "retry"], [418, "weird", "retry"],
+    ];
+    for (const [st, code, action] of cases) {
+        const d = Err.describe(st, code);
+        assert.ok(d.text.length > 10 && d.text.length < 120, "one short sentence: " + d.text);
+        assert.equal(d.action, action, `status=${st} code=${code}`);
+        assert.ok(!/token|key=|RELAY_KEY/i.test(d.text), "no secrets in wording: " + d.text);
+    }
+});
+
+test("D9 theme: light palette + font scale apply to the shared pragma vars", () => {
+    const T = lib("theme.js");
+    assert.equal(T.bgChat, "#000000");
+    T.apply(true, 1.15);
+    assert.equal(T.bgChat, "#ffffff");
+    assert.equal(T.link, "#0969da");
+    assert.equal(T.fontNormal, 23);       // 20 * 1.15 rounded
+    assert.equal(T.fontTiny, 17);         // 15 * 1.15 rounded
+    T.apply(false, 0.9);
+    assert.equal(T.bgChat, "#000000");
+    assert.equal(T.fontNormal, 18);         // 20 * 0.9 rounded
+    assert.equal(T.fontTiny, 14);         // 15 * 0.9 = 13.5 -> 14 (clamp is 13)
+    T.apply(false, 7);                   // nonsense scale -> 1
+    assert.equal(T.fontNormal, 20);
+});
+
+test("D9 outbox counters: waitingCount counts queued/waiting/sending, retryAll requeues failed", () => {
+    const S = lib("state.js");
+    S.outbox = [
+        { nonce: "a", state: "queued" }, { nonce: "b", state: "waiting" },
+        { nonce: "c", state: "sending" }, { nonce: "d", state: "failed" },
+    ];
+    const delivered = [];
+    const ctx = methods("Client.qml", "waitingCount retryAll logConn", {
+        S,
+        deliver: (e) => delivered.push(e.nonce),
+        flushOutbox: () => delivered.push("flush"),
+        connLog: [],
+        Date,
+    });
+    assert.equal(ctx.waitingCount(), 3);
+    ctx.retryAll();
+    assert.deepEqual(delivered, ["d", "flush"], "failed entries requeued, then flush");
+    assert.equal(S.outbox[3].state, "queued");
+    ctx.logConn(429, "rate_limited");
+    ctx.logConn(0, "");
+    assert.equal(ctx.connLog.length, 2);
+    assert.deepEqual(Object.keys(ctx.connLog[0]).sort(), ["code", "status", "t"]);
+    assert.ok(!/token/i.test(JSON.stringify(ctx.connLog)), "log holds no tokens");
+    for (let i = 0; i < 60; i++) ctx.logConn(0, "x");
+    assert.equal(ctx.connLog.length, 50, "ring capped at 50");
+});
+
+test("autocomplete ranking: prefix first, then contains (2+ chars), order kept, capped", () => {
+    const ctx = methods("ChatPage.qml", "rankPeople rankChannels", {});
+    const people = [
+        { id: "1", name: "nokia" }, { id: "2", name: "Nokia N8" }, { id: "3", name: "anna" },
+        { id: "4", name: "banana" }, { id: "5", name: "Nokia Belle" },
+    ];
+    // one letter: only prefix matches; "n" is in banana/anna too but contains needs 2+
+    const ids = (rows) => plain(rows).map((p) => p.id);  // plain(): vm realm arrays
+    assert.deepEqual(ids(ctx.rankPeople(people, "n", 10)), ["1", "2", "5"]);
+    // "no" prefixes nokia/Nokia N8/Nokia Belle; nothing contains it from two letters on
+    assert.deepEqual(ids(ctx.rankPeople(people, "no", 10)), ["1", "2", "5"]);
+    // "na" prefixes nothing; banana and anna contain it, in input order
+    assert.deepEqual(ids(ctx.rankPeople(people, "na", 10)), ["3", "4"]);
+    // the caller lowercases the query (ChatPage updateSuggestions); max caps the result
+    assert.deepEqual(ids(ctx.rankPeople(people, "nok", 2)), ["1", "2"]);
+    // channels: same rules, sidebar order preserved inside each group
+    const channels = [{ id: "c1", name: "general" }, { id: "c2", name: "off-topic" },
+                      { id: "c3", name: "general-chat" }, { id: "c4", name: "memes" }];
+    assert.deepEqual(ids(ctx.rankChannels(channels, "ge", 10)), ["c1", "c3"]);
+    assert.deepEqual(ids(ctx.rankChannels(channels, "to", 10)), ["c2"]);
+    assert.deepEqual(ids(ctx.rankChannels(channels, "", 3)), ["c1", "c2", "c3"]);
+    assert.deepEqual(plain(ctx.rankChannels(channels, "zzz", 10)), []);
 });

@@ -1,0 +1,3 @@
+module QtMultimediaKit
+Audio 1.1 Audio.qml
+SoundEffect 1.1 SoundEffect.qml

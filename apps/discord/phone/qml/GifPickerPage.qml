@@ -103,6 +103,7 @@ Page {
             anchors.fill: parent
             anchors.margins: 4
             fillMode: Image.PreserveAspectFit
+            sourceSize: Qt.size(240, 240)   // the preview box is 248x248 with a 4 px margin
             asynchronous: true
             source: page.previewSrc !== "" && page.client ? page.client.mediaUrl(page.previewSrc) : ""
         }

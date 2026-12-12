@@ -44,6 +44,8 @@ class Config:
     port: int = 8080
     db_path: Path = Path("relay.db")
     media_cache: Path = Path("media-cache")
+    # Age limit for the on-disk media cache (0 = keep forever); swept hourly (X6 hygiene)
+    media_days: int = 30
     # Highlight rules (see highlight.py)
     highlight_user_ids: set[int] = field(default_factory=set)
     highlight_words: list[str] = field(default_factory=list)
@@ -67,6 +69,7 @@ class Config:
             port=int(e("RELAY_PORT", "8080")),
             db_path=Path(e("RELAY_DB", "relay.db")),
             media_cache=Path(e("RELAY_MEDIA_CACHE", "media-cache")),
+            media_days=max(0, int(e("RELAY_MEDIA_DAYS", "30"))),
             highlight_user_ids=_ids("HIGHLIGHT_USER_IDS"),
             highlight_words=[w.lower() for w in _csv("HIGHLIGHT_WORDS")],
             guild_allowlist=_ids("GUILD_ALLOWLIST"),

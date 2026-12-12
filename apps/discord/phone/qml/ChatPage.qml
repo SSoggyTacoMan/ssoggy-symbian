@@ -47,6 +47,7 @@ Page {
         content: MenuLayout {
             MenuItem { text: "Jump to latest"; onClicked: page.jumpToEnd() }
             MenuItem { text: "Pinned messages"; onClicked: { page.saveDraft(); page.app.openPins(); } }
+            MenuItem { text: "Search in channel…"; onClicked: page.app.openSearch(page.client.currentChannel, "") }
             MenuItem {
                 text: page.client && page.client.muteRev >= 0 && page.client.isMuted(page.client.currentChannel)
                       ? "Unmute notifications" : "Mute notifications"
@@ -526,6 +527,10 @@ Page {
             app.toast("Check the channel, then send again.");
             return;
         }
+        if (composer.text.length > 2000) {  // the relay's MAX_CONTENT: refuse here, not with a 400
+            app.toast("Message too long - the limit is 2000 characters");
+            return;
+        }
         if (editMid !== "") {
             if (editBusy) return;          // Enter while the save is in flight
             if (U.trim(composer.text) === "") {
@@ -869,6 +874,7 @@ Page {
                 Timer { interval: 400; repeat: true; running: parent.typing && Qt.application.active
                         onTriggered: parent.dots = (parent.dots + 1) % 4 }
                 text: !page.client ? "" : typing ? page.client.typingText.replace(/\u2026$/, "") + ["", ".", "..", "..."][dots]
+                      : page.client.currentChannelParent ? "Thread in #" + (page.client.channelName(page.client.currentChannelParent) || "channel")
                       : page.client.currentTopic !== "" ? page.client.currentTopic : page.client.currentGuildName
                 elide: Text.ElideRight
                 color: typing ? T.link : platformStyle.colorNormalMid
@@ -995,6 +1001,9 @@ Page {
                 client: page.client
                 onLongPressed: page.openMenu(index)
                 onReplyTapped: page.jumpToMessage(replyId)
+                onImageTapped: page.app.openImageViewer(page.client.mediaUrl(src))
+                onAttachTapped: page.client.openAttachment(mid)
+                onUserTapped: page.app.openUserProfile(uid, page.client.currentGuild)
                 onTouched: page.swipeTouched(index, mapToItem(swiper, 0, 0).y, height)
                 // Only the touched row reads contentX, so only it re-evaluates while swiping.
                 // contentX moves half as far as the finger in the overshoot: x2 follows the finger.
@@ -1066,6 +1075,7 @@ Page {
     }
 
     Skeleton {
+        lite: page.client ? page.client.liteMode : false
         x: T.pad; y: header.height + 50
         width: parent.width - 2 * T.pad
         visible: page.client && page.client.loadingMessages
@@ -1300,7 +1310,7 @@ Page {
                     color: T.red
                     smooth: true
                     SequentialAnimation on opacity {
-                        running: recorder.recording
+                        running: recorder.recording && !(page.client && page.client.liteMode)
                         loops: Animation.Infinite
                         NumberAnimation { to: 0.25; duration: 600; easing.type: Easing.InOutQuad }
                         NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutQuad }

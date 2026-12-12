@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import io
 import logging
 import re
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -23,6 +25,7 @@ log = logging.getLogger("symrelay.media")
 
 BG = (0, 0, 0)  # matches the QML theme's chat background (bgChat, true black)
 MAX_FETCH = 8 * 1024 * 1024
+MAX_ATTACHMENT = 25 * 1024 * 1024  # attachment downloads (D5): 25 MiB cap, streamed to the phone
 MIN_SIZE, MAX_SIZE = 16, 360
 PALETTE = [(88, 101, 242), (59, 165, 92), (250, 166, 26), (237, 66, 69), (235, 69, 158), (69, 168, 237)]
 
@@ -281,6 +284,26 @@ class MediaCache:
         if self._session:
             await self._session.close()
 
+    def sweep(self, days: int, now: float | None = None) -> tuple[int, int, int]:
+        """Remove cache files older than DAYS days (0: nothing). Symlinks are judged and
+        removed as themselves, never followed. Returns (removed, bytes freed, failed)."""
+        removed = freed = failed = 0
+        if days <= 0 or not self.root.is_dir():
+            return removed, freed, failed
+        cutoff = (now if now is not None else time.time()) - days * 86400
+        for folder, _, names in os.walk(self.root):
+            for name in names:
+                path = os.path.join(folder, name)
+                try:
+                    info = os.lstat(path)
+                    if info.st_mtime < cutoff:
+                        os.unlink(path)
+                        removed += 1
+                        freed += info.st_size
+                except OSError:
+                    failed += 1
+        return removed, freed, failed
+
     def _path(self, key: str) -> Path:
         h = hashlib.sha1(key.encode()).hexdigest()
         return self.root / h[:2] / (h + ".jpg")
@@ -306,12 +329,15 @@ class MediaCache:
         finally:
             self._inflight.pop(key, None)
 
-    async def _fetch(self, url: str) -> bytes:
+    def _ensure_session(self) -> None:
         if self._session is None:
             self._session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=15),
+                timeout=aiohttp.ClientTimeout(total=60),
                 headers={"User-Agent": "symrelay/1.0"},
             )
+
+    async def _fetch(self, url: str) -> bytes:
+        self._ensure_session()
         async with self._session.get(url, allow_redirects=False) as r:
             if r.status != 200:
                 raise ValueError("upstream status " + str(r.status))
@@ -321,6 +347,22 @@ class MediaCache:
             if len(data) > MAX_FETCH:
                 raise ValueError("too large")
             return data
+
+    async def file(self, url: str, max_bytes: int = MAX_ATTACHMENT) -> bytes:
+        """A raw file (attachment download): allow-listed hosts only, size-capped, disk-cached."""
+        async def produce() -> bytes:
+            self._ensure_session()
+            async with self._session.get(url, allow_redirects=False) as r:
+                if r.status != 200:
+                    raise ValueError("upstream status " + str(r.status))
+                if r.content_length and r.content_length > max_bytes:
+                    raise ValueError("too large")
+                data = await r.content.read(max_bytes + 1)
+                if len(data) > max_bytes:
+                    raise ValueError("too large")
+                return data
+
+        return await self._cached("file|" + url, produce)
 
     async def image(self, url: str, size: int, circle: bool) -> bytes:
         async def produce() -> bytes:
