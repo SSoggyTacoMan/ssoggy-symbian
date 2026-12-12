@@ -47,6 +47,9 @@ Item {
             Image {
                 id: still
                 anchors.fill: parent
+                // decode at the card's display size, not at whatever the thumb's natural size is
+                sourceSize.width: card.cardW
+                sourceSize.height: Math.round(card.cardW * 9 / 16)
                 asynchronous: true
                 fillMode: Image.PreserveAspectCrop
                 clip: true

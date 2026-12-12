@@ -454,6 +454,7 @@ Item {
             Image {
                 id: stickerImg
                 anchors.fill: parent
+                sourceSize: Qt.size(140, 140)   // displayed at 140x140; the relay's 160 px still decodes smaller
                 asynchronous: true
                 smooth: true
                 fillMode: Image.PreserveAspectFit

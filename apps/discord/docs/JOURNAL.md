@@ -24,6 +24,15 @@ meaningful batch of work; keep it short and say what is still unverified.
 - Tests: relay 98 pytest, phone 124 Node, C slim/ws OK, UI harness 19 scenarios 0 errors.
   Compile-checked + rendered; not verified on N8.
 
+## 2026-12-12 (later) — more hygiene on `quality/continuous-all-apps`
+
+- Relay: SIGTERM/SIGINT now reach the shutdown path (signal handlers set an event instead
+  of `Event().wait()` forever), so the deploy script's stop flushes and closes SQLite and
+  exits 0 — process-level test `tests/test_shutdown.py`. 99 pytest.
+- Phone (whatsapp + ao3): `sourceSize` added where a network image lacked it — sticker
+  (140), video-still card (card size), link QR (240), ao3 book cover (display size).
+  WhatsApp harness `media` + `link`: 0 errors.
+
 ## 2026-12-11 — Quality plan D9: health and polish (branch `quality/discord`)
 
 - Errors: `js/errors.js` catalogue (one sentence + one action per failure kind; tested to contain

@@ -54,6 +54,8 @@ Page {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(parent.width - 2 * platformStyle.paddingLarge, 200)
                 height: width * 1.4
+                sourceSize.width: width   // decode at display size, never the raw cover's pixels
+                sourceSize.height: height
                 fillMode: Image.PreserveAspectFit
                 source: bookPage.coverUri
                 visible: bookPage.coverUri !== "" && status === Image.Ready
