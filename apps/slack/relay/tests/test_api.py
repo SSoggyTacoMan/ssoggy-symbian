@@ -115,6 +115,23 @@ async def test_send_rate_limit(env):
     assert r.status == 429 and int(r.headers["Retry-After"]) >= 1 and (await r.json())["retry_after"] > 0
 
 
+async def test_typing_shares_send_rate_limit(env):
+    from slackrelay.ratelimit import TokenBucket
+
+    client, relay, _ = env
+    # Unknown channel 404s before any token is spent.
+    r = await client.post("/typing", json={"channel": "C0NOPE"}, headers=H)
+    assert r.status == 404
+    relay.bucket = TokenBucket(2, 60)
+    await post(client, "/typing", {"channel": GEN})
+    await post(client, "/typing", {"channel": GEN})
+    r = await client.post("/typing", json={"channel": GEN}, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    # Typing pings draw from the send bucket, so a message right after is limited too.
+    r = await client.post("/messages", json={"channel": GEN, "content": "hi"}, headers=H)
+    assert r.status == 429
+
+
 async def test_long_poll_wakes_on_send(env):
     client, relay, _ = env
     boot = await get(client, "/bootstrap")
