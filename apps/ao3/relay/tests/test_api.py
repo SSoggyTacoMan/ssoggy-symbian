@@ -155,6 +155,22 @@ def test_search_endpoint(tmp_path):
     run(tmp_path, s)
 
 
+def test_global_search_across_books(tmp_path):
+    async def s(c):
+        a = await _upload(c, tmp_path, "a.epub", c2_html="<html><body><h2>Two</h2><p>a needle in book A</p></body></html>")
+        await _upload(c, tmp_path, "b.epub", c2_html="<html><body><h2>Two</h2><p>nothing here</p></body></html>")
+        c2 = await _upload(c, tmp_path, "c.epub", c2_html="<html><body><h2>Two</h2><p>another NEEDLE in book C</p></body></html>")
+        r = await c.get("/v1/search?q=needle", headers=H)
+        assert r.status == 200
+        res = (await r.json())["results"]
+        assert sorted(x["book"] for x in res) == sorted([a, c2])  # case-insensitive, both books
+        assert all("title" in x and "snippet" in x for x in res)
+        assert (await c.get("/v1/search?q=", headers=H)).status == 400
+        assert (await c.get("/v1/search", headers=H)).status == 400
+
+    run(tmp_path, s)
+
+
 def test_cover_endpoint(tmp_path):
     async def s(c):
         bid = await _upload(c, tmp_path, "cov.epub", cover="meta")

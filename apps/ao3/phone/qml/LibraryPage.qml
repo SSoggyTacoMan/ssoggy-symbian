@@ -12,7 +12,13 @@ Page {
 
     property bool loading: false
     property string error: ""
-    property variant books: []
+    property string filter: ""
+    property variant allBooks: []   // everything the relay sent, before the filter
+    property variant books: []      // what the list shows
+
+    function apply() {
+        books = Api.sortBooks(Api.filterBooks(allBooks, filter), app.sortMode);
+    }
 
     function refresh() {
         if (!app.configured) {
@@ -25,9 +31,10 @@ Page {
         app.getJson("/v1/library", function (status, data, err) {
             loading = false;
             if (status === 200 && data && data.books) {
-                books = Api.sortBooks(data.books, app.sortMode);
+                allBooks = data.books;
                 Store.cacheLibrary(JSON.stringify(data));
                 error = "";
+                apply();
             } else {
                 error = err === "" ? "Could not reach the relay." : err;
                 loadCached();
@@ -40,12 +47,14 @@ Page {
         if (text === "")
             return;
         var p = Api.parseJson(text);
-        if (p.ok && p.data.books)
-            books = Api.sortBooks(p.data.books, app.sortMode);
+        if (p.ok && p.data.books) {
+            allBooks = p.data.books;
+            apply();
+        }
     }
 
     function reSort() {
-        books = Api.sortBooks(books, app.sortMode);
+        apply();
     }
 
     function removeBook(id) {
@@ -55,9 +64,17 @@ Page {
 
     title: "Symao3"
 
+    TextField {
+        id: filterField
+        anchors { top: parent.top; left: parent.left; right: parent.right }
+        placeholderText: "Filter by title or author"
+        text: libraryPage.filter
+        onTextChanged: { libraryPage.filter = text; libraryPage.apply(); }
+    }
+
     ListView {
         id: list
-        anchors.fill: parent
+        anchors { top: filterField.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         model: books
         clip: true
         delegate: ListItem {

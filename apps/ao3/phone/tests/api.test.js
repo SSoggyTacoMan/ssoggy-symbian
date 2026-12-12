@@ -107,6 +107,16 @@ test("sortBooks: title alphabetical, recent puts newest progress first", () => {
     assert.deepEqual(plain(A.sortBooks(null, "recent")), []);
 });
 
+test("filterBooks matches title or author, case-insensitive, empty q returns all", () => {
+    const books = [{ title: "Long Sample", author: "writer one" }, { title: "Tale", author: "Writer Two" }];
+    assert.equal(A.filterBooks(books, "").length, 2);
+    assert.equal(A.filterBooks(books, "  ").length, 2);
+    assert.deepEqual(plain(A.filterBooks(books, "LONG")).map((b) => b.title), ["Long Sample"]);
+    assert.deepEqual(plain(A.filterBooks(books, "writer")).length, 2);
+    assert.deepEqual(plain(A.filterBooks(books, "zzz")), []);
+    assert.deepEqual(plain(A.filterBooks(null, "x")), []);
+});
+
 test("continueAt uses stored progress or the first page", () => {
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: { ch: 1, page: 3 } })), { ch: 1, page: 3 });
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: null })), { ch: 0, page: 0 });
