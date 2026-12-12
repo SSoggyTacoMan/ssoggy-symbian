@@ -364,6 +364,8 @@ Item {
     }
 
     function syncAudio() {
+        if (mp3Allowed || pcmBuilt)
+            audioFormatWarned = false;
         if (soundTest)
             return;
         if (!phoneIsPlayer || !paired || localMode) {
@@ -378,7 +380,6 @@ Item {
             }
             return;
         }
-        audioFormatWarned = false;
         if (playFormat === "mp3") {
             pcm.stop();
             if (mp3Loader.item)
