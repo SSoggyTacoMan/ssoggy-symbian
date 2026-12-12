@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from .epub import read_epub
-from .render import render_chunks
+from .render import plain_text, render_chunks
 
 _ID = re.compile(r"^[0-9a-f]{16}$")  # also what keeps ids from escaping the data directory
 
@@ -34,7 +34,9 @@ def build_book(data: bytes, max_chars: int = 5000) -> dict:
             chapters.append({"title": c["title"], "chunks": chunks})
     if not chapters:
         raise ValueError("no readable chapters in this EPUB")
-    out = {"id": book_id(data), "title": book["title"] or "Untitled", "author": book["author"], "chapters": chapters}
+    words = sum(len(plain_text(c).split()) for ch in chapters for c in ch["chunks"])
+    out = {"id": book_id(data), "title": book["title"] or "Untitled", "author": book["author"],
+           "chapters": chapters, "words": words}
     if book.get("cover"):
         out["cover"] = book["cover"]["mime"]
         out["cover_data"] = book["cover"]["data"]
@@ -119,7 +121,7 @@ class Library:
             except (ValueError, FileNotFoundError):  # unreadable, or deleted since the glob
                 continue
             row = {"id": b["id"], "title": b["title"], "author": b["author"], "chapters": len(b["chapters"]),
-                   "pages": sum(len(c["chunks"]) for c in b["chapters"])}
+                   "pages": sum(len(c["chunks"]) for c in b["chapters"]), "words": b.get("words", 0)}
             if b.get("cover"):
                 row["cover"] = b["cover"]
             out.append(row)

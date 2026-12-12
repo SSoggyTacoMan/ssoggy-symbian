@@ -65,7 +65,8 @@ def test_upload_read_and_navigate(tmp_path):
         bid = info["id"]
 
         lib = await (await c.get("/v1/library", headers=H)).json()
-        assert lib["books"] == [{"id": bid, "title": "T", "author": "Au", "chapters": 2, "pages": 4, "progress": None}]
+        assert lib["books"] == [{"id": bid, "title": "T", "author": "Au", "chapters": 2, "pages": 4,
+                                 "words": 15, "progress": None}]  # "Two"+12 paras and "One"+"first"
 
         b = await (await c.get("/v1/book/" + bid, headers=H)).json()
         assert [x["title"] for x in b["chapters"]] == ["Two", "One"]
@@ -73,6 +74,7 @@ def test_upload_read_and_navigate(tmp_path):
 
         p0 = await (await c.get("/v1/book/%s/ch/0" % bid, headers=H)).json()
         assert p0["prev"] is None and p0["next"] == {"ch": 0, "page": 1}
+        assert p0["book_words"] == 15 and p0["book_pages"] == 4  # for the phone's "min left"
         last = await (await c.get("/v1/book/%s/ch/0?page=%d" % (bid, p0["pages"] - 1), headers=H)).json()
         assert last["next"] == {"ch": 1, "page": 0}
         end = await (await c.get("/v1/book/%s/ch/1" % bid, headers=H)).json()

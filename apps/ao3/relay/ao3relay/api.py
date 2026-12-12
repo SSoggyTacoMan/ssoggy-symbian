@@ -79,6 +79,7 @@ def _chapter_page(book, n, page):
     elif n < len(chapters) - 1:
         nxt = {"ch": n + 1, "page": 0}
     return {"ch": n, "chapters": len(chapters), "title": ch["title"], "page": page, "pages": pages,
+            "book_pages": sum(len(c["chunks"]) for c in chapters), "book_words": book.get("words", 0),
             "text": ch["chunks"][page], "prev": prev, "next": nxt}
 
 
@@ -146,6 +147,7 @@ def make_app(data_dir, key: str) -> web.Application:
                                   "cover": b.get("cover"),
                                   "progress": await asyncio.to_thread(lib.get_progress, bid),
                                   "pages": sum(len(c["chunks"]) for c in b["chapters"]),
+                                  "words": b.get("words", 0),
                                   "chapters": [{"title": c["title"], "pages": len(c["chunks"])} for c in b["chapters"]]})
 
     async def chapter(request):

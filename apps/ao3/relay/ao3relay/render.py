@@ -128,8 +128,9 @@ def render_chunks(html, max_chars=5000):
 
 
 def plain_text(styled):
-    """The readable text of a rendered chunk (tags out, entities back): what search matches on."""
-    return unescape(re.sub(r"<[^>]+>", "", styled))
+    """The readable text of a rendered chunk (tags out, entities back): what search matches on.
+    Tags become spaces, so words split correctly and snippets don't glue words together."""
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", styled)).split())
 
 
 def search_book(chapters, q, limit=25, before=40, after=60):

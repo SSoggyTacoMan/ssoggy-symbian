@@ -56,6 +56,19 @@ function pageLabel(page) {
     return page.title + " · " + (page.page + 1) + "/" + page.pages;
 }
 
+// "~12 min left" from the book's word count and where we are (pages as the fraction read).
+// 200 wpm is a calm reading pace; returns "" when the relay didn't say the word count.
+function etaLabel(bookWords, chapters, ch, page, pages, wpm) {
+    if (!bookWords || !chapters || chapters < 1)
+        return "";
+    wpm = wpm || 200;
+    var frac = (ch + (pages > 0 ? page / pages : 0)) / chapters;
+    if (frac < 0) frac = 0;
+    if (frac > 1) frac = 1;
+    var left = Math.round(bookWords * (1 - frac) / wpm);
+    return "~" + left + " min left";
+}
+
 function tocLabel(ch, index) {
     var pages = ch && typeof ch.pages === "number" ? " (" + ch.pages + " p)" : "";
     return (index + 1) + ". " + (ch && ch.title ? ch.title : "Chapter " + (index + 1)) + pages;

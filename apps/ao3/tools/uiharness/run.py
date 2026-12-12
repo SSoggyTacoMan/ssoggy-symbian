@@ -276,13 +276,34 @@ class Harness:
     OPEN_LONG = ("(function(){ var bs = app.pageStack.currentPage.books;"
                  " for (var i = 0; i < bs.length; i++) if (bs[i].chapters === 2) return bs[i].id; return '' })()")
 
+    def _set_progress(self, bid, ch, page):
+        req = urllib.request.Request(self.base + "/v1/book/%s/progress" % bid,
+                                     data=json.dumps({"ch": ch, "page": page}).encode(),
+                                     headers={"X-Relay-Key": KEY, "Content-Type": "application/json"},
+                                     method="POST")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            assert r.status == 200
+
+    def _get_progress(self, bid):
+        req = urllib.request.Request(self.base + "/v1/book/" + bid, headers={"X-Relay-Key": KEY})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r).get("progress")
+
     def _scenario_book(self, step):
-        step(2500, lambda: self.js(
-            "app.pageStack.push(Qt.resolvedUrl('BookPage.qml'), { bookId: %s })" % self.OPEN_LONG))
+        def seed_and_open():
+            self.bid = self.js(self.OPEN_LONG)  # library page is current here
+            self._set_progress(self.bid, 1, 0)  # pretend we read to ch 2
+            self.js("app.pageStack.push(Qt.resolvedUrl('BookPage.qml'), { bookId: %s })" % json.dumps(self.bid))
+        step(2500, seed_and_open)
         step(2500, lambda: self.shot("02-book"))
         step(0, lambda: self.check(self.pjs("book !== null && book.chapters.length === 2"), "TOC loaded"))
+        step(0, lambda: self.check(self.pjs("book.progress && book.progress.ch === 1"), "progress shown"))
         step(1500, lambda: self.check(self.pjs("coverUri") != "", "cover data URI loaded"))
         step(0, lambda: self.check(self.pjs("cover.status") == 1, "cover image decoded (Image.Ready)"))
+        # "Start over" resets the stored progress to the first page
+        step(100, lambda: self.pjs("startOver()"))
+        step(1500, lambda: self.check((self._get_progress(self.bid) or {}).get("ch") == 0,
+                                       "start over reset progress to ch 0"))
 
     def _scenario_reader(self, step):
         step(2500, lambda: self.js(
@@ -290,6 +311,7 @@ class Harness:
         step(2000, lambda: self.pjs("openAt(1, 0)"))
         step(2500, lambda: self.shot("03-reader"))
         step(0, lambda: self.check(self.pjs("current !== null && current.ch === 1"), "reader on chapter 2"))
+        step(0, lambda: self.check("min left" in (self.pjs("navLabel()") or ""), "ETA label shows minutes left"))
         step(0, lambda: self.check(bool(self.pjs("current.pages")) and self.pjs("current.pages") > 1,
                                    "multi-page chapter"))
         step(100, lambda: self.pjs("go(current.next)"))
