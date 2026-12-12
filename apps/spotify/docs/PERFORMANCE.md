@@ -58,8 +58,12 @@ Checked against Nokia's "QML Performance" notes for Qt 4.7 (`sourceSize`,
 
 ## Kill list
 
-If M1 (Lite off) shows **under 20 fps** or a frame over 100 ms, remove in this
-order and measure again. Each is one place in the code:
+If a measurement that exercises one of these effects (the fps rows in
+HARDWARE.md: M2 backdrop crossfade, M3 cover breathing, M5 marquee, M6 skeleton
+pulse) shows **under 20 fps** or a frame over 100 ms while it runs, remove that
+effect and measure that same screen again, in this order. M1 is the baseline
+only: its rectangle slide exercises none of these effects, so repeating M1
+cannot show a removal's benefit. Each removal is one place in the code:
 
 1. Backdrop crossfade → always cut (`fadeMs: 0`), or drop the mesh for a flat colour.
 2. Cover breathing spring.
