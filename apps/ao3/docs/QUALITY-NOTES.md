@@ -13,7 +13,8 @@ What "verified" means for this app, and what is still open. Written after the
 | Phone JS unit tests | `node --test apps/ao3/phone/tests/*.test.js` → 24 passed (URLs, labels, base64 round-trip incl. 1-2 byte tails, font clamp, continue-at, ETA estimate, progress fractions, book stats, library sort, library filter, bookmark labels) |
 | Phone QML structure | `sh apps/ao3/phone/tools/check_qml.sh` ok (Qt Quick 1.1 imports only, ES3-only JS, qrc complete both ways) |
 | Phone QML compiles on Qt 4.8 | `ao3` added to `tools/qml4check` (run.sh, gen_stubs.py) and `phone-qml4check.yml` — runs in CI (needs the ubuntu:18.04 docker image; not runnable on a Mac) |
-| Phone UI rendered | `tools/uiharness/run.py --scenario all` (and `--theme light`): 4 scenarios, 5 screenshots, 0 QML errors; reader page-turn via edge tap, the "~min left" label and the local page cache checked in-page; progress write-back and "Start over" verified by HTTP calls from outside the app. Screenshots visually inspected |
+| Phone UI rendered | `tools/uiharness/run.py --scenario all` (and `--theme light`): 5 scenarios (library, book incl. re-page flow, reader incl. page scrubber + next-page prefetch, settings, search), 0 QML errors; reader page-turn via edge tap, the "~min left" label and the local page cache checked in-page; progress write-back, "Start over", re-chunk resets and the page-cache clear verified by HTTP calls from outside the app. Screenshots visually inspected |
+| Relay performance | meta sidecar (`<id>.meta.json`) keeps `list`/`book_info`/progress/bookmark/cover off the multi-MB book JSON (0.24–0.40 ms/call on a 9.6 MB fixture); parsed-book LRU makes page turns 0.012 ms/call warm; `plain_text` memoized for search |
 | .sis packaging | `ao3-build-sis.yml` (Windows runner, pinned SDK layer by sha256) produces a `Symao3.sis` artifact — **never run yet**, and deliberately not in `store-release.yml` |
 
 ## Not verified
