@@ -161,6 +161,24 @@ async def test_longpoll_wakes_on_new_message(env):
     assert unread["unread"] == 1 and unread["mentions"] == 1 and unread["ping"]["author"] == "Aino"
 
 
+async def test_reply_to_my_message_highlights(env):
+    client, relay, backend = env
+    # my own send first, so the reply can be "to mine"
+    r = await client.post("/messages", json={"channel": GENERAL, "content": "my question", "nonce": "n1"}, headers=H)
+    mine_id = int((await r.json())["message"]["id"])
+    seq, epoch = relay.hub.seq, relay.hub.epoch
+
+    async def later():
+        await asyncio.sleep(0.2)
+        backend._post(int(GENERAL), backend._make(int(GENERAL), 910000000000000001, "the answer", reply_to=mine_id))
+
+    asyncio.create_task(later())
+    r = await client.get(f"/events?since={seq}&epoch={epoch}&channel={GENERAL}&timeout=5", headers=H)
+    msg = next(e for e in (await r.json())["events"] if e["type"] == "msg" and e["message"]["text"] == "the answer")
+    assert msg["message"]["highlight"] is True, "a reply to my phone-sent message must highlight"
+    assert msg["message"]["reply"]["id"] == str(mine_id)
+
+
 async def test_events_filter_other_channel_bodies(env):
     client, relay, backend = env
     seq, epoch = relay.hub.seq, relay.hub.epoch
