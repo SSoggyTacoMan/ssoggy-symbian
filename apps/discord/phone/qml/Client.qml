@@ -65,14 +65,14 @@ Item {
     property bool viewerAtBottom: true    // set by ChatPage
     property string focusMid: ""          // a message to show when the channel loads (from Mentions)
     property bool chatVisible: false      // ChatPage is the active page
-    property bool appActive: Qt.application.active
+    property bool appActive: Qt.application.active   // binding only: assigning to it would kill the binding (D7)
     property int muteRev: 0               // bumps when a mute changes: list rows re-read isMuted()
     property string hiddenPoll: "normal"  // D7: while hidden — "normal" | "slow" (60 s) | "off"
     property bool remindMentions: false   // D7: repeat unread-mention pop-ups (≤3, 5 min apart)
     property bool lightTheme: false       // D9: light theme (applies at startup)
     property real fontScale: 1            // D9: Small 0.9 / Normal 1 / Large 1.15 (applies at startup)
     property int pendingRev: 0            // D9: bumps when the outbox changes; rows re-read waitingCount()
-    property var connLog: []              // D9: last 50 connection events {t, status, code} — no tokens, no text
+    property variant connLog: []              // D9: last 50 connection events {t, status, code} — no tokens, no text
 
     property alias guildModel: guildModel
     property alias channelModel: channelModel
@@ -108,7 +108,7 @@ Item {
     property string pinsChannel: ""
     property bool pinsLoading: false
     property alias forumModel: forumModel
-    property var forumTags: []
+    property variant forumTags: []
     property bool forumLoading: false
     property string forumChannel: ""
     property bool pinsFailed: false
@@ -455,7 +455,7 @@ Item {
 
     // Tap on a file attachment: download it to E:\\Downloads\\Symbiscord (relay streams it,
     // direct mode downloads the attachment's own CDN URL). downloadDone() reports back.
-    property var pendingSaves: ({})
+    property variant pendingSaves: ({})
     function openAttachment(mid) {
         var name = "", url = "";
         for (var i = 0; i < messageModel.count; i++) {
@@ -821,7 +821,7 @@ Item {
     }
 
     // Active threads of the guild, as rows under their parent channel (D4).
-    property var threadGuilds: ({})
+    property variant threadGuilds: ({})
     function loadThreads(gid) {
         if (threadGuilds[gid]) return;
         threadGuilds[gid] = true;
@@ -1117,11 +1117,15 @@ Item {
             var t = timerComponent.createObject(client, { interval: wait });
             t.triggered.connect(function () {
                 t.destroy();
-                if (gen === client.pollGen) client.poll(gen);
+                if (gen === client.pollGen) client.pollNow(gen);   // issue the request, skip the delay
             });
             t.start();
             return;
         }
+        pollNow(gen);
+    }
+
+    function pollNow(gen) {
         var path = "/events?since=" + seq + "&epoch=" + epoch + "&timeout=25" +
                    (currentChannel !== "" ? "&channel=" + currentChannel : "");
         S.pollXhr = request("GET", path, null, function (status, d) {
@@ -1253,13 +1257,13 @@ Item {
         // user-guild-settings). Fire and forget: the local mute always applies.
         var ch = S.channels[id];
         if (ch && ch.guild !== dmGuild) {
-            request("POST", "/settings/mute", { id: id, kind: "channel", guild: ch.guild, on: on },
+            request("POST", "/settings/mute", { id: id, kind: "channel", guild: ch.guild, "on": on },
                     function (st) {
                         if (st === 429) note("Discord rate limit: the mute will sync on the next change");
                         else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
                     }, 10000);
         } else if (!ch) {
-            request("POST", "/settings/mute", { id: id, kind: "guild", on: on },
+            request("POST", "/settings/mute", { id: id, kind: "guild", "on": on },
                     function (st) {
                         if (st === 429) note("Discord rate limit: the mute will sync on the next change");
                         else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
@@ -1640,9 +1644,12 @@ Item {
     }
 
     function dropFromOutbox(nonce) {
-        pendingRev++;
         for (var j = 0; j < S.outbox.length; j++) {
-            if (S.outbox[j].nonce === nonce) { S.outbox.splice(j, 1); return; }
+            if (S.outbox[j].nonce === nonce) {
+                S.outbox.splice(j, 1);
+                pendingRev++;   // bump only after the removal, so the banner never shows a stale count
+                return;
+            }
         }
     }
 

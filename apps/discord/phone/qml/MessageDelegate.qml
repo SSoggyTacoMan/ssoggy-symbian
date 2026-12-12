@@ -318,6 +318,10 @@ Item {
                 source: stickerThumb !== "" && client ? client.mediaUrl(stickerThumb) : ""
                 asynchronous: true; smooth: false
                 Rectangle { anchors.fill: parent; color: T.skeleton; visible: parent.status !== Image.Ready }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: row.imageTapped(stickerThumb)   // open the sticker in the viewer
+                }
             }
             Text {
                 textFormat: Text.PlainText
@@ -331,7 +335,7 @@ Item {
         // Poll, read-only: question, answers with vote counts (yours in the accent), expiry.
         Item {
             id: pollBox
-            property var poll: pollJson !== "" ? JSON.parse(pollJson) : null
+            property variant poll: pollJson !== "" ? JSON.parse(pollJson) : null
             visible: poll !== null && poll !== undefined
             width: parent.width
             height: visible ? pollCol.height + 12 : 0
