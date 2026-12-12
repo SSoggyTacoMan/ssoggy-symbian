@@ -62,6 +62,7 @@ def test_upload_read_and_navigate(tmp_path):
         assert r.status == 200
         info = await r.json()
         assert info["title"] == "T" and info["chapters"] == 2
+        assert info["pages"] == 4 and info["words"] == 15  # upload answer carries the totals
         bid = info["id"]
 
         lib = await (await c.get("/v1/library", headers=H)).json()
