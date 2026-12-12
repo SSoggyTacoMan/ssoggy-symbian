@@ -96,6 +96,14 @@ Page {
                 enabled: urlField.text !== "" && keyField.text !== ""
                 onClicked: settingsPage.testConnection()
             }
+            Label { text: "Cached book text on this phone"; font.bold: true }
+            Button {
+                text: "Clear cached books and pages"
+                onClicked: {
+                    Store.clearContentCache();
+                    app.toast("Local cache cleared.");
+                }
+            }
         }
     }
 
