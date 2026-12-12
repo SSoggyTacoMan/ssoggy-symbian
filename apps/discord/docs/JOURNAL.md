@@ -497,3 +497,15 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   Tests: `test_spawn.py` (2) — task held while running, released after, failures logged.
 - Evidence: relay 124 pytest passed (was 122), phone 131 node tests, ruff clean,
   `check_qml.sh` ok. Rendered; not verified on N8.
+
+## 2026-12-12 — phone guard: relay key never in a request URL (quality/continuous-all-apps)
+
+- `tests/source-guards.test.js` gains a guard that fails if any `request()` /
+  `xhr.open()` ever builds a URL with `[?&]key=` in it — the key rides the
+  X-Relay-Key header on calls and the query only on GET image URLs (QML Image
+  can't send headers); the relay already refuses `?key=` on POSTs. Matching is
+  line-scoped so nested calls (`url(p)+"?key="+k`) are caught; negative-checked.
+  Same guard added to slack `guards.test.mjs`; new spotify `tests/token_guard.test.cjs`
+  for the pairing token (`?t=`).
+- Evidence: discord node 132 passed (was 131), slack 51 (was 50), spotify 35 (was 34),
+  all 0 fail; `check_qml.sh` ok; relay suites unchanged and green.
