@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: JS tests (Api.js: urls, labels, base64, navigation)
+      - name: JS tests (Api.js — urls, labels, base64, navigation)
         run: node --test 'phone/tests/*.test.js'
       - name: QML structure (Qt Quick 1.1 imports, ES3 only, qrc complete)
         run: sh phone/tools/check_qml.sh
