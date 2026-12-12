@@ -531,3 +531,33 @@ def test_qml_and_js_are_es3_only():
             line = code[: m.start()].count("\n") + 1
             bad.append(f"{f.name}:{line}: {m.group(0)!r}")
     assert bad == [], "ES5+/ES6 syntax Qt 4.7 cannot parse: " + ", ".join(bad)
+
+
+# ------------------------------------------------- sourceSize guard for remote Images
+REMOTE_IMG = re.compile(r"source:\s*[^\n]*(relayUrl|/media/|https?://)")
+SIZED_CALL = re.compile(r"(Emoji\.image|store\.(mesh|header|coverUrl)|/emoji/|/preview\?|\?s=|&s=)")
+
+
+def test_remote_images_have_source_size():
+    """A network Image without sourceSize decodes the full file — expensive on a 680 MHz
+    phone. Relay endpoints that take a size parameter (emoji ?s=, mesh/header w&h) are exempt."""
+    bad = []
+    for qml in sorted(QML_DIR.glob("*.qml")):
+        src = qml.read_text()
+        for m in re.finditer(r"\bImage\s*\{", src):
+            start = m.end()
+            depth, i = 1, start
+            while i < len(src) and depth:
+                if src[i] == "{":
+                    depth += 1
+                elif src[i] == "}":
+                    depth -= 1
+                i += 1
+            block = src[start:i]
+            if "sourceSize" in block:
+                continue
+            t = REMOTE_IMG.search(block)
+            if t and not SIZED_CALL.search(block):
+                line = src[: m.start()].count("\n") + 1
+                bad.append(f"{qml.name}:{line}")
+    assert bad == [], "remote Image without sourceSize: " + ", ".join(bad)
