@@ -124,6 +124,14 @@ test("globalHitLabel formats a /v1/search hit", () => {
     assert.equal(A.globalHitLabel({}), "? — Ch 1 p 1: ");
 });
 
+test("bookmarkUrl and bookmarkLabel", () => {
+    assert.equal(A.bookmarkUrl("https://r", "abc"), "https://r/v1/book/abc/bookmark");
+    assert.equal(A.bookmarkUrl("https://r", "abc", 3), "https://r/v1/book/abc/bookmark/3");
+    assert.equal(A.bookmarkLabel({ ch: 2, page: 4, note: "the good part" }), "Ch 3 p 5 — the good part");
+    assert.equal(A.bookmarkLabel({ ch: 0, page: 0, note: "" }), "Ch 1 p 1");
+    assert.equal(A.bookmarkLabel(null), "");
+});
+
 test("continueAt uses stored progress or the first page", () => {
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: { ch: 1, page: 3 } })), { ch: 1, page: 3 });
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: null })), { ch: 0, page: 0 });

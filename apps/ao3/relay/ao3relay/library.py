@@ -15,6 +15,7 @@ from .epub import read_epub
 from .render import plain_text, render_chunks
 
 _ID = re.compile(r"^[0-9a-f]{16}$")  # also what keeps ids from escaping the data directory
+MAX_BOOKMARKS = 50               # per book
 
 
 def book_id(data: bytes) -> str:
@@ -110,6 +111,10 @@ class Library:
             if bid in prog:
                 del prog[bid]
                 self._save_progress(prog)
+            marks = self._load_marks()
+            if bid in marks:
+                del marks[bid]
+                self._save_marks(marks)
 
     def list(self):
         out = []
@@ -126,6 +131,50 @@ class Library:
                 row["cover"] = b["cover"]
             out.append(row)
         return sorted(out, key=lambda b: b["title"].lower())
+
+    # ---- bookmarks: {book id: [{"ch", "page", "note", "at"}]} in bookmarks.json
+
+    def _marks_path(self):
+        return self.root / "bookmarks.json"
+
+    def _load_marks(self):
+        try:
+            data = json.loads(self._marks_path().read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (ValueError, FileNotFoundError):
+            return {}
+
+    def _save_marks(self, marks):
+        self._atomic_write(self._marks_path(),
+                           lambda f: f.write(json.dumps(marks, ensure_ascii=False).encode("utf-8")))
+
+    def get_bookmarks(self, bid):
+        self._path(bid)
+        with self._lock:
+            return self._load_marks().get(bid, [])
+
+    def add_bookmark(self, bid, ch, page, note) -> dict:
+        self._path(bid)
+        entry = {"ch": ch, "page": page, "note": note, "at": time.time()}
+        with self._lock:
+            marks = self._load_marks()
+            lst = marks.setdefault(bid, [])
+            if len(lst) >= MAX_BOOKMARKS:
+                raise ValueError("bookmark limit reached (%d)" % MAX_BOOKMARKS)
+            lst.append(entry)
+            self._save_marks(marks)
+        return entry
+
+    def del_bookmark(self, bid, index):
+        self._path(bid)
+        with self._lock:
+            marks = self._load_marks()
+            lst = marks.get(bid, [])
+            if not (0 <= index < len(lst)):
+                raise KeyError(index)
+            entry = lst.pop(index)
+            self._save_marks(marks)
+        return entry
 
     # ---- reading progress: {book id: {"ch", "page", "at"}} in progress.json
 

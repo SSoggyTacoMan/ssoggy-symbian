@@ -23,6 +23,9 @@ function searchUrl(base, id, q) {
     return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/search?q=" + encodeURIComponent(q));
 }
 function progressUrl(base, id) { return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/progress"); }
+function bookmarkUrl(base, id, i) {
+    return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/bookmark" + (i === undefined ? "" : "/" + i));
+}
 function healthUrl(base) { return joinUrl(base, "/v1/health"); }
 
 // text -> { ok, data, error }: never throws on remote text
@@ -140,6 +143,14 @@ function continueAt(book) {
     if (book && book.progress && book.chapters && book.chapters.length > 0)
         return { ch: book.progress.ch, page: book.progress.page };
     return { ch: 0, page: 0 };
+}
+
+// "Ch 3 p 2 — the good part" (note omitted when empty)
+function bookmarkLabel(bm) {
+    if (!bm)
+        return "";
+    var s = "Ch " + ((bm.ch || 0) + 1) + " p " + ((bm.page || 0) + 1);
+    return bm.note ? s + " — " + bm.note : s;
 }
 
 // Label for a global-search hit: "Title — Ch 3 p 2: …snippet…"

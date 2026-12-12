@@ -55,6 +55,15 @@ Page {
         });
     }
 
+    function delBookmark(i) {
+        app.request("DELETE", Api.bookmarkUrl(app.baseUrl, bookId, i), null, function (status) {
+            if (status === 200 || status === 204)
+                load();
+            else
+                app.toast("Could not remove the bookmark (HTTP " + status + ")");
+        });
+    }
+
     title: book ? book.title : "Book"
 
     Flickable {
@@ -119,7 +128,7 @@ Page {
             id: toc
             y: headerColumn.height + platformStyle.paddingMedium
             width: parent.width
-            height: bookPage.height - y
+            height: bookPage.height - y - marksBox.height
             model: book ? book.chapters : []
             clip: true
             delegate: ListItem {
@@ -131,6 +140,39 @@ Page {
                     role: "Title"
                     color: app.textColor
                     text: Api.tocLabel(modelData, index)
+                }
+            }
+        }
+
+        // bookmarks, pinned to the bottom of the scroll area
+        Column {
+            id: marksBox
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            visible: book !== null && book.bookmarks && book.bookmarks.length > 0
+            height: visible ? marksTitle.height + marksList.height : 0
+            Label {
+                id: marksTitle
+                text: "Bookmarks (" + (book && book.bookmarks ? book.bookmarks.length : 0) + "):"
+                color: app.subColor
+                font.italic: true
+            }
+            ListView {
+                id: marksList
+                width: parent.width
+                height: Math.min(contentHeight, 160)
+                clip: true
+                model: book ? book.bookmarks : []
+                delegate: ListItem {
+                    height: markText.height + 2 * platformStyle.paddingSmall
+                    onClicked: bookPage.openAt(modelData.ch, modelData.page)
+                    onPressAndHold: bookPage.delBookmark(index)
+                    ListItemText {
+                        id: markText
+                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
+                        role: "SubTitle"
+                        color: app.subColor
+                        text: "★ " + Api.bookmarkLabel(modelData)
+                    }
                 }
             }
         }

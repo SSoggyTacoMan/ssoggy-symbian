@@ -311,6 +311,19 @@ class Harness:
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.load(r).get("progress")
 
+    def _get_book(self, bid):
+        req = urllib.request.Request(self.base + "/v1/book/" + bid, headers={"X-Relay-Key": KEY})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)
+
+    def _post_bookmark(self, bid, ch, page, note):
+        req = urllib.request.Request(self.base + "/v1/book/%s/bookmark" % bid,
+                                     data=json.dumps({"ch": ch, "page": page, "note": note}).encode(),
+                                     headers={"X-Relay-Key": KEY, "Content-Type": "application/json"},
+                                     method="POST")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            assert r.status == 200
+
     def _scenario_book(self, step):
         def seed_and_open():
             self.bid = self.js(self.OPEN_LONG)  # library page is current here
@@ -326,6 +339,12 @@ class Harness:
         step(100, lambda: self.pjs("startOver()"))
         step(1500, lambda: self.check((self._get_progress(self.bid) or {}).get("ch") == 0,
                                        "start over reset progress to ch 0"))
+        # bookmarks seeded over HTTP show in the book page's bookmark section
+        step(100, lambda: self._post_bookmark(self.bid, 1, 2, "the good part"))
+        step(100, lambda: self.pjs("load()"))
+        step(1500, lambda: self.check(self.pjs("book.bookmarks.length") == 1
+                                       and self.pjs("book.bookmarks[0].note") == "the good part",
+                                       "bookmark appears in book info"))
 
     def _scenario_reader(self, step):
         step(2500, lambda: self.js(
@@ -348,6 +367,10 @@ class Harness:
         step(1500, lambda: self.check(self.pjs("current.page") == 1, "right-edge tap went forward again"))
         # progress was written back for the page just shown: ask the relay directly, from outside the app
         step(500, lambda: self._check_progress())
+        # the ★ button bookmarks the current page
+        step(100, lambda: self.pjs("addBookmark()"))
+        step(1500, lambda: self.check(len(self._get_book(self.pjs("bookId")).get("bookmarks", [])) >= 1,
+                                       "★ bookmarked the page (seen over HTTP)"))
 
     def _check_progress(self):
         try:

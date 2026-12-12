@@ -205,6 +205,42 @@ def test_global_search_is_rate_limited(tmp_path, monkeypatch):
     run(tmp_path, s)
 
 
+def test_bookmarks_roundtrip_limit_and_cleanup(tmp_path, monkeypatch):
+    async def s(c):
+        bid = await _upload(c, tmp_path)
+        b = await (await c.get("/v1/book/" + bid, headers=H)).json()
+        assert b["bookmarks"] == []
+
+        r = await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 1, "page": 0, "note": "the good part"}, headers=H)
+        assert r.status == 200
+        bm = (await r.json())["bookmark"]
+        assert bm["ch"] == 1 and bm["note"] == "the good part" and bm["at"] > 0
+
+        b = await (await c.get("/v1/book/" + bid, headers=H)).json()
+        assert len(b["bookmarks"]) == 1 and b["bookmarks"][0]["note"] == "the good part"
+
+        # bad writes refused
+        assert (await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 99, "page": 0}, headers=H)).status == 400
+        assert (await c.post("/v1/book/%s/bookmark" % bid, data="nope", headers=H)).status == 400
+        assert (await c.post("/v1/book/deadbeefdeadbeef/bookmark", json={"ch": 0, "page": 0}, headers=H)).status == 404
+
+        # delete by index; bad index is a 404
+        assert (await c.delete("/v1/book/%s/bookmark/0" % bid, headers=H)).status == 200
+        assert (await c.delete("/v1/book/%s/bookmark/0" % bid, headers=H)).status == 404
+        # note is capped
+        r = await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 0, "page": 0, "note": "x" * 500}, headers=H)
+        assert len((await r.json())["bookmark"]["note"]) == 120
+        # limit enforced
+        monkeypatch.setattr("ao3relay.library.MAX_BOOKMARKS", 2)
+        await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 0, "page": 0}, headers=H)
+        assert (await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 0, "page": 0}, headers=H)).status == 400
+        # deleting the book forgets its bookmarks
+        await c.delete("/v1/book/" + bid, headers=H)
+        assert (await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 0, "page": 0}, headers=H)).status == 404
+
+    run(tmp_path, s)
+
+
 def test_cover_endpoint(tmp_path):
     async def s(c):
         bid = await _upload(c, tmp_path, "cov.epub", cover="meta")
