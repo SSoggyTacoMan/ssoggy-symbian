@@ -330,13 +330,33 @@ def shape(track_id: str, found: Found | None) -> Obj:
 
 class LyricsCache:
     """One JSON file per track. Hits are kept for good (lyrics don't change);
-    a miss is kept for MISS_TTL_S."""
+    a miss is kept for MISS_TTL_S. Bounded: past MAX_FILES the oldest files
+    are deleted (LRU by mtime), so the cache cannot grow forever."""
+
+    MAX_FILES = 5000
+    TRIM_EVERY = 50
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self._puts = 0
 
     def _path(self, track_id: str) -> Path:
         return self.root / f"{track_id}.json"
+
+    def trim(self) -> int:
+        """Delete oldest cache files past MAX_FILES; returns how many went."""
+        try:
+            files = [(p.stat().st_mtime, p) for p in self.root.glob("*.json")]
+        except OSError:
+            return 0
+        removed = 0
+        for _, path in sorted(files)[:-self.MAX_FILES] if len(files) > self.MAX_FILES else []:
+            try:
+                path.unlink()
+                removed += 1
+            except OSError:
+                pass
+        return removed
 
     def get(self, track_id: str) -> Obj | None:
         try:
@@ -361,6 +381,9 @@ class LyricsCache:
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
+        self._puts += 1
+        if self._puts % self.TRIM_EVERY == 0:
+            self.trim()
 
 
 class Lyrics:
