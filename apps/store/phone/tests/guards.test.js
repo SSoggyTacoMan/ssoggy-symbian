@@ -69,3 +69,27 @@ test("Text showing catalog/remote data is Text.PlainText, never AutoText", () =>
         }
     }
 });
+
+// A network Image without sourceSize decodes the full file — expensive on a 680 MHz phone.
+const REMOTE_IMG = /\bsource:\s*[^\n"]*(https?:\/\/|\/icon|\/media|avatar|cover|thumb)/i;
+const SIZED_IMG = /sourceSize|\?[a-z]*s=|&s=|&w=/;
+
+test("remote Image elements have sourceSize", () => {
+    for (const rel of qmlFiles) {
+        const src = read(rel);
+        for (const m of src.matchAll(/\bImage\s*\{/g)) {
+            let depth = 1, i = m.index + m[0].length;
+            while (i < src.length && depth) {
+                if (src[i] === "{") depth++;
+                else if (src[i] === "}") depth--;
+                i++;
+            }
+            const block = src.slice(m.index + m[0].length, i);
+            if (/sourceSize/.test(block)) continue;
+            if (REMOTE_IMG.test(block) && !SIZED_IMG.test(block)) {
+                const line = src.slice(0, m.index).split("\n").length;
+                assert.fail(rel + ":" + line + ": remote Image without sourceSize");
+            }
+        }
+    }
+});

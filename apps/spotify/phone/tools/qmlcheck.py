@@ -342,6 +342,30 @@ def es3_violations(rel: str, src: str) -> list[str]:
     return bad
 
 
+# A network Image without sourceSize decodes the full file — expensive on a 680 MHz phone.
+REMOTE_IMG = re.compile(r'source:\s*[^\n"]*(relay|base|\/v1\/|https?://|avatar|cover|thumb)', re.I)
+SIZED_IMG = re.compile(r'sourceSize|\?[a-z]*s=|&s=|&w=|mesh\(|header\(|coverUrl\(|Emoji\.|/emoji/')
+
+
+def source_size_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    for m in re.finditer(r"\bImage\s*\{", src):
+        start = m.end()
+        depth, i = 1, start
+        while i < len(src) and depth:
+            if src[i] == "{":
+                depth += 1
+            elif src[i] == "}":
+                depth -= 1
+            i += 1
+        block = src[start:i]
+        if "sourceSize" in block:
+            continue
+        if REMOTE_IMG.search(block) and not SIZED_IMG.search(block) and not re.search(r'source:\s*"', block):
+            bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}")
+    return bad
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else "phone/qml")
     files = sorted(root.rglob("*.qml"))
@@ -355,6 +379,9 @@ def main(argv: list[str]) -> int:
             errors += 1
         for line in es3_violations(rel, raw):
             print(line)
+            errors += 1
+        for line in source_size_violations(rel, raw):
+            print(f"{line}: remote Image without sourceSize")
             errors += 1
         p = Parser(rel, raw)
         try:

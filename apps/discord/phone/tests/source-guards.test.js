@@ -161,3 +161,28 @@ test("every relay route is answered by direct.js (or on the DIRECT-MODE allowlis
     const missing = [...routes].filter((r) => !handled.has(r) && !PARITY_ALLOWLIST.has(r)).sort();
     assert.deepEqual(missing, [], "relay routes direct.js does not answer: " + missing.join(", "));
 });
+
+// A network Image without sourceSize decodes the full file — expensive on a 680 MHz phone.
+// Relay endpoints that take a size parameter (?s=, ?w=...) or sized helpers are exempt.
+const REMOTE_IMG = /\bsource:\s*[^\n"]*(relay|\/media\/|\/gif|\/voice|https?:\/\/|avatar|cover|thumb)/i;
+const SIZED = /sourceSize|\?[a-z]*s=|&s=|&w=|avatarUrl\(|emojiUrl\(|coverUrl\(/;
+
+test("remote Image elements have sourceSize", () => {
+    for (const rel of files.filter((f) => f.endsWith(".qml"))) {
+        const code = stripNonCode(read(rel));
+        for (const m of code.matchAll(/\bImage\s*\{/g)) {
+            let depth = 1, i = m.index + m[0].length;
+            while (i < code.length && depth) {
+                if (code[i] === "{") depth++;
+                else if (code[i] === "}") depth--;
+                i++;
+            }
+            const block = code.slice(m.index + m[0].length, i);
+            if (/sourceSize/.test(block)) continue;
+            if (REMOTE_IMG.test(block) && !SIZED.test(block)) {
+                const line = code.slice(0, m.index).split("\n").length;
+                assert.fail(rel + ":" + line + ": remote Image without sourceSize");
+            }
+        }
+    }
+});
