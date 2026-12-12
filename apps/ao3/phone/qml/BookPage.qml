@@ -6,6 +6,8 @@ Page {
     id: bookPage
     anchors.margins: platformStyle.paddingMedium
 
+    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
+
     property string bookId: ""
     property variant book: null
     property string coverUri: ""
@@ -63,12 +65,14 @@ Page {
             }
             Label {
                 width: parent.width
+                color: app.textColor
                 text: book ? book.title : ""
                 font.bold: true
                 wrapMode: Text.Wrap
             }
             Label {
                 width: parent.width
+                color: app.subColor
                 text: book ? (book.author || "Anonymous") + " · " + book.chapters.length + " chapters" : ""
                 font.italic: true
             }
@@ -82,6 +86,7 @@ Page {
                 }
             }
             Label {
+                color: app.subColor
                 text: bookPage.error
                 visible: bookPage.error !== ""
             }
@@ -101,6 +106,7 @@ Page {
                     id: tocText
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingMedium }
                     role: "Title"
+                    color: app.textColor
                     text: Api.tocLabel(modelData, index)
                 }
             }

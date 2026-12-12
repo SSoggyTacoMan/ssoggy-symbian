@@ -134,8 +134,9 @@ def start_relay(port: int, tmp: Path) -> tuple[subprocess.Popen, dict]:
 # ----------------------------------------------------------------------------- harness
 
 class Harness:
-    def __init__(self, out: Path, scenario: str, port: int, size=(360, 640)):
+    def __init__(self, out: Path, scenario: str, port: int, size=(360, 640), theme: str = ""):
         self.out, self.scenario, self.port, self.size = out, scenario, port, size
+        self.theme = theme
         self.base = f"http://127.0.0.1:{port}"
         self.log: list[str] = []
         self.shots: list[str] = []
@@ -152,7 +153,10 @@ class Harness:
         eng = self.view.engine()
         eng.addImportPath(str(Path(__file__).parent / "mock"))
         eng.setOfflineStoragePath(str(self.tmp / "storage"))
-        self.seed_settings(eng, {"baseUrl": self.base, "relayKey": KEY})
+        kv = {"baseUrl": self.base, "relayKey": KEY}
+        if self.theme:
+            kv["theme"] = self.theme
+        self.seed_settings(eng, kv)
         ctx = eng.rootContext()
         ctx.setContextProperty("platformStyle", {
             "fontFamilyRegular": "Helvetica", "fontSizeLarge": 22, "fontSizeMedium": 20, "fontSizeSmall": 18,
@@ -329,6 +333,8 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
     ap.add_argument("--scenario", default="all", choices=["all", "library", "book", "reader", "search"])
     ap.add_argument("--size", default="360x640")
+    # The light theme: e.g. --theme light --out dist/ui-light
+    ap.add_argument("--theme", default="", choices=["", "dark", "light"])
     a = ap.parse_args()
     size = tuple(int(v) for v in a.size.lower().split("x"))
     out = Path(a.out).resolve()
@@ -340,13 +346,13 @@ def main():
         bad = 0
         for s in scenarios:
             bad |= subprocess.run([sys.executable, __file__, "--out", str(out), "--scenario", s,
-                                   "--size", "%dx%d" % size]).returncode  # NOSONAR dev tool, fixed args
+                                   "--size", "%dx%d" % size, "--theme", a.theme]).returncode  # NOSONAR dev tool, fixed args
         sys.exit(bad)
     tmp = Path(tempfile.mkdtemp(prefix="symao3-relay-"))
     port = free_port()
     relay, books = start_relay(port, tmp)
     try:
-        log, shots = Harness(out, scenarios[0], port, size).run()
+        log, shots = Harness(out, scenarios[0], port, size, a.theme).run()
     finally:
         relay.terminate()
     errors = [ln for ln in log if ln.startswith(("ERROR", "FATAL", "HARNESS-ERROR")) or

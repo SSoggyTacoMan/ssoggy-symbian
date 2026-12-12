@@ -8,6 +8,8 @@ Page {
     id: libraryPage
     anchors.margins: platformStyle.paddingMedium
 
+    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
+
     property bool loading: false
     property string error: ""
     property variant books: []
@@ -64,12 +66,14 @@ Page {
                 id: titleText
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: platformStyle.paddingMedium }
                 role: "Title"
+                color: app.textColor
                 text: modelData.title + (modelData.author ? " — " + modelData.author : "")
             }
             ListItemText {
                 id: subText
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: platformStyle.paddingMedium }
                 role: "SubTitle"
+                color: app.subColor
                 text: modelData.chapters + " chapter" + (modelData.chapters === 1 ? "" : "s")
                       + (Api.rowProgressLabel(modelData) !== "" ? " · " + Api.rowProgressLabel(modelData) : "")
             }
@@ -83,6 +87,7 @@ Page {
         Label {
             anchors.centerIn: parent
             visible: !libraryPage.loading && books.length === 0
+            color: app.subColor
             text: libraryPage.error !== "" ? libraryPage.error
                  : "No books yet.\nUpload an EPUB from the relay's /upload page."
             horizontalAlignment: Text.AlignHCenter
@@ -90,6 +95,7 @@ Page {
         Label {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; margins: platformStyle.paddingSmall }
             visible: libraryPage.error !== "" && books.length > 0
+            color: app.subColor
             text: libraryPage.error + " (showing the last good list)"
             font.italic: true
         }

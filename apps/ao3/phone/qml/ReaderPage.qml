@@ -7,6 +7,8 @@ Page {
     id: readerPage
     anchors.margins: platformStyle.paddingMedium
 
+    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
+
     property string bookId: ""
     property int ch: 0
     property int page: 0
@@ -68,7 +70,7 @@ Page {
             text: readerPage.current ? readerPage.current.text : ""
             textFormat: Text.StyledText
             wrapMode: Text.Wrap
-            color: platformStyle.colorNormalLight
+            color: app.textColor
             font.pixelSize: Api.fontPixelSize(app.fontBoost)
         }
 
@@ -83,7 +85,7 @@ Page {
     Item {
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         visible: readerPage.searching
-        Rectangle { anchors.fill: parent; color: "#F0000000" }
+        Rectangle { anchors.fill: parent; color: app.light ? "#F0F2F2F2" : "#F0000000" }
         Column {
             anchors.fill: parent
             spacing: platformStyle.paddingSmall
@@ -114,6 +116,7 @@ Page {
                         id: snip
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
                         role: "Title"
+                        color: app.textColor
                         text: "Ch " + (modelData.ch + 1) + " p " + (modelData.page + 1) + ": " + modelData.snippet
                     }
                 }
@@ -137,6 +140,7 @@ Page {
             }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
+                color: app.subColor
                 text: readerPage.loading ? "…" : (readerPage.current ? Api.pageLabel(readerPage.current) : "")
             }
             Button {
