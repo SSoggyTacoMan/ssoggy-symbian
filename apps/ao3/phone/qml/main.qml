@@ -48,9 +48,11 @@ PageStackWindow {
     }
 
     // One XHR per call; cb(status, text). The key rides in a header, never in the URL.
+    // 30 s timeout: a hung relay must not leave the spinner running forever (status 0 on timeout).
     function request(method, url, body, cb) {
         var x = new XMLHttpRequest();
         x.open(method, url, true);
+        x.timeout = 30000;
         x.setRequestHeader("X-Relay-Key", relayKey);
         if (body !== null && body !== undefined)
             x.setRequestHeader("Content-Type", "application/json");
@@ -63,17 +65,27 @@ PageStackWindow {
         x.send(body === null || body === undefined ? null : body);
     }
 
+    // status 0 means the XHR never got an answer (timeout / network down), not an HTTP error
+    function errText(status, text, p) {
+        if (status === 0)
+            return "No answer from the relay (offline or timed out).";
+        if (!p.ok)
+            return text;
+        return "HTTP " + status;
+    }
+
     function getJson(path, cb) {
         request("GET", Api.joinUrl(baseUrl, path), null, function (status, text) {
             var p = Api.parseJson(text);
-            cb(status, p.ok ? p.data : null, status === 200 && p.ok ? "" : (p.ok ? "HTTP " + status : text));
+            cb(status, p.ok ? p.data : null, status === 200 && p.ok ? "" : errText(status, text, p));
         });
     }
 
     function postJson(path, obj, cb) {
         request("POST", Api.joinUrl(baseUrl, path), JSON.stringify(obj), function (status, text) {
             var p = Api.parseJson(text);
-            cb(status, p.ok ? p.data : null, status >= 200 && status < 300 && p.ok ? "" : (p.ok ? "HTTP " + status : text));
+            cb(status, p.ok ? p.data : null,
+               status >= 200 && status < 300 && p.ok ? "" : errText(status, text, p));
         });
     }
 
