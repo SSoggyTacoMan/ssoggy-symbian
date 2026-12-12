@@ -713,4 +713,10 @@ class Relay:
     async def typing(self, channel_id: int) -> None:
         if self.backend.channel_info(channel_id) is None:
             raise BackendError(404, "unknown_channel")
+        # Typing pings are one of Discord's most ban-sensitive calls: a client that
+        # spams them looks like a self-bot. They share the send budget (the phone
+        # already pings at most once per 8 s while composing).
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         await self.backend.typing(channel_id)

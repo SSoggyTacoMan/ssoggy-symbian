@@ -42,7 +42,7 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 | POST | `/forward` | `{channel, message, to, nonce?}` → `{message}`: Discord's own forward of `message` into channel `to`. Counted against the send limit; a repeated `nonce` returns the same message. `404 unknown_channel` / `unknown_message`, `403 forbidden` if you can't send there |
 | GET | `/emojis?channel=ID` | `{channel, emojis:[{key, label, animated}]}`: the custom emoji of the channel's server for the react picker, sorted by name (`[]` in DMs). `key` is `name:id`, ready for `/react`. Emoji Discord has switched off are left out; at most 500 |
 | GET | `/pins?channel=ID` | `{channel, messages:[...]}`: the channel's pinned messages, most recently pinned first |
-| POST | `/typing` | `{channel}`: shows "you are typing" on Discord for ~10 s |
+| POST | `/typing` | `{channel}`: shows "you are typing" on Discord for ~10 s. Counts against the send limit (typing pings are ban-sensitive), so `429 rate_limited` when the burst is spent |
 | POST | `/read` | `{channel, message_id?}`: move the read marker (default: newest) → `{unread, mentions, has_unread}` |
 | POST | `/unread-from` | `{channel, message_id?}`: Discord's "mark as unread" — the marker moves **back** to just before `message_id` (default: newest), and Discord gets the same via `read-states/ack` with `manual:true` → `{channel, unread, mentions, has_unread}` |
 | GET | `/threads?guild=ID` | Active threads of a guild for the channel list: `{guild, threads:[thread]}` — active, non-archived only, each with `unread/mentions/has_unread` merged in. Rate-limited: burst 2, then 1 per 2 s (`429 rate_limited`) |
