@@ -172,6 +172,15 @@ Page {
                     color: T.text
                     font.pixelSize: T.fontSmall
                 }
+                Text {
+                    textFormat: Text.PlainText
+                    visible: !nativeApi.sslSupported()
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    color: T.red
+                    font.pixelSize: T.fontSmall
+                    text: "This phone's Qt has no TLS support, so it can't reach Slack itself. Direct mode needs the Qt TLS patch (Reborn CFW has it). Use the relay instead."
+                }
                 Row {
                     spacing: 10
                     BusyIndicator {

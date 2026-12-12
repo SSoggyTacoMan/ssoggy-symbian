@@ -148,6 +148,9 @@ class Native(QObject):
     def pairSetBusy(self, busy):
         pass  # the real page refuses submissions while the sign-in page is mid-request
 
+    @Slot(result=bool)
+    def sslSupported(self): return True  # the desktop Qt has TLS
+
     @Slot(str, result=bool)
     def openUrl(self, url):
         """Same allowlist as Native::openUrl; never actually opens anything here."""
