@@ -20,9 +20,10 @@ say "phone: shared qmlcheck guards (ES5+/ES6, PlainText, sourceSize)"
 python3 ../spotify/phone/tools/qmlcheck.py phone/qml || fail=1
 
 if relay/.venv/bin/python -c "import PySide6" 2>/dev/null; then
-    say "phone: UI harness (both themes)"
+    say "phone: UI harness (all three themes)"
     QT_QPA_PLATFORM=offscreen relay/.venv/bin/python tools/uiharness/run.py --scenario all --out dist/ui || fail=1
     QT_QPA_PLATFORM=offscreen relay/.venv/bin/python tools/uiharness/run.py --scenario all --theme light --out dist/ui-light || fail=1
+    QT_QPA_PLATFORM=offscreen relay/.venv/bin/python tools/uiharness/run.py --scenario all --theme sepia --out dist/ui-sepia || fail=1
 else
     echo "== UI harness skipped (no PySide6 in relay/.venv; see header comment)"
 fi

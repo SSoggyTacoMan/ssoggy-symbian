@@ -188,7 +188,7 @@ Page {
     Item {
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         visible: readerPage.showToc
-        Rectangle { anchors.fill: parent; color: app.light ? "#FFF2F2F2" : "#FF000000" }
+        Rectangle { anchors.fill: parent; color: app.pageColor }
         Column {
             anchors.fill: parent
             spacing: 0
@@ -224,7 +224,7 @@ Page {
     Item {
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         visible: readerPage.searching
-        Rectangle { anchors.fill: parent; color: app.light ? "#FFF2F2F2" : "#FF000000" }
+        Rectangle { anchors.fill: parent; color: app.pageColor }
         Column {
             anchors.fill: parent
             spacing: platformStyle.paddingSmall

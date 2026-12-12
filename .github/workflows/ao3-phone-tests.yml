@@ -62,6 +62,8 @@ jobs:
         run: relay/.venv/bin/python tools/uiharness/run.py --scenario all
       - name: UI harness, light theme
         run: relay/.venv/bin/python tools/uiharness/run.py --scenario all --theme light --out dist/ui-light
+      - name: UI harness, sepia theme
+        run: relay/.venv/bin/python tools/uiharness/run.py --scenario all --theme sepia --out dist/ui-sepia
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -69,3 +71,4 @@ jobs:
           path: |
             apps/ao3/dist/ui/
             apps/ao3/dist/ui-light/
+            apps/ao3/dist/ui-sepia/

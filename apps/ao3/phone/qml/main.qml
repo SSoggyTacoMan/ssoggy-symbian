@@ -10,7 +10,7 @@ PageStackWindow {
     showStatusBar: true
     showToolBar: true
     initialPage: LibraryPage { }
-    platformInverted: light   // Belle's light chrome (status bar, toolbar)
+    platformInverted: light || sepia   // Belle's light chrome (status bar, toolbar)
 
     // ---- state shared by the pages
     property string baseUrl: Store.get("baseUrl", "")
@@ -23,9 +23,10 @@ PageStackWindow {
 
     // ---- theme colors (the system chrome follows platformInverted; app text is ours)
     property bool light: theme === "light"
-    property color textColor: light ? "#1A1A1A" : "#FFFFFF"
-    property color subColor: light ? "#4D4D4D" : "#A6A6A6"
-    property color pageColor: light ? "#F2F2F2" : "#0B0B0B"
+    property bool sepia: theme === "sepia"
+    property color textColor: sepia ? "#3B2F1E" : (light ? "#1A1A1A" : "#FFFFFF")
+    property color subColor: sepia ? "#7A6A52" : (light ? "#4D4D4D" : "#A6A6A6")
+    property color pageColor: sepia ? "#F4ECD8" : (light ? "#F2F2F2" : "#0B0B0B")
 
     function reloadSettings() {
         baseUrl = Store.get("baseUrl", "");
