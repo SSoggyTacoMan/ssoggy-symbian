@@ -33,6 +33,15 @@ class CommandError(Exception):
         self.message = message
 
 
+# The phone may send exactly these commands (POST /v1/cmd {op, ...}). Adding a
+# handler is not enough: the op must be listed here too (test_commands covers it).
+OPS = frozenset({
+    "play", "resume", "pause", "toggle", "next", "skip_to", "prev", "seek",
+    "volume", "volume_step", "shuffle", "repeat", "transfer", "queue", "save",
+    "sleep", "playlist_add", "playlist_remove", "playlist_create",
+})
+
+
 class Commands:
     def __init__(
         self, api: WebApi, hub: StateHub, sync: PlayerSync, player: Librespot | None
@@ -56,6 +65,10 @@ class Commands:
         return None
 
     async def run(self, op: str, args: dict[str, Any]) -> dict[str, Any]:
+        # Explicit allowlist: getattr alone would expose any current or future
+        # op_* helper on this class to the phone.
+        if op not in OPS:
+            raise CommandError("bad_op", f"unknown command {op!r}")
         handler = getattr(self, f"op_{op}", None)
         if handler is None:
             raise CommandError("bad_op", f"unknown command {op!r}")

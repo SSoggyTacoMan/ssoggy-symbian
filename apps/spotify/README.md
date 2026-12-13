@@ -67,7 +67,7 @@ cd relay && uv run --python 3.13 --extra dev pytest    # relay tests
 python3 phone/tools/qmlcheck.py phone/qml              # QML/JS syntax check + remote-text PlainText guard (needs node)
 ```
 
-Test counts (local run, 2026-12-12): relay **278 passed** (incl. `test_begin_login_holds_the_watcher_task`), `qmlcheck.py` **43 QML files OK** (syntax + PlainText + ES3 + sourceSize + import + lite-mode guards), phone tests **35 node pass** (tools + `tests/` incl. the token-in-URL guard) plus 20 tool pytest pass.
+Test counts (local run, 2026-12-12): relay **280 passed** (incl. `test_begin_login_holds_the_watcher_task`, `test_commands.py` op allowlist), `qmlcheck.py` **43 QML files OK** (syntax + PlainText + ES3 + sourceSize + import + lite-mode guards), phone tests **35 node pass** (tools + `tests/` incl. the token-in-URL guard) plus 20 tool pytest pass.
 
 **Lite mode:** Settings → Appearance → "Reduce animation" (default **on** until the owner's N8 frame numbers say otherwise) makes every store-bound animation instant and stops the skeleton pulse and title marquee; only short press feedback stays. The budget, the kill list for < 20 fps and the frame meter are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md). The phone ↔ relay HTTP API is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 

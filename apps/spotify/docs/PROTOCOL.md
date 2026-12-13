@@ -52,7 +52,8 @@ Transport: `play` (optional `context_uri`/`uris`/`offset`/`offset_uri`), `resume
 `toggle`, `next`, `prev`, `skip_to` (`uri` or `position`), `seek` (`ms`), `volume` (`pct`),
 `volume_step` (`delta`), `shuffle` (`on`), `repeat` (`off|context|track`), `transfer`
 (`device_id`, `play`), `queue` (`uri`), `save` (`uri`/`uris`, `on`), `sleep` (`minutes`/`end_of_track`/`off`),
-`playlist_add`/`playlist_remove`/`playlist_create`.
+`playlist_add`/`playlist_remove`/`playlist_create`. Anything else → `400 bad_op`; the relay
+checks the op against an explicit allowlist (`commands.OPS`), not just whether a handler exists.
 
 ## Setup site (browser pages, not the phone API)
 
