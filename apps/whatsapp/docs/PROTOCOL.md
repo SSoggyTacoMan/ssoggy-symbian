@@ -54,7 +54,7 @@ sig    = hex(HMAC-SHA-256(secret, string))                # X-Belle-Sig
   collect requests signed for later. Each nonce is accepted once, and only within 60 s of asking. Nonces (here and in
   `X-Belle-Nonce`) are an HMAC with the phone's signing secret over time, a counter and a per-install start count, so
   nobody without the key can guess the next one and fetch its answer ahead of time. Over https (no signing) the time is not used.
-- `nonce` (`X-Belle-Nonce`): 16-64 letters and digits, used once per user within 10 minutes. A replay → 401.
+- `nonce` (`X-Belle-Nonce`): 16-64 letters and digits, used once per user within 5 minutes (the clock-skew window: a replay must carry a timestamp within ±300 s, so older nonces are forgotten). A replay → 401.
 - Any wrong part answers 401 `invalid signature`, the same for an unknown id, so a guess learns nothing. The reason goes to the log; the signature does not.
 - A signed body is read whole to hash it (at most 8 MB, else 413).
 - `RELAY_HTTP_AUTH=signed` makes a relay without TLS refuse `X-Api-Key` (401 `signed requests only`). Default: both work.

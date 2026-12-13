@@ -197,6 +197,24 @@ async def test_signed_photo_upload_reads_the_body_once_checked(env):
     assert env.fake.sent[-1]["path"] == "send-image"
 
 
+def test_nonce_window_is_skew_and_the_set_is_capped():
+    """A nonce is replayable only while the replay's ts is within SKEW of the original,
+    so the seen-set needs to keep only SKEW seconds of entries - and never more than MAX_SEEN."""
+    from belle_relay import signing
+    n = signing.Nonces()
+    now = 1_700_000_000.0
+    assert n.use(1, "n" * 16, now) is True
+    assert n.use(1, "n" * 16, now + 1) is False            # replay inside the window refused
+    assert n.use(1, "n" * 16, now + signing.SKEW + 1) is True   # outside it, the nonce is free again
+    # flood: the set stays bounded even without time passing
+    big = signing.Nonces()
+    for i in range(signing.MAX_SEEN + 5000):
+        big.use(1, "flood%032d" % i, now)
+    assert len(big.seen) < signing.MAX_SEEN
+    # ...and the most recent nonces are still remembered (replay protection holds)
+    assert big.use(1, "flood%032d" % (signing.MAX_SEEN + 4999), now) is False
+
+
 def test_time_must_be_ascii_digits():
     """'١٧٠٠٠٠٠٠٠٠' passes str.isdigit() and int(); the check takes ASCII digits only."""
     from belle_relay import signing
