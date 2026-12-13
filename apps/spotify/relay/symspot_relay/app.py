@@ -205,12 +205,15 @@ async def log_phone_trouble(request: web.Request, handler):
         resp = await handler(request)
     except web.HTTPException as e:
         status = e.status
+        e.headers.setdefault("X-Content-Type-Options", "nosniff")
         raise
     except Exception:
         status = 500
         raise
     else:
         status = resp.status
+        # every response, including errors and audio bytes: never content-sniff a relay answer
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     finally:
         route = request.match_info.route.resource
         pattern = route.canonical if route is not None else "(no route)"

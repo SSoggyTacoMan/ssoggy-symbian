@@ -11,6 +11,8 @@ because the phone's native audio player (`/v1/stream`) cannot set request header
 phone's whole access. Tokens are stored hashed in `~/.config/symspot/phones.json`; revoking one
 (`admin`/setup page) kills it immediately.
 
+Every response, including errors and audio bytes, carries `X-Content-Type-Options: nosniff`.
+
 **Public routes (no token):** `GET /v1/health`, `POST /v1/pair`, `GET /v1/pair/{id}[/qr]`,
 `POST /v1/browser-code`, `POST /v1/diag` (capped: 20 reports per window from unpaired senders).
 

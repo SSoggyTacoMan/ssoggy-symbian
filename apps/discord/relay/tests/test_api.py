@@ -984,3 +984,15 @@ async def test_health_hygiene_fields(env):
     assert d["proto"] >= 2
     assert d["gateway_connected"] is False   # demo backend has no gateway
     assert d["last_event_age"] >= 0
+
+
+async def test_every_response_carries_nosniff(env):
+    client, *_ = env
+    r = await client.get("/health")
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/guilds", headers=H)
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/guilds")                   # 401 answered by the middleware itself
+    assert r.status == 401 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/no-such-route", headers=H)  # 404 raised as HTTPException inside
+    assert r.status == 404 and r.headers["X-Content-Type-Options"] == "nosniff"

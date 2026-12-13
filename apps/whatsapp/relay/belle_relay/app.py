@@ -203,6 +203,15 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         log.info("relay stopped")
 
     app = FastAPI(title="Symchat relay", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
+
+    @app.middleware("http")
+    async def nosniff(request: Request, call_next):
+        # every response, including errors and media files: the phone must never
+        # content-sniff a relay answer as something else
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return response
+
     app.state.db, app.state.wa, app.state.hub = db, wa, hub
     app.state.drop_stale_signups = drop_stale_signups  # housekeeping steps, callable from tests
     app.state.sweep_media = sweep_media

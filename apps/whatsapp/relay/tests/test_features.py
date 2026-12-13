@@ -540,3 +540,12 @@ async def test_messages_and_search_hits_say_when_their_chat_is_archived(env):
         archived: True, ALICE: False}
     hits = (await a.get("/search?q=spare")).json()["messages"]
     assert {h["chat"]: h["archived"] for h in hits} == {archived: True, ALICE: False}
+
+
+async def test_every_response_carries_nosniff(env):
+    r = await env.http.get("/health")
+    assert r.status_code == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await env.http.get("/me")                    # 401 from the api-key dependency
+    assert r.status_code == 401 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await env.http.get("/no-such-route")        # 404 from the router
+    assert r.status_code == 404 and r.headers["X-Content-Type-Options"] == "nosniff"

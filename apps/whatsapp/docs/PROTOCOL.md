@@ -10,6 +10,7 @@ Rules every change follows:
 - All routes except `/health`, `/dl*`, `/invite`, `/signup`, `/pair*` and `/hook/*` need the `X-Api-Key` header, or (proto 2) a signed request: see [Signed requests](#signed-requests-proto-2). The key is **never** in a URL.
 - Every query is filtered by key → user. Someone else's chat, message or media answers **404, never 403** (`tests/test_isolation.py`).
 - Compact JSON, timestamps in epoch seconds. Errors are `{"error": "...", ...extra}`; a 429 carries `retry_after` (s) and `reason`.
+- Every response, including errors and media files, carries `X-Content-Type-Options: nosniff`.
 
 Verification words: every route here is *tested against the fake gateway* (`relay/tests/fake_openwa.py`) unless a row says otherwise.
 None of it is verified with a real WhatsApp account yet (see [VERIFY-LIVE.md](VERIFY-LIVE.md)).

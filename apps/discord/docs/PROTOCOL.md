@@ -18,6 +18,7 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 - **Errors:** `{"error": "<code>", "detail": "..."}` with a matching status.
 - **Bodies:** JSON (`Content-Type: application/json`) or form-encoded (`application/x-www-form-urlencoded`, handy for PyS60).
 - Large responses are gzip-compressed when the client sends `Accept-Encoding: gzip` (Qt's network stack does this automatically).
+- Every response, including errors and media files, carries `X-Content-Type-Options: nosniff`.
 
 ## Endpoints
 

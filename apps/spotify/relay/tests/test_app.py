@@ -190,3 +190,14 @@ def test_bad_numeric_env_var_is_a_clear_error(monkeypatch):
     monkeypatch.setenv("SYMSPOT_PORT", "nine")
     with pytest.raises(SystemExit, match="SYMSPOT_PORT must be a whole number"):
         Config.from_env()
+
+
+async def test_every_response_carries_nosniff(client, auth_headers):
+    r = await client.get("/v1/health")
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/v1/health", headers=auth_headers)
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/v1/home")                        # 401 answered by require_pairing
+    assert r.status == 401 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/v1/no-such-route", headers=auth_headers)  # 404 raised as HTTPException
+    assert r.status == 404 and r.headers["X-Content-Type-Options"] == "nosniff"
