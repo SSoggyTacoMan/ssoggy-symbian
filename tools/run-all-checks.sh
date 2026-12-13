@@ -3,6 +3,9 @@
 # Best effort per app: a missing venv or tool is reported and skipped, not fatal.
 # Heavy/optional parts (UI harnesses needing PySide6, Qt 4.8 qml4check needing docker)
 # are skipped with a note when their tool is absent.
+# NOTE: if another session is editing a file mid-scan, one section may fail
+# transiently (e.g. qmlcheck catching a half-written QML file); re-run that
+# single section before treating it as a real regression.
 set -u
 cd "$(dirname "$0")/.."
 fail=0
