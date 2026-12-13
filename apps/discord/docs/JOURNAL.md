@@ -538,3 +538,9 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   expiry watchdog closes the socket `EXPIRY_GRACE` (5 s) past Discord's QR `timeout_ms`.
   Test: `test_qr_silent_gateway_expires_instead_of_hanging` (silent fake gateway ends
   in state `expired`). Evidence: relay 132 passed (was 131), ruff clean. README refreshed.
+
+- 2026-12-12: the bundled-emoji packaging test in `phone/tests/emojibar.test.js` now checks
+  both directions: every `BUNDLED` name exists as `qml/emoji/<name>.png` and in
+  `symbiscord.qrc`, and every png on disk / qrc entry is in `BUNDLED` (no orphans, nothing
+  unpackaged). Evidence: phone 133 node tests (same count, stronger test), `node --test
+  phone/tests/` green, check_qml.sh ok. README count unchanged.

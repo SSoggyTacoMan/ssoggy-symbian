@@ -38,6 +38,11 @@ test("every bundled picture exists, and is listed in the .qrc", () => {
         assert.ok(fs.existsSync(path.join(ROOT, "phone/qml/emoji", n + ".png")), n);
         assert.ok(qrc.includes("<file>qml/emoji/" + n + ".png</file>"), n);
     }
+    // and the other way round: no orphan png on disk, no stale .qrc entry
+    const disk = new Set(fs.readdirSync(path.join(ROOT, "phone/qml/emoji")).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)));
+    const packaged = new Set([...qrc.matchAll(/<file>qml\/emoji\/([0-9a-f-]+)\.png<\/file>/g)].map((m) => m[1]));
+    assert.deepEqual(disk, new Set(names));
+    assert.deepEqual(packaged, new Set(names));
     assert.ok(qrc.includes("<file>qml/js/emojibar.js</file>") && qrc.includes("<file>qml/js/emojipics.js</file>"));
 });
 
