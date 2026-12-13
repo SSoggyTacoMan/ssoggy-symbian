@@ -1,6 +1,7 @@
 # Per-app ignore rules live in apps/<name>/.gitignore (git reads nested ones).
 # Repo-wide only:
 .DS_Store
+.wakatime-project
 .remember/
 .claude/worktrees/
 .claude/settings.local.json
