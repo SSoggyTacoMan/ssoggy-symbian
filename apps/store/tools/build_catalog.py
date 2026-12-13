@@ -87,6 +87,15 @@ def _read_json(path: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def bare_name(name: object) -> str | None:
+    """An output file name must be a bare file name: artifact-controlled names never
+    escape the release folder (no '/', '\\', '..' or empty)."""
+    if (not isinstance(name, str) or not name or name != Path(name).name
+            or name in (".", "..") or "/" in name or "\\" in name):
+        return None
+    return name
+
+
 def find_sis(folder: Path, sis_file: str) -> Path | None:
     """The app's .sis: its own name, else the only .sis/.sisx in the folder (renamed on output)."""
     exact = sorted(folder.rglob(sis_file))
@@ -100,10 +109,13 @@ def _extras(folder: Path, app: dict, from_previous: bool) -> list[tuple[Path, st
     out = []
     for extra in app.get("extras", []):
         name = extra["as"] if from_previous else extra["src"]
+        out_name = bare_name(extra["as"])
+        if out_name is None:
+            return None
         hits = sorted(folder.rglob(name))
         if not hits:
             return None
-        out.append((hits[0], extra["as"]))
+        out.append((hits[0], out_name))
     return out
 
 
@@ -233,8 +245,15 @@ def build(config: dict, artifacts: Path | None, previous: Path | None, legacy: P
             changelog = clean_text(note.read_text(encoding="utf-8")) if note and note.is_file() else ""
             if not changelog and best.kind == "legacy":
                 changelog = "Carried over from the app's own releases."
-        shutil.copyfile(best.sis_path, out / app["sisFile"])
+        sis_name = bare_name(app["sisFile"])
+        if sis_name is None:
+            warn(f"{app['id']}: sisFile {app['sisFile']!r} is not a bare file name, skipping the app")
+            continue
+        shutil.copyfile(best.sis_path, out / sis_name)
         for src, name in best.extras:
+            if bare_name(name) is None:   # belt and braces: extras were checked at load
+                warn(f"{app['id']}: extra asset {name!r} is not a bare file name, skipping it")
+                continue
             shutil.copyfile(src, out / name)
             extra_assets.append(name)
         entry = entry_for(app, best, changelog)
