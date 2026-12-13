@@ -532,3 +532,9 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   `test_hub.py::test_hub_waiter_cap`, `test_events_longpoll_cap_answers_429`; PROTOCOL.md
   documents the 429. Evidence: relay 131 passed (was 129), node 133 passed, ruff clean,
   check_qml ok. README refreshed.
+
+- 2026-12-12: the QR-login gateway socket no longer hangs forever on a silent peer:
+  `ws_connect` now uses `heartbeat=30` (aiohttp closes dead connections) and an
+  expiry watchdog closes the socket `EXPIRY_GRACE` (5 s) past Discord's QR `timeout_ms`.
+  Test: `test_qr_silent_gateway_expires_instead_of_hanging` (silent fake gateway ends
+  in state `expired`). Evidence: relay 132 passed (was 131), ruff clean. README refreshed.

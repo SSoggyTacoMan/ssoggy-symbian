@@ -191,9 +191,12 @@ class RemoteAuth:
     async def _run(self) -> None:
         key = new_key()
         beat: asyncio.Task | None = None
+        expire: asyncio.Task | None = None
         try:
             async with aiohttp.ClientSession() as http:
-                async with http.ws_connect(self.gateway, origin=ORIGIN, heartbeat=None,
+                # heartbeat=30: aiohttp pings and closes the socket when the peer goes
+                # silent, so a dead connection can't park the login forever
+                async with http.ws_connect(self.gateway, origin=ORIGIN, heartbeat=30,
                                            timeout=aiohttp.ClientWSTimeout(ws_close=10)) as ws:
                     async for frame in ws:
                         if frame.type != aiohttp.WSMsgType.TEXT:
@@ -203,6 +206,7 @@ class RemoteAuth:
                         if op == "hello":
                             self.status.expires_at = time.time() + msg.get("timeout_ms", 120000) / 1000
                             beat = asyncio.create_task(_heartbeat(ws, msg.get("heartbeat_interval", 41250)))
+                            expire = asyncio.create_task(_expire_watchdog(ws, self.status.expires_at))
                             await ws.send_str(json.dumps({"op": "init", "encoded_public_key": encoded_public_key(key)}))
                         elif op == "nonce_proof":
                             await ws.send_str(json.dumps({"op": "nonce_proof",
@@ -239,9 +243,21 @@ class RemoteAuth:
         finally:
             if beat:
                 beat.cancel()
+            if expire:
+                expire.cancel()
 
 
 async def _heartbeat(ws, interval_ms: int) -> None:
     while True:
         await asyncio.sleep(interval_ms / 1000 * 0.9)
         await ws.send_str('{"op":"heartbeat"}')
+
+
+EXPIRY_GRACE = 5.0   # seconds past Discord's QR timeout before we give up on the socket
+
+
+async def _expire_watchdog(ws, at: float) -> None:
+    """Close the socket when the QR session runs out: even a live-but-silent gateway
+    must not leave the login pending forever."""
+    await asyncio.sleep(max(0.0, at - time.time() + EXPIRY_GRACE))
+    await ws.close()

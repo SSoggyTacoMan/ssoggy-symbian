@@ -120,6 +120,33 @@ async def test_qr_login_end_to_end(aiohttp_server, tmp_path):
     assert auth.status.user["name"] == "maaren"
 
 
+async def test_qr_silent_gateway_expires_instead_of_hanging(aiohttp_server, monkeypatch):
+    # A gateway that says hello and then stays silent (socket open) must not park
+    # the login forever: the expiry watchdog closes it once Discord's QR timeout passes.
+    monkeypatch.setattr(ra, "EXPIRY_GRACE", 0.05)
+
+    async def ws_handler(request):
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({"op": "hello", "heartbeat_interval": 41250, "timeout_ms": 100})
+        await ws.receive()          # the init frame
+        async for _ in ws:          # then silence; still answers ping/close frames
+            pass
+        return ws
+
+    app = web.Application()
+    app.router.add_get("/", ws_handler)
+    server = await aiohttp_server(app)
+    auth = ra.RemoteAuth(lambda t: None, gateway=str(server.make_url("/")).replace("http", "ws"))
+    auth.start()
+    for _ in range(500):
+        if not auth.running:
+            break
+        await asyncio.sleep(0.01)
+    assert not auth.running
+    assert auth.status.state == "expired"
+
+
 async def test_qr_cancel_on_phone(aiohttp_server):
     handler, _ = fake_gateway("cancel")
     app = web.Application()
