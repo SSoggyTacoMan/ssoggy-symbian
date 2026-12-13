@@ -104,6 +104,17 @@ def test_resize_rejects_decompression_bomb(side):
         resize_to_jpeg(out.getvalue(), 200)
 
 
+def test_ttlcache_stays_bounded_even_when_everything_is_fresh():
+    from symspot_relay.api import TtlCache
+
+    c = TtlCache()
+    for i in range(500):
+        c.put(f"k{i}", 3600.0, i)      # all fresh: expiry sweep alone would not shrink it
+    assert len(c.entries) <= 300
+    assert c.get("k499") == 499        # the newest entry survives
+    assert c.get("k0") is None         # the soonest-expiring ones were dropped
+
+
 def test_image_cache_trims_least_recently_used(tmp_path):
     import os
     import time
