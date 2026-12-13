@@ -438,3 +438,9 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   would 404/blank on the phone). Test:
   `test_bundled_pictures_exist_on_disk_and_are_packaged`.
   Evidence: relay 347 passed + 4 skipped (was 346), ruff clean. README refreshed.
+
+- 2026-12-12: every relay path the phone calls must be a route the relay registers:
+  `test_phone_parity.py` scans `client/app/qml` for path literals (28) and matches them
+  against the relay's 39 routes, with concatenated prefixes/suffixes matching `{placeholder}`
+  segments, so a renamed route cannot 404 on the phone silently.
+  Evidence: relay 348 passed + 4 skipped (was 347), ruff clean. README refreshed.
