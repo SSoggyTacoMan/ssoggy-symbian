@@ -519,3 +519,9 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   binding trap), relay `LoggedOut.channel_info_or_fetch` (404 not 500) and attachment lookup
   via permission-checked REST resolution for archived threads. Evidence: relay 126 passed,
   ruff clean, check_qml ok, node 132 passed.
+
+- 2026-12-12: every relay response now carries `X-Content-Type-Options: nosniff` — the middleware
+  stamps success responses, the 401/429/500 it answers itself, and HTTPExceptions raised inside
+  handlers (400/404), so media files are covered too; documented in docs/PROTOCOL.md.
+  Test `test_every_response_carries_nosniff` covers a 200, a middleware 401 and a raised 404.
+  Evidence: relay 129 passed (was 128), node 133 passed, ruff clean, check_qml ok. README refreshed.

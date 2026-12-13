@@ -406,3 +406,8 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   403 {enroll: "tls"} on plain HTTP instead of returning the API key; the HMAC already binds
   method + full request target (documented in PROTOCOL.md, tamper-tested in test_signing.py).
   Evidence: relay 338 passed, ruff clean, qmlcheck OK, uiharness 231 passed.
+
+- 2026-12-12: every response carries `X-Content-Type-Options: nosniff` via an `@app.middleware("http")`
+  wrapper (covers the HTTPException handler's JSON and media routes too); documented in
+  docs/PROTOCOL.md. Test `test_every_response_carries_nosniff` covers a 200, a 401 and a 404.
+  Evidence: relay 343 passed + 4 skipped (was 342), ruff clean. README refreshed.
