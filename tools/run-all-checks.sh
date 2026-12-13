@@ -32,7 +32,7 @@ done
 run "store tools unittest" sh -c "cd apps/store/tools && python3 -m unittest discover -s ."
 # node --test with explicit files: directory mode would miss tools/test_*.js.
 # No `|| true` here: a failing phone suite must fail this script.
-for t in "ao3:apps/ao3/phone" "discord:apps/discord/phone" "spotify:apps/spotify/phone" "slack:apps/slack/phone"; do
+for t in "ao3:apps/ao3/phone" "discord:apps/discord/phone" "spotify:apps/spotify/phone" "slack:apps/slack/phone" "store:apps/store/phone"; do
     app=${t%%:*}; dir=${t#*:}
     files=$(ls "$dir"/tests/*.test.js "$dir"/tests/*.test.cjs "$dir"/tests/*.test.mjs \
             "$dir"/tools/test_*.js "$dir"/tools/*.test.js "$dir"/tools/*.test.cjs 2>/dev/null)
