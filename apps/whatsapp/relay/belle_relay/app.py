@@ -57,22 +57,29 @@ STATE_OF = {
 class Hub:
     """Wakes the long-polls of one user when something new is stored for them."""
 
+    MAX_WAITERS = 64          # concurrent /events long-polls process-wide
+
     def __init__(self) -> None:
         self.waiters: dict[int, set[asyncio.Event]] = defaultdict(set)
+        self._waiting = 0
 
     def notify(self, uid: int) -> None:
         for ev in list(self.waiters.get(uid, ())):
             ev.set()
 
     async def wait(self, uid: int, timeout: float) -> None:
+        if self._waiting >= self.MAX_WAITERS:
+            raise err(429, "busy", detail="too many open event polls; retry shortly")
         ev = asyncio.Event()
         self.waiters[uid].add(ev)
+        self._waiting += 1
         try:
             await asyncio.wait_for(ev.wait(), timeout)
         except asyncio.TimeoutError:
             pass
         finally:
             self.waiters[uid].discard(ev)
+            self._waiting -= 1
 
 
 # How long a phone waits before trying again while sending is paused (admin sends off / RELAY_SENDS=off).

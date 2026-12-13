@@ -22,6 +22,13 @@ CHANNEL_SCOPED = {"msg", "edit", "del", "typing", "thread"}
 WATCH_GRACE = 40.0  # seconds a channel counts as watched after its last poll
 
 
+class HubBusy(Exception):
+    """Too many long-polls waiting at once; the caller answers 429."""
+
+
+MAX_WAITERS = 64    # concurrent /events long-polls per relay process
+
+
 class Hub:
     def __init__(self, maxlen: int = 2000, clock=time.monotonic):
         self.epoch = secrets.token_hex(4)
@@ -87,6 +94,8 @@ class Hub:
         if epoch != self.epoch or since > self.seq or (since < self._oldest_seq() - 1 and self._log):
             return {"epoch": self.epoch, "seq": self.seq, "reset": True, "events": []}
 
+        if self.waiters >= MAX_WAITERS:
+            raise HubBusy()
         deadline = time.monotonic() + timeout
         self.waiters += 1
         try:

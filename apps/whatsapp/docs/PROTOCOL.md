@@ -189,7 +189,8 @@ numbers: 10 s gap, 20 per hour, 100 per day.
 ## Live events
 
 `GET /events?since=SEQ` long-polls up to 25 s. Answer `{events: [{seq, kind, data}], seq}`; `{reset: true}` when the relay's
-database is older than the phone's cursor.
+database is older than the phone's cursor. More than 64 concurrent `/events` long-polls in one relay process →
+`429 {"error":"busy"}`; retry shortly.
 
 | kind | data |
 |---|---|

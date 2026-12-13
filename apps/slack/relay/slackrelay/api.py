@@ -22,6 +22,7 @@ from aiohttp import BodyPartReader, web
 
 from . import __version__
 from .core import BackendError, RateLimited, Relay, check_channel, check_ts
+from .hub import HubBusy
 from .media import MediaCache, allowed_url, clamp_size, describe_failure
 from .ratelimit import TokenBucket
 from .render import EMOJI_NAME_RE
@@ -163,6 +164,8 @@ async def middleware(request: web.Request, handler):
     except web.HTTPException as e:
         _nosniff(e)
         raise
+    except HubBusy:
+        return _nosniff(err(429, "busy", "too many open event polls; retry shortly"))
     except RateLimited as e:
         return _nosniff(jresp({"error": "rate_limited", "retry_after": e.retry_after}, 429,
                      {"Retry-After": str(max(1, int(e.retry_after + 0.999)))}))
