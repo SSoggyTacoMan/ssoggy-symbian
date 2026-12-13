@@ -1,7 +1,7 @@
 // node --test 'phone/tests/*.test.mjs'   The emoji pictures bundled in the app (js/emojipics.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { load } from "./load.mjs";
 
 const P = load("emojipics.js");
@@ -24,4 +24,16 @@ test("every emoji the picker shows is bundled, and every file exists", () => {
         assert.ok(code, "not bundled: " + n);
         assert.ok(existsSync(new URL(code + ".png", dir)), "missing file for " + n);
     }
+});
+
+test("the whole table, the files on disk, and the .qrc are the same set", () => {
+    // No orphan png, no missing png, nothing unpackaged: renaming one side without the
+    // others would blank emoji in the app.
+    const listed = new Set(P.TABLE.split("|").map((e) => e.substring(e.lastIndexOf(":") + 1)));
+    assert.ok(listed.size >= 400);
+    const disk = new Set(readdirSync(dir).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)));
+    const qrc = readFileSync(new URL("../symbslack.qrc", import.meta.url), "utf8");
+    const packaged = new Set([...qrc.matchAll(/<file>qml\/emoji\/([0-9a-f-]+)\.png<\/file>/g)].map((m) => m[1]));
+    assert.deepEqual(disk, listed);
+    assert.deepEqual(packaged, listed);
 });
