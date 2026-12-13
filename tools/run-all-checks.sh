@@ -52,6 +52,16 @@ run "ao3 shared qmlcheck guards" python3 apps/spotify/phone/tools/qmlcheck.py ap
 run "qmlcheck unit tests" sh -c "cd apps/spotify/phone/tools && ../../relay/.venv/bin/python -m pytest test_qmlcheck.py -q"
 run "spotify tool pytest" sh -c "cd apps/spotify/relay && .venv/bin/python -m pytest -q ../phone/tools/test_symbuild.py ../phone/tests/test_phone.py"
 
+if command -v uvx >/dev/null 2>&1; then
+    run "ruff (all relay trees)" uvx ruff@latest check \
+        apps/discord/relay/symrelay apps/discord/relay/tests \
+        apps/slack/relay/slackrelay apps/slack/relay/tests \
+        apps/whatsapp/relay/belle_relay apps/whatsapp/relay/tests \
+        apps/spotify/relay/symspot_relay apps/spotify/relay/tests
+else
+    skip "ruff (all relay trees)" "no uvx on this machine"
+fi
+
 if [ -x apps/whatsapp/tools/.venv/bin/python ]; then
     run "whatsapp uiharness pytest" sh -c "cd apps/whatsapp && tools/.venv/bin/python -m pytest -q tools/uiharness"
 else
