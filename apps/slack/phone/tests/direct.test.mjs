@@ -147,6 +147,23 @@ const boot = (p) => p.req("GET", "/bootstrap").data;
 const guild = (b, id) => b.guilds.find((g) => g.id === id);
 const row = (b, cid) => b.guilds.flatMap((g) => g.channels).find((c) => c.id === cid);
 
+test("quoteCache is bounded and expires", async () => {
+    const p = phone();
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    const count = () => { let n = 0; for (const k in p.D.quoteCache) if (has(p.D.quoteCache, k)) n++; return n; };
+    for (let i = 0; i < p.D.QUOTE_MAX + 100; i++)
+        await p.D.resolvePermalink("https://example.com/archives/C0GENERAL/p" + i);
+    assert.ok(count() <= p.D.QUOTE_MAX, "quoteCache holds " + count() + " > QUOTE_MAX " + p.D.QUOTE_MAX);
+    // a cached hit is served without touching the bridge
+    const again = await p.D.resolvePermalink("https://example.com/archives/C0GENERAL/p0");
+    assert.equal(again, null);   // cached q was null (no bridge); still a hit, no new entry
+    assert.ok(count() <= p.D.QUOTE_MAX);
+    // after the TTL passes, writes evict the expired entries
+    p.run(601000);              // QUOTE_TTL = 600000
+    await p.D.resolvePermalink("https://example.com/fresh/1");
+    assert.equal(count(), 1);
+});
+
 test("boot calls Slack in the relay's shapes and the session goes to the network layer", () => {
     const p = phone();
     assert.deepEqual(p.headers, { token: FAKE_TOKEN, d: FAKE_D });

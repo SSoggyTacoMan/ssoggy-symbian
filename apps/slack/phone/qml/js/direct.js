@@ -2014,7 +2014,8 @@ function pollWork(b) {
 var synced = {};       // channels whose latest page was fetched this run
 var floors = {};       // oldest ts from which the cache is gap-free ("" = none)
 var sentCache = {};    // nonce -> {t, task}
-var quoteCache = {};   // url -> {t, q}
+var quoteCache = {};   // url -> {t, q}; bounded (QUOTE_MAX), expired evicted on write
+var QUOTE_MAX = 200;
 var bucket = { tokens: SEND_BURST, updated: 0 };
 
 function bucketTake() {
@@ -2330,7 +2331,20 @@ function resolvePermalink(url) {
             }, function (e) { if (e && e.backend) return null; throw e; });
         }
     }
-    return t.then(function (q) { quoteCache[url] = { t: now(), q: q }; return q; });
+    return t.then(function (q) {
+        var t2 = now(), k;
+        for (k in quoteCache) if (own(quoteCache, k) && t2 - quoteCache[k].t >= QUOTE_TTL) delete quoteCache[k];
+        var n = 0;
+        for (k in quoteCache) if (own(quoteCache, k)) n++;
+        if (n >= QUOTE_MAX) {  // evict the oldest until there is room
+            var ages = [];
+            for (k in quoteCache) if (own(quoteCache, k)) ages.push([quoteCache[k].t, k]);
+            ages.sort(function (a, b) { return a[0] - b[0]; });
+            for (var i = 0; i < ages.length && n >= QUOTE_MAX; i++, n--) delete quoteCache[ages[i][1]];
+        }
+        quoteCache[url] = { t: t2, q: q };
+        return q;
+    });
 }
 function quoted(msgs) {
     var todo = [], seen = {}, i;
