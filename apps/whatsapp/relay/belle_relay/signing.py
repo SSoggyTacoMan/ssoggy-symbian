@@ -23,7 +23,10 @@ import re
 import time
 
 SKEW = 300          # seconds of clock difference accepted either way
-NONCE_TTL = 2 * SKEW  # a nonce older than this is outside the time window anyway
+# A nonce recorded at time t can only be replayed while the replay's timestamp is
+# still within SKEW of t, so entries older than SKEW are safe to forget.
+NONCE_TTL = SKEW
+MAX_SEEN = 100_000  # hard cap on the in-memory nonce set, even under a flood
 NONCE_RE = re.compile(r"^[A-Za-z0-9]{16,64}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 TIME_RE = re.compile(r"^[0-9]{1,12}$")  # ASCII only: str.isdigit() would take other scripts' digits
@@ -56,9 +59,12 @@ class Nonces:
         self.pruned = 0.0
 
     def use(self, uid: int, nonce: str, now: float) -> bool:
-        if now - self.pruned > 60:
+        if now - self.pruned > 60 or len(self.seen) >= MAX_SEEN:
             self.seen = {k: t for k, t in self.seen.items() if now - t < NONCE_TTL}
             self.pruned = now
+            if len(self.seen) >= MAX_SEEN:  # still full: forget the oldest
+                for k, _ in sorted(self.seen.items(), key=lambda kv: kv[1])[: len(self.seen) - MAX_SEEN // 2]:
+                    del self.seen[k]
         if (uid, nonce) in self.seen:
             return False
         self.seen[(uid, nonce)] = now

@@ -416,3 +416,10 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   (`Hub.MAX_WAITERS`); beyond that `/events` answers `429 {"error":"busy"}`. Test:
   `test_hub_waiter_cap`; PROTOCOL.md documents the 429.
   Evidence: relay 344 passed + 4 skipped (was 343), ruff clean. README refreshed.
+
+- 2026-12-12: the signed-request nonce set now keeps only SKEW (300 s) of entries instead of
+  2*SKEW — a replay must carry a timestamp within ±300 s, so older nonces can never validate
+  again — and is hard-capped at MAX_SEEN=100k entries (oldest evicted first under a flood).
+  Replay protection inside the window is unchanged. Test: `test_nonce_window_is_skew_and_the_set_is_capped`.
+  PROTOCOL.md now says 5 minutes. Evidence: relay 345 passed + 4 skipped (was 344), ruff clean.
+  README refreshed.
