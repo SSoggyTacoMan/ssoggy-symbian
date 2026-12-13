@@ -423,3 +423,11 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   Replay protection inside the window is unchanged. Test: `test_nonce_window_is_skew_and_the_set_is_capped`.
   PROTOCOL.md now says 5 minutes. Evidence: relay 345 passed + 4 skipped (was 344), ruff clean.
   README refreshed.
+
+- 2026-12-12: cross-language parity is now tested: the phone's real
+  `client/app/qml/js/Emoji.js` runs under node and its `key()` must equal
+  `belle_relay.emoji.key()` on astral/VS16/ZWJ/keycap/skin-tone vectors, and every
+  `BUNDLED` entry's name must satisfy `key(emoji) === name`, so bundled pictures and
+  `/emoji/<key>.png` URLs can never drift apart. Test:
+  `test_phone_emoji_key_matches_the_relay` (skips when node is absent).
+  Evidence: relay 346 passed + 4 skipped (was 345), ruff clean. README refreshed.
