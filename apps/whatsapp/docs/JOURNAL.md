@@ -431,3 +431,10 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   `/emoji/<key>.png` URLs can never drift apart. Test:
   `test_phone_emoji_key_matches_the_relay` (skips when node is absent).
   Evidence: relay 346 passed + 4 skipped (was 345), ruff clean. README refreshed.
+
+- 2026-12-12: the three places that name bundled emoji pictures must now agree:
+  `BUNDLED` in `client/app/qml/js/Emoji.js`, the `client/app/emoji/*.png` files on
+  disk, and the `<file>` entries in `client/app/app.qrc` (a missing png or qrc entry
+  would 404/blank on the phone). Test:
+  `test_bundled_pictures_exist_on_disk_and_are_packaged`.
+  Evidence: relay 347 passed + 4 skipped (was 346), ruff clean. README refreshed.

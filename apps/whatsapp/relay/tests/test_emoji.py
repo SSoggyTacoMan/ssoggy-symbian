@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from io import BytesIO
@@ -54,6 +55,22 @@ def test_phone_emoji_key_matches_the_relay(tmp_path):
     got = json.loads(out.stdout)
     assert got["keys"] == [emoji.key(v) for v in vectors]
     assert got["badBundled"] == []   # every bundled picture's name is key(emoji)
+
+
+def test_bundled_pictures_exist_on_disk_and_are_packaged():
+    """The three places that name bundled pictures must agree: BUNDLED in Emoji.js,
+    client/app/emoji/*.png on disk, and the <file> entries in client/app/app.qrc --
+    a missing png or a missing qrc entry would 404/blank on the phone."""
+    root = Path(__file__).resolve().parents[2] / "client" / "app"
+    src = (root / "qml" / "js" / "Emoji.js").read_text(encoding="utf-8")
+    bundled_block = src[src.index("var BUNDLED = ["):src.index("];", src.index("var BUNDLED = ["))]
+    bundled = set(re.findall(r'"([0-9a-f-]+)"\]', bundled_block))
+    assert bundled, "no BUNDLED entries parsed"
+    on_disk = {f[:-4] for f in os.listdir(root / "emoji") if f.endswith(".png")}
+    qrc = (root / "app.qrc").read_text(encoding="utf-8")
+    packaged = set(re.findall(r"<file>emoji/([0-9a-f-]+)\.png</file>", qrc))
+    assert bundled == on_disk, f"BUNDLED vs disk: missing={bundled - on_disk} extra={on_disk - bundled}"
+    assert bundled == packaged, f"BUNDLED vs qrc: missing={bundled - packaged} extra={packaged - bundled}"
 
 
 async def test_endpoint_needs_a_key_and_a_valid_name(env):
