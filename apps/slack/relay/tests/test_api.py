@@ -550,3 +550,15 @@ async def test_key_mode_does_not_issue_per_phone_secrets(env):
     for headers in ({}, H):
         r = await client.post("/session", headers=headers)
         assert r.status == 404 and (await r.json())["error"] == "not_found"
+
+
+async def test_every_response_carries_nosniff(env):
+    client, *_ = env
+    r = await client.get("/health")
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/bootstrap", headers=H)
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/bootstrap")                   # 401 answered by the middleware itself
+    assert r.status == 401 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/no-such-route", headers=H)     # 404 raised as HTTPException inside
+    assert r.status == 404 and r.headers["X-Content-Type-Options"] == "nosniff"

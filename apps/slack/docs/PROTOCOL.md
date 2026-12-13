@@ -12,6 +12,7 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
   - `key`: the header is the relay's `RELAY_KEY`. Pictures take it as `?key=` (QML `Image`
     cannot set headers).
   - `users` (`RELAY_KEY` empty): the header is the phone's own secret, from `POST /session`.
+- Every response, including errors and media files, carries `X-Content-Type-Options: nosniff`.
     Pictures take `?key=<media_key>`, which opens `/media`, `/avatar` and `/emoji` only. On
     `401` the phone asks for a new secret and signs in again.
 - **IDs are Slack strings.** A message's `id` is its `ts` (`"1700000000.000100"`). Keep them as
