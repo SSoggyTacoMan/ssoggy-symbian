@@ -138,7 +138,9 @@ class Librespot:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        asyncio.create_task(self._watch_login(self._login_proc))
+        t = asyncio.create_task(self._watch_login(self._login_proc))
+        self._bg.add(t)   # a bare create_task can be GC'd mid-run, losing the login URL
+        t.add_done_callback(self._bg.discard)
         for _ in range(100):
             if self.login_url or self._login_proc.returncode is not None:
                 break
