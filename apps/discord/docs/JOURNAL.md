@@ -525,3 +525,10 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   handlers (400/404), so media files are covered too; documented in docs/PROTOCOL.md.
   Test `test_every_response_carries_nosniff` covers a 200, a middleware 401 and a raised 404.
   Evidence: relay 129 passed (was 128), node 133 passed, ruff clean, check_qml ok. README refreshed.
+
+- 2026-12-12: concurrent `/events` long-polls are now capped at 64 per relay process
+  (`Hub.MAX_WAITERS`); beyond that the relay answers `429 {"error":"busy"}` instead of
+  letting waiters pile up (a key holder could open thousands of 30 s waits). Tests:
+  `test_hub.py::test_hub_waiter_cap`, `test_events_longpoll_cap_answers_429`; PROTOCOL.md
+  documents the 429. Evidence: relay 131 passed (was 129), node 133 passed, ruff clean,
+  check_qml ok. README refreshed.

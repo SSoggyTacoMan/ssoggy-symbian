@@ -411,3 +411,8 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   wrapper (covers the HTTPException handler's JSON and media routes too); documented in
   docs/PROTOCOL.md. Test `test_every_response_carries_nosniff` covers a 200, a 401 and a 404.
   Evidence: relay 343 passed + 4 skipped (was 342), ruff clean. README refreshed.
+
+- 2026-12-12: concurrent `/events` long-polls are capped at 64 per relay process
+  (`Hub.MAX_WAITERS`); beyond that `/events` answers `429 {"error":"busy"}`. Test:
+  `test_hub_waiter_cap`; PROTOCOL.md documents the 429.
+  Evidence: relay 344 passed + 4 skipped (was 343), ruff clean. README refreshed.

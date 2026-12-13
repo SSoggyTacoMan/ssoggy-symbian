@@ -18,6 +18,7 @@ from aiohttp import BodyPartReader, web
 
 from . import __version__
 from .core import PROTO_VERSION, BackendError, RateLimited, Relay
+from .hub import HubBusy
 from .media import MediaCache, allowed_gif_url, allowed_media_url, allowed_url, clamp_size
 
 log = logging.getLogger("symrelay.api")
@@ -114,6 +115,8 @@ async def middleware(request: web.Request, handler):
     except web.HTTPException as e:
         _nosniff(e)
         raise
+    except HubBusy:
+        return _nosniff(err(429, "busy", "too many open event polls; retry shortly"))
     except RateLimited as e:
         # Body carries the precise float; the header is whole seconds per RFC 9110.
         return _nosniff(jresp(

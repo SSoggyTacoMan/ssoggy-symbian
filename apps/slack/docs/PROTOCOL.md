@@ -143,6 +143,7 @@ The relay keeps a numbered log (last 2000 events). The phone holds one `/events`
 3. The answer comes as soon as there's something relevant, or after the timeout with
    `events: []`. Store the returned `seq`, handle events, repeat.
 4. `reset: true`: the relay restarted or you fell out of the buffer. Call `/bootstrap` again.
+5. More than 64 concurrent `/events` long-polls in one relay process → `429 {"error":"busy"}`; retry shortly.
 
 `msg`, `edit`, `del`, `typing` and `thread` only arrive for the open channel; the rest always.
 
