@@ -191,8 +191,8 @@ Item {
                 AnimatedImage {
                     source: row.client ? row.client.mediaUrl(gif) : ""
                     fillMode: Image.PreserveAspectFit
-                    // Bound frame decode like the still above: the row is at most 240 wide.
-                    sourceSize.width: 240
+                    // No sourceSize here (unlike the still above): AnimatedImage.sourceSize is
+                    // read-only in Qt 4.8. The relay caps GIF bytes; frames decode full-size.
                     playing: Qt.application.active
                     asynchronous: true
                     smooth: false
