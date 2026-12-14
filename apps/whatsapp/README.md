@@ -57,7 +57,7 @@ tested); the chat list has an opt-in "Unread chats first" sort (Settings, defaul
 `archivedChats` preference, shown on the Archived page next to the WhatsApp-archived ones, long-press there to undo; search still finds them; `Util.toggleInList`, tested).
 
 Test counts (local run, 2026-12-12): before the quality plan relay 160 passed, 4 skipped; `Util.js` 92; harness
-behaviour 10; harness screenshots 46; qml4check 0 compile errors. Current: relay 342 passed, 4 skipped (3 need the
+behaviour 10; harness screenshots 46; qml4check 0 compile errors. Current: relay 348 passed (incl. `test_every_phone_route_exists_in_the_relay` phone-route parity), 4 skipped (3 need the
 Noto Color Emoji font, 1 needs an ffmpeg with AMR); `Util.js` 146 (incl. the qrc, ES3, import, sourceSize and lite-mode guards); UI harness 231 passed (util, theme, behaviour
 scenarios incl. `local-archive`, native); qml4check not run locally (no Qt 4 toolchain here).
 

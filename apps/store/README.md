@@ -203,7 +203,7 @@ ci/build-qt.cmd         the Windows build (SDK assembled by apps/whatsapp/ci)
 python3 -m unittest discover -s apps/store/tools          # release tools, signer + repo consistency (UIDs, workflows, file lists, rollout flag)
 node --test apps/store/phone/tests/*.test.js                    # catalog parsing, version compare, update state
 
-Test counts (local run, 2026-12-12): phone JS **29 node tests**, tools **48 pytest** (catalog build/sign/verify).
+Test counts (local run, 2026-12-12): phone JS **29 node tests**, tools **50 pytest** (catalog build/sign/verify, incl. `bare_name` path-traversal guards).
 python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml
 cd apps/store/phone/tests && c++ -std=c++98 -I../src sha256_test.cpp ../src/sha256.cpp && ./a.out
 cd apps/store/phone/tests && c++ -std=c++98 -pedantic -I../src ed25519_test.cpp ../src/ed25519.cpp ../src/sha512.cpp && ./a.out fixtures

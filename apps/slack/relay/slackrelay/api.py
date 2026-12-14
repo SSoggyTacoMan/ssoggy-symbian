@@ -22,6 +22,7 @@ from aiohttp import BodyPartReader, web
 
 from . import __version__
 from .core import BackendError, RateLimited, Relay, check_channel, check_ts
+from .hub import HubBusy
 from .media import MediaCache, allowed_url, clamp_size, describe_failure
 from .ratelimit import TokenBucket
 from .render import EMOJI_NAME_RE
@@ -66,6 +67,13 @@ def err(status: int, code: str, detail: str = "", **extra) -> web.Response:
 
 def _bad(code: str, detail: str) -> web.HTTPBadRequest:
     return web.HTTPBadRequest(text=json.dumps({"error": code, "detail": detail}), content_type=JSON_TYPE)
+
+
+def _nosniff(resp: web.Response) -> web.Response:
+    # every response, including errors and media files: the phone must never
+    # content-sniff a relay answer as something else
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    return resp
 
 
 def _q(request: web.Request, name: str, required: bool = False, limit: int = 200) -> str | None:
@@ -152,21 +160,24 @@ def _bind(request: web.Request, tenant) -> None:
 async def middleware(request: web.Request, handler):
     try:
         refused = await _admit(request)
-        return refused if refused is not None else await handler(request)
-    except web.HTTPException:
+        return _nosniff(refused if refused is not None else await handler(request))
+    except web.HTTPException as e:
+        _nosniff(e)
         raise
+    except HubBusy:
+        return _nosniff(err(429, "busy", "too many open event polls; retry shortly"))
     except RateLimited as e:
-        return jresp({"error": "rate_limited", "retry_after": e.retry_after}, 429,
-                     {"Retry-After": str(max(1, int(e.retry_after + 0.999)))})
+        return _nosniff(jresp({"error": "rate_limited", "retry_after": e.retry_after}, 429,
+                     {"Retry-After": str(max(1, int(e.retry_after + 0.999)))}))
     except BackendError as e:
         if e.code == "slack_rate_limited":
-            return jresp({"error": "rate_limited", "retry_after": 5, "detail": e.detail}, 429, {"Retry-After": "5"})
-        return err(e.status, e.code, e.detail)
+            return _nosniff(jresp({"error": "rate_limited", "retry_after": 5, "detail": e.detail}, 429, {"Retry-After": "5"}))
+        return _nosniff(err(e.status, e.code, e.detail))
     except AuthFailed as e:
-        return err(400, e.code, e.message)
+        return _nosniff(err(400, e.code, e.message))
     except Exception:
         log.exception("unhandled error on %s", request.path)
-        return err(500, "internal")
+        return _nosniff(err(500, "internal"))
 
 
 async def _admit(request: web.Request) -> web.Response | None:

@@ -12,6 +12,7 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
   - `key`: the header is the relay's `RELAY_KEY`. Pictures take it as `?key=` (QML `Image`
     cannot set headers).
   - `users` (`RELAY_KEY` empty): the header is the phone's own secret, from `POST /session`.
+- Every response, including errors and media files, carries `X-Content-Type-Options: nosniff`.
     Pictures take `?key=<media_key>`, which opens `/media`, `/avatar` and `/emoji` only. On
     `401` the phone asks for a new secret and signs in again.
 - **IDs are Slack strings.** A message's `id` is its `ts` (`"1700000000.000100"`). Keep them as
@@ -142,6 +143,7 @@ The relay keeps a numbered log (last 2000 events). The phone holds one `/events`
 3. The answer comes as soon as there's something relevant, or after the timeout with
    `events: []`. Store the returned `seq`, handle events, repeat.
 4. `reset: true`: the relay restarted or you fell out of the buffer. Call `/bootstrap` again.
+5. More than 64 concurrent `/events` long-polls in one relay process → `429 {"error":"busy"}`; retry shortly.
 
 `msg`, `edit`, `del`, `typing` and `thread` only arrive for the open channel; the rest always.
 

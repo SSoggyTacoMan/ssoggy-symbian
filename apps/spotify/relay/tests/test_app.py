@@ -104,6 +104,17 @@ def test_resize_rejects_decompression_bomb(side):
         resize_to_jpeg(out.getvalue(), 200)
 
 
+def test_ttlcache_stays_bounded_even_when_everything_is_fresh():
+    from symspot_relay.api import TtlCache
+
+    c = TtlCache()
+    for i in range(500):
+        c.put(f"k{i}", 3600.0, i)      # all fresh: expiry sweep alone would not shrink it
+    assert len(c.entries) <= 300
+    assert c.get("k499") == 499        # the newest entry survives
+    assert c.get("k0") is None         # the soonest-expiring ones were dropped
+
+
 def test_image_cache_trims_least_recently_used(tmp_path):
     import os
     import time
@@ -190,3 +201,14 @@ def test_bad_numeric_env_var_is_a_clear_error(monkeypatch):
     monkeypatch.setenv("SYMSPOT_PORT", "nine")
     with pytest.raises(SystemExit, match="SYMSPOT_PORT must be a whole number"):
         Config.from_env()
+
+
+async def test_every_response_carries_nosniff(client, auth_headers):
+    r = await client.get("/v1/health")
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/v1/health", headers=auth_headers)
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/v1/home")                        # 401 answered by require_pairing
+    assert r.status == 401 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/v1/no-such-route", headers=auth_headers)  # 404 raised as HTTPException
+    assert r.status == 404 and r.headers["X-Content-Type-Options"] == "nosniff"

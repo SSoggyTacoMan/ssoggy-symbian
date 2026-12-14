@@ -608,3 +608,33 @@ async def test_messages_and_search_hits_say_when_their_chat_is_archived(env):
         archived: True, ALICE: False}
     hits = (await a.get("/search?q=spare")).json()["messages"]
     assert {h["chat"]: h["archived"] for h in hits} == {archived: True, ALICE: False}
+
+
+async def test_hub_waiter_cap(monkeypatch):
+    import asyncio
+
+    import pytest
+    from fastapi import HTTPException
+
+    from belle_relay.app import Hub
+
+    monkeypatch.setattr(Hub, "MAX_WAITERS", 2)
+    h = Hub()
+    t1 = asyncio.create_task(h.wait(1, 5))
+    t2 = asyncio.create_task(h.wait(1, 5))
+    await asyncio.sleep(0.05)               # both are parked in wait()
+    with pytest.raises(HTTPException) as ei:
+        await h.wait(1, 5)
+    assert ei.value.status_code == 429
+    h.notify(1)                            # wakes the two parked waits
+    await asyncio.gather(t1, t2)
+    assert h._waiting == 0                   # the counter is released
+
+
+async def test_every_response_carries_nosniff(env):
+    r = await env.http.get("/health")
+    assert r.status_code == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await env.http.get("/me")                    # 401 from the api-key dependency
+    assert r.status_code == 401 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await env.http.get("/no-such-route")        # 404 from the router
+    assert r.status_code == 404 and r.headers["X-Content-Type-Options"] == "nosniff"

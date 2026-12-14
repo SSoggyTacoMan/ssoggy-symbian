@@ -89,10 +89,14 @@ class TtlCache:
         return None
 
     def put(self, key: str, ttl: float, value: Any) -> None:
-        if len(self.entries) > 300:
-            now = time.monotonic()
+        now = time.monotonic()
+        if len(self.entries) >= 300:
             self.entries = {k: v for k, v in self.entries.items() if v[0] > now}
-        self.entries[key] = (time.monotonic() + ttl, value)
+            # still full (everything fresh): drop the soonest-expiring entries
+            if len(self.entries) >= 300:
+                for k, _ in sorted(self.entries.items(), key=lambda kv: kv[1][0])[: len(self.entries) - 299]:
+                    del self.entries[k]
+        self.entries[key] = (now + ttl, value)
 
     def clear(self) -> None:
         self.entries.clear()

@@ -32,7 +32,7 @@ done
 run "store tools unittest" sh -c "cd apps/store/tools && python3 -m unittest discover -s ."
 # node --test with explicit files: directory mode would miss tools/test_*.js.
 # No `|| true` here: a failing phone suite must fail this script.
-for t in "ao3:apps/ao3/phone" "discord:apps/discord/phone" "spotify:apps/spotify/phone" "slack:apps/slack/phone"; do
+for t in "ao3:apps/ao3/phone" "discord:apps/discord/phone" "spotify:apps/spotify/phone" "slack:apps/slack/phone" "store:apps/store/phone"; do
     app=${t%%:*}; dir=${t#*:}
     files=$(ls "$dir"/tests/*.test.js "$dir"/tests/*.test.cjs "$dir"/tests/*.test.mjs \
             "$dir"/tools/test_*.js "$dir"/tools/*.test.js "$dir"/tools/*.test.cjs 2>/dev/null)
@@ -51,6 +51,16 @@ run "store qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/store/pho
 run "ao3 shared qmlcheck guards" python3 apps/spotify/phone/tools/qmlcheck.py apps/ao3/phone/qml
 run "qmlcheck unit tests" sh -c "cd apps/spotify/phone/tools && ../../relay/.venv/bin/python -m pytest test_qmlcheck.py -q"
 run "spotify tool pytest" sh -c "cd apps/spotify/relay && .venv/bin/python -m pytest -q ../phone/tools/test_symbuild.py ../phone/tests/test_phone.py"
+
+if command -v uvx >/dev/null 2>&1; then
+    run "ruff (all relay trees)" uvx ruff@latest check \
+        apps/discord/relay/symrelay apps/discord/relay/tests \
+        apps/slack/relay/slackrelay apps/slack/relay/tests \
+        apps/whatsapp/relay/belle_relay apps/whatsapp/relay/tests \
+        apps/spotify/relay/symspot_relay apps/spotify/relay/tests
+else
+    skip "ruff (all relay trees)" "no uvx on this machine"
+fi
 
 if [ -x apps/whatsapp/tools/.venv/bin/python ]; then
     run "whatsapp uiharness pytest" sh -c "cd apps/whatsapp && tools/.venv/bin/python -m pytest -q tools/uiharness"

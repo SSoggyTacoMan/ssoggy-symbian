@@ -18,6 +18,7 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 - **Errors:** `{"error": "<code>", "detail": "..."}` with a matching status.
 - **Bodies:** JSON (`Content-Type: application/json`) or form-encoded (`application/x-www-form-urlencoded`, handy for PyS60).
 - Large responses are gzip-compressed when the client sends `Accept-Encoding: gzip` (Qt's network stack does this automatically).
+- Every response, including errors and media files, carries `X-Content-Type-Options: nosniff`.
 
 ## Endpoints
 
@@ -158,6 +159,7 @@ The relay keeps a numbered log (last 2000 events). The phone holds one `/events`
 2. `GET /events?since=<seq>&epoch=<epoch>&channel=<open channel>&timeout=25`
 3. The response arrives as soon as there's something relevant, or after the timeout with `events: []`. Store the returned `seq`, handle events, repeat.
 4. `reset: true` means the relay restarted (new epoch) or you fell out of the buffer: call `/bootstrap` again and reload the open channel.
+5. More than 64 concurrent `/events` long-polls in one relay process → `429 {"error":"busy"}`; retry shortly.
 
 `channel` filters: `msg`, `edit`, `del` and `typing` only arrive for the open channel; `unread`, `status`, `presence` and `tree` always arrive.
 

@@ -56,22 +56,29 @@ STATE_OF = {
 class Hub:
     """Wakes the long-polls of one user when something new is stored for them."""
 
+    MAX_WAITERS = 64          # concurrent /events long-polls process-wide
+
     def __init__(self) -> None:
         self.waiters: dict[int, set[asyncio.Event]] = defaultdict(set)
+        self._waiting = 0
 
     def notify(self, uid: int) -> None:
         for ev in list(self.waiters.get(uid, ())):
             ev.set()
 
     async def wait(self, uid: int, timeout: float) -> None:
+        if self._waiting >= self.MAX_WAITERS:
+            raise err(429, "busy", detail="too many open event polls; retry shortly")
         ev = asyncio.Event()
         self.waiters[uid].add(ev)
+        self._waiting += 1
         try:
             await asyncio.wait_for(ev.wait(), timeout)
         except asyncio.TimeoutError:
             pass
         finally:
             self.waiters[uid].discard(ev)
+            self._waiting -= 1
 
 
 # How long a phone waits before trying again while sending is paused (admin sends off / RELAY_SENDS=off).
@@ -201,6 +208,7 @@ class Relay:
         except Exception as e:  # noqa: BLE001 - shutting down; say so and go
             log.warning("checkpoint on shutdown failed: %s", e)
         log.info("relay stopped")
+
 
     # -- helpers ---------------------------------------------------------
     def emit(self, uid: int, kind: str, data: dict) -> None:
@@ -661,6 +669,14 @@ def create_app(settings: Settings, wa: OpenWA | None = None, db: DB | None = Non
         log.warning("recording OpenWA replies and webhooks (redacted) to %s", settings.record_dir)
     c = Relay(settings, wa, db, previewer, recording)
     app = FastAPI(title="Symchat relay", version=__version__, docs_url=None, redoc_url=None, lifespan=c.lifespan)
+
+    @app.middleware("http")
+    async def nosniff(request: Request, call_next):
+        # every response, including errors and media files: the phone must never
+        # content-sniff a relay answer as something else
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return response
     app.state.db, app.state.wa, app.state.hub = db, wa, c.hub
     app.state.drop_stale_signups = c.drop_stale_signups  # housekeeping steps, callable from tests
     app.state.sweep_media = c.sweep_media

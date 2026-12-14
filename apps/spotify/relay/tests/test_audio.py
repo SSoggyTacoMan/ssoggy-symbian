@@ -80,6 +80,50 @@ def make_player(tmp_path):
     return Librespot(cfg, audio, hub, None, "http://127.0.0.1:1/x"), audio, hub
 
 
+async def test_begin_login_holds_the_watcher_task(tmp_path, monkeypatch):
+    """begin_login spawns librespot and watches its output for the sign-in URL; the
+    watcher task must be strongly held (a bare create_task can be GC'd mid-run,
+    losing the URL)."""
+    player, _, _ = make_player(tmp_path)
+    object.__setattr__(player.config, "librespot", "/fake/librespot")  # frozen dataclass
+
+    class FakeStream:
+        def __init__(self, lines):
+            self._lines = list(lines)
+
+        async def readline(self):
+            if self._lines:
+                return self._lines.pop(0)
+            await asyncio.sleep(3600)   # no more output
+            return b""
+
+    class FakeProc:
+        def __init__(self):
+            self.stdout = FakeStream([b"some log line\n", b"Browse to: https://open.spotify.com/abc\n"])
+            self.stderr = FakeStream([])
+            self.returncode = None
+
+        def terminate(self):
+            self.returncode = 0
+
+        def kill(self):
+            self.returncode = 0
+
+        async def wait(self):
+            await asyncio.sleep(3600)
+
+    async def fake_exec(*a, **k):
+        return FakeProc()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    url = await player.begin_login()
+    assert url == "https://open.spotify.com/abc"
+    held = [t for t in player._bg if not t.done()]
+    assert held, "the login watcher task is not held anywhere"
+    for t in list(player._bg):
+        t.cancel()
+
+
 async def test_skip_elsewhere_bumps_epoch(tmp_path):
     player, audio, hub = make_player(tmp_path)
     await player.on_event({"PLAYER_EVENT": "loading"})

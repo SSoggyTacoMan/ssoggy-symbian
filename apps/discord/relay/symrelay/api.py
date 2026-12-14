@@ -18,6 +18,7 @@ from aiohttp import BodyPartReader, web
 
 from . import __version__
 from .core import PROTO_VERSION, BackendError, RateLimited, Relay
+from .hub import HubBusy
 from .media import MediaCache, allowed_gif_url, allowed_media_url, allowed_url, clamp_size
 
 log = logging.getLogger("symrelay.api")
@@ -43,6 +44,13 @@ def err(status: int, code: str, detail: str = "", **extra) -> web.Response:
     if detail:
         payload["detail"] = detail
     return jresp(payload, status)
+
+
+def _nosniff(resp: web.Response) -> web.Response:
+    # every response, including errors and media files: the phone must never
+    # content-sniff a relay answer as something else
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    return resp
 
 
 def _int(request: web.Request, name: str, required: bool = False) -> int | None:
@@ -101,23 +109,26 @@ async def middleware(request: web.Request, handler):
             # anything that changes state must carry the header.
             given = request.query.get("key") or ""
         if not hmac.compare_digest(given.encode(), key.encode()):
-            return err(401, "bad_key", "missing or wrong X-Relay-Key")
+            return _nosniff(err(401, "bad_key", "missing or wrong X-Relay-Key"))
     try:
-        return await handler(request)
-    except web.HTTPException:
+        return _nosniff(await handler(request))
+    except web.HTTPException as e:
+        _nosniff(e)
         raise
+    except HubBusy:
+        return _nosniff(err(429, "busy", "too many open event polls; retry shortly"))
     except RateLimited as e:
         # Body carries the precise float; the header is whole seconds per RFC 9110.
-        return jresp(
+        return _nosniff(jresp(
             {"error": "rate_limited", "retry_after": e.retry_after},
             429,
             {"Retry-After": str(max(1, int(e.retry_after + 0.999)))},
-        )
+        ))
     except BackendError as e:
-        return err(e.status, e.code, e.detail)
+        return _nosniff(err(e.status, e.code, e.detail))
     except Exception:
         log.exception("unhandled error on %s", request.path)
-        return err(500, "internal")
+        return _nosniff(err(500, "internal"))
 
 
 # ---------------------------------------------------------------------- handlers

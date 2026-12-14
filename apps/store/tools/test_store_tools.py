@@ -77,6 +77,24 @@ class BuildCatalogTests(unittest.TestCase):
         self.env = Env(Path(self._tmp.name))
         self.addCleanup(self._tmp.cleanup)
 
+    def test_bare_name_rejects_paths_and_accepts_plain_files(self):
+        self.assertEqual(bc.bare_name("Symstore.sis"), "Symstore.sis")
+        for bad in ("", ".", "..", "../evil.sis", "a/b.sis", "a\\b.sis", "sub/dir", None, 42):
+            self.assertIsNone(bc.bare_name(bad), bad)
+
+    def test_extra_asset_with_path_name_is_refused_and_writes_nothing(self):
+        cfg = json.loads(json.dumps(CONFIG))
+        spot = next(a for a in cfg["apps"] if a["id"] == "symspot")
+        spot["extras"][0]["as"] = "../evil.txt"          # artifact-controlled name must stay in OUT
+        e = self.env
+        e.put_build(e.artifacts, "symchat", 1, b"c")   # keep the catalog non-empty
+        e.put_build(e.artifacts, "symspot", 2, b"sis-bytes", signer="symspot")
+        result = bc.build(cfg, e.artifacts, e.previous, e.legacy, e.out, "store/build-2", e.changelogs, NOW)
+        self.assertNotIn("symspot", result["apps"])
+        self.assertNotIn("symspot", [en["id"] for en in e.catalog()["apps"]])
+        self.assertFalse((e.root / "evil.txt").exists())   # nothing escaped the release folder
+        self.assertFalse(list(e.out.glob("*evil*")))
+
     def test_new_artifact_beats_previous_and_is_listed_as_changed(self):
         e = self.env
         e.put_previous({"symchat": (33, b"old")})

@@ -986,3 +986,29 @@ async def test_health_hygiene_fields(env):
     assert d["proto"] >= 2
     assert d["gateway_connected"] is False   # demo backend has no gateway
     assert d["last_event_age"] >= 0
+
+
+async def test_events_longpoll_cap_answers_429(env, monkeypatch):
+    import symrelay.hub as hubmod
+    monkeypatch.setattr(hubmod, "MAX_WAITERS", 1)
+    client, relay, *_ = env
+    url = "/events?since=%d&epoch=%s&timeout=30" % (relay.hub.seq, relay.hub.epoch)
+    parked = asyncio.create_task(client.get(url, headers=H))
+    await asyncio.sleep(0.2)               # the first long-poll is parked in hub.wait
+    r = await client.get(url, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "busy"
+    parked.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await parked
+
+
+async def test_every_response_carries_nosniff(env):
+    client, *_ = env
+    r = await client.get("/health")
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/guilds", headers=H)
+    assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/guilds")                   # 401 answered by the middleware itself
+    assert r.status == 401 and r.headers["X-Content-Type-Options"] == "nosniff"
+    r = await client.get("/no-such-route", headers=H)  # 404 raised as HTTPException inside
+    assert r.status == 404 and r.headers["X-Content-Type-Options"] == "nosniff"

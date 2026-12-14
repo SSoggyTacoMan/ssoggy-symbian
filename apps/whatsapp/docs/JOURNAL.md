@@ -406,3 +406,41 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   403 {enroll: "tls"} on plain HTTP instead of returning the API key; the HMAC already binds
   method + full request target (documented in PROTOCOL.md, tamper-tested in test_signing.py).
   Evidence: relay 338 passed, ruff clean, qmlcheck OK, uiharness 231 passed.
+
+- 2026-12-12: every response carries `X-Content-Type-Options: nosniff` via an `@app.middleware("http")`
+  wrapper (covers the HTTPException handler's JSON and media routes too); documented in
+  docs/PROTOCOL.md. Test `test_every_response_carries_nosniff` covers a 200, a 401 and a 404.
+  Evidence: relay 343 passed + 4 skipped (was 342), ruff clean. README refreshed.
+
+- 2026-12-12: concurrent `/events` long-polls are capped at 64 per relay process
+  (`Hub.MAX_WAITERS`); beyond that `/events` answers `429 {"error":"busy"}`. Test:
+  `test_hub_waiter_cap`; PROTOCOL.md documents the 429.
+  Evidence: relay 344 passed + 4 skipped (was 343), ruff clean. README refreshed.
+
+- 2026-12-12: the signed-request nonce set now keeps only SKEW (300 s) of entries instead of
+  2*SKEW — a replay must carry a timestamp within ±300 s, so older nonces can never validate
+  again — and is hard-capped at MAX_SEEN=100k entries (oldest evicted first under a flood).
+  Replay protection inside the window is unchanged. Test: `test_nonce_window_is_skew_and_the_set_is_capped`.
+  PROTOCOL.md now says 5 minutes. Evidence: relay 345 passed + 4 skipped (was 344), ruff clean.
+  README refreshed.
+
+- 2026-12-12: cross-language parity is now tested: the phone's real
+  `client/app/qml/js/Emoji.js` runs under node and its `key()` must equal
+  `belle_relay.emoji.key()` on astral/VS16/ZWJ/keycap/skin-tone vectors, and every
+  `BUNDLED` entry's name must satisfy `key(emoji) === name`, so bundled pictures and
+  `/emoji/<key>.png` URLs can never drift apart. Test:
+  `test_phone_emoji_key_matches_the_relay` (skips when node is absent).
+  Evidence: relay 346 passed + 4 skipped (was 345), ruff clean. README refreshed.
+
+- 2026-12-12: the three places that name bundled emoji pictures must now agree:
+  `BUNDLED` in `client/app/qml/js/Emoji.js`, the `client/app/emoji/*.png` files on
+  disk, and the `<file>` entries in `client/app/app.qrc` (a missing png or qrc entry
+  would 404/blank on the phone). Test:
+  `test_bundled_pictures_exist_on_disk_and_are_packaged`.
+  Evidence: relay 347 passed + 4 skipped (was 346), ruff clean. README refreshed.
+
+- 2026-12-12: every relay path the phone calls must be a route the relay registers:
+  `test_phone_parity.py` scans `client/app/qml` for path literals (28) and matches them
+  against the relay's 39 routes, with concatenated prefixes/suffixes matching `{placeholder}`
+  segments, so a renamed route cannot 404 on the phone silently.
+  Evidence: relay 348 passed + 4 skipped (was 347), ruff clean. README refreshed.

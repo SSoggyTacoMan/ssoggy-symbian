@@ -18,6 +18,13 @@ from collections import deque
 CHANNEL_SCOPED = {"msg", "edit", "del", "typing"}
 
 
+class HubBusy(Exception):
+    """Too many long-polls waiting at once; the caller answers 429."""
+
+
+MAX_WAITERS = 64    # concurrent /events long-polls per relay process
+
+
 class Hub:
     def __init__(self, maxlen: int = 2000):
         self.epoch = secrets.token_hex(4)
@@ -25,6 +32,7 @@ class Hub:
         self.last_publish_at = time.time()   # for /health last_event_age (D9)
         self._log: deque[dict] = deque(maxlen=maxlen)
         self._changed = asyncio.Event()
+        self._waiting = 0
 
     def publish(self, etype: str, **fields) -> dict:
         self.seq += 1
@@ -56,6 +64,15 @@ class Hub:
         if epoch != self.epoch or since > self.seq or (since < self._oldest_seq() - 1 and self._log):
             return {"epoch": self.epoch, "seq": self.seq, "reset": True, "events": []}
 
+        if self._waiting >= MAX_WAITERS:
+            raise HubBusy()
+        self._waiting += 1
+        try:
+            return await self._wait_locked(since, channel, timeout)
+        finally:
+            self._waiting -= 1
+
+    async def _wait_locked(self, since: int, channel: str | None, timeout: float) -> dict:
         deadline = time.monotonic() + timeout
         while True:
             events = self._collect(since, channel)
