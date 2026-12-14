@@ -41,7 +41,7 @@ def download(url: str, dst: Path, attempts: int = 4) -> None:
 
 
 def sha1_of(path: Path) -> str:
-    h = hashlib.sha1()
+    h = hashlib.sha1(usedforsecurity=False)  # verifying against the manifest's pinned upstream SHA-1s (no SHA-256 published for these archives)
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)

@@ -191,8 +191,8 @@ Item {
                 AnimatedImage {
                     source: row.client ? row.client.mediaUrl(gif) : ""
                     fillMode: Image.PreserveAspectFit
-                    // Bound frame decode like the still above: the row is at most 240 wide.
-                    sourceSize.width: 240
+                    // No sourceSize here (unlike the still above): AnimatedImage.sourceSize is
+                    // read-only in Qt 4.8. The relay caps GIF bytes; frames decode full-size.
                     playing: Qt.application.active
                     asynchronous: true
                     smooth: false
@@ -334,7 +334,7 @@ Item {
         // Poll, read-only: question, answers with vote counts (yours in the accent), expiry.
         Item {
             id: pollBox
-            property var poll: pollJson !== "" ? JSON.parse(pollJson) : null
+            property variant poll: pollJson !== "" ? JSON.parse(pollJson) : null
             visible: poll !== null && poll !== undefined
             width: parent.width
             height: visible ? pollCol.height + 12 : 0
