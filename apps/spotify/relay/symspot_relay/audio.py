@@ -86,7 +86,6 @@ class AudioHub:
         self._recent: collections.deque[Chunk] = collections.deque()
         self._play_clock = 0.0
         self._partial = b""
-        self.last_data = 0.0
         self.bytes_in = 0
 
     # --- producer side (librespot's stdout) ---------------------------------
@@ -100,7 +99,6 @@ class AudioHub:
         if not data:
             return
         now = self._clock()
-        self.last_data = now
         self.bytes_in += len(data)
         duration = len(data) / BYTES_PER_SECOND
         # After a pause the clock restarts from now, so a resumed song gets
@@ -143,7 +141,3 @@ class AudioHub:
             client.close()
         self.clients.clear()
         return self.epoch
-
-    @property
-    def flowing(self) -> bool:
-        return self._clock() - self.last_data < 1.0
