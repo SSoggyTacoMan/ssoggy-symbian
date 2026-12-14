@@ -319,7 +319,6 @@ Page {
             frames: JSON.parse(framesJson),
             keys: {available: mediaKeys.available, volume_up: keyUp, volume_down: keyDown,
                    play_pause: keyPlay, next: keyNext, previous: keyPrev},
-            frames: frameDone ? {avg_fps: Math.round(frameFps * 10) / 10, worst_ms: Math.round(frameWorstMs)} : null,
             notes: notes.text,
             sent: new Date().toString()
         };
