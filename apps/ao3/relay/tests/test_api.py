@@ -220,6 +220,9 @@ def test_upload_rate_limited_per_key(tmp_path, monkeypatch):
         api_mod._uploads._last[KEY] = 0.0
         r3 = await c.post("/v1/upload", data=epub.read_bytes(), headers=H)
         assert r3.status == 200
+        # leave no trace: _last[KEY] now holds the mocked 10000.0, and a real monotonic
+        # clock below that makes the next test's upload look rate-limited (CI runners)
+        api_mod._uploads._last.clear()
 
     run(tmp_path, s)
 
