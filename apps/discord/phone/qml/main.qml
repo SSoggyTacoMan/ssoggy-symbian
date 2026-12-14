@@ -31,7 +31,7 @@ PageStackWindow {
 
     // D7: quick-action ping banner (the nokia-whatsapp pop-up idea, in-app): sender + text,
     // "n of m" navigation when several pings queue up, Mark read / Open actions.
-    property var pingQueue: []
+    property variant pingQueue: []
     property int pingIndex: 0
     Rectangle {
         id: pingBanner

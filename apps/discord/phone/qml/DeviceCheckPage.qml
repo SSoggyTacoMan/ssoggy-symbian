@@ -126,7 +126,7 @@ Page {
         step();
     }
 
-    property var probeNext: null
+    property variant probeNext: null
     Timer { id: probeTimer; interval: 8000; onTriggered: {
         setRow(12, probeImg.status === Image.Ready ? "pass" : "fail",
                probeImg.status === Image.Ready ? "decoded" : (probeImg.status === Image.Error ? "load failed" : "timeout"));
