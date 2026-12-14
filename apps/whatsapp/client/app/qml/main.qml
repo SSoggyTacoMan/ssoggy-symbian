@@ -85,6 +85,9 @@ PageStackWindow {
     signal deleteEvent(variant d)
     signal statusMessage(string text)
     signal chatsUpdated               // anything in the chat list changed (filtered views rebuild)
+    signal chatsLoaded                // /chats was applied: the lists are as new as the relay's answer
+    property int chatsRev: 0          // counts list changes, so an older answer can tell it was overtaken
+    onChatsUpdated: chatsRev++
     signal typingEvent(variant t)     // {chat, state: typing|recording|"", who}
 
     // phone-only preferences (Store.js), read once and kept here so pages can bind to them
@@ -292,6 +295,7 @@ PageStackWindow {
                     upsertChat(all[i]);
                 saveChats();
                 chatsUpdated();
+                chatsLoaded();
             }
             if (done) done(status);
         });
@@ -465,6 +469,25 @@ PageStackWindow {
             pos++;
         target.insert(pos, row);
         chatsUpdated();
+    }
+
+    // Moves a listed chat to the main or archived list; unlisted chats have no row to move.
+    function setArchived(id, archived) {
+        var source = modelOf(id);
+        var target = archived ? archivedModel : chatModel;
+        if (!source || source === target)
+            return false;
+        var old = source.get(indexIn(source, id));
+        var row = { chatId: old.chatId, name: old.name, initials: old.initials, group: old.group,
+                    snippet: old.snippet, snippetMe: old.snippetMe, snippetType: old.snippetType, ts: old.ts,
+                    unread: old.unread, muted: old.muted, typing: old.typing, typingUntil: old.typingUntil };
+        source.remove(indexIn(source, id));
+        var pos = 0;
+        while (pos < target.count && target.get(pos).ts > row.ts)
+            pos++;
+        target.insert(pos, row);
+        chatsUpdated();
+        return true;
     }
 
     function setChatField(id, field, value) {
