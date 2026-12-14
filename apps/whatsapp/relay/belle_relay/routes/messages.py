@@ -24,7 +24,7 @@ DELETE_WINDOW = 2 * 86400      # and unsend it for about two days
 
 
 def register(app, c) -> None:
-    # shared state and helpers from create_app() in app.py
+    # shared state and helpers: the Relay in app.py
     charge = c.charge
     chat_event = c.chat_event
     db = c.db
