@@ -19,7 +19,6 @@ from tools.uiharness.run import CREW, Harness, MILA, OLD, QTest, QUrl, Qt, m
     "message-tone-setting", "message-tone-eligibility", "native-links", "outbox", "expired-media",
     "link-gate", "reconnect", "server-rename",
     "archived-navigation", "archived-events", "archived-cache", "local-archive",
-    "archived-navigation", "archived-events", "archived-cache",
     "archive-search-moves", "archive-search-stale", "archive-search-refresh",
 ])
 def test_ui_case(case):
@@ -653,7 +652,7 @@ def check_local_archive(ui):
     wait_until(ui, f"app.indexIn(app.localArchived, {mila}) === 0 && app.indexIn(app.chats, {mila}) === -1")
 # Hold only the requests involved in these cases. Tests deliver the replies in
 # a chosen order while the actual QML search and chat models run unchanged.
-REQUEST_LINE = "    function request(method, path, body, cb, base) {"
+REQUEST_LINE = "    function request(method, path, body, cb, base, timeoutMs) {"
 HOLD_ARCHIVE_REQUESTS = (
     f"main.qml|{REQUEST_LINE}|"
     "    property var heldArchiveRequests: null\n"
