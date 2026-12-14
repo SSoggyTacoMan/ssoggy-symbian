@@ -71,7 +71,8 @@ def fingerprint(cert_path: Path) -> str:
     """SHA-1 of the certificate (DER), uppercase hex: what the phone pins.
     (Qt 4.7 can only compute MD5 and SHA-1 digests.)"""
     cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
-    return hashlib.sha1(cert.public_bytes(serialization.Encoding.DER)).hexdigest().upper()
+    # Cert fingerprint pin (human-compared); the Qt 4.7 phone can only compute MD5/SHA-1.
+    return hashlib.sha1(cert.public_bytes(serialization.Encoding.DER)).hexdigest().upper()  # NOSONAR
 
 
 def short_fingerprint(fp: str) -> str:

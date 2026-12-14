@@ -98,7 +98,7 @@ static QString cacheDir()
 static QString cachePath(const QString &id, bool png)
 {
     return cacheDir() + QLatin1Char('/') +
-           QString::fromLatin1(QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha1).toHex()) +
+           QString::fromLatin1(QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha1).toHex()) +  // NOSONAR: cache filename only, not security
            QLatin1String(png ? ".png" : ".jpg");
 }
 

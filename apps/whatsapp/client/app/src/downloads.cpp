@@ -99,7 +99,7 @@ QString Downloads::uniquePath(const QString &dir, const QString &name) const
 static QString keyFor(const QString &messageId)
 {
     return QLatin1String("downloads/")
-           + QString::fromLatin1(QCryptographicHash::hash(messageId.toUtf8(), QCryptographicHash::Sha1).toHex());
+           + QString::fromLatin1(QCryptographicHash::hash(messageId.toUtf8(), QCryptographicHash::Sha1).toHex());  // NOSONAR: cache filename only, not security
 }
 
 QString Downloads::saved(const QString &messageId) const
@@ -149,7 +149,7 @@ void Downloads::fetch(const QString &messageId, const QString &kind, const QStri
         return;
     }
     QString fileName;
-    const QString hashName = QString::fromLatin1(QCryptographicHash::hash(messageId.toUtf8(), QCryptographicHash::Sha1)
+    const QString hashName = QString::fromLatin1(QCryptographicHash::hash(messageId.toUtf8(), QCryptographicHash::Sha1)  // NOSONAR: cache filename only, not security
                                                  .toHex().left(16));
     if (video)
         fileName = hashName + QLatin1String(".mp4");

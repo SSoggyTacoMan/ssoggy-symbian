@@ -177,7 +177,7 @@ QString Config::accountTag() const
     if (m_key.isEmpty())
         return QString();
     QByteArray seed = relayUrl().toUtf8() + '\n' + m_key.toUtf8();
-    return QString::fromLatin1(QCryptographicHash::hash(seed, QCryptographicHash::Sha1).toHex().left(16));
+    return QString::fromLatin1(QCryptographicHash::hash(seed, QCryptographicHash::Sha1).toHex().left(16));  // NOSONAR: local per-account storage namespace only (never sent); changing the digest would orphan queued outbox state
 }
 bool Config::notifications() const { return m_notifications; }
 bool Config::vibrate() const { return m_vibrate; }
@@ -569,7 +569,7 @@ void RelayNam::onSslErrors(QNetworkReply *reply, const QList<QSslError> &errors)
     if (cert.isNull())
         return;
     const QByteArray fp256 = sha256hex(cert.toDer());
-    const QByteArray fp1 = cert.digest(QCryptographicHash::Sha1).toHex();
+    const QByteArray fp1 = cert.digest(QCryptographicHash::Sha1).toHex();  // NOSONAR: legacy SHA-1 pin migration compare; new pins are SHA-256 (fp256 above)
     if (Config::acceptCertificate(reply->url(), fp256, fp1))
         reply->ignoreSslErrors(errors);
 }
