@@ -25,6 +25,7 @@ log = logging.getLogger("symrelay.media")
 
 BG = (0, 0, 0)  # matches the QML theme's chat background (bgChat, true black)
 MAX_FETCH = 8 * 1024 * 1024
+TOO_LARGE = "too large"
 MAX_ATTACHMENT = 25 * 1024 * 1024  # attachment downloads (D5): 25 MiB cap, streamed to the phone
 MIN_SIZE, MAX_SIZE = 16, 360
 PALETTE = [(88, 101, 242), (59, 165, 92), (250, 166, 26), (237, 66, 69), (235, 69, 158), (69, 168, 237)]
@@ -257,7 +258,7 @@ def clean_photo(data: bytes) -> bytes:
 
 def letter_avatar(name: str, size: int) -> bytes:
     name = name.strip() or "?"
-    color = PALETTE[int(hashlib.md5(name.encode()).hexdigest(), 16) % len(PALETTE)]
+    color = PALETTE[int(hashlib.md5(name.encode(), usedforsecurity=False).hexdigest(), 16) % len(PALETTE)]
     big = size * 4
     img = Image.new("RGB", (big, big), BG)
     d = ImageDraw.Draw(img)
@@ -305,7 +306,7 @@ class MediaCache:
         return removed, freed, failed
 
     def _path(self, key: str) -> Path:
-        h = hashlib.sha1(key.encode()).hexdigest()
+        h = hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()
         return self.root / h[:2] / (h + ".jpg")
 
     async def _cached(self, key: str, produce) -> bytes:
@@ -342,10 +343,10 @@ class MediaCache:
             if r.status != 200:
                 raise ValueError("upstream status " + str(r.status))
             if r.content_length and r.content_length > MAX_FETCH:
-                raise ValueError("too large")
+                raise ValueError(TOO_LARGE)
             data = await r.content.read(MAX_FETCH + 1)
             if len(data) > MAX_FETCH:
-                raise ValueError("too large")
+                raise ValueError(TOO_LARGE)
             return data
 
     async def file(self, url: str, max_bytes: int = MAX_ATTACHMENT) -> bytes:
@@ -356,10 +357,10 @@ class MediaCache:
                 if r.status != 200:
                     raise ValueError("upstream status " + str(r.status))
                 if r.content_length and r.content_length > max_bytes:
-                    raise ValueError("too large")
+                    raise ValueError(TOO_LARGE)
                 data = await r.content.read(max_bytes + 1)
                 if len(data) > max_bytes:
-                    raise ValueError("too large")
+                    raise ValueError(TOO_LARGE)
                 return data
 
         return await self._cached("file|" + url, produce)

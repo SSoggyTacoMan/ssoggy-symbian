@@ -792,7 +792,7 @@ int Native::download(const QString &url, const QVariantMap &headers)
         return 0;
     }
     const QString file = voiceDir() + QLatin1Char('/')
-        + QString::fromLatin1(QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha1).toHex())
+        + QString::fromLatin1(QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha1).toHex())  // NOSONAR: download cache filename only, not security
         + QLatin1Char('.') + suffix;
     const int id = nextId();
     if (QFile::exists(file)) {

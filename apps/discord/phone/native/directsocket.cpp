@@ -158,7 +158,7 @@ void DirectSocket::onReadyRead()
         const QByteArray head = m_in.left(end);
         m_in.remove(0, end + 4);
         const QByteArray expected = QCryptographicHash::hash(
-            m_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", QCryptographicHash::Sha1).toBase64();
+            m_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", QCryptographicHash::Sha1).toBase64();  // NOSONAR: RFC 6455 accept-key hash, mandated by the WS protocol
         const QList<QByteArray> lines = head.split('\n');
         const QList<QByteArray> status = lines.isEmpty() ? QList<QByteArray>()
                                                         : lines.first().trimmed().split(' ');
