@@ -40,6 +40,34 @@ only, **not verified on N8**).
 | `POST /v1/diag` | phone test report, saved under `~/.config/symspot/diag/` | no tokens in it; unpaired only from a LAN address |
 | `POST /internal/event` | librespot `--onevent` hook | loopback only |
 
+## Setup site (browser-facing, not the phone API)
+
+The pairing/account web pages served by `setup.py` (loopback relay) or the same
+routes on the public setup site (`/` and `/c/{code}` only exist there):
+
+| Route | What |
+|---|---|
+| `GET /setup` | the setup page (sign-in state, phones, playback device) |
+| `GET /setup/status` | JSON status for the page's own polling |
+| `POST /setup/client-id` | save the Spotify client id |
+| `GET /setup/signin` | start Spotify sign-in (redirect to Spotify) |
+| `GET /login` | OAuth callback landing spot |
+| `POST /setup/signout` | sign out of Spotify on this relay |
+| `POST /setup/playback` | choose the playback device |
+| `POST /setup/playback/forget` | forget the chosen playback device |
+| `POST /setup/playback/callback` | playback-device callback (public site) |
+| `POST /setup/phones/{key}/revoke` | revoke a paired phone |
+| `POST /setup/pair/{id}/{action}` | approve/deny a pairing request (loopback) |
+| `GET /` | public site home (public relays only) |
+| `GET /c/{code}` | pairing code link landing page (public relays only) |
+| `POST /setup/code` | enter a pairing code (public site) |
+| `POST /setup/logout` | end the browser session (public site) |
+| `POST /setup/account/delete` | delete the Spotify account link (public site) |
+
+Demo mode additionally fakes the upstream endpoints the relay calls, so the
+demo runs with no network: `POST /api/token` (Spotify accounts) and
+`GET /lrclib/api/get`, `GET /lrclib/api/search` (lyrics) — see `demo.py`.
+
 ## State (`GET /v1/state`)
 
 ```json

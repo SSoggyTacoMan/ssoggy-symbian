@@ -248,6 +248,7 @@ Page {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
                 color: platformStyle.colorNormalMid
                 font.pixelSize: platformStyle.fontSizeSmall
                 textFormat: Text.PlainText

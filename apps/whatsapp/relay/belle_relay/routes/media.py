@@ -42,7 +42,7 @@ def fetch_failed(e: OpenWAError, m, days: int) -> HTTPException:
 
 
 def register(app, c) -> None:
-    # shared state and helpers from create_app() in app.py
+    # shared state and helpers: the Relay in app.py
     own_chat = c.own_chat
     own_message = c.own_message
     require_gateway_id = c.require_gateway_id
