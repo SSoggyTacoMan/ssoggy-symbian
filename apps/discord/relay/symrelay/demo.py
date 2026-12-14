@@ -85,6 +85,7 @@ class DemoBackend:
         self.rng = random.Random(seed)
         self.relay: Relay | None = None
         self._task: asyncio.Task | None = None
+        self._bg: set[asyncio.Task] = set()   # strong refs for fire-and-forget tasks
         self._channels = {
             cid: {"id": str(cid), "name": name, "category": cat, "position": i, "topic": "",
                   "guild": str(gid), "last_message_id": None, "kind": "dm" if gid == DM_GUILD else "text",
@@ -372,6 +373,9 @@ class DemoBackend:
         c = self._channels.get(channel_id)
         return dict(c) if c else None
 
+    async def channel_info_or_fetch(self, channel_id: int) -> dict | None:
+        return self.channel_info(channel_id)
+
     def bot_role_ids(self, guild_id: int) -> set[int]:
         return set()
 
@@ -483,7 +487,9 @@ class DemoBackend:
         msg = self._make(channel_id, ME_ID, content, nonce=nonce, reply_to=reply_to)
         self._post(channel_id, msg)
         if self.autoplay:
-            asyncio.create_task(self._respond(channel_id, int(msg["id"])))
+            t = asyncio.create_task(self._respond(channel_id, int(msg["id"])))
+            self._bg.add(t)
+            t.add_done_callback(self._bg.discard)
         return msg
 
     async def send_photo(self, channel_id: int, content: str, nonce: str | None, reply_to: int | None,

@@ -22,6 +22,7 @@ Page {
     }
 
     function run() {
+        if (running) return;   // one diagnostic run at a time: a second call would race the first's callbacks
         rows.clear();
         var names = [
             "Qt TLS available", "TLS 1.2 to discord.com", "TLS to gateway.discord.gg",
@@ -50,8 +51,10 @@ Page {
         });
         q.push(function (next) {
             client.request("GET", "/?v=9&encoding=json", null, function (st, d) {
-                if (st === 200 && d && d.url) setRow(2, "pass", "handshake ok");
-                else setRow(2, st === 0 ? "fail" : "fail", st === 0 ? "no connection" : "HTTP " + st);
+                // Any HTTP answer proves the TLS handshake; the JSON url field is REST
+                // discovery, a separate concern. Only st 0 (no connection) fails TLS.
+                if (st !== 0) setRow(2, "pass", "TLS handshake ok (HTTP " + st + ")");
+                else setRow(2, "fail", "no connection");
                 next();
             }, 9000, "https://gateway.discord.gg", "");
         });
@@ -111,7 +114,7 @@ Page {
         q.push(function (next) {   // image pipeline: one relay image through the provider
             probeImg.source = client.mediaUrl("/avatar?s=64&name=DC");
             probeTimer.restart();
-            probeNext = next;
+            page.probe.cb = next;
         });
         q.push(function (next) {
             setRow(13, "skip", "not measured: needs the N8 (Opus spike, quality plan D8)");
@@ -126,11 +129,13 @@ Page {
         step();
     }
 
-    property variant probeNext: null
+    // Plain JS state, not a variant property: assigning a function to a variant property
+    // installs a binding in Qt 4.7 and evaluates it immediately.
+    property variant probe: ({ cb: null })
     Timer { id: probeTimer; interval: 8000; onTriggered: {
         setRow(12, probeImg.status === Image.Ready ? "pass" : "fail",
                probeImg.status === Image.Ready ? "decoded" : (probeImg.status === Image.Error ? "load failed" : "timeout"));
-        var n = page.probeNext; page.probeNext = null;
+        var n = page.probe.cb; page.probe.cb = null;
         if (n) n();
     } }
     Image {
@@ -140,7 +145,7 @@ Page {
         onStatusChanged: if (status === Image.Ready || status === Image.Error) {
             setRow(12, status === Image.Ready ? "pass" : "fail", status === Image.Ready ? "decoded" : "load failed");
             probeTimer.stop();
-            var n = page.probeNext; page.probeNext = null;
+            var n = page.probe.cb; page.probe.cb = null;
             if (n) n();
         }
     }

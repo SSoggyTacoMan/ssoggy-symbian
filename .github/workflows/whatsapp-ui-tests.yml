@@ -28,7 +28,9 @@ env:
   QT_QPA_PLATFORM: offscreen
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # PR runs share a group per PR (cancel superseded ones); push runs get a unique group
+  # per run so a newer push can never replace a pending older push and skip its checks.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -48,6 +50,8 @@ jobs:
         run: "pip install --only-binary :all: --require-hashes -r apps/whatsapp/tools/uiharness/requirements-ci.txt"
       - name: Test
         run: python -m pytest -q apps/whatsapp/tools/uiharness/test_util_js.py
+      - name: QML structure + ES3 guard (node is preinstalled on the runner)
+        run: python3 apps/spotify/phone/tools/qmlcheck.py apps/whatsapp/client/app/qml
 
   harness:
     name: UI harness

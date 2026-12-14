@@ -133,6 +133,7 @@ Page {
                         anchors { left: dot.right; leftMargin: platformStyle.paddingMedium; right: parent.right; rightMargin: platformStyle.paddingLarge }
                         y: 8
                         text: model.name
+                        textFormat: Text.PlainText
                         color: platformStyle.colorNormalLight
                         font.pixelSize: platformStyle.fontSizeMedium
                     }
@@ -140,6 +141,7 @@ Page {
                         id: valueText
                         anchors { left: nameText.left; right: nameText.right; top: nameText.bottom }
                         text: model.value
+                        textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                         color: platformStyle.colorNormalMid
                         font.pixelSize: platformStyle.fontSizeSmall

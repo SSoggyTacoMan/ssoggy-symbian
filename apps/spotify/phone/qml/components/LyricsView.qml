@@ -43,7 +43,7 @@ Item {
     function follow(animated) {
         if (!synced || browsing || height <= 0)
             return;
-        var item = repeater.itemAt(Math.max(0, lyrics.leadIndex));
+        var item = flick.itemAtIndex(Math.max(0, lyrics.leadIndex));
         if (!item)
             return;
         var target = item.y - flick.height / 3;
@@ -70,15 +70,21 @@ Item {
     onVisibleChanged: if (visible) follow(false)
     onHeightChanged: follow(false)
 
-    Flickable {
+    // A ListView, not Flickable+Column+Repeater: a long song's lyrics are virtualized,
+    // so the phone builds only the rows on screen instead of every wrapped Text at once.
+    ListView {
         id: flick
         anchors.fill: parent
         clip: true
         visible: view.showLines
-        contentWidth: width
-        contentHeight: column.height
+        model: view.lyrics.lines
+        spacing: 14
+        cacheBuffer: 600
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.DragOverBounds
+
+        // Room for the first line to sit a third of the way down.
+        header: Item { width: flick.width; height: view.synced ? flick.height / 3 - flick.spacing : 0 }
 
         onMovementStarted: {
             scroll.stop();
@@ -96,23 +102,11 @@ Item {
             easing.type: Easing.OutQuart
         }
 
-        Column {
-            id: column
-            width: flick.width
-            spacing: 14
-
-            // Room for the first line to sit a third of the way down.
-            Item { width: 1; height: view.synced ? flick.height / 3 - column.spacing : 0 }
-
-            Repeater {
-                id: repeater
-                model: view.lyrics.lines
-
-                Item {
+        delegate: Item {
                     id: row
                     property bool gap: !!modelData.gap
                     property bool current: view.synced && index === view.lyrics.index
-                    width: column.width
+                    width: flick.width
                     height: gap ? 28 : text.paintedHeight + 4
                     // An empty plain-lyrics line is a verse break.
                     visible: gap ? view.synced : true
@@ -176,14 +170,13 @@ Item {
                             view.store.command("seek", {ms: ms});
                         }
                     }
-                }
-            }
+        }
 
-            // Where they came from, and the timing nudge (BitChord's
-            // LyricsOffsetSheet, as two buttons).
-            Item {
-                width: column.width
-                height: 64
+        // Where they came from, and the timing nudge (BitChord's
+        // LyricsOffsetSheet, as two buttons), plus room for the last line to reach the mark.
+        footer: Item {
+                width: flick.width
+                height: 64 + (view.synced ? flick.height * 2 / 3 - 64 : 0)
 
                 Text {
                     id: credit
@@ -230,11 +223,6 @@ Item {
                         }
                     }
                 }
-
-            }
-
-            // Room for the last line to reach the one-third mark too.
-            Item { width: 1; height: view.synced ? flick.height * 2 / 3 - 64 : 0 }
         }
     }
 

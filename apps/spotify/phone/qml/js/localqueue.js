@@ -9,10 +9,15 @@ var original = [];   // the order they came in, to go back to without shuffle
 var index = -1;      // the song playing now
 var added = 0;       // songs put "next" with Add to queue, after `index`
 
+// Both lists are held in JS memory, so a whole-library queue would double a huge list in a
+// 64 MB heap. 500 songs is hours of playback; longer queues keep their head.
+var MAX_QUEUE = 500;
+
 function set(list, start) {
-    songs = list.slice(0);
-    original = list.slice(0);
-    index = start;
+    var capped = list.length > MAX_QUEUE ? list.slice(0, MAX_QUEUE) : list;
+    songs = capped.slice(0);
+    original = capped.slice(0);
+    index = Math.max(0, Math.min(start, songs.length - 1));
     added = 0;
 }
 

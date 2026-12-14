@@ -74,6 +74,8 @@ bool Native::secureRandomBytes(int n, QByteArray *out)
 
 // ---------------------------------------------------------------- headers / hosts
 
+static Native *g_nativeInstance = 0;   // set in the constructor; used to emit certificateSeen()
+
 Native::Native(QObject *parent)
     : QObject(parent), m_thread(0), m_key(0), m_nam(0), m_nextHttp(0), m_gallery(0),
       m_popupObserver(0), m_nextPopup(0)
@@ -163,7 +165,6 @@ struct PendingCert {
     PendingCert() : port(-1), any(false) {}
 };
 static PendingCert g_pendingCert;
-static Native *g_nativeInstance = 0;   // set in the constructor; used to emit certificateSeen()
 
 void Native::setRelayUrl(const QString &url)
 {
@@ -272,13 +273,13 @@ qint64 Native::freeDiskMb(const QString &drive) const
     RFs fs;
     if (fs.Connect() != KErrNone)
         return -1;
-    TDriveInfo info;
+    TVolumeInfo info;
     const TInt drv = drive.isEmpty() ? EDriveE : drive.at(0).toUpper().unicode() - 'A';
-    const TInt err = fs.GetDriveInfo(info, drv);
+    const TInt err = fs.Volume(info, drv);
     fs.Close();
     if (err != KErrNone)
         return -1;
-    return (qint64)(info.iFreeSpace / (1024 * 1024));
+    return (qint64)(info.iFree / (1024 * 1024));
 #else
     Q_UNUSED(drive);
     struct statvfs st;
@@ -835,7 +836,20 @@ int Native::saveAttachment(const QString &url, const QVariantMap &headers, const
         name = QLatin1String("file");
     const QString dir = downloadsFolder();
     QDir().mkpath(dir);
-    const QString file = dir + QLatin1Char('/') + name;
+    // Reuse only when the file belongs to THIS attachment: remember url -> path, and when the
+    // plain name is taken by a different attachment, disambiguate with a hash of the URL.
+    QString file = m_attachmentFiles.value(url);
+    if (file.isEmpty() || !QFile::exists(file)) {
+        file = dir + QLatin1Char('/') + name;
+        if (QFile::exists(file)) {
+            const QString h = QString::fromLatin1(
+                QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha1).toHex().left(8));
+            const int dot = name.lastIndexOf(QLatin1Char('.'));
+            file = dir + QLatin1Char('/') + (dot > 0 ? name.left(dot) : name) + QLatin1Char('-') + h
+                   + (dot > 0 ? name.mid(dot) : QString());
+        }
+        m_attachmentFiles.insert(url, file);
+    }
     const int id = nextId();
     if (QFile::exists(file)) {
         QMetaObject::invokeMethod(this, "downloadDone", Qt::QueuedConnection, Q_ARG(int, id), Q_ARG(QString, file));
@@ -845,7 +859,7 @@ int Native::saveAttachment(const QString &url, const QVariantMap &headers, const
     if (relay)
         req.setRawHeader("X-Relay-Key", m_relayUploadKey.toUtf8());
     else
-        req.setRawHeader("User-Agent", userAgent().toUtf8());
+        req.setRawHeader("User-Agent", userAgent());   // already a QByteArray; Qt4 has no QByteArray::toUtf8()
     QNetworkReply *reply = m_nam->get(req);
     reply->setProperty("symbiscordHttpId", id);
     reply->setProperty("symbiscordFile", file);

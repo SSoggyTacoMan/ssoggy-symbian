@@ -11,7 +11,7 @@ from fastapi import Header, Request
 from hashlib import sha256
 
 from . import convert, media
-from .app import STATE_OF, err, log
+from .app import MAX_HOOK_BODY, STATE_OF, err, log
 from .openwa import OpenWAError
 from .routes.chats import CHAT_SYNC_LIMIT
 
@@ -46,17 +46,26 @@ def register(app, c) -> None:
     # -- OpenWA webhooks -----------------------------------------------------
     @app.post("/hook/{uid}")
     async def hook(uid: int, request: Request, x_openwa_signature: str = Header(default="")):
-        raw = await request.body()
+        # capped before reading: the signature is checked over the body, but an
+        # oversized one must be refused (413) without being read into memory
+        raw = await c.read_capped(request, MAX_HOOK_BODY)
         u = db.user(uid)
         if not u or u["revoked"] == 1:
             raise err(404, "not found")
         want = "sha256=" + hmac.new(u["hook_secret"].encode(), raw, sha256).hexdigest()
         if not hmac.compare_digest(want, x_openwa_signature):
             raise err(401, "bad signature")
-        payload = json.loads(raw)
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            raise err(400, "bad json")
+        if not isinstance(payload, dict):
+            raise err(400, "bad json")
         if payload.get("sessionId") != u["session_id"]:
             return {"ok": False}
         event, data = payload.get("event", ""), payload.get("data") or {}
+        if not isinstance(data, dict):
+            data = {}
         db.x("UPDATE users SET last_hook=? WHERE id=?", (int(time.time()), uid))
         if recording:
             try:
@@ -72,16 +81,19 @@ def register(app, c) -> None:
             if db.one("SELECT 1 FROM deliveries WHERE id=?", (delivery,)):
                 return {"ok": True, "dup": True}
             db.x("INSERT INTO deliveries (id, ts) VALUES (?,?)", (delivery, int(time.time())))
-        if event == MESSAGE_SENT and data.get("isForwarded") is True:
-            # A forwarded echo can arrive before the forward request returns its empty ID.
-            async with send_locks[uid]:
+        try:
+            if event == MESSAGE_SENT and data.get("isForwarded") is True:
+                # A forwarded echo can arrive before the forward request returns its empty ID.
+                async with send_locks[uid]:
+                    handle_event(uid, event, data)
+            else:
+                if event == "message.reaction" and data.get("messageId") and data.get("senderId"):
+                    await learn_phone(u)
+                if event == "message.received":
+                    await refresh_archived(u, data)
                 handle_event(uid, event, data)
-        else:
-            if event == "message.reaction" and data.get("messageId") and data.get("senderId"):
-                await learn_phone(u)
-            if event == "message.received":
-                await refresh_archived(u, data)
-            handle_event(uid, event, data)
+        except Exception as e:  # noqa: BLE001 - a malformed event must not 500 the gateway (it would retry forever)
+            log.warning("hook event %r dropped: %s: %s", event, type(e).__name__, e)
         return {"ok": True}
 
     async def refresh_archived(u, data: dict) -> None:

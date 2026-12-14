@@ -373,3 +373,36 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
 - Evidence: relay 336 passed + 4 skipped, ruff clean; uiharness 231 passed
   (`test_util_js` 146, others 85), `run.py --scenario all` exit 0 (0 QML errors, 9 scenarios).
   README test counts refreshed.
+
+## 2026-12-12 — cap the webhook body before reading it (quality/continuous-all-apps)
+
+- `POST /hook/{uid}` read the whole body into memory before the HMAC check; an
+  oversized post from anyone who can reach the port was a memory spike. The body now
+  goes through `read_capped(MAX_HOOK_BODY)` (inline-media base64 size + 1 MB, ~86 MB
+  ceiling; the declared Content-Length is checked first, so oversize is refused 413
+  without reading). Test: `test_hook_body_is_capped_before_reading`.
+- Evidence: relay 337 passed + 4 skipped (was 336), ruff clean. README count refreshed.
+
+## 2026-12-12 — malformed webhooks can no longer 500 the gateway (quality/continuous-all-apps)
+
+- `POST /hook/{uid}` dispatched events inline: any exception from a malformed payload
+  (bad JSON, non-dict data, a KeyError in convert) answered 500, which makes the gateway
+  retry the same broken event forever. The dispatch is now wrapped: bad JSON -> 400,
+  non-dict payload/data tolerated, any handling error is logged and answered 200.
+  `spawn()` now catches every Exception (was OpenWAError only), so a background task can
+  never die as an unretrieved task exception. Test: `test_hook_survives_malformed_events`.
+- Evidence: relay 338 passed + 4 skipped (was 337), ruff clean. README count refreshed.
+
+## 2026-12-12 — private file modes for the data and recording dirs (quality/continuous-all-apps)
+
+- The DB file was chmod'ed 0600, but the data dir itself (which also holds decrypted
+  media) and the RELAY_RECORD_DIR folder (redacted chat traffic) were created with the
+  default umask. Both are now 0700. Tests: `test_data_dir_is_created_0700`,
+  `test_recording_dir_is_created_0700`.
+- Evidence: relay 341 passed + 4 skipped (was 339), ruff clean. README count refreshed.
+
+- 2026-12-12: reaction emoji in message rows now decode at `sourceSize` 16x16 (relay already draws
+  them at s=40). Enrollment is TLS-only: `/invite`, `/signup`, `/pair/poll` answer
+  403 {enroll: "tls"} on plain HTTP instead of returning the API key; the HMAC already binds
+  method + full request target (documented in PROTOCOL.md, tamper-tested in test_signing.py).
+  Evidence: relay 338 passed, ruff clean, qmlcheck OK, uiharness 231 passed.

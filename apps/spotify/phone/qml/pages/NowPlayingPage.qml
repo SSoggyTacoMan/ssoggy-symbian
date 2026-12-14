@@ -159,7 +159,7 @@ Page {
 
     // "Sleeps in 12 min": the relay holds the deadline; the phone only
     // works out what's left, every 30 s and only while this page shows.
-    property real nowMs: new Date().getTime()
+    property variant nowMs: new Date().getTime()   // ms; variant, qreal is float32 on ARM
 
     function sleepText() {
         var s = store.sleep;

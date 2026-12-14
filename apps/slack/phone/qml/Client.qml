@@ -735,6 +735,11 @@ Item {
         (S.homeIndex[cid] = S.homeIndex[cid] || []).push(homeModel.count);
         homeModel.append(homeRow(sid, cid));
     }
+    // Section moves rebuild the whole Home model, which is O(channels); a busy workspace
+    // sends unread events in bursts, so coalesce them into one rebuild per 200 ms.
+    Timer { id: homeRebuildTimer; interval: 200; onTriggered: client.rebuildHomeModel() }
+    function scheduleHomeRebuild() { homeRebuildTimer.restart(); }
+
     function rebuildHomeModel() {
         homeModel.clear();
         S.homeOrder = [];
@@ -1006,7 +1011,7 @@ Item {
         // A collapsed section shows only rows with mentions, so a row that gains or loses its first
         // mention appears or goes (it has no entry to patch). Rare, so a rebuild is fine.
         var mentionFlip = ch && ((before && before.mentions > 0) ? true : false) !== ((e.mentions | 0) > 0);
-        if (moved || mentionFlip) rebuildHomeModel();
+        if (moved || mentionFlip) scheduleHomeRebuild();
         else {
             var at = S.homeIndex[e.channel] || [];
             for (var i = 0; i < at.length; i++) {
@@ -1151,6 +1156,16 @@ Item {
 
     // Keep ~100 messages in memory while the user sits at the bottom.
     function trimModel() {
+        // Hard cap first: while scrolled up the soft trim below is paused, so a long busy
+        // session would otherwise grow the model without bound (the phone has little RAM).
+        if (messageModel.count > 400) {
+            while (messageModel.count > 400) messageModel.remove(0);
+            if (messageModel.count > 0) {
+                messageModel.setProperty(0, "grouped", false);
+                messageModel.setProperty(0, "day", U.dayLabel(messageModel.get(0).ts));
+            }
+            moreBefore = true;
+        }
         if (!viewerAtBottom || messageModel.count <= 150) return;
         while (messageModel.count > 100) messageModel.remove(0);
         if (messageModel.count > 0) {
@@ -1396,6 +1411,8 @@ Item {
             if (e.channel === threadChannel && String(e.ts) === threadTs) {
                 var r = appendTo(threadModel, [m]);
                 if (r.added > 0) {
+                    // Cap live thread growth; index 0 is the root, keep it.
+                    while (threadModel.count > 300 && threadModel.count > 1) threadModel.remove(1);
                     threadAppended(r.added, r.mine);
                     if (threadVisible) markThreadRead();
                 }
@@ -1793,6 +1810,10 @@ Item {
                 lastDay = day;
             }
             client.activityNext = d.next ? String(d.next) : "";
+            // Cap the feed: paging "load more" must not grow memory without bound.
+            while (activityModel.count > 200) activityModel.remove(0);
+            if (activityModel.count > 0)
+                activityModel.setProperty(0, "day", activityModel.get(0).dayLabel);
             client.activityMore = !!d.more && client.activityNext !== "";
             client.activityLoaded = true;
             client.countActivity();

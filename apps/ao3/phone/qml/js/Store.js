@@ -26,12 +26,28 @@ function get(k, fallback) {
     return v;
 }
 
+// Cached book pages/info are capped: a re-read page gets a fresh rowid (INSERT OR REPLACE),
+// so pruning oldest-first by rowid keeps the most recently read pages and stops the 20 MB
+// database from filling up until every write fails.
+var MAX_CACHED_CONTENT = 600;   // ~5 KB per page JSON: ~3 MB of the 20 MB database
+
+function pruneContentCache(tx) {
+    var r = tx.executeSql("SELECT COUNT(*) AS c FROM kv WHERE k LIKE 'page:%' OR k LIKE 'book:%'");
+    var n = r.rows.length > 0 ? r.rows.item(0).c : 0;
+    if (n > MAX_CACHED_CONTENT)
+        tx.executeSql("DELETE FROM kv WHERE (k LIKE 'page:%' OR k LIKE 'book:%') AND rowid IN " +
+            "(SELECT rowid FROM kv WHERE k LIKE 'page:%' OR k LIKE 'book:%' ORDER BY rowid LIMIT ?)",
+            [n - MAX_CACHED_CONTENT]);
+}
+
 function set(k, v) {
     db().transaction(function (tx) {
         if (v === null || v === undefined || v === "")
             tx.executeSql("DELETE FROM kv WHERE k=?", [k]);
         else
             tx.executeSql("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", [k, "" + v]);
+        if (k.indexOf("page:") === 0 || k.indexOf("book:") === 0)
+            pruneContentCache(tx);
     });
 }
 

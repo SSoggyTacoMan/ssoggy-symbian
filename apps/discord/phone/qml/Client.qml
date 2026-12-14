@@ -65,7 +65,7 @@ Item {
     property bool viewerAtBottom: true    // set by ChatPage
     property string focusMid: ""          // a message to show when the channel loads (from Mentions)
     property bool chatVisible: false      // ChatPage is the active page
-    property bool appActive: Qt.application.active
+    property bool appActive: Qt.application.active   // binding only: assigning to it would kill the binding (D7)
     property int muteRev: 0               // bumps when a mute changes: list rows re-read isMuted()
     property string hiddenPoll: "normal"  // D7: while hidden — "normal" | "slow" (60 s) | "off"
     property bool remindMentions: false   // D7: repeat unread-mention pop-ups (≤3, 5 min apart)
@@ -325,6 +325,7 @@ Item {
         S.cache = {};
         S.cacheOrder = [];
         S.emojis = {};
+        S.emojiOrder = [];
         emojiGen++;
         S.typing = {};
         S.outbox = [];
@@ -682,6 +683,7 @@ Item {
             S.unread = {};
             S.cache = {};
             S.emojis = {};
+        S.emojiOrder = [];
             emojiGen++;
             S.cacheOrder = [];
             S.typing = {};
@@ -1119,11 +1121,18 @@ Item {
             var t = timerComponent.createObject(client, { interval: wait });
             t.triggered.connect(function () {
                 t.destroy();
-                if (gen === client.pollGen) client.poll(gen);
+                if (gen !== client.pollGen) return;
+                // "off" while hidden: keep waiting, send nothing (re-arms the 30 s timer).
+                if (!client.appActive && client.hiddenPoll === "off") { client.poll(gen); return; }
+                client.pollNow(gen);   // issue the request, skip the delay
             });
             t.start();
             return;
         }
+        pollNow(gen);
+    }
+
+    function pollNow(gen) {
         var path = "/events?since=" + seq + "&epoch=" + epoch + "&timeout=25" +
                    (currentChannel !== "" ? "&channel=" + currentChannel : "");
         S.pollXhr = request("GET", path, null, function (status, d) {
@@ -1397,6 +1406,16 @@ Item {
 
     // Keep ~100 messages in memory while the user sits at the bottom.
     function trimModel() {
+        // Hard cap first: while scrolled up the soft trim below is paused, so a long busy
+        // session would otherwise grow the model without bound (the phone has little RAM).
+        if (messageModel.count > 400) {
+            while (messageModel.count > 400) messageModel.remove(0);
+            if (messageModel.count > 0) {
+                messageModel.setProperty(0, "grouped", false);
+                messageModel.setProperty(0, "day", U.dayLabel(messageModel.get(0).ts));
+            }
+            moreBefore = true;
+        }
         if (!viewerAtBottom || messageModel.count <= 150) return;
         while (messageModel.count > 100) messageModel.remove(0);
         if (messageModel.count > 0) {
@@ -1642,9 +1661,12 @@ Item {
     }
 
     function dropFromOutbox(nonce) {
-        pendingRev++;
         for (var j = 0; j < S.outbox.length; j++) {
-            if (S.outbox[j].nonce === nonce) { S.outbox.splice(j, 1); return; }
+            if (S.outbox[j].nonce === nonce) {
+                S.outbox.splice(j, 1);
+                pendingRev++;   // bump only after the removal, so the banner never shows a stale count
+                return;
+            }
         }
     }
 
@@ -1922,6 +1944,8 @@ Item {
                 it.where = String(m.where || "");
                 mentionModel.append(it);
             }
+            // Cap the feed: paging "load more" must not grow memory without bound.
+            while (mentionModel.count > 200) mentionModel.remove(0);
             client.mentionsNext = d.next ? String(d.next)
                                 : (mentionModel.count > 0 ? mentionModel.get(mentionModel.count - 1).mid : "");
             client.mentionsMore = !!d.more && client.mentionsNext !== "";
@@ -1962,6 +1986,8 @@ Item {
                                     unread: p.unread || 0, mentions: p.mentions || 0,
                                     hasUnread: !!p.has_unread });
             }
+            // Cap the list: cursor paging must not grow memory without bound.
+            while (forumModel.count > 200) forumModel.remove(0);
         });
     }
 
@@ -2001,7 +2027,17 @@ Item {
         request("GET", "/emojis?channel=" + cid, null, function (status, d) {
             if (conn !== client.connectionId || gen !== client.emojiGen) return;
             if (status !== 200 || !d || !d.emojis) { done(null); return; }
-            if (gid !== "") S.emojis[gid] = d.emojis;
+            if (gid !== "") {
+                // Cap the per-guild emoji caches (a big account can have hundreds per guild):
+                // keep the most recently used 8 guilds, drop the rest.
+                if (!S.emojis[gid]) {
+                    var oi = S.emojiOrder.indexOf(gid);
+                    if (oi >= 0) S.emojiOrder.splice(oi, 1);
+                    S.emojiOrder.push(gid);
+                    while (S.emojiOrder.length > 8) delete S.emojis[S.emojiOrder.shift()];
+                }
+                S.emojis[gid] = d.emojis;
+            }
             done(d.emojis);
         }, 20000);
     }

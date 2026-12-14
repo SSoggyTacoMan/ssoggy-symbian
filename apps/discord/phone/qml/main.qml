@@ -109,6 +109,11 @@ PageStackWindow {
         interval: 300000
         repeat: true
         onTriggered: {
+            if (!client.remindMentions) {   // setting turned off while hidden: stop reminding
+                app.remindCount = 0;
+                stop();
+                return;
+            }
             if (Qt.application.active || app.pingQueue.length === 0 || app.remindCount >= 3) {
                 app.remindCount = 0;
                 stop();
@@ -227,7 +232,8 @@ PageStackWindow {
             if (pingQueue.length >= 20) pingQueue.shift();   // a flood can't grow this forever
             pingQueue.push(ping);
             if (pingIndex >= pingQueue.length) pingIndex = pingQueue.length - 1;
-            pingBanner.visible = true;
+            // no pingBanner.visible assignment: it would break the visibility binding
+            // (queue non-empty && app active), leaving an empty banner with Open/Mark read.
         } else {
             // In the background the in-app banner can't be seen: ask the system instead.
             nativeApi.systemNotify(ping.author + where, ping.text, channelId);
@@ -266,15 +272,13 @@ PageStackWindow {
     function leaveHome() {
         if (backAtHome() === "quit") Qt.quit();
         else {
-            client.appActive = false;      // D7: background cadence starts here
-            nativeApi.sendToBackground();
+            nativeApi.sendToBackground();   // D7: background cadence starts here; appActive binding follows the OS flag
         }
     }
 
     function openFromPopup(cid) {
         nativeApi.bringToForeground();
-        client.appActive = true;           // D7: resume normal polling
-        client.restartPoll();
+        client.restartPoll();              // D7: resume normal polling; appActive binding follows bringToForeground()
         var page = pageStack.currentPage;
         if (!page || !client.signedIn || cid === "") return;
         // Not while signing in or setting up: those pages own the whole screen.

@@ -180,3 +180,13 @@ async def test_json_body_over_64k_is_413(client):
     assert resp.status == 413
     resp = await client.post("/v1/pair", json={"name": "Nokia N8"})
     assert resp.status == 200
+
+
+def test_bad_numeric_env_var_is_a_clear_error(monkeypatch):
+    import pytest
+
+    from symspot_relay.config import Config
+
+    monkeypatch.setenv("SYMSPOT_PORT", "nine")
+    with pytest.raises(SystemExit, match="SYMSPOT_PORT must be a whole number"):
+        Config.from_env()

@@ -421,6 +421,25 @@ def import_violations(rel: str, src: str) -> list[str]:
     return bad
 
 
+# Millisecond timestamps in a `property real`: on Symbian/ARM qreal is a 32-bit float,
+# which cannot hold ms-since-epoch (spacing ~2 minutes at 1.7e12) — comparisons go
+# garbage on device. They must be `property variant` (JS doubles).
+MS_RHS = re.compile(r"getTime\(\)|Date\.now\(\)|=\s*\bnow\s*\(")
+
+
+def ms_real_violations(rel: str, src: str) -> list[str]:
+    code = strip_comments(src)
+    names = set(re.findall(r"property\s+real\s+([A-Za-z_]\w*)", code))
+    bad = []
+    for name in names:
+        for m in re.finditer(rf"\b{re.escape(name)}\s*=[^;\n]*", code):
+            if MS_RHS.search(m.group(0)):
+                bad.append(f"{rel}:{code[: m.start()].count(chr(10)) + 1}: "
+                           f"property real '{name}' holds ms — use property variant (qreal is float32 on ARM)")
+                break
+    return bad
+
+
 def _block(src: str, start: int) -> str:
     """The text inside the braces that open at START (the char after the '{')."""
     depth, i = 1, start
@@ -473,6 +492,9 @@ def main(argv: list[str]) -> int:
             errors += 1
         for line in import_violations(rel, raw):
             print(f"{line}  <- import outside the Qt Quick 1.1 whitelist")
+            errors += 1
+        for line in ms_real_violations(rel, raw):
+            print(line)
             errors += 1
         for line in lite_violations(rel, raw):
             print(f"{line}  <- lite mode (store.liteMode) must gate this animation")

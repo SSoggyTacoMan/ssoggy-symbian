@@ -1,0 +1,38 @@
+# The Symspot phone's off-device checks, on main and the quality branch: QML
+# syntax/ES3/PlainText guards (qmlcheck), the node suites in tools/ and tests/,
+# and the tool pytest files. The .sis build itself stays main-only
+# (spotify-build-sis.yml), which is why these run here.
+name: spotify / phone tests
+
+on:
+  push:
+    branches: [main, quality/continuous-all-apps]
+    paths:
+      - "apps/spotify/phone/**"
+      - ".github/workflows/spotify-phone-tests.yml"
+  pull_request:
+    paths:
+      - "apps/spotify/phone/**"
+      - ".github/workflows/spotify-phone-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install relay test deps (pytest for the tool test files)
+        run: "pip install --only-binary :all: --require-hashes -r apps/spotify/relay/requirements-ci.txt"
+      - name: QML syntax + ES3/PlainText guards
+        run: python apps/spotify/phone/tools/qmlcheck.py apps/spotify/phone/qml
+      - name: Node suites (tools + tests/)
+        run: node --test apps/spotify/phone/tools/test_*.js apps/spotify/phone/tests/*.test.cjs
+      - name: Tool pytest files
+        run: python -m pytest -q apps/spotify/phone/tools/test_qmlcheck.py apps/spotify/phone/tools/test_symbuild.py apps/spotify/phone/tests/test_phone.py

@@ -17,6 +17,7 @@ Node/Qt 6 harness on this Mac and only prove the code paths, not the phone.
 | Message delegates | no animations except the one arrival slide; `sourceSize` set on every Image; async loads | enforced in `MessageDelegate.qml` header | — |
 | Attachment downloads | ≤ 25 MiB, aborted mid-stream over the cap | tested (relay + native) | H41 |
 | Background battery | one long-poll per 25 s (normal), ~1/min (slow), none (off) | setting exists (D7) | H44 |
+| Paged lists | mentions and forum posts capped at 200 rows; chat at 100 (trimmed at the bottom); channel cache 6 × 60 messages; drafts 30 | by construction | — |
 
 ## Rules in the code (Nokia "QML Performance" for Qt 4.7)
 

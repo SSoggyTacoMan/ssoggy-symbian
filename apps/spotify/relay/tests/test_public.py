@@ -102,6 +102,19 @@ def test_codes_are_typeable():
 
 
 # --- what a stranger sees --------------------------------------------------------
+async def test_public_site_refuses_oversized_bodies(site):
+    """The public site has no client_max_size of its own — a >64 KiB POST must be 413."""
+    csrf = await csrf_of(site)
+    r = await site.post(
+        "/setup/code",
+        data=b'{"code":"' + b"A" * (128 * 1024) + b'"}',
+        headers={"Content-Type": "application/json", "X-Symspot-CSRF": csrf, "X-Real-IP": "198.51.100.7"},
+    )
+    assert r.status == 413
+    r = await post_code(site, new_code())   # a normal-sized body is read (400: unknown code, not 413)
+    assert r.status == 400
+
+
 async def test_stranger_sees_only_the_code_box(site):
     page = await site.get("/setup")
     assert page.status == 200 and "const PUBLIC = true" in await page.text()

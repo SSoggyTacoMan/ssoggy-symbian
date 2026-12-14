@@ -33,6 +33,47 @@ def _color(member) -> str | None:
     return str(c) if c and c.value else None
 
 
+def _poll_obj_to_dict(poll) -> dict | None:
+    """discord.py-self 2.1 exposes Message.poll as a Poll object; render.poll_view wants the
+    raw dict shape. Convert via attributes (the raw _data path is preferred by the caller)."""
+    if poll is None:
+        return None
+    if isinstance(poll, dict):
+        return poll
+    q = getattr(poll, "question", None)
+    answers = []
+    for a in getattr(poll, "answers", None) or []:
+        pm = getattr(a, "poll_media", None)
+        answers.append({"answer_id": getattr(a, "answer_id", None),
+                        "poll_media": {"text": getattr(pm, "text", "") or ""}})
+    results = getattr(poll, "results", None)
+    answer_counts = [{"id": getattr(c, "id", None), "count": getattr(c, "count", 0),
+                      "me_voted": getattr(c, "me_voted", False)}
+                     for c in getattr(results, "answer_counts", None) or []]
+    return {"question": {"text": getattr(q, "text", "") or ""},
+            "answers": answers,
+            "results": {"answer_counts": answer_counts},
+            "expiry": str(getattr(poll, "expiry", "") or ""),
+            "allow_multiselect": bool(getattr(poll, "allow_multiselect", False))}
+
+
+def _sticker_obj_to_dict(s) -> dict:
+    """StickerItem objects expose attributes (no .get()); normalize to the dict shape
+    render.sticker_view expects. Dicts pass through unchanged (direct-mode parity path)."""
+    if isinstance(s, dict):
+        return s
+    return {"id": str(getattr(s, "id", "") or ""),
+            "name": str(getattr(s, "name", "") or "sticker"),
+            "format_type": getattr(s, "format_type", None)}
+
+
+def _tag_obj_to_dict(t) -> dict:
+    """ForumTag objects in discord.py-self 2.1 are objects, not dicts."""
+    if isinstance(t, dict):
+        return t
+    return {"id": str(getattr(t, "id", "") or ""), "name": str(getattr(t, "name", "") or "")}
+
+
 class Bridge:
     demo_mode = False
 
@@ -275,11 +316,16 @@ class Bridge:
             is_mine=mine,
         ), guild.id if guild else None) or (dm and not mine)  # a DM to you always counts
 
-        # Poll: discord.py doesn't parse it, so read the raw payload when the lib has none.
+        # Poll: discord.py-self 2.1 hands us a Poll object, not a dict; render.poll_view wants the
+        # raw dict shape. Prefer the raw gateway payload, else convert the object's attributes.
         poll_raw = getattr(m, "poll", None)
-        if poll_raw is None and hasattr(m, "_data"):
+        if not isinstance(poll_raw, dict) and hasattr(m, "_data"):
             poll_raw = m._data.get("poll")  # type: ignore[attr-defined]
+        if not isinstance(poll_raw, dict):
+            poll_raw = _poll_obj_to_dict(poll_raw)
         stickers_raw = getattr(m, "stickers", None) or []
+        if not all(isinstance(s, dict) for s in stickers_raw):
+            stickers_raw = [_sticker_obj_to_dict(s) for s in stickers_raw]
         if hasattr(m, "_data"):
             raw_stickers = m._data.get("sticker_items")  # type: ignore[attr-defined]
             if raw_stickers and not stickers_raw:
@@ -410,6 +456,35 @@ class Bridge:
         ch = self.client.get_channel(channel_id)
         return self._chan(ch) if ch is not None and self._readable(ch) else None
 
+    async def channel_info_or_fetch(self, channel_id: int) -> dict | None:
+        """channel_info with a REST fallback. Archived threads and forum posts are listed over
+        REST and never enter the gateway cache, so get_channel misses them and opening one
+        would 404; fetch_channel resolves them."""
+        info = self.channel_info(channel_id)
+        if info is not None:
+            return info
+        try:
+            ch = await self.client.fetch_channel(channel_id)
+        except discord.HTTPException:
+            return None
+        return self._chan(ch) if ch is not None and self._readable(ch) else None
+
+    async def _achan(self, channel_id: int):
+        """_channel with a REST fallback (same reason as channel_info_or_fetch)."""
+        ch = self.client.get_channel(channel_id)
+        if ch is None or not self._readable(ch):
+            try:
+                ch = await self.client.fetch_channel(channel_id)
+            except discord.NotFound:
+                raise BackendError(404, "unknown_channel")
+            except discord.Forbidden:
+                raise BackendError(403, "forbidden", "you can't read this channel")
+            except discord.HTTPException as e:
+                raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        if ch is None or not self._readable(ch):
+            raise BackendError(404, "unknown_channel")
+        return ch
+
     def bot_role_ids(self, guild_id: int) -> set[int]:
         g = self.client.get_guild(guild_id)
         return {r.id for r in g.me.roles} if g and g.me else set()
@@ -422,7 +497,7 @@ class Bridge:
 
     async def history(self, channel_id: int, limit: int, before: int | None = None,
                       after: int | None = None) -> list[dict]:
-        ch = self._channel(channel_id)
+        ch = await self._achan(channel_id)
         kwargs = {"limit": limit}
         if before:
             kwargs["before"] = discord.Object(id=before)
@@ -669,8 +744,10 @@ class Bridge:
         except discord.HTTPException as e:
             raise BackendError(502, "discord_error", str(e.text or e)[:200])
         threads = [t for t in (data.get("threads") or []) if isinstance(t, dict)]
-        tags = [{"id": str(t.get("id")), "name": str(t.get("name") or t.get("id"))}
-                for t in (getattr(ch, "available_tags", None) or [])]
+        tags = []
+        for t in (getattr(ch, "available_tags", None) or []):
+            d = _tag_obj_to_dict(t)
+            tags.append({"id": d["id"], "name": d["name"] or d["id"]})
         has_more = bool(data.get("has_more"))
         return {"tags": tags, "threads": threads, "more": has_more,
                 "next": max(0, cursor) + len(threads) if has_more else None}
@@ -697,7 +774,7 @@ class Bridge:
 
     async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict:
         """One attachment of a cached/fetched message, as /attachment metadata."""
-        ch = self._channel(channel_id)
+        ch = await self._achan(channel_id)   # REST fallback: archived threads aren't gateway-cached
         try:
             m = await ch.fetch_message(message_id)
         except discord.HTTPException as e:

@@ -174,8 +174,13 @@ def register(app, c) -> None:
             await pull(50)
         if not before and u["state"] == "ready":  # chat opened: follow its typing indicator
             key = (uid, chat)
-            if time.monotonic() - presence_subs.get(key, -1e9) > PRESENCE_RENEW:
-                presence_subs[key] = time.monotonic()
+            now = time.monotonic()
+            if now - presence_subs.get(key, -1e9) > PRESENCE_RENEW:
+                # keep the map bounded: chats nobody opened for a day are dropped
+                for k, t in list(presence_subs.items()):
+                    if now - t > 86400:
+                        del presence_subs[k]
+                presence_subs[key] = now
                 spawn(wa.subscribe_presence(u["session_id"], chat), "presence subscribe")
 
         if around:

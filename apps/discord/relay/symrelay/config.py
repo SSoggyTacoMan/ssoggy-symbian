@@ -35,6 +35,22 @@ def _ids(name: str) -> set[int]:
     return out
 
 
+def _env_int(name: str, default: object) -> int:
+    raw = os.environ.get(name, default)
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{name} must be a whole number, got {raw!r}") from None
+
+
+def _env_float(name: str, default: object) -> float:
+    raw = os.environ.get(name, default)
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{name} must be a number, got {raw!r}") from None
+
+
 @dataclass
 class Config:
     discord_token: str = ""          # optional; the token file (QR / --set-token) is preferred
@@ -66,13 +82,13 @@ class Config:
             token_file=Path(e("RELAY_TOKEN_FILE", "account.token")),
             relay_key=e("RELAY_KEY", ""),
             host=e("RELAY_HOST", "0.0.0.0"),
-            port=int(e("RELAY_PORT", "8080")),
+            port=_env_int("RELAY_PORT", "8080"),
             db_path=Path(e("RELAY_DB", "relay.db")),
             media_cache=Path(e("RELAY_MEDIA_CACHE", "media-cache")),
-            media_days=max(0, int(e("RELAY_MEDIA_DAYS", "30"))),
+            media_days=max(0, _env_int("RELAY_MEDIA_DAYS", "30")),
             highlight_user_ids=_ids("HIGHLIGHT_USER_IDS"),
             highlight_words=[w.lower() for w in _csv("HIGHLIGHT_WORDS")],
             guild_allowlist=_ids("GUILD_ALLOWLIST"),
-            send_burst=int(e("SEND_BURST", "4")),
-            send_interval=float(e("SEND_INTERVAL", "1.5")),
+            send_burst=_env_int("SEND_BURST", "4"),
+            send_interval=_env_float("SEND_INTERVAL", "1.5"),
         )

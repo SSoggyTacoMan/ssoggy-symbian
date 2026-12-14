@@ -181,8 +181,10 @@ Page {
                                 fillMode: Image.PreserveAspectFit
                                 visible: index === qrCard.readySlot
                                 source: index === 0 ? qrCard.firstSource : qrCard.secondSource
-                                onStatusChanged: if (status === Image.Ready && !page.done && app.accountState === "linking")
-                                    qrCard.readySlot = index
+                                onStatusChanged: {
+                                    if (status === Image.Ready && !page.done && app.accountState === "linking")
+                                        qrCard.readySlot = index
+                                }
                             }
                         }
                     }

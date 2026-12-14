@@ -310,7 +310,9 @@ Item {
         }
 
         // Sticker: a still image when the format has one (Lottie shows its name only).
+        // Taps are handled by the full-row MouseArea below (it sits on top), via stickerBox hit test.
         Item {
+            id: stickerBox
             visible: stickerName !== ""
             width: parent.width
             height: visible ? 112 : 0
@@ -407,6 +409,12 @@ Item {
             if (replyId !== "" && replyLine.visible) {
                 var p = row.mapToItem(replyLine, mouse.x, mouse.y);
                 if (p.y >= -6 && p.y <= replyLine.height + 6) { row.replyTapped(); return; }
+            }
+            if (stickerName !== "" && stickerThumb !== "" && stickerBox.visible) {
+                var sp = row.mapToItem(stickerBox, mouse.x, mouse.y);
+                if (sp.x >= 0 && sp.x <= stickerBox.width && sp.y >= 0 && sp.y <= stickerBox.height) {
+                    row.imageTapped(stickerThumb); return;   // open the sticker in the viewer
+                }
             }
             if (sendState === "failed" && client) client.retry(nonce);
             else if (voice !== "" && client) client.playVoice(mid, voice, voiceOpus);

@@ -273,7 +273,10 @@ test("mention alerts follow the profile and app visibility, with a fallback when
     const pageStack = { currentPage: { objectName: "chat" } };
     const client = { currentChannel: "10", viewerAtBottom: false, remindMentions: false };
     // D7: pings queue up for the quick-action banner instead of a plain toast
-    const pingState = { pingQueue: [], pingIndex: 0, pingBanner: { visible: false }, remindCount: 0 };
+    // main.qml binds the banner to `pingQueue.length > 0 && Qt.application.active`; the mock
+    // reproduces that binding with a getter (assigning visible would break the binding in QML).
+    const pingState = { pingQueue: [], pingIndex: 0, remindCount: 0 };
+    pingState.pingBanner = { get visible() { return pingState.pingQueue.length > 0 && Qt.application.active; } };
     const remindTimer = { running: false, start() { this.running = true; }, stop() { this.running = false; } };
     const ctx = methods("main.qml", "mentioned", {
         profile, Qt, pageStack, client, Loader: { Ready: "ready" },
@@ -326,17 +329,19 @@ test("a tapped pop-up comes forward on that chat over Home, but never over sign-
         pop: () => stack.pop(),
     };
     const known = new Set(["10", "20", "30"]);
-    const client = { signedIn: true, currentChannel: "10", appActive: false,
+    let osActive = false;   // Qt.application.active, as the OS reports it
+    const client = { signedIn: true, currentChannel: "10",
+                     get appActive() { return osActive; },   // binding: follows the OS flag
                      hasChannel: (cid) => known.has(cid), restartPoll: () => calls.push("poll") };
     const ctx = methods("main.qml", "openFromPopup", {
         pageStack, client, toast: (message) => calls.push(["banner", message]),
-        nativeApi: { bringToForeground: () => calls.push("front") },
+        nativeApi: { bringToForeground: () => { calls.push("front"); osActive = true; } },
         openChat: (cid) => { calls.push(["open", cid]); stack.push({ objectName: "chat" }); client.currentChannel = cid; },
     });
 
     ctx.openFromPopup("10");                       // already reading it: just come forward
     assert.deepEqual(calls.splice(0), ["front", "poll"]);   // D7: foregrounding resumes polling
-    assert.equal(client.appActive, true);
+    assert.equal(client.appActive, true);          // via the OS flag, not an assignment
     assert.equal(stack.length, 3);
 
     ctx.openFromPopup("20");                       // another chat: Home underneath, chat on top
@@ -363,10 +368,11 @@ test("a tapped pop-up comes forward on that chat over Home, but never over sign-
 
 test("Back on Home hides like Messaging unless backAtHome says quit", () => {
     const calls = [];
-    const client = { appActive: true };
+    let osActive = true;   // Qt.application.active, as the OS reports it
+    const client = { get appActive() { return osActive; } };  // binding: follows the OS flag
     const ctx = methods("main.qml", "backAtHome leaveHome", {
         Qt: { quit: () => calls.push("quit") },
-        nativeApi: { sendToBackground: () => calls.push("hide") },
+        nativeApi: { sendToBackground: () => { calls.push("hide"); osActive = false; } },
         client,
     });
     ctx.leaveHome();
@@ -759,4 +765,30 @@ test("autocomplete ranking: prefix first, then contains (2+ chars), order kept, 
     assert.deepEqual(ids(ctx.rankChannels(channels, "to", 10)), ["c2"]);
     assert.deepEqual(ids(ctx.rankChannels(channels, "", 3)), ["c1", "c2", "c3"]);
     assert.deepEqual(plain(ctx.rankChannels(channels, "zzz", 10)), []);
+});
+
+test("trimModel hard-caps the chat at 400 while scrolled up, soft-trims to 100 at the bottom", () => {
+    const messageModel = listModel();
+    for (let i = 0; i < 450; i++)
+        messageModel.append({ ts: String(1700000000 + i), grouped: true, day: "" });
+    const ctx = methods("Client.qml", "trimModel", {
+        messageModel,
+        viewerAtBottom: false,   // scrolled up: the soft trim is paused, the hard cap still applies
+        moreBefore: false,
+        U: { dayLabel: (ts) => "day-" + ts },
+    });
+    ctx.trimModel();
+    assert.equal(messageModel.count, 400, "hard cap at 400 even when not at the bottom");
+    assert.equal(ctx.moreBefore, true);
+    assert.equal(messageModel.get(0).ts, "1700000050", "oldest 50 dropped");
+    assert.equal(messageModel.get(0).day, "day-1700000050", "first row's day heading fixed up");
+    assert.equal(messageModel.get(0).grouped, false);
+
+    messageModel.clear();
+    for (let i = 0; i < 160; i++)
+        messageModel.append({ ts: String(1700000000 + i), grouped: true, day: "" });
+    ctx.viewerAtBottom = true;
+    ctx.trimModel();
+    assert.equal(messageModel.count, 100, "soft trim to 100 at the bottom");
+    assert.equal(messageModel.get(0).ts, "1700000060");
 });

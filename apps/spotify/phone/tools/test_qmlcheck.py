@@ -47,3 +47,13 @@ def test_real_template_literal_is_still_flagged():
 def test_arrow_function_is_still_flagged():
     src = "var f = (a) => a + 1;\n"
     assert qmlcheck.es3_violations("x.js", src) != []
+
+
+def test_ms_in_property_real_is_flagged_but_variant_is_not():
+    bad = "Item {\n    property real nowMs: 0\n    Component.onCompleted: nowMs = new Date().getTime()\n}\n"
+    assert qmlcheck.ms_real_violations("x.qml", bad) != []
+    good = bad.replace("property real nowMs", "property variant nowMs")
+    assert qmlcheck.ms_real_violations("x.qml", good) == []
+    # pixel offsets are fine: no ms-scale RHS
+    pixels = "Item {\n    property real now: 0\n    onXChanged: now = Math.max(0, start - contentY)\n}\n"
+    assert qmlcheck.ms_real_violations("x.qml", pixels) == []

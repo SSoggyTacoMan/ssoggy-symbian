@@ -348,7 +348,9 @@ function toHtml(raw, r) {
         stash.push(fragment);
         return "\x00" + (stash.length - 1) + "\x00";
     }
-    var s = raw;
+    // Stash placeholders are \x00<index>\x00: a NUL in the message itself must never
+    // be read back as one (it would inject another fragment, or return undefined).
+    var s = String(raw).replace(/\x00/g, "");
     // 1) Code first, so nothing inside it is treated as markdown or mentions.
     s = s.replace(/```(?:\w+\n)?([\s\S]*?)```/g, function (m, code) {
         code = code.replace(/^\n+/, "").replace(/\n+$/, "");
@@ -384,8 +386,11 @@ function toHtml(raw, r) {
     s = s.replace(/^\s*[-*+]\s+(.*)$/gm, "• $1");
     s = s.replace(/^-#\s+(.*)$/gm, function (m, inner) { return font(DIM_COLOR, inner); });
     s = s.replace(/\n/g, "<br>");
-    // 4) Put the stashed fragments back.
-    return s.replace(/\x00(\d+)\x00/g, function (m, i) { return stash[parseInt(i, 10)]; });
+    // 4) Put the stashed fragments back (out-of-range means a foreign NUL pair: keep it).
+    return s.replace(/\x00(\d+)\x00/g, function (m, i) {
+        var k = parseInt(i, 10);
+        return k < stash.length ? stash[k] : m;
+    });
 }
 
 // Counts code points like Python, so an emoji's surrogate pair is never cut in half.

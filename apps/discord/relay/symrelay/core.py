@@ -71,6 +71,7 @@ class Backend(Protocol):
     def guilds(self) -> list[dict]: ...
     def channels(self, guild_id: int) -> list[dict]: ...
     def channel_info(self, channel_id: int) -> dict | None: ...
+    async def channel_info_or_fetch(self, channel_id: int) -> dict | None: ...
     def bot_role_ids(self, guild_id: int) -> set[int]: ...
     async def history(
         self, channel_id: int, limit: int, before: int | None = None, after: int | None = None
@@ -125,6 +126,20 @@ class Relay:
         self._session_gen = 0
         self._sends: dict[str, tuple[float, asyncio.Future]] = {}
         self.account = None                  # account.Account, when sign-in is managed
+        self._bg: set[asyncio.Task] = set()  # strong refs for fire-and-forget tasks
+
+    def _spawn(self, coro, what: str) -> None:
+        """Fire-and-forget that survives: a bare create_task with no reference can be
+        garbage-collected mid-run, silently dropping the work."""
+        t = asyncio.get_running_loop().create_task(coro)
+        self._bg.add(t)
+
+        def done(task: asyncio.Task) -> None:
+            self._bg.discard(task)
+            if not task.cancelled() and task.exception():
+                log.warning("%s failed: %r", what, task.exception())
+
+        t.add_done_callback(done)
 
     def reset_session(self) -> None:
         """The backend was swapped (sign-in/out): nothing fetched so far is trustworthy."""
@@ -257,9 +272,7 @@ class Relay:
         ack = getattr(self.backend, "ack", None)
         if ack and message_id:
             # Tell Discord too, so your other devices stop showing it as unread.
-            task = asyncio.get_running_loop().create_task(ack(channel_id, message_id))
-            task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.warning(
-                "ack failed: %r", t.exception())))
+            self._spawn(ack(channel_id, message_id), "ack")
         self._publish_unread(channel_id)
         info = self.backend.channel_info(channel_id) or {}
         return self.unread_state(channel_id, info.get("last_message_id"), info.get("acked_id"))
@@ -278,9 +291,7 @@ class Relay:
             self.store.set_last_read(channel_id, target, force=True)  # mark-as-unread moves it back
         mu = getattr(self.backend, "mark_unread", None)
         if mu and target > 0:
-            task = asyncio.get_running_loop().create_task(mu(channel_id, target))
-            task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.warning(
-                "mark-unread ack failed: %r", t.exception())))
+            self._spawn(mu(channel_id, target), "mark-unread ack")
         self._publish_unread(channel_id)
         return self.unread_state(channel_id, info.get("last_message_id"), info.get("acked_id"))
 
@@ -329,7 +340,8 @@ class Relay:
     async def messages(
         self, channel_id: int, after: int | None = None, before: int | None = None, limit: int = 50
     ) -> dict:
-        if self.backend.channel_info(channel_id) is None:
+        # REST fallback so archived threads / forum posts (listed but never gateway-cached) open too
+        if await self.backend.channel_info_or_fetch(channel_id) is None:
             raise BackendError(404, "unknown_channel")
         limit = max(1, min(100, limit))
 
@@ -633,7 +645,9 @@ class Relay:
         wait = self.read_bucket.take()
         if wait:
             raise RateLimited(wait)
-        if self.backend.channel_info(channel_id) is None:
+        # REST fallback too: an archived thread resolved over REST is not in the gateway
+        # cache, and its attachments must still download (permission-checked in the backend).
+        if await self.backend.channel_info_or_fetch(channel_id) is None:
             raise BackendError(404, "unknown_channel")
         meta = await self.backend.attachment(channel_id, message_id, idx)
         if not isinstance(meta, dict):

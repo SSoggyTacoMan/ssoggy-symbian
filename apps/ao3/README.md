@@ -86,4 +86,4 @@ check_qml, shared qmlcheck guards, UI harness in all three themes when PySide6 i
 
 Test counts (local run, 2026-12-12): relay **39 passed** (+ `ruff check` clean), phone JS **25 node
 tests**, `sh phone/tools/check_qml.sh` ok, UI harness 5 scenarios × 3 themes with **0 QML errors**
-(7 screenshots into `dist/ui*/`, gitignored).
+(9 screenshots per theme into `dist/ui*/`, gitignored).

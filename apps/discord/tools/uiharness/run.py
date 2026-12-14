@@ -493,6 +493,25 @@ class Harness:
         if not ok:
             self.log.append(f"HARNESS-ERROR check failed: {why}")
 
+    def check_eventually(self, okfn, why, timeout_ms=2000):
+        """Poll okfn until it passes or the timeout: QML bindings settle asynchronously,
+        and a loaded machine can be slower than the step's fixed delay."""
+        deadline = time.monotonic() + timeout_ms / 1000
+
+        def attempt():
+            try:
+                ok = bool(okfn())
+            except Exception:
+                ok = False
+            if ok:
+                return
+            if time.monotonic() >= deadline:
+                self.check(False, why)
+                return
+            QTimer.singleShot(50, attempt)
+
+        attempt()
+
     def at(self, ms, fn):
         self.steps.append((ms, fn))
 
@@ -533,12 +552,14 @@ class Harness:
             self.at(3900, lambda: self.shot("02-login-token"))
             self.at(4100, lambda: self.js("tokenField.text = 'hunter2'; useToken(tokenField.text)", self._login))
             self.at(5100, lambda: self.shot("03-token-refused"))
-            self.at(5300, lambda: self.check(self.js("tokenError", self._login) not in ("", None),
-                                             "bad token should show an error"))
+            self.at(5300, lambda: self.check_eventually(
+                lambda: self.js("tokenError", self._login) not in ("", None),
+                "bad token should show an error"))
             end = 5700
         elif s in ("home", "home-tabs"):
             self.at(2500, lambda: self.shot("01-chats"))
-            self.at(2700, lambda: self.check(self.js("client.bootstrapped") is True, "bootstrap failed"))
+            self.at(2700, lambda: self.check_eventually(lambda: self.js("client.bootstrapped") is True,
+                                                        "bootstrap failed"))
             self.at(2800, lambda: self.check(self.js("client.chatModel.count") > 0, "no chats listed"))
             self.at(3000, lambda: self.pjs("openTab('servers')"))
             self.at(3600, lambda: self.shot("02-servers"))

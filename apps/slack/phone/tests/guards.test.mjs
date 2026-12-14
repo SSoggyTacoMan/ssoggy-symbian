@@ -96,3 +96,19 @@ test("remote Image elements have sourceSize", async () => {
         }
     }
 });
+
+// The relay key is a bearer secret: it goes in the X-Relay-Key header on calls; only GET
+// media URLs (QML Image can't send headers) may carry it as ?key=. The relay refuses
+// ?key= on POSTs; this guard keeps the phone from ever building such a URL.
+test("the relay key never rides in a request() path or xhr.open() URL", async () => {
+    const qmlDir = new URL("../qml/", import.meta.url);
+    const files = readdirSync(qmlDir).filter((f) => f.endsWith(".qml"))
+        .concat(readdirSync(new URL("js/", qmlDir)).filter((f) => f.endsWith(".js")).map((f) => "js/" + f));
+    for (const rel of files) {
+        const src = readFileSync(new URL(rel, qmlDir), "utf8");
+        for (const m of src.matchAll(/request\(\s*"[A-Z]+"[^\n]*[?&]key=/g))
+            assert.fail(rel + ": request() path carries the key in the query: " + m[0].trim());
+        for (const m of src.matchAll(/xhr\.open\([^\n]*[?&]key=/g))
+            assert.fail(rel + ": xhr.open() URL carries the key in the query: " + m[0].trim());
+    }
+});

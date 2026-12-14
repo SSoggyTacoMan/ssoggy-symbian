@@ -57,3 +57,22 @@ def test_config_media_days_default_and_env(monkeypatch):
     assert Config.from_env(None).media_days == 7
     monkeypatch.setenv("RELAY_MEDIA_DAYS", "-3")
     assert Config.from_env(None).media_days == 0   # clamped: 0 means "keep forever"
+
+
+def test_cache_root_is_created_0700(tmp_path):
+    """The cache holds decrypted CDN images: other local users must not read them."""
+    import stat
+
+    MediaCache(tmp_path / "cache")
+    mode = stat.S_IMODE(os.stat(tmp_path / "cache").st_mode)
+    assert mode == 0o700, oct(mode)
+
+
+def test_bad_numeric_env_var_is_a_clear_error(monkeypatch):
+    import pytest
+
+    from symrelay.config import Config
+
+    monkeypatch.setenv("SEND_INTERVAL", "fast")
+    with pytest.raises(SystemExit, match="SEND_INTERVAL must be a number"):
+        Config.from_env(None)

@@ -487,3 +487,35 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   Tests: `test_redact.py` (8).
 - Evidence: relay 122 pytest passed, phone 131 node tests, ruff clean, `check_qml.sh` ok,
   UI harness all scenarios exit 0 (49 screenshots, 0 QML errors). Rendered; not verified on N8.
+
+## 2026-12-12 — hold fire-and-forget tasks (quality/continuous-all-apps)
+
+- `Relay._spawn` keeps a strong reference to every background task until it finishes
+  (a bare `create_task` with no reference can be garbage-collected mid-run, silently
+  dropping the work). `mark_read`/`mark_unread` acks and the session-failure sign-out
+  now go through it; the demo autoplay response holds its task in `_bg`.
+  Tests: `test_spawn.py` (2) — task held while running, released after, failures logged.
+- Evidence: relay 124 pytest passed (was 122), phone 131 node tests, ruff clean,
+  `check_qml.sh` ok. Rendered; not verified on N8.
+
+## 2026-12-12 — phone guard: relay key never in a request URL (quality/continuous-all-apps)
+
+- `tests/source-guards.test.js` gains a guard that fails if any `request()` /
+  `xhr.open()` ever builds a URL with `[?&]key=` in it — the key rides the
+  X-Relay-Key header on calls and the query only on GET image URLs (QML Image
+  can't send headers); the relay already refuses `?key=` on POSTs. Matching is
+  line-scoped so nested calls (`url(p)+"?key="+k`) are caught; negative-checked.
+  Same guard added to slack `guards.test.mjs`; new spotify `tests/token_guard.test.cjs`
+  for the pairing token (`?t=`).
+- Evidence: discord node 132 passed (was 131), slack 51 (was 50), spotify 35 (was 34),
+  all 0 fail; `check_qml.sh` ok; relay suites unchanged and green.
+
+- 2026-12-12: memory hardening for the 64 MB heap: per-guild custom-emoji cache LRU-capped at 8 guilds
+  (`S.emojiOrder`), mentions/forum capped at 200 rows, chat model hard-capped at 400 rows even
+  while scrolled up (the soft 100-row trim only ran at the bottom). CodeRabbit re-review of
+  quality/discord fixed: hidden + poll "off" sends no requests, ping banner keeps its visibility
+  binding, sticker taps hit-tested in the full-row MouseArea, DeviceCheckPage rerun guard + TLS
+  row passes on any HTTP answer + probe callback kept as plain JS (Qt 4.7 variant-property
+  binding trap), relay `LoggedOut.channel_info_or_fetch` (404 not 500) and attachment lookup
+  via permission-checked REST resolution for archived threads. Evidence: relay 126 passed,
+  ruff clean, check_qml ok, node 132 passed.

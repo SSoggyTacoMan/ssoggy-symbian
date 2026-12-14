@@ -53,6 +53,22 @@ class Settings:
         return self.data_dir / "dl" / "Symchat.sis"
 
 
+def _env_int(name: str, default: object) -> int:
+    raw = os.environ.get(name) if os.environ.get(name) not in (None, "") else default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{name} must be a whole number, got {raw!r}") from None
+
+
+def _env_float(name: str, default: object) -> float:
+    raw = os.environ.get(name) if os.environ.get(name) not in (None, "") else default
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{name} must be a number, got {raw!r}") from None
+
+
 def load() -> Settings:
     key = os.environ.get("OPENWA_KEY") or os.environ.get("API_MASTER_KEY", "")
     if not key:
@@ -60,7 +76,7 @@ def load() -> Settings:
     signup = (os.environ.get("RELAY_SIGNUP") or "open").strip().lower()
     if signup not in ("open", "invite"):
         raise SystemExit("RELAY_SIGNUP must be 'open' or 'invite'")
-    media_days = int(os.environ.get("RELAY_MEDIA_DAYS") or 30)
+    media_days = _env_int("RELAY_MEDIA_DAYS", 30)
     if media_days < 0:
         raise SystemExit("RELAY_MEDIA_DAYS must be 0 (keep forever) or a number of days")
     return Settings(
@@ -71,9 +87,9 @@ def load() -> Settings:
         data_dir=Path(os.environ.get("RELAY_DATA", "/data")),
         tls=os.environ.get("RELAY_TLS", "0") == "1",
         trust_proxy=(os.environ.get("RELAY_TRUST_PROXY") or os.environ.get("RELAY_TLS", "0")) == "1",
-        poll_timeout=float(os.environ.get("RELAY_POLL_TIMEOUT", "25")),
+        poll_timeout=_env_float("RELAY_POLL_TIMEOUT", "25"),
         signup=signup,
-        max_users=int(os.environ.get("RELAY_MAX_USERS", "25")),
+        max_users=_env_int("RELAY_MAX_USERS", "25"),
         record_dir=Path(os.environ["RELAY_RECORD_DIR"]) if os.environ.get("RELAY_RECORD_DIR") else None,
         sends=(os.environ.get("RELAY_SENDS") or "on").strip().lower() not in ("off", "0", "no", "false"),
         http_auth="signed" if (os.environ.get("RELAY_HTTP_AUTH") or "").strip().lower() == "signed" else "any",

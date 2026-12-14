@@ -1,5 +1,6 @@
 import asyncio
 
+import belle_relay.hooks as hooks_mod
 from .conftest import fake_clock, wa_msg
 
 ALICE = "31600000001@c.us"
@@ -139,6 +140,50 @@ async def test_gateway_send_failure_is_502(env):
     env.fake.fail_send = True
     r = await a.post("/messages", json={"chat": ALICE, "text": "hi", "client_id": "f1"})
     assert r.status_code == 502
+
+
+async def test_hook_body_is_capped_before_reading(env, monkeypatch):
+    """An oversized webhook is refused 413 by the declared Content-Length alone —
+    it is never read into memory just to check its signature."""
+    a = env.user("ann")
+    await a.link()
+    monkeypatch.setattr(hooks_mod, "MAX_HOOK_BODY", 128)
+    m = wa_msg("big1", ALICE, "x" * 512, 1_700_000_700)
+    r = await a.hook("message.received", m)
+    assert r.status_code == 413
+    monkeypatch.setattr(hooks_mod, "MAX_HOOK_BODY", 4096)
+    r = await a.hook("message.received", m, delivery="d-big")
+    assert r.status_code == 200
+
+
+async def test_hook_survives_malformed_events(env):
+    """A signed but malformed hook must answer 200 (dropped, logged), not 500 —
+    a 500 would make the gateway retry the same broken event forever."""
+    import hashlib
+    import hmac as hmac_mod
+
+    a = env.user("ann")
+    await a.link()
+    secret = env.db.user(a.id)["hook_secret"].encode()
+
+    def post_raw(body: bytes, event=""):
+        sig = "sha256=" + hmac_mod.new(secret, body, hashlib.sha256).hexdigest()
+        return env.http.post(
+            f"/hook/{a.id}", content=body,
+            headers={"Content-Type": "application/json", "X-OpenWA-Signature": sig, "X-OpenWA-Event": event},
+        )
+
+    import json as json_mod
+    base = {"sessionId": a.sid, "deliveryId": "dlv-bad1"}
+    r = await post_raw(json_mod.dumps({**base, "event": "message.received", "data": "not-a-dict"}).encode())
+    assert r.status_code == 200
+    r = await post_raw(json_mod.dumps({**base, "deliveryId": "dlv-bad2", "event": "message.received",
+                                       "data": {"kind": "individual"}}).encode())
+    assert r.status_code == 200          # missing id: dropped by handle_event's guard
+    r = await post_raw(b"this is not json")
+    assert r.status_code == 400
+    # the relay is still alive and serving
+    assert (await a.get("/me")).status_code == 200
 
 
 async def test_webhook_signature_and_dedupe(env):
