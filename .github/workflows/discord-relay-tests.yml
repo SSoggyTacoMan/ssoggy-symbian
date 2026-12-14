@@ -37,13 +37,15 @@ jobs:
           python-version: "3.12"     # the server's Python
       - run: sudo apt-get update && sudo apt-get install -y -qq ffmpeg
       - name: Install
-        run: pip install -q -e 'apps/discord/relay[test]'
+        run: "pip install --require-hashes -r apps/discord/relay/requirements-ci.txt" # NOSONAR
       - name: Lint
         working-directory: apps/discord/relay
         run: |
           ruff check symrelay tests
           python -m compileall -q symrelay tests
       - name: Tests
+        env:
+          PYTHONPATH: apps/discord/relay
         run: python -m pytest -q apps/discord/relay
       - name: No Discord tokens or relay key in the tree
         # Tests use fake values that do not match the token shape, but stay excluded anyway.
@@ -65,7 +67,7 @@ jobs:
       - name: Relay virtualenv (the render-parity test runs relay's render.py)
         run: |
           python -m venv apps/discord/relay/.venv
-          apps/discord/relay/.venv/bin/pip install -q -e apps/discord/relay
+          apps/discord/relay/.venv/bin/pip install --require-hashes -r apps/discord/relay/requirements-ci.txt
       - name: JS tests (direct mode, render parity, QML behavior, source guards)
         run: node --test apps/discord/phone/tests/*.test.js
       - name: QML structure (Qt Quick 1.x imports, ES3 only, qrc completeness)

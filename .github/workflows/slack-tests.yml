@@ -38,7 +38,7 @@ jobs:
         working-directory: apps/slack/relay
         run: |
           python -m venv .venv
-          .venv/bin/pip install -e '.[test]'
+          .venv/bin/pip install --only-binary :all: --require-hashes -r requirements-ci.txt
       - name: Lint
         working-directory: apps/slack/relay
         run: |
@@ -65,7 +65,7 @@ jobs:
       - name: Relay virtualenv (render parity compares js/render.js with render.py)
         run: |
           python -m venv relay/.venv
-          relay/.venv/bin/pip install -e relay
+          relay/.venv/bin/pip install --only-binary :all: --require-hashes -r relay/requirements-ci.txt
       - name: JS tests (util, emoji, render parity, direct mode)
         run: node --test 'phone/tests/*.test.mjs'
       - name: QML structure (Qt Quick 1.1 imports, ES3 only)
@@ -84,10 +84,14 @@ jobs:
       - name: Install
         run: |
           python -m venv relay/.venv
-          relay/.venv/bin/pip install -e 'relay[test]' PySide6-Essentials
+          relay/.venv/bin/pip install --only-binary :all: --require-hashes -r relay/requirements-ci-ui.txt
       - name: UI harness (fails on any QML error)
+        env:
+          PYTHONPATH: ${{ github.workspace }}/apps/slack/relay
         run: relay/.venv/bin/python tools/uiharness/run.py --scenario all
       - name: UI harness, light theme
+        env:
+          PYTHONPATH: ${{ github.workspace }}/apps/slack/relay
         run: relay/.venv/bin/python tools/uiharness/run.py --scenario all --theme light --out dist/ui-light
       - uses: actions/upload-artifact@v4
         if: always()

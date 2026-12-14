@@ -83,7 +83,9 @@ jobs:
       # Qt 4.8 lives in Ubuntu 18.04, whose glibc is too old for the actions' Node, so the
       # check runs in a plain docker container instead of a job container.
       - name: Compile QML with Qt 4.8
-        run: docker run --rm -v "$PWD:/src" -w /src ubuntu:18.04 sh tools/qml4check/run.sh ${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
+        run: docker run --rm -v "$PWD:/src" -w /src ubuntu:18.04 sh tools/qml4check/run.sh "$APP"
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v7

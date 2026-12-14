@@ -54,7 +54,7 @@ jobs:
       - name: Install
         run: |
           python -m venv relay/.venv
-          relay/.venv/bin/pip install -e 'relay[dev]' PySide6-Essentials
+          relay/.venv/bin/pip install --only-binary :all: --require-hashes -r relay/requirements-ci.txt
       - name: UI harness (fails on any QML error)
         run: relay/.venv/bin/python tools/uiharness/run.py --scenario all
       - name: UI harness, light theme
