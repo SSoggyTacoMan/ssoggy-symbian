@@ -284,3 +284,41 @@ D-W8b storage clears only the app's own caches; D-W8c the relay media cache stay
   and nothing changes unless the answer is 410. Checked in the UI harness (`expired-media`); the two C++ lines are
   not compiled here, and nothing is verified on the N8. Link preview pictures just disappear.
 - VERIFY-LIVE: what OpenWA answers for media WhatsApp no longer serves. Only 404 becomes 410; anything else stays 502.
+
+## 2026-12-12 — Local (phone-only) archive
+
+- Long-press a chat → "Archive on this phone": the row moves from `app.chats` to a third model
+  `app.localArchived` (`main.qml`), persisted as one JSON array under the `archivedChats` key
+  (`Store.archivedIds`/`setArchivedIds`, `Util.toggleInList`). Nothing is sent to the relay; unarchiving
+  is the same action on the Archived page (long-press a phone-only row).
+- The Archived page now lists WhatsApp-archived and phone-archived chats together (`combined` model,
+  refilled on show/`chatsUpdated`/`localArchiveChanged`, phone-only rows flagged `localArch`); the chat
+  list's "Archived (n)" footer counts both. Search still reaches phone-archived chats; the Unread/Groups
+  chips and the plain list do not.
+- `loadChats`/the chat cache re-place a locally archived chat into `localArchived` on every refresh
+  (`upsertChat` target), so a server update never resurrects it into the main list.
+- Gotcha found by the harness: a `ListModel.get()` map must be copied to a fresh object *before* `remove()`,
+  and `insert()` needs that fresh object — passing the map through inserts an empty row.
+- Tested: `test_toggle_in_list_adds_once_and_drops` (Util.js suite, 139 passed) and the `local-archive`
+  UI scenario (archive → moves models + pref + footer count, search/chips, Archived page combined model,
+  unarchive, server refresh keeps it archived); full phone suite 224 passed, relay 329 passed / 4 skipped,
+  ruff clean. Not verified on N8.
+
+## 2026-12-12 — star.png was missing from app.qrc
+
+- `MessageDelegate.qml` shows `../images/star.png` for starred messages, but the file was
+  never added to `app.qrc`: deployed in the .sis it would not exist, so the star would be a
+  broken image on the phone. Added the `<file>` entry.
+- New guard `test_qrc_lists_every_runtime_file_and_nothing_missing` in
+  `tools/uiharness/test_util_js.py` checks both ways (a qrc entry without a file fails the
+  resource compiler; a runtime file not in the qrc is not deployed). Audited all five apps'
+  qrcs with the same rules: only this one was missing. Util suite 140 passed.
+
+## 2026-12-12 — Archived-chat notification policy (was TODO(maaren))
+
+- `notifyArchived` now returns true for @mentions (`m.mentions_me`, set by the relay's
+  resolve_mentions): archived chats stay silent, but a mention still interrupts — matching
+  WhatsApp. The rule also covers phone-only archived chats: `maybeNotify` now treats
+  `isLocalArchived(m.chat)` like the relay's `m.archived`.
+- Tested in the harness: archived-events (archived message silent, archived @mention pops,
+  active message pops) and local-archive (phone-only archived silent, its @mention pops).

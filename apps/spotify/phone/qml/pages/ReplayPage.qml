@@ -247,6 +247,7 @@ Page {
                         text: "Your top song"
                     }
                     Text {
+                        textFormat: Text.PlainText   // remote string: never auto-detect rich text
                         width: parent.width
                         elide: Text.ElideRight
                         color: "#ffffff"
@@ -256,6 +257,7 @@ Page {
                         text: topCard.song ? topCard.song.name : ""
                     }
                     Text {
+                        textFormat: Text.PlainText   // remote string: never auto-detect rich text
                         width: parent.width
                         elide: Text.ElideRight
                         color: "#d0ffffff"
@@ -264,6 +266,7 @@ Page {
                         text: topCard.song ? topCard.song.artists : ""
                     }
                     Text {
+                        textFormat: Text.PlainText   // remote string: never auto-detect rich text
                         color: "#a0ffffff"
                         font.family: platformStyle.fontFamilyRegular
                         font.pixelSize: platformStyle.fontSizeSmall
@@ -296,7 +299,7 @@ Page {
 
                     ListHeading {
                         width: parent.width
-                        ListItemText {
+                        ListItemText { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                             anchors.fill: parent.paddingItem
                             role: "Heading"
                             text: section.title
@@ -351,6 +354,7 @@ Page {
                                 anchors.verticalCenter: parent.verticalCenter
 
                                 Text {
+                                    textFormat: Text.PlainText   // remote string: never auto-detect rich text
                                     width: parent.width
                                     elide: Text.ElideRight
                                     color: "#ffffff"
@@ -359,6 +363,7 @@ Page {
                                     text: rankRow.row.name
                                 }
                                 Text {
+                                    textFormat: Text.PlainText   // remote string: never auto-detect rich text
                                     width: parent.width
                                     elide: Text.ElideRight
                                     color: "#b8ffffff"

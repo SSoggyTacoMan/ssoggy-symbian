@@ -95,7 +95,7 @@ def test_escape_html(util):
     assert util("escapeHtml", '<b class="x">Tom & Jerry</b>') == "&lt;b class=&quot;x&quot;&gt;Tom &amp; Jerry&lt;/b&gt;"
 
 
-# ---------------------------------------------------------------- linkTargets
+# ---------------------------------------------------------------- findLinks targets
 
 @pytest.mark.parametrize("text, targets", [
     ("", []),
@@ -113,8 +113,8 @@ def test_escape_html(util):
     ("web www.x.org mail a@b.cd tel +3161234567", ["http://www.x.org", "mailto:a@b.cd", "tel:+3161234567"]),
     ('www.x.org/?a=1&b=<2>', ["http://www.x.org/?a=1&b="]),
 ])
-def test_link_targets(util, text, targets):
-    assert util("linkTargets", text) == targets
+def test_find_links_targets(util, text, targets):
+    assert [l["target"] for l in util("findLinks", text)] == targets
 
 
 def test_find_links_gives_where_each_link_is(util):
@@ -215,7 +215,7 @@ def test_markup_in_the_message_is_shown_not_rendered(util):
 def test_a_quote_ends_the_address(util):
     out = util("linkify", 'https://x.org/"onclick="evil', LINK)
     assert out == rich(a("https://x.org/") + "&quot;onclick=&quot;evil")
-    assert util("linkTargets", 'https://x.org/"onclick="evil') == ["https://x.org/"]
+    assert [l["target"] for l in util("findLinks", 'https://x.org/"onclick="evil')] == ["https://x.org/"]
 
 
 def test_links_are_not_anchors(util):
@@ -406,7 +406,7 @@ QML_DIR = Path(__file__).resolve().parents[2] / "client" / "app" / "qml"
 REMOTE_TEXT = re.compile(
     r"text:\s*[^\n]*\b(model\.(name|author|snippet|title|body|text|lastMessage)"
     r"|card\.ex\.(file\.name|location\.label|contact\.name|poll\.q)"
-    r"|chatName|typingText|cur\.name|row\.name)\b")
+    r"|chatName|typingText|cur\.(name|author)|row\.name|page\.error)\b")
 # Pages whose rows are built locally (device check, diagnostics): nothing remote there.
 LOCAL_PAGES = {"DeviceCheckPage.qml", "DiagnosticsPage.qml"}
 
@@ -420,7 +420,7 @@ def test_remote_strings_render_as_plain_text():
         if qml.name in LOCAL_PAGES:
             continue
         src = qml.read_text()
-        for m in re.finditer(r"\bText\s*\{", src):
+        for m in re.finditer(r"\b(?:ListItemText|Text|Label|Button)\s*\{", src):
             start = m.end()
             depth, i = 1, start
             while i < len(src) and depth:
@@ -446,3 +446,137 @@ def test_unread_first_is_a_stable_partition(util):
     assert [r["id"] for r in util("unreadFirst", rows)] == ["b", "d", "a", "c", "e"]
     assert [r["id"] for r in util("unreadFirst", [])] == []
     assert [r["id"] for r in util("unreadFirst", [{"id": "x", "unread": 0}])] == ["x"]
+
+
+def test_toggle_in_list_adds_once_and_drops(util):
+    ids = util("toggleInList", [], "a@c", True)
+    assert ids == ["a@c"]
+    ids = util("toggleInList", ids, "a@c", True)          # no duplicate
+    assert ids == ["a@c"]
+    ids = util("toggleInList", ids, "b@c", True)
+    assert ids == ["a@c", "b@c"]
+    ids = util("toggleInList", ids, "a@c", False)          # dropped from the middle
+    assert ids == ["b@c"]
+    ids = util("toggleInList", ids, "zz@c", False)         # missing id is a no-op
+    assert ids == ["b@c"]
+    assert util("toggleInList", [], "x@c", False) == []
+
+
+# ---------------------------------------------------------------- qrc guard: both ways
+APP_DIR = Path(__file__).resolve().parents[2] / "client" / "app"
+# Runtime payload of the .sis: everything under the qrc's base except C++ sources and build files.
+QRC_SKIP_DIRS = {"src", ".venv", "__pycache__"}
+QRC_SKIP_FILES = {"app.qrc", "Symchat.pro"}
+
+
+def test_qrc_lists_every_runtime_file_and_nothing_missing():
+    """A file the QML references but that is not in the .qrc is not deployed with the
+    .sis: on the phone it is a broken image / LoadError. And a qrc entry without a file
+    fails the resource compiler."""
+    qrc = (APP_DIR / "app.qrc").read_text()
+    listed = {m.group(1).strip() for m in re.finditer(r"<file[^>]*>([^<]+)</file>", qrc)}
+    missing_on_disk = sorted(f for f in listed if not (APP_DIR / f).is_file())
+    on_disk = set()
+    for p in APP_DIR.rglob("*"):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(APP_DIR).as_posix()
+        top = rel.split("/")[0]
+        if top in QRC_SKIP_DIRS or rel in QRC_SKIP_FILES:
+            continue
+        on_disk.add(rel)
+    not_listed = sorted(f for f in on_disk if f not in listed)
+    assert missing_on_disk == [], "qrc entries with no file: " + ", ".join(missing_on_disk)
+    assert not_listed == [], "runtime files missing from app.qrc: " + ", ".join(not_listed)
+
+
+# ---------------------------------------------------------------- ES3 guard for Qt 4.7
+ES3_BAD = re.compile(r"(^|[^A-Za-z_.])(let|const)\s+[A-Za-z_]|=>|`|\.\.\.[A-Za-z_\[]|Object\.(keys|assign|entries|values)\(")
+
+
+def _strip_comments(src):
+    out = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            out.append(c + " " * (j - i - 1) + c)  # blank the string body, keep the quotes
+            i = j + 1
+        elif src.startswith("//", i):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", src[i:j]))
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def test_qml_and_js_are_es3_only():
+    """The phone's Qt 4.7 JavaScriptCore parses ES3 only: let/const, arrows, template
+    strings, spread and the ES5 Object helpers would fail at QML load time on device."""
+    bad = []
+    for f in sorted(QML_DIR.glob("*.qml")) + sorted((QML_DIR / "js").glob("*.js")):
+        code = _strip_comments(f.read_text())
+        for m in ES3_BAD.finditer(code):
+            line = code[: m.start()].count("\n") + 1
+            bad.append(f"{f.name}:{line}: {m.group(0)!r}")
+    assert bad == [], "ES5+/ES6 syntax Qt 4.7 cannot parse: " + ", ".join(bad)
+
+
+# ------------------------------------------------- sourceSize guard for remote Images
+REMOTE_IMG = re.compile(r"source:\s*[^\n]*(relayUrl|/media/|https?://)")
+SIZED_CALL = re.compile(r"(Emoji\.image|store\.(mesh|header|coverUrl)|/emoji/|/preview\?|\?s=|&s=)")
+
+
+def test_remote_images_have_source_size():
+    """A network Image without sourceSize decodes the full file — expensive on a 680 MHz
+    phone. Relay endpoints that take a size parameter (emoji ?s=, mesh/header w&h) are exempt."""
+    bad = []
+    for qml in sorted(QML_DIR.glob("*.qml")):
+        src = qml.read_text()
+        for m in re.finditer(r"\bImage\s*\{", src):
+            start = m.end()
+            depth, i = 1, start
+            while i < len(src) and depth:
+                if src[i] == "{":
+                    depth += 1
+                elif src[i] == "}":
+                    depth -= 1
+                i += 1
+            block = src[start:i]
+            if "sourceSize" in block:
+                continue
+            t = REMOTE_IMG.search(block)
+            if t and not SIZED_CALL.search(block):
+                line = src[: m.start()].count("\n") + 1
+                bad.append(f"{qml.name}:{line}")
+    assert bad == [], "remote Image without sourceSize: " + ", ".join(bad)
+
+
+# ------------------------------------------------- import whitelist (Qt Quick 1.1 only)
+IMPORT_OK = re.compile(
+    r"import (QtQuick 1\.1|com\.nokia\.symbian 1\.1|com\.nokia\.extras 1\.1"
+    r"|QtMultimediaKit 1\.1|QtMobility\.(feedback|multimedia|systeminfo) 1\.[0-9]+"
+    r'|"js/[A-Za-z_]+\.js" as [A-Za-z]+)$'
+)
+
+
+def test_qml_imports_stay_on_the_qt4_whitelist():
+    """The phone runs Qt Quick 1.1 / Symbian components only; anything else (QtQuick 2.x,
+    a stray module) fails at load on device, not in the Qt 6 harness."""
+    bad = []
+    for qml in sorted(QML_DIR.glob("*.qml")):
+        for line in qml.read_text().splitlines():
+            if line.startswith("import ") and not IMPORT_OK.match(line.strip()):
+                bad.append(f"{qml.name}: {line.strip()}")
+    assert bad == [], "imports outside the Qt Quick 1.1 whitelist: " + "; ".join(bad)

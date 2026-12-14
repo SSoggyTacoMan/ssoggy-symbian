@@ -101,4 +101,4 @@ Then run `sudo systemctl enable --now symrelay`. Give the machine a fixed LAN IP
 | `symrelay/demo.py` | Fake Discord for UI work |
 | `symrelay/render.py` | Markdown → Qt StyledText subset, mentions, emoji → shortcodes |
 | `symrelay/media.py` | CDN fetch → small JPEG, round avatars pre-baked |
-| `symrelay/highlight.py` | **Your** mention rules (see the TODO) |
+| `symrelay/highlight.py` | **Your** mention rules: @you/@real-account, replies to you, role pings on your roles, `HIGHLIGHT_WORDS` whole-word; `@everyone` alone never pings |

@@ -2,7 +2,7 @@ name: whatsapp / relay-tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, quality/continuous-all-apps]
     paths: ["apps/whatsapp/relay/**", ".github/workflows/whatsapp-relay-tests.yml"]
   pull_request:
     paths: ["apps/whatsapp/relay/**"]

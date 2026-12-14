@@ -108,7 +108,7 @@ Page {
                 ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Computer" }
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -118,7 +118,7 @@ Page {
                       : "Not connected."
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -160,7 +160,7 @@ Page {
                 ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Spotify" }
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -180,7 +180,7 @@ Page {
                 onClicked: page.signInComputer()
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -216,7 +216,7 @@ Page {
                 }
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap
@@ -327,7 +327,7 @@ Page {
                 }
             }
 
-            Label {
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
                 wrapMode: Text.WordWrap

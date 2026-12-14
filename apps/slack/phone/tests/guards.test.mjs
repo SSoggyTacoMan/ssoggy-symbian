@@ -29,7 +29,7 @@ test("Text showing remote roles is Text.PlainText, never AutoText", async () => 
     const { readdirSync, readFileSync } = await import("node:fs");
     for (const name of readdirSync(new URL("../qml/", import.meta.url)).filter((f) => f.endsWith(".qml")).sort()) {
         const src = readFileSync(new URL(name, new URL("../qml/", import.meta.url)), "utf8");
-        for (const m of src.matchAll(/\bText\s*\{/g)) {
+        for (const m of src.matchAll(/\b(?:ListItemText|Text|Label|Button)\s*\{/g)) {
             let depth = 1, i = m.index + m[0].length;
             while (i < src.length && depth) {
                 if (src[i] === "{") depth++;
@@ -69,4 +69,30 @@ test("every relay route is answered by direct.js (or on the parity allowlist)", 
     };
     const missing = routes.filter((r) => !PARITY_ALLOWLIST.has(r) && !covers(r.slice(r.indexOf(" ") + 1))).sort();
     assert.deepEqual(missing, [], "relay routes direct.js does not answer: " + missing.join(", "));
+});
+
+// A network Image without sourceSize decodes the full file — expensive on a 680 MHz phone.
+const REMOTE_IMG = /\bsource:\s*[^\n"]*(relay|\/media\/|https?:\/\/|avatar|cover|thumb)/i;
+const SIZED_IMG = /sourceSize|\?[a-z]*s=|&s=|&w=|avatarUrl\(|emojiUrl\(/;
+
+test("remote Image elements have sourceSize", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    for (const name of readdirSync(new URL("../qml/", import.meta.url)).filter((f) => f.endsWith(".qml")).sort()) {
+        const src = readFileSync(new URL(name, new URL("../qml/", import.meta.url)), "utf8");
+        const rel = name;
+        for (const m of src.matchAll(/\bImage\s*\{/g)) {
+            let depth = 1, i = m.index + m[0].length;
+            while (i < src.length && depth) {
+                if (src[i] === "{") depth++;
+                else if (src[i] === "}") depth--;
+                i++;
+            }
+            const block = src.slice(m.index + m[0].length, i);
+            if (/sourceSize/.test(block)) continue;
+            if (REMOTE_IMG.test(block) && !SIZED_IMG.test(block)) {
+                const line = src.slice(0, m.index).split("\n").length;
+                assert.fail(rel + ":" + line + ": remote Image without sourceSize");
+            }
+        }
+    }
 });

@@ -16,7 +16,10 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart=/home/ubuntu/ao3relay/.venv/bin/python -m ao3relay
 Restart=on-failure
 RestartSec=5
+# Library files (book JSON, covers, progress, bookmarks) stay owner-only.
+UMask=0077
 NoNewPrivileges=true
+PrivateDevices=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=read-only

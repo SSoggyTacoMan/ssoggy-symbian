@@ -60,3 +60,13 @@ def test_package_header_carries_the_version(build, monkeypatch):
 def test_parse_version_refuses_what_a_sis_cannot_hold(bad):
     with pytest.raises(ValueError):
         symbuild.parse_version(bad)
+
+
+def test_release_build_never_loads_qml_from_the_memory_card(build):
+    """dev.txt HTTP QML loading is a dev feature: release builds (NDEBUG) must not have it."""
+    assert "NDEBUG" in build.defines() and "QT_NO_DEBUG" in build.defines()
+    src = (PHONE / "shell" / "src" / "main.cpp").read_text()
+    i = src.index("static QString devQmlBase()")
+    body = src[i:src.index("\n}\n", i)]
+    assert "#ifndef NDEBUG" in body and "#endif" in body, \
+        "devQmlBase must be compiled out under NDEBUG (release .sis: no QML from the card)"

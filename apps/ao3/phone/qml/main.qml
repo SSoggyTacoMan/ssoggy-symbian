@@ -17,6 +17,7 @@ PageStackWindow {
     property string relayKey: Store.get("relayKey", "")
     property int fontBoost: Store.num("fontBoost", 0)
     property string theme: Store.get("theme", "dark")
+    property string sortMode: Store.get("sortMode", "title")
     property bool configured: baseUrl !== "" && relayKey !== ""
 
     // ---- theme colors (the system chrome follows platformInverted; app text is ours)
@@ -30,12 +31,18 @@ PageStackWindow {
         relayKey = Store.get("relayKey", "");
         fontBoost = Store.num("fontBoost", 0);
         theme = Store.get("theme", "dark");
+        sortMode = Store.get("sortMode", "title");
         configured = baseUrl !== "" && relayKey !== "";
     }
 
     function toast(text) {
         banner.text = text;
         banner.open();
+    }
+
+    function cycleSort() {
+        sortMode = sortMode === "recent" ? "title" : "recent";
+        Store.set("sortMode", sortMode);
     }
 
     // One XHR per call; cb(status, text). The key rides in a header, never in the URL.

@@ -246,7 +246,7 @@ Page {
                     }
                 }
 
-                Label {
+                Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                     width: parent.width
                     visible: page.error !== ""
                     wrapMode: Text.WordWrap
@@ -306,7 +306,7 @@ Page {
                     wrapMode: Text.WordWrap
                     text: "On your other phone: WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead. Type this code there."
                 }
-                Label {
+                Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                     width: parent.width
                     visible: page.error !== ""
                     wrapMode: Text.WordWrap

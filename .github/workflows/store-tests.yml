@@ -2,7 +2,7 @@ name: store / tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, quality/continuous-all-apps]
     paths:
       - "apps/store/**"
       - "apps/whatsapp/client/app/Symchat.pro"

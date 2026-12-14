@@ -141,7 +141,7 @@ Page {
                     anchors.right: busy.left
                     anchors.verticalCenter: parent.verticalCenter
 
-                    ListItemText {
+                    ListItemText { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
                         width: parent.width
                         mode: item.mode
                         role: "Title"

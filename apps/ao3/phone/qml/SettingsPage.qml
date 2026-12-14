@@ -11,6 +11,26 @@ Page {
 
     title: "Settings"
 
+    // Verifies the entered URL *and key* by listing the library: 200 means both are good.
+    function testConnection() {
+        var base = urlField.text.replace(/\s+/g, "");
+        var x = new XMLHttpRequest();
+        x.open("GET", Api.libUrl(base), true);
+        x.setRequestHeader("X-Relay-Key", keyField.text);
+        x.onreadystatechange = function () {
+            if (x.readyState !== 4)
+                return;
+            if (x.status === 200) {
+                var p = Api.parseJson(x.responseText);
+                var n = p.ok && p.data && p.data.books ? p.data.books.length : 0;
+                app.toast("Relay OK — " + n + " book" + (n === 1 ? "" : "s"));
+            } else {
+                app.toast(x.status === 403 ? "Relay answered, but the key is wrong" : "No answer (HTTP " + x.status + ")");
+            }
+        };
+        x.send(null);
+    }
+
     Flickable {
         anchors.fill: parent
         contentWidth: width
@@ -73,16 +93,8 @@ Page {
             }
             Button {
                 text: "Test connection"
-                enabled: urlField.text !== ""
-                onClicked: {
-                    var x = new XMLHttpRequest();
-                    x.open("GET", Api.healthUrl(urlField.text.replace(/\s+/g, "")), true);
-                    x.onreadystatechange = function () {
-                        if (x.readyState === 4)
-                            app.toast(x.status === 200 ? "Relay answers: OK" : "No answer (HTTP " + x.status + ")");
-                    };
-                    x.send(null);
-                }
+                enabled: urlField.text !== "" && keyField.text !== ""
+                onClicked: settingsPage.testConnection()
             }
         }
     }

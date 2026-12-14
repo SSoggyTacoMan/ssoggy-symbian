@@ -16,7 +16,3 @@ function release(x) {
         }
     }
 }
-
-function count() {
-    return live.length;
-}

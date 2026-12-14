@@ -122,18 +122,24 @@ Page {
             rows = Util.unreadFirst(rows);
         for (var r = 0; r < rows.length; r++)
             view.append(rows[r]);
-        // searching reaches archived chats too; the Unread and Groups chips keep to the main list
+        // searching reaches archived chats too (WhatsApp-side and phone-only); the Unread and
+        // Groups chips keep to the main list
         for (var a = 0; q !== "" && filter === "all" && a < app.archived.count; a++) {
             var old = app.archived.get(a);
             if (matches(old, q))
                 view.append(row(old, "Chats"));
+        }
+        for (var l = 0; q !== "" && filter === "all" && l < app.localArchived.count; l++) {
+            var mine = app.localArchived.get(l);
+            if (matches(mine, q))
+                view.append(row(mine, "Chats"));
         }
         var hits = messageHits;
         for (var j = 0; j < hits.length; j++) {
             var m = hits[j];
             // a listed chat may have moved since the search was answered; the hit speaks for unlisted ones
             var model = app.modelOf(m.chat);
-            if (filter !== "all" && (model ? model === app.archived : m.archived))
+            if (filter !== "all" && (model ? model !== app.chats : m.archived))
                 continue;
             var hitChat = app.chatById(m.chat);
             if (!matches(hitChat || { group: !!m.group, unread: m.unread || 0 }, ""))
@@ -325,14 +331,15 @@ Page {
         // One slim row under the last chat: out of the way, and absent when nothing is archived.
         footer: ListItem {
             objectName: "archivedRow"
-            property bool shown: !page.filtered && app.archived.count > 0
+            property bool shown: !page.filtered && (app.archived.count + app.localArchived.count) > 0
             width: list.width
             height: shown ? 52 : 0
             visible: shown
             onClicked: page.openArchived()
             Text {
+                objectName: "archivedRowText"
                 anchors.centerIn: parent
-                text: "Archived (" + app.archived.count + ")"
+                text: "Archived (" + (app.archived.count + app.localArchived.count) + ")"
                 color: platformStyle.colorNormalMid
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeMedium
@@ -407,6 +414,13 @@ Page {
             MenuItem {
                 text: "Hide chat"
                 onClicked: hideDialog.open()
+            }
+            MenuItem {
+                text: "Archive on this phone"
+                onClicked: {
+                    app.setLocalArchived(page.menuChatId, true);
+                    page.rebuild();
+                }
             }
         }
     }

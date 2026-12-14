@@ -43,6 +43,7 @@ Rectangle {
     }
 
     Text {
+        textFormat: Text.PlainText   // remote string: never auto-detect rich text
         anchors.left: cover.right
         anchors.leftMargin: platformStyle.paddingMedium
         anchors.right: parent.right

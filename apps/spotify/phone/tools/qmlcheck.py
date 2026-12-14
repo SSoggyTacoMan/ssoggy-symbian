@@ -296,13 +296,115 @@ process.exit(bad ? 1 : 0);
 """
 
 
+# A text: binding (not a literal) to data that comes from the Spotify API: track, artist,
+# album and playlist names. Qt Quick's default is AutoText, which auto-detects rich text —
+# a name like "<a href=…>" would render styled and clickable. Those Texts must be PlainText.
+REMOTE_TEXT = re.compile(
+    r'text:\s*(?!")[^\n]*(hero\.|store\.|row\.entry|tile\.entry|model\.(label|value|name)'
+    r'|entry\.(name|hint)|page\.name|page\.subtitle|topCard\.|rankRow\.|page\.track'
+    r'|model\.(name|url|label)|modelData\.title|row\.(entry|subtitle)|section\.title|store\.[a-z]+|page\.(title|error))'
+)
+
+
+def plain_text_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    for m in re.finditer(r"\b(?:ListItemText|Text|Label|Button)\s*\{", src):
+        start = m.end()
+        depth, i = 1, start
+        while i < len(src) and depth:
+            if src[i] == "{":
+                depth += 1
+            elif src[i] == "}":
+                depth -= 1
+            i += 1
+        block = src[start:i]
+        if "textFormat" in block or "StyledText" in block or "RichText" in block:
+            continue
+        if re.search(r"text:\s*[^\n]*\b(formatTime|formatSize|formatDuration)\(", block):
+            continue  # numeric labels, not remote strings
+        if REMOTE_TEXT.search(block):
+            bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}")
+    return bad
+
+
+# Qt 4.7's JavaScriptCore (the phone) is ES3: no let/const, arrows, template strings,
+# spread or the ES5 Object helpers. Node compiles them fine, so qmlcheck must reject them.
+ES3_BAD = re.compile(
+    r"(^|[^A-Za-z_.])(let|const)\s+[A-Za-z_]|=>|`|\.\.\.[A-Za-z_\[]|Object\.(keys|assign|entries|values)\("
+)
+
+
+def es3_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    code = strip_comments(src)
+    for m in ES3_BAD.finditer(code):
+        bad.append(f"{rel}:{code[: m.start()].count(chr(10)) + 1}: ES5+/ES6 syntax Qt 4.7 cannot parse: {m.group(0)!r}")
+    return bad
+
+
+# A network Image without sourceSize decodes the full file — expensive on a 680 MHz phone.
+REMOTE_IMG = re.compile(r'source:\s*[^\n"]*(relay|base|\/v1\/|https?://|avatar|cover|thumb)', re.I)
+SIZED_IMG = re.compile(r'sourceSize|\?[a-z]*s=|&s=|&w=|mesh\(|header\(|coverUrl\(|Emoji\.|/emoji/')
+
+
+def source_size_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    for m in re.finditer(r"\bImage\s*\{", src):
+        start = m.end()
+        depth, i = 1, start
+        while i < len(src) and depth:
+            if src[i] == "{":
+                depth += 1
+            elif src[i] == "}":
+                depth -= 1
+            i += 1
+        block = src[start:i]
+        if "sourceSize" in block:
+            continue
+        if REMOTE_IMG.search(block) and not SIZED_IMG.search(block) and not re.search(r'source:\s*"', block):
+            bad.append(f"{rel}:{src[: m.start()].count(chr(10)) + 1}")
+    return bad
+
+
+# The phone runs Qt Quick 1.1 / Symbian components only; anything else (QtQuick 2.x,
+# a stray module) fails at load on device, not in the Qt 6 harness.
+IMPORT_OK = re.compile(
+    r'import (QtQuick 1\.1|com\.nokia\.symbian 1\.1|com\.nokia\.extras 1\.1'
+    r'|QtMultimediaKit 1\.1|QtMobility\.(feedback|multimedia|systeminfo) 1\.[0-9]+'
+    r'|"(?:\.\./)?(?:js|components|pages)(?:/[A-Za-z_]+)*/?(?:\.js" as [A-Za-z]+|")?)$'
+)
+
+
+def import_violations(rel: str, src: str) -> list[str]:
+    bad = []
+    for line in src.splitlines():
+        t = line.strip()
+        if t.startswith("import ") and not IMPORT_OK.match(t):
+            bad.append(f"{rel}: {t}")
+    return bad
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else "phone/qml")
     files = sorted(root.rglob("*.qml"))
     snippets: list[Snippet] = []
     errors = 0
     for f in files:
-        p = Parser(str(f.relative_to(root.parent)), f.read_text(encoding="utf-8"))
+        raw = f.read_text(encoding="utf-8")
+        rel = str(f.relative_to(root.parent))
+        for line in plain_text_violations(rel, raw):
+            print(f"{line}: Text showing remote data without textFormat: Text.PlainText")
+            errors += 1
+        for line in es3_violations(rel, raw):
+            print(line)
+            errors += 1
+        for line in source_size_violations(rel, raw):
+            print(f"{line}: remote Image without sourceSize")
+            errors += 1
+        for line in import_violations(rel, raw):
+            print(f"{line}  <- import outside the Qt Quick 1.1 whitelist")
+            errors += 1
+        p = Parser(rel, raw)
         try:
             p.document()
         except QmlError as exc:
@@ -319,8 +421,13 @@ def main(argv: list[str]) -> int:
                 errors += 1
     # The .js files are plain JS, except Qt's ".pragma library" line.
     for f in sorted(root.rglob("*.js")):
-        code = re.sub(r"^\.pragma library", "", f.read_text(encoding="utf-8"), flags=re.M)
-        snippets.append(Snippet(str(f.relative_to(root.parent)), 1, "function", code))
+        raw = f.read_text(encoding="utf-8")
+        rel = str(f.relative_to(root.parent))
+        for line in es3_violations(rel, raw):
+            print(line)
+            errors += 1
+        code = re.sub(r"^\.pragma library", "", raw, flags=re.M)
+        snippets.append(Snippet(rel, 1, "function", code))
     result = subprocess.run(
         ["node", "-e", NODE_CHECK],
         input=json.dumps([s.__dict__ for s in snippets]),

@@ -151,3 +151,15 @@ def test_unlabelled_links_are_shortened_labels_kept():
     assert len(r.text) <= render.LINK_LABEL_MAX
     assert render.mrkdwn("<https://www.example.org/>").text == "example.org"
     assert render.mrkdwn("<https://example.org/a/very/long/path/indeed/yes|the docs>").text == "the docs"
+
+
+def test_highlight_words_match_whole_words_including_punctuation():
+    def hl(text, words):
+        return build_message({"ts": "1700000000.000100", "user": "U0AINO", "text": text},
+                             MessageContext(channel="C0GEN", guild="T0", me="U0ME", names=NAMES,
+                                            users=lambda _u: None, words=words))["highlight"]
+    assert hl("my *N8*", ["n8"])
+    assert not hl("the n8x is new", ["n8"])          # no substring match
+    assert hl("i like c++ a lot", ["c++"])           # \b would never match after '+'
+    assert not hl("deployment went fine", ["deploy"])
+    assert not hl("nothing here", ["n8"])

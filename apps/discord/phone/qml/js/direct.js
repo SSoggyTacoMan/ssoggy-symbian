@@ -596,11 +596,22 @@ function imageUrl(path) {
 
 // m: {text, authorId, mentionedUserIds{}, mentionedRoleIds{}, mentionsEveryone,
 //     replyToMine, isMine}
-function isHighlight(m, myId) {
+function isHighlight(m, myId, myRoleIds, words) {
     if (m.isMine) return false;
     if (myId && own(m.mentionedUserIds, myId)) return true;
-    // Same open policy question as highlight.py's TODO (@everyone, replies to you,
-    // role pings, keywords): decide there and mirror it here.
+    // Same policy as the relay's highlight.py (Discord's own defaults):
+    // a reply to one of your messages counts, a role ping counts when you hold
+    // the role, @everyone/@here alone never pings, keywords match whole words.
+    if (m.replyToMine) return true;
+    if (myRoleIds)
+        for (var r in m.mentionedRoleIds)
+            if (myRoleIds[r]) return true;
+    if (words)
+        for (var i = 0; i < words.length; i++) {
+            // old JSC has no lookbehind: (^|\W)word(\W|$), case-insensitive
+            var re = new RegExp("(^|\\W)" + words[i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(\\W|$)", "i");
+            if (re.test(m.text)) return true;
+        }
     return false;
 }
 
@@ -1413,10 +1424,15 @@ function renderMsg(m) {
     var mr = m.mention_roles || [];
     for (var n = 0; n < mr.length; n++) roles[mr[n]] = true;
     var parent = refId && ch ? store.get(ch.id, refId) : null;
+    var myMember = me ? memberOf(gid, me.id) : null;
+    var myRoles = {};
+    if (myMember)
+        for (var ri = 0; ri < myMember.roles.length; ri++)
+            myRoles[myMember.roles[ri]] = true;
     var highlight = isHighlight({
         text: text, authorId: author.id, mentionedUserIds: mentioned, mentionedRoleIds: roles,
         mentionsEveryone: !!m.mention_everyone, replyToMine: !!(parent && parent.mine), isMine: mine
-    }, me ? me.id : null) || (dm && !mine);   // a DM to you always counts
+    }, me ? me.id : null, myRoles, null) || (dm && !mine);   // a DM to you always counts
 
     var member = m.member || memberOf(gid, author.id);
     var out = {

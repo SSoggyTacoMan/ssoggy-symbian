@@ -151,7 +151,7 @@ async def test_longpoll_wakes_on_new_message(env):
         await asyncio.sleep(0.2)
         backend._post(int(GENERAL), backend._make(int(GENERAL), 910000000000000001, "ping <@%d>" % ME_ID))
 
-    asyncio.create_task(later())
+    poster = asyncio.create_task(later())  # held: an unreferenced task can be garbage-collected mid-sleep
     r = await client.get(f"/events?since={seq}&epoch={epoch}&channel={GENERAL}&timeout=5", headers=H)
     ev = await r.json()
     msg = next(e for e in ev["events"] if e["type"] == "msg")
@@ -159,6 +159,26 @@ async def test_longpoll_wakes_on_new_message(env):
     assert "@you" in msg["message"]["text"]
     unread = next(e for e in ev["events"] if e["type"] == "unread")
     assert unread["unread"] == 1 and unread["mentions"] == 1 and unread["ping"]["author"] == "Aino"
+    await poster
+
+
+async def test_reply_to_my_message_highlights(env):
+    client, relay, backend = env
+    # my own send first, so the reply can be "to mine"
+    r = await client.post("/messages", json={"channel": GENERAL, "content": "my question", "nonce": "n1"}, headers=H)
+    mine_id = int((await r.json())["message"]["id"])
+    seq, epoch = relay.hub.seq, relay.hub.epoch
+
+    async def later():
+        await asyncio.sleep(0.2)
+        backend._post(int(GENERAL), backend._make(int(GENERAL), 910000000000000001, "the answer", reply_to=mine_id))
+
+    poster = asyncio.create_task(later())  # held: an unreferenced task can be garbage-collected mid-sleep
+    r = await client.get(f"/events?since={seq}&epoch={epoch}&channel={GENERAL}&timeout=5", headers=H)
+    msg = next(e for e in (await r.json())["events"] if e["type"] == "msg" and e["message"]["text"] == "the answer")
+    assert msg["message"]["highlight"] is True, "a reply to my phone-sent message must highlight"
+    assert msg["message"]["reply"]["id"] == str(mine_id)
+    await poster
 
 
 async def test_events_filter_other_channel_bodies(env):

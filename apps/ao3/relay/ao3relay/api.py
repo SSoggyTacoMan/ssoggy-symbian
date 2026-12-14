@@ -13,26 +13,30 @@ MAX_UPLOAD = 25 * 1024 * 1024
 MIN_CHARS = 1000    # page size the phone asks for with ?chars= (clamped into [MIN_CHARS, MAX_CHARS])
 MAX_CHARS = 20000
 MAX_QUERY = 120     # longest search string accepted
+MAX_NOTE = 120      # longest bookmark note
 MAX_INLINE_COVER = 1_500_000  # cover bytes served as base64 JSON for QML Image data: URIs
 UPLOAD_MIN_INTERVAL = 5.0     # seconds between uploads per key (the relay is public-facing behind nginx)
+SEARCH_MIN_INTERVAL = 2.0     # /v1/search scans every book's pages: the expensive read endpoint
 
 
 class _RateLimit:
-    """One upload per UPLOAD_MIN_INTERVAL per key. In-memory: a restart resets it, which is fine."""
+    """One call per `interval` per key. In-memory: a restart resets it, which is fine."""
 
-    def __init__(self):
+    def __init__(self, interval):
+        self.interval = interval
         self._last = {}
 
     def allow(self, key) -> bool:
         now = time.monotonic()
         last = self._last.get(key)
-        if last is not None and now - last < UPLOAD_MIN_INTERVAL:
+        if last is not None and now - last < self.interval:
             return False
         self._last[key] = now
         return True
 
 
-_uploads = _RateLimit()
+_uploads = _RateLimit(UPLOAD_MIN_INTERVAL)
+_searches = _RateLimit(SEARCH_MIN_INTERVAL)
 
 UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Symao3</title>
@@ -96,6 +100,15 @@ def make_app(data_dir, key: str) -> web.Application:
                 return web.json_response({"error": "bad key"}, status=403)
         return await handler(request)
 
+    @web.middleware
+    async def cache_headers(request, handler):
+        resp = await handler(request)
+        # A book's id is the hash of its EPUB, so /v1/book/... GET responses never change:
+        # any cache (the phone's, nginx's) may keep them.
+        if request.method == "GET" and request.path.startswith("/v1/book/"):
+            resp.headers.setdefault("Cache-Control", "max-age=3600")
+        return resp
+
     # aiohttp handlers must be coroutines even when nothing is awaited (hence NOSONAR)
     async def health(_):  # NOSONAR
         return web.json_response({"ok": True})
@@ -126,7 +139,8 @@ def make_app(data_dir, key: str) -> web.Application:
         # Library is safe to call from threads: saves are atomic (tmp file + os.replace) and guarded by a lock.
         await asyncio.to_thread(lib.save, book)
         return web.json_response({"id": book["id"], "title": book["title"], "chapters": len(book["chapters"]),
-                                  "cover": book.get("cover")})
+                                  "pages": sum(len(c["chunks"]) for c in book["chapters"]),
+                                  "words": book.get("words", 0), "cover": book.get("cover")})
 
     async def library(_):
         books = await asyncio.to_thread(lib.list)
@@ -146,6 +160,7 @@ def make_app(data_dir, key: str) -> web.Application:
         return web.json_response({"id": b["id"], "title": b["title"], "author": b["author"],
                                   "cover": b.get("cover"),
                                   "progress": await asyncio.to_thread(lib.get_progress, bid),
+                                  "bookmarks": await asyncio.to_thread(lib.get_bookmarks, bid),
                                   "pages": sum(len(c["chunks"]) for c in b["chapters"]),
                                   "words": b.get("words", 0),
                                   "chapters": [{"title": c["title"], "pages": len(c["chunks"])} for c in b["chapters"]]})
@@ -181,6 +196,38 @@ def make_app(data_dir, key: str) -> web.Application:
         prog = await asyncio.to_thread(lib.set_progress, bid, ch, page)
         return web.json_response({"ok": True, "progress": prog})
 
+    async def add_bookmark(request):
+        bid = request.match_info["id"]
+        b = await _book(request)
+        try:
+            body = await request.json()
+            ch = int(body["ch"])
+            page = int(body["page"])
+            note = str(body.get("note", ""))[:MAX_NOTE]
+        except (ValueError, TypeError, KeyError):
+            return web.json_response({"error": "body must be JSON with integer ch and page"}, status=400)
+        chapters = b["chapters"]
+        if not (0 <= ch < len(chapters)) or not (0 <= page < len(chapters[ch]["chunks"])):
+            return web.json_response({"error": "no such chapter or page"}, status=400)
+        try:
+            entry = await asyncio.to_thread(lib.add_bookmark, bid, ch, page, note)
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response({"ok": True, "bookmark": entry})
+
+    async def del_bookmark(request):
+        bid = request.match_info["id"]
+        await _book(request)
+        try:
+            index = int(request.match_info["i"])
+        except ValueError:
+            raise web.HTTPNotFound(text='{"error":"no such bookmark"}', content_type="application/json")
+        try:
+            await asyncio.to_thread(lib.del_bookmark, bid, index)
+        except KeyError:
+            raise web.HTTPNotFound(text='{"error":"no such bookmark"}', content_type="application/json")
+        return web.json_response({"ok": True})
+
     async def cover(request):
         bid = request.match_info["id"]
         await _book(request)  # 404 for an unknown book
@@ -204,7 +251,30 @@ def make_app(data_dir, key: str) -> web.Application:
         results = await asyncio.to_thread(search_book, b["chapters"], q)
         return web.json_response({"q": q, "results": results})
 
-    app = web.Application(middlewares=[auth], client_max_size=MAX_UPLOAD)
+    async def search_all(request):
+        """Search every book in the library: [{book, title, ch, page, snippet}]. Rate-limited:
+        this scans every page of every book, so it is the one read endpoint worth throttling."""
+        if not _searches.allow(request.headers.get("X-Relay-Key", "")):
+            return web.json_response({"error": "slow down: one global search per %d seconds" % SEARCH_MIN_INTERVAL},
+                                     status=429)
+        q = request.query.get("q", "").strip()
+        if not q or len(q) > MAX_QUERY:
+            return web.json_response({"error": "q must be 1..%d characters" % MAX_QUERY}, status=400)
+
+        def work():
+            out = []
+            for row in lib.list():
+                b = lib.get(row["id"])
+                for hit in search_book(b["chapters"], q):
+                    hit = dict(hit)
+                    hit["book"] = row["id"]
+                    hit["title"] = row["title"]
+                    out.append(hit)
+            return out
+
+        return web.json_response({"q": q, "results": await asyncio.to_thread(work)})
+
+    app = web.Application(middlewares=[auth, cache_headers], client_max_size=MAX_UPLOAD)
     app.add_routes([
         web.get("/v1/health", health),
         web.get("/upload", upload_page),
@@ -214,7 +284,10 @@ def make_app(data_dir, key: str) -> web.Application:
         web.get("/v1/book/{id}/ch/{n}", chapter),
         web.get("/v1/book/{id}/cover", cover),
         web.get("/v1/book/{id}/search", search),
+        web.get("/v1/search", search_all),
         web.post("/v1/book/{id}/progress", set_progress),
+        web.post("/v1/book/{id}/bookmark", add_bookmark),
+        web.delete("/v1/book/{id}/bookmark/{i}", del_bookmark),
         web.delete("/v1/book/{id}", delete),
     ])
     return app

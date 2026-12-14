@@ -12,7 +12,31 @@ Page {
 
     property bool loading: false
     property string error: ""
-    property variant books: []
+    property string filter: ""
+    property variant allBooks: []        // everything the relay sent, before the filter
+    property variant books: []           // local title/author matches shown in the list
+    property variant globalResults: []  // /v1/search hits inside all books
+
+    function apply() {
+        books = Api.sortBooks(Api.filterBooks(allBooks, filter), app.sortMode);
+        globalResults = [];
+        searchTimer.restart();  // debounced: the relay rate-limits global search to 1 per 2 s
+    }
+
+    function runGlobalSearch() {
+        if (filter.replace(/^\s+|\s+$/g, "") === "" || !app.configured)
+            return;
+        app.getJson("/v1/search?q=" + encodeURIComponent(filter), function (status, data) {
+            if (status === 200 && data && data.results)
+                globalResults = data.results;
+        });
+    }
+
+    Timer {
+        id: searchTimer
+        interval: 600
+        onTriggered: libraryPage.runGlobalSearch()
+    }
 
     function refresh() {
         if (!app.configured) {
@@ -25,9 +49,10 @@ Page {
         app.getJson("/v1/library", function (status, data, err) {
             loading = false;
             if (status === 200 && data && data.books) {
-                books = data.books;
+                allBooks = data.books;
                 Store.cacheLibrary(JSON.stringify(data));
                 error = "";
+                apply();
             } else {
                 error = err === "" ? "Could not reach the relay." : err;
                 loadCached();
@@ -40,8 +65,14 @@ Page {
         if (text === "")
             return;
         var p = Api.parseJson(text);
-        if (p.ok && p.data.books)
-            books = p.data.books;
+        if (p.ok && p.data.books) {
+            allBooks = p.data.books;
+            apply();
+        }
+    }
+
+    function reSort() {
+        apply();
     }
 
     function removeBook(id) {
@@ -51,9 +82,17 @@ Page {
 
     title: "Symao3"
 
+    TextField {
+        id: filterField
+        anchors { top: parent.top; left: parent.left; right: parent.right }
+        placeholderText: "Filter by title or author"
+        text: libraryPage.filter
+        onTextChanged: { libraryPage.filter = text; libraryPage.apply(); }
+    }
+
     ListView {
         id: list
-        anchors.fill: parent
+        anchors { top: filterField.bottom; left: parent.left; right: parent.right; bottom: hitsBox.top }
         model: books
         clip: true
         delegate: ListItem {
@@ -67,7 +106,7 @@ Page {
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: platformStyle.paddingMedium }
                 role: "Title"
                 color: app.textColor
-                text: modelData.title + (modelData.author ? " — " + modelData.author : "")
+                text: Api.esc(modelData.title) + (modelData.author ? " — " + Api.esc(modelData.author) : "")
             }
             ListItemText {
                 id: subText
@@ -88,16 +127,51 @@ Page {
             anchors.centerIn: parent
             visible: !libraryPage.loading && books.length === 0
             color: app.subColor
-            text: libraryPage.error !== "" ? libraryPage.error
-                 : "No books yet.\nUpload an EPUB from the relay's /upload page."
+            text: libraryPage.error !== "" ? Api.esc(libraryPage.error)
+                 : (libraryPage.allBooks.length === 0
+                    ? "No books yet.\nUpload an EPUB from the relay's /upload page."
+                    : "No title/author matches for \"" + Api.esc(libraryPage.filter) + "\".")
             horizontalAlignment: Text.AlignHCenter
         }
         Label {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; margins: platformStyle.paddingSmall }
             visible: libraryPage.error !== "" && books.length > 0
             color: app.subColor
-            text: libraryPage.error + " (showing the last good list)"
+            text: Api.esc(libraryPage.error) + " (showing the last good list)"
             font.italic: true
+        }
+    }
+
+    // global in-book search hits (relay /v1/search), shown under the filtered list
+    Item {
+        id: hitsBox
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        visible: globalResults.length > 0
+        height: visible ? Math.min(220, parent.height * 0.45) : 0
+        Label {
+            id: hitsTitle
+            anchors { top: parent.top; left: parent.left; right: parent.right }
+            text: "In all books (" + globalResults.length + "):"
+            color: app.subColor
+            font.italic: true
+        }
+        ListView {
+            anchors { top: hitsTitle.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            clip: true
+            model: globalResults
+            delegate: ListItem {
+                height: hitText.implicitHeight + 2 * platformStyle.paddingSmall
+                onClicked: app.pageStack.push(Qt.resolvedUrl("ReaderPage.qml"),
+                                               { bookId: modelData.book, ch: modelData.ch, page: modelData.page })
+                ListItemText {
+                    id: hitText
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
+                    role: "SubTitle"
+                    color: app.subColor
+                    wrapMode: Text.Wrap
+                    text: Api.globalHitLabel(modelData)
+                }
+            }
         }
     }
 
@@ -119,6 +193,10 @@ Page {
         ToolButton {
             text: "Refresh"
             onClicked: libraryPage.refresh()
+        }
+        ToolButton {
+            text: app.sortMode === "recent" ? "Sort: recent" : "Sort: title"
+            onClicked: { app.cycleSort(); libraryPage.reSort(); }
         }
         ToolButton {
             text: "Settings"

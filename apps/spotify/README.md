@@ -82,10 +82,10 @@ The app has a **Phone test** page (Settings → Phone test) that checks HTTPS, p
 
 ```sh
 cd relay && uv run --python 3.13 --extra dev pytest    # relay tests
-python3 phone/tools/qmlcheck.py phone/qml              # QML/JS syntax check (needs node)
+python3 phone/tools/qmlcheck.py phone/qml              # QML/JS syntax check + remote-text PlainText guard (needs node)
 ```
 
-**Faster UI changes:** create `E:\Data\Symspot\dev.txt` on the phone containing the relay's address (`http://192.168.1.20:8800`). The app then loads its screens from `phone/qml` on your computer instead of the copy built into the `.sis`, so a QML change needs only a restart of the app, not a new build. Delete the file to go back.
+**Faster UI changes:** in a debug/dev build, create `E:\Data\Symspot\dev.txt` on the phone containing the relay's address (`http://192.168.1.20:8800`). The app then loads its screens from `phone/qml` on your computer instead of the copy built into the `.sis`, so a QML change needs only a restart of the app, not a new build. Delete the file to go back. Release `.sis` builds compile this out (`NDEBUG` in `tools/symbuild.py`), so a shipped app never loads QML from the memory card — same hardening as Symbiscord.
 
 Icons that Belle doesn't have (shuffle, repeat, heart, …) are drawn by `phone/tools/make_icons.py`.
 

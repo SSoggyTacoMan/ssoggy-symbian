@@ -147,6 +147,7 @@
     <file>images/viewonce.png</file>
     <file>images/send.png</file>
     <file>images/reply.png</file>
+    <file>images/star.png</file>
     <file>images/tick_delivered.png</file>
     <file>images/tick_failed.png</file>
     <file>images/tick_pending.png</file>

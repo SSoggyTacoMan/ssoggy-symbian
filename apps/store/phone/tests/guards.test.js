@@ -46,10 +46,13 @@ test("every qml/js/image file is in app.qrc and no qrc entry is orphaned", () =>
 });
 
 test("Text showing catalog/remote data is Text.PlainText, never AutoText", () => {
-    const remote = /\btext:\s*[^\n]*\b(row\.name|row\.desc|modelData\.(name|summary)|app\.name|title)\b/;
+    const remote = /\btext:\s*[^\n]*\b(row\.name|row\.desc|row\.changelog|row\.version|modelData\.(name|summary)|model\.(name|detail|label|text)|app\.name|title)\b/;
+    // device-local diagnostics output, nothing remote there
+    const localPages = new Set(["qml/DiagnosticsPage.qml"]);
     for (const rel of qmlFiles) {
+        if (localPages.has(rel)) continue;
         const src = read(rel);
-        for (const m of src.matchAll(/\bText\s*\{/g)) {
+        for (const m of src.matchAll(/\b(?:ListItemText|Text|Label|Button)\s*\{/g)) {
             let depth = 1, i = m.index + m[0].length;
             while (i < src.length && depth) {
                 if (src[i] === "{") depth++;
@@ -62,6 +65,44 @@ test("Text showing catalog/remote data is Text.PlainText, never AutoText", () =>
             if (t && remote.test(t[0])) {
                 const line = src.slice(0, m.index).split("\n").length;
                 assert.fail(rel + ":" + line + ": remote text without PlainText: " + t[1].trim());
+            }
+        }
+    }
+});
+
+// A network Image without sourceSize decodes the full file — expensive on a 680 MHz phone.
+const REMOTE_IMG = /\bsource:\s*[^\n"]*(https?:\/\/|\/icon|\/media|avatar|cover|thumb)/i;
+const SIZED_IMG = /sourceSize|\?[a-z]*s=|&s=|&w=/;
+
+test("remote Image elements have sourceSize", () => {
+    for (const rel of qmlFiles) {
+        const src = read(rel);
+        for (const m of src.matchAll(/\bImage\s*\{/g)) {
+            let depth = 1, i = m.index + m[0].length;
+            while (i < src.length && depth) {
+                if (src[i] === "{") depth++;
+                else if (src[i] === "}") depth--;
+                i++;
+            }
+            const block = src.slice(m.index + m[0].length, i);
+            if (/sourceSize/.test(block)) continue;
+            if (REMOTE_IMG.test(block) && !SIZED_IMG.test(block)) {
+                const line = src.slice(0, m.index).split("\n").length;
+                assert.fail(rel + ":" + line + ": remote Image without sourceSize");
+            }
+        }
+    }
+});
+
+// The phone runs Qt Quick 1.1 / Symbian components only; anything else fails at load on
+// device, not in the Qt 6 harness.
+const IMPORT_OK = /^import (QtQuick 1\.1|com\.nokia\.symbian 1\.1|com\.nokia\.extras 1\.1|"js\/[A-Za-z_]+\.js" as [A-Za-z]+)$/;
+
+test("qml imports stay on the Qt Quick 1.1 whitelist", () => {
+    for (const rel of qmlFiles) {
+        for (const line of read(rel).split("\n")) {
+            if (line.startsWith("import ")) {
+                assert.ok(IMPORT_OK.test(line.trim()), rel + ": " + line.trim());
             }
         }
     }

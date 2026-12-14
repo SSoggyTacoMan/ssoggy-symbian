@@ -17,8 +17,22 @@ Page {
     property string error: ""
     property bool searching: false
     property variant results: []
+    property bool showToc: false
+    property variant bookInfo: null   // chapters list for the jump-to-chapter overlay
 
     function cacheKey() { return "page:" + bookId + ":" + ch + ":" + page; }
+
+    function loadBookInfo() {
+        var cached = Store.getJson("book:" + bookId, null);
+        if (cached)
+            bookInfo = cached;
+        app.getJson("/v1/book/" + bookId, function (status, data) {
+            if (status === 200 && data) {
+                bookInfo = data;
+                Store.setJson("book:" + bookId, data);
+            }
+        });
+    }
 
     function load() {
         // A page never changes (the book id is the hash of its EPUB), so a cached page is
@@ -50,7 +64,15 @@ Page {
         page = ref.page;
         results = [];
         searching = false;
+        showToc = false;
         load();
+    }
+
+    function addBookmark() {
+        app.postJson("/v1/book/" + bookId + "/bookmark", { ch: ch, page: page, note: "" },
+                     function (status, data, err) {
+                         app.toast(status >= 200 && status < 300 ? "Bookmarked" : "Bookmark failed: " + err);
+                     });
     }
 
     function navLabel() {
@@ -110,11 +132,47 @@ Page {
         }
     }
 
+    // chapter jump overlay (opaque like the search one)
+    Item {
+        anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
+        visible: readerPage.showToc
+        Rectangle { anchors.fill: parent; color: app.light ? "#FFF2F2F2" : "#FF000000" }
+        Column {
+            anchors.fill: parent
+            spacing: 0
+            Label {
+                text: "Chapters"
+                color: app.subColor
+                font.italic: true
+                width: parent.width
+                anchors.margins: platformStyle.paddingSmall
+            }
+            ListView {
+                width: parent.width
+                height: parent.height - parent.children[0].height
+                clip: true
+                model: readerPage.bookInfo ? readerPage.bookInfo.chapters : []
+                currentIndex: readerPage.ch
+                delegate: ListItem {
+                    height: tocRow.height + 2 * platformStyle.paddingSmall
+                    onClicked: { readerPage.showToc = false; readerPage.go({ ch: index, page: 0 }); }
+                    ListItemText {
+                        id: tocRow
+                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
+                        role: "Title"
+                        color: index === readerPage.ch ? "#5EA6FF" : app.textColor
+                        text: Api.tocLabel(modelData, index)
+                    }
+                }
+            }
+        }
+    }
+
     // search overlay: replaces the chapter text while open (opaque, so results stay readable)
     Item {
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         visible: readerPage.searching
-        Rectangle { anchors.fill: parent; color: app.light ? "#F0F2F2F2" : "#F0000000" }
+        Rectangle { anchors.fill: parent; color: app.light ? "#FFF2F2F2" : "#FF000000" }
         Column {
             anchors.fill: parent
             spacing: platformStyle.paddingSmall
@@ -146,7 +204,7 @@ Page {
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
                         role: "Title"
                         color: app.textColor
-                        text: "Ch " + (modelData.ch + 1) + " p " + (modelData.page + 1) + ": " + modelData.snippet
+                        text: "Ch " + (modelData.ch + 1) + " p " + (modelData.page + 1) + ": " + Api.esc(modelData.snippet)
                     }
                 }
             }
@@ -197,11 +255,24 @@ Page {
             text: readerPage.searching ? "Close" : "Search"
             onClicked: {
                 readerPage.searching = !readerPage.searching;
+                readerPage.showToc = false;
                 if (!readerPage.searching)
                     readerPage.results = [];
             }
         }
+        ToolButton {
+            text: "★"
+            onClicked: readerPage.addBookmark()
+        }
+        ToolButton {
+            text: readerPage.showToc ? "Close" : "Chapters"
+            onClicked: {
+                if (!readerPage.showToc && !readerPage.bookInfo)
+                    readerPage.loadBookInfo();
+                readerPage.showToc = !readerPage.showToc;
+            }
+        }
     }
 
-    Component.onCompleted: load()
+    Component.onCompleted: { load(); loadBookInfo(); }
 }

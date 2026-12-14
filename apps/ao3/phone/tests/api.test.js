@@ -90,6 +90,48 @@ test("etaLabel estimates minutes left from the fraction read", () => {
     assert.equal(A.etaLabel(10000, 10, -5, 0, 1), "~50 min left");   // negative clamps to start
 });
 
+test("sortBooks: title alphabetical, recent puts newest progress first", () => {
+    const books = [
+        { title: "zebra", progress: null },
+        { title: "Apple", progress: { ch: 0, page: 0, at: 100 } },
+        { title: "mango", progress: { ch: 2, page: 1, at: 300 } },
+    ];
+    const byTitle = plain(A.sortBooks(books, "title"));
+    assert.deepEqual(byTitle.map((b) => b.title), ["Apple", "mango", "zebra"]);
+    const byRecent = plain(A.sortBooks(books, "recent"));
+    assert.deepEqual(byRecent.map((b) => b.title), ["mango", "Apple", "zebra"]);
+    // input not mutated, unknown mode falls back to title, empty input ok
+    assert.equal(books[0].title, "zebra");
+    assert.deepEqual(plain(A.sortBooks(books, "bogus")).map((b) => b.title), ["Apple", "mango", "zebra"]);
+    assert.deepEqual(plain(A.sortBooks([], "recent")), []);
+    assert.deepEqual(plain(A.sortBooks(null, "recent")), []);
+});
+
+test("filterBooks matches title or author, case-insensitive, empty q returns all", () => {
+    const books = [{ title: "Long Sample", author: "writer one" }, { title: "Tale", author: "Writer Two" }];
+    assert.equal(A.filterBooks(books, "").length, 2);
+    assert.equal(A.filterBooks(books, "  ").length, 2);
+    assert.deepEqual(plain(A.filterBooks(books, "LONG")).map((b) => b.title), ["Long Sample"]);
+    assert.deepEqual(plain(A.filterBooks(books, "writer")).length, 2);
+    assert.deepEqual(plain(A.filterBooks(books, "zzz")), []);
+    assert.deepEqual(plain(A.filterBooks(null, "x")), []);
+});
+
+test("globalHitLabel formats a /v1/search hit", () => {
+    assert.equal(A.globalHitLabel({ title: "Long Sample", ch: 2, page: 4, snippet: "…a needle…" }),
+                 "Long Sample — Ch 3 p 5: …a needle…");
+    assert.equal(A.globalHitLabel(null), "");
+    assert.equal(A.globalHitLabel({}), "? — Ch 1 p 1: ");
+});
+
+test("bookmarkUrl and bookmarkLabel", () => {
+    assert.equal(A.bookmarkUrl("https://r", "abc"), "https://r/v1/book/abc/bookmark");
+    assert.equal(A.bookmarkUrl("https://r", "abc", 3), "https://r/v1/book/abc/bookmark/3");
+    assert.equal(A.bookmarkLabel({ ch: 2, page: 4, note: "the good part" }), "Ch 3 p 5 — the good part");
+    assert.equal(A.bookmarkLabel({ ch: 0, page: 0, note: "" }), "Ch 1 p 1");
+    assert.equal(A.bookmarkLabel(null), "");
+});
+
 test("continueAt uses stored progress or the first page", () => {
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: { ch: 1, page: 3 } })), { ch: 1, page: 3 });
     assert.deepEqual(plain(A.continueAt({ chapters: [1, 2], progress: null })), { ch: 0, page: 0 });

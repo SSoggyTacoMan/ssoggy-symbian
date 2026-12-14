@@ -250,6 +250,10 @@ class Harness:
         self.mouse("press", x, y)
         QTimer.singleShot(60, lambda: self.mouse("release", x, y))
 
+    def long_press(self, x, y, hold_ms=800):
+        self.mouse("press", x, y)
+        QTimer.singleShot(hold_ms, lambda: self.mouse("release", x, y))
+
     def at(self, ms, fn):
         self.steps.append((ms, fn))
 
@@ -271,6 +275,54 @@ class Harness:
         step(2500, lambda: self.shot("01-library"))
         step(0, lambda: self.check(self.js("app.pageStack.currentPage.books.length") == 2,
                                    "two books in the list"))
+        # mark the long book as read-into, re-fetch, switch to "recent": it must come first
+        def seed_recent():
+            self._set_progress(self.js(self.OPEN_LONG), 1, 0)
+            self.pjs("refresh()")
+        step(200, seed_recent)
+        step(2000, lambda: (self.js("app.cycleSort()"), self.pjs("reSort()")))
+        step(500, lambda: self.check(self.pjs("books[0].title") == "Long Sample",
+                                     "recent sort puts the book with progress first"))
+        step(100, lambda: self.shot("01b-library-recent"))
+        # filter box: typing narrows the list by title/author
+        step(100, lambda: self.pjs("filter = 'long'; apply()"))
+        step(300, lambda: self.check(self.pjs("books.length") == 1 and self.pjs("books[0].title") == "Long Sample",
+                                     "filter narrows to the matching book"))
+        step(100, lambda: self.pjs("filter = ''; apply()"))
+        step(300, lambda: self.check(self.pjs("books.length") == 2, "clearing the filter restores the list"))
+        # a term that matches no title/author but exists inside a book: global search finds it
+        step(100, lambda: self.pjs("filter = 'needle'; apply()"))
+        step(2000, lambda: self.check(self.pjs("books.length") == 0, "no local title match for 'needle'"))
+        step(0, lambda: self.check(self.pjs("globalResults.length") == 1
+                                   and "needle" in (self.pjs("Api.globalHitLabel(globalResults[0])") or ""),
+                                   "global /v1/search found the needle"))
+        step(100, lambda: self.shot("01c-library-globalsearch"))
+        # delete flow: removeBook opens the confirm dialog (ids don't resolve in page-scope
+        # expressions, so the dialog is found as a child object and driven from Python)
+        step(100, lambda: self.pjs("filter = ''; apply()"))
+        step(500, lambda: self.long_press(180, 100))
+        step(1200, lambda: self._open_delete_dialog())
+        step(100, lambda: self.check(self._dialog is not None and self.js("visible", self._dialog) == True,
+                                     "delete dialog opened"))
+        step(100, lambda: self.js("accept()", self._dialog))
+        step(2500, lambda: self.check(self.pjs("books.length") == 1, "list dropped to one book"))
+        step(0, lambda: self.check(len(self._http_library()) == 1, "relay also has one book left"))
+
+    def _open_delete_dialog(self):
+        self._dialog = None
+        for c in self.root().findChildren(QObject):
+            if c.metaObject().className().endswith("QueryDialog") or "QueryDialog" in c.metaObject().className():
+                self._dialog = c
+        if self._dialog is None:  # dialog not reparented yet: open it via the page function
+            self.pjs("removeBook(books[0].id)")
+            for c in self.root().findChildren(QObject):
+                if "QueryDialog" in c.metaObject().className():
+                    self._dialog = c
+
+    def _http_library(self):
+        req = urllib.request.Request(self.base + "/v1/library", headers={"X-Relay-Key": KEY})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)["books"]
 
     # the seeded "Long Sample" (2 chapters, cover, multi-page chapter); the list is title-sorted
     OPEN_LONG = ("(function(){ var bs = app.pageStack.currentPage.books;"
@@ -289,6 +341,19 @@ class Harness:
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.load(r).get("progress")
 
+    def _get_book(self, bid):
+        req = urllib.request.Request(self.base + "/v1/book/" + bid, headers={"X-Relay-Key": KEY})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)
+
+    def _post_bookmark(self, bid, ch, page, note):
+        req = urllib.request.Request(self.base + "/v1/book/%s/bookmark" % bid,
+                                     data=json.dumps({"ch": ch, "page": page, "note": note}).encode(),
+                                     headers={"X-Relay-Key": KEY, "Content-Type": "application/json"},
+                                     method="POST")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            assert r.status == 200
+
     def _scenario_book(self, step):
         def seed_and_open():
             self.bid = self.js(self.OPEN_LONG)  # library page is current here
@@ -304,6 +369,12 @@ class Harness:
         step(100, lambda: self.pjs("startOver()"))
         step(1500, lambda: self.check((self._get_progress(self.bid) or {}).get("ch") == 0,
                                        "start over reset progress to ch 0"))
+        # bookmarks seeded over HTTP show in the book page's bookmark section
+        step(100, lambda: self._post_bookmark(self.bid, 1, 2, "the good part"))
+        step(100, lambda: self.pjs("load()"))
+        step(1500, lambda: self.check(self.pjs("book.bookmarks.length") == 1
+                                       and self.pjs("book.bookmarks[0].note") == "the good part",
+                                       "bookmark appears in book info"))
 
     def _scenario_reader(self, step):
         step(2500, lambda: self.js(
@@ -326,6 +397,17 @@ class Harness:
         step(1500, lambda: self.check(self.pjs("current.page") == 1, "right-edge tap went forward again"))
         # progress was written back for the page just shown: ask the relay directly, from outside the app
         step(500, lambda: self._check_progress())
+        # the ★ button bookmarks the current page
+        step(100, lambda: self.pjs("addBookmark()"))
+        step(1500, lambda: self.check(len(self._get_book(self.pjs("bookId")).get("bookmarks", [])) >= 1,
+                                       "★ bookmarked the page (seen over HTTP)"))
+        # chapter jump overlay: open, both chapters listed, jump to chapter 1
+        step(100, lambda: self.pjs("showToc = true"))
+        step(1500, lambda: self.check(self.pjs("bookInfo.chapters.length") == 2, "TOC overlay lists 2 chapters"))
+        step(100, lambda: self.shot("04b-reader-toc"))
+        step(100, lambda: self.pjs("go({ ch: 0, page: 0 })"))
+        step(1500, lambda: self.check(self.pjs("current.ch") == 0 and not self.pjs("showToc"),
+                                       "jumped to chapter 1, overlay closed"))
 
     def _check_progress(self):
         try:
@@ -337,6 +419,18 @@ class Harness:
                        "relay remembers ch 1 page 1, got %r" % (prog,))
         except Exception as e:
             self.log.append(f"HARNESS-ERROR progress check: {e}")
+
+    def _scenario_settings(self, step):
+        step(2500, lambda: self.js("app.pageStack.push(Qt.resolvedUrl('SettingsPage.qml'))"))
+        step(1500, lambda: self.shot("06-settings"))
+        step(100, lambda: self.pjs("testConnection()"))
+        step(1500, lambda: self.check("book" in (self.js("banner.text") or ""),
+                                       "test connection reports the book count"))
+        # wrong key must say so, not just "no answer"
+        step(100, lambda: self.pjs("keyField.text = 'wrong-key-wrong-key-wrong'"))
+        step(100, lambda: self.pjs("testConnection()"))
+        step(1500, lambda: self.check("key is wrong" in (self.js("banner.text") or ""),
+                                       "wrong key is reported as such"))
 
     def _scenario_search(self, step):
         step(2500, lambda: self.js(
@@ -373,7 +467,8 @@ class Harness:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
-    ap.add_argument("--scenario", default="all", choices=["all", "library", "book", "reader", "search"])
+    ap.add_argument("--scenario", default="all",
+                    choices=["all", "library", "book", "reader", "search", "settings"])
     ap.add_argument("--size", default="360x640")
     # The light theme: e.g. --theme light --out dist/ui-light
     ap.add_argument("--theme", default="", choices=["", "dark", "light"])
@@ -383,7 +478,7 @@ def main():
     if ROOT not in out.parents and out != ROOT:
         ap.error("--out must be inside %s" % ROOT)
     out.mkdir(parents=True, exist_ok=True)
-    scenarios = ["library", "book", "reader", "search"] if a.scenario == "all" else [a.scenario]
+    scenarios = ["library", "book", "reader", "search", "settings"] if a.scenario == "all" else [a.scenario]
     if len(scenarios) > 1:  # one Qt app per process: re-run ourselves per scenario
         bad = 0
         for s in scenarios:

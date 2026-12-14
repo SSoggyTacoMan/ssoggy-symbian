@@ -83,6 +83,7 @@ Page {
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: 28
                 font.bold: true
+                textFormat: Text.PlainText   // remote string: never auto-detect rich text
                 text: page.title
             }
         }

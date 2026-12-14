@@ -12,9 +12,10 @@ H = {"X-Relay-Key": KEY}
 
 
 @pytest.fixture(autouse=True)
-def no_upload_rate_limit(monkeypatch):
-    # most tests upload several books back to back; the rate limit gets its own test below
-    monkeypatch.setattr(api_mod, "UPLOAD_MIN_INTERVAL", 0.0)
+def no_rate_limits(monkeypatch):
+    # most tests upload/search back to back; the rate limits get their own tests below
+    monkeypatch.setattr(api_mod._uploads, "interval", 0.0)
+    monkeypatch.setattr(api_mod._searches, "interval", 0.0)
 
 
 def run(tmp_path, scenario):
@@ -62,6 +63,7 @@ def test_upload_read_and_navigate(tmp_path):
         assert r.status == 200
         info = await r.json()
         assert info["title"] == "T" and info["chapters"] == 2
+        assert info["pages"] == 4 and info["words"] == 15  # upload answer carries the totals
         bid = info["id"]
 
         lib = await (await c.get("/v1/library", headers=H)).json()
@@ -155,6 +157,90 @@ def test_search_endpoint(tmp_path):
     run(tmp_path, s)
 
 
+def test_immutable_book_responses_are_cacheable(tmp_path):
+    async def s(c):
+        bid = await _upload(c, tmp_path)
+        r = await c.get("/v1/book/%s/ch/0" % bid, headers=H)
+        assert r.headers.get("Cache-Control") == "max-age=3600"
+        r = await c.get("/v1/book/" + bid, headers=H)
+        assert r.headers.get("Cache-Control") == "max-age=3600"
+        r = await c.get("/v1/book/%s/search?q=x" % bid, headers=H)
+        assert r.headers.get("Cache-Control") == "max-age=3600"
+        # but not the library (progress changes) or writes
+        assert "Cache-Control" not in (await c.get("/v1/library", headers=H)).headers
+        assert "Cache-Control" not in (await c.post("/v1/book/%s/progress" % bid, json={"ch": 0, "page": 0},
+                                                   headers=H)).headers
+
+    run(tmp_path, s)
+
+
+def test_global_search_across_books(tmp_path):
+    async def s(c):
+        a = await _upload(c, tmp_path, "a.epub", c2_html="<html><body><h2>Two</h2><p>a needle in book A</p></body></html>")
+        await _upload(c, tmp_path, "b.epub", c2_html="<html><body><h2>Two</h2><p>nothing here</p></body></html>")
+        c2 = await _upload(c, tmp_path, "c.epub", c2_html="<html><body><h2>Two</h2><p>another NEEDLE in book C</p></body></html>")
+        r = await c.get("/v1/search?q=needle", headers=H)
+        assert r.status == 200
+        res = (await r.json())["results"]
+        assert sorted(x["book"] for x in res) == sorted([a, c2])  # case-insensitive, both books
+        assert all("title" in x and "snippet" in x for x in res)
+        assert (await c.get("/v1/search?q=", headers=H)).status == 400
+        assert (await c.get("/v1/search", headers=H)).status == 400
+
+    run(tmp_path, s)
+
+
+def test_global_search_is_rate_limited(tmp_path, monkeypatch):
+    async def s(c):
+        await _upload(c, tmp_path)
+        monkeypatch.setattr(api_mod._searches, "interval", 30.0)
+        api_mod._searches._last.clear()
+        assert (await c.get("/v1/search?q=x", headers=H)).status == 200
+        r = await c.get("/v1/search?q=x", headers=H)
+        assert r.status == 429
+        # per-book search and other endpoints are not throttled by the global-search limiter
+        bid = (await (await c.get("/v1/library", headers=H)).json())["books"][0]["id"]
+        assert (await c.get("/v1/book/%s/search?q=x" % bid, headers=H)).status == 200
+
+    run(tmp_path, s)
+
+
+def test_bookmarks_roundtrip_limit_and_cleanup(tmp_path, monkeypatch):
+    async def s(c):
+        bid = await _upload(c, tmp_path)
+        b = await (await c.get("/v1/book/" + bid, headers=H)).json()
+        assert b["bookmarks"] == []
+
+        r = await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 1, "page": 0, "note": "the good part"}, headers=H)
+        assert r.status == 200
+        bm = (await r.json())["bookmark"]
+        assert bm["ch"] == 1 and bm["note"] == "the good part" and bm["at"] > 0
+
+        b = await (await c.get("/v1/book/" + bid, headers=H)).json()
+        assert len(b["bookmarks"]) == 1 and b["bookmarks"][0]["note"] == "the good part"
+
+        # bad writes refused
+        assert (await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 99, "page": 0}, headers=H)).status == 400
+        assert (await c.post("/v1/book/%s/bookmark" % bid, data="nope", headers=H)).status == 400
+        assert (await c.post("/v1/book/deadbeefdeadbeef/bookmark", json={"ch": 0, "page": 0}, headers=H)).status == 404
+
+        # delete by index; bad index is a 404
+        assert (await c.delete("/v1/book/%s/bookmark/0" % bid, headers=H)).status == 200
+        assert (await c.delete("/v1/book/%s/bookmark/0" % bid, headers=H)).status == 404
+        # note is capped
+        r = await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 0, "page": 0, "note": "x" * 500}, headers=H)
+        assert len((await r.json())["bookmark"]["note"]) == 120
+        # limit enforced
+        monkeypatch.setattr("ao3relay.library.MAX_BOOKMARKS", 2)
+        await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 0, "page": 0}, headers=H)
+        assert (await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 0, "page": 0}, headers=H)).status == 400
+        # deleting the book forgets its bookmarks
+        await c.delete("/v1/book/" + bid, headers=H)
+        assert (await c.post("/v1/book/%s/bookmark" % bid, json={"ch": 0, "page": 0}, headers=H)).status == 404
+
+    run(tmp_path, s)
+
+
 def test_cover_endpoint(tmp_path):
     async def s(c):
         bid = await _upload(c, tmp_path, "cov.epub", cover="meta")
@@ -208,7 +294,7 @@ def test_upload_rate_limited_per_key(tmp_path, monkeypatch):
     async def s(c):
         epub = tmp_path / "w.epub"
         _make_epub(epub)
-        monkeypatch.setattr(api_mod, "UPLOAD_MIN_INTERVAL", 30.0)
+        monkeypatch.setattr(api_mod._uploads, "interval", 30.0)
         api_mod._uploads._last.clear()  # the limiter is module-global and earlier tests used this key
         r = await c.post("/v1/upload", data=epub.read_bytes(), headers=H)
         assert r.status == 200
