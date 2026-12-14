@@ -490,6 +490,74 @@ async def test_a_message_after_unarchiving_is_not_marked_archived_before_the_pho
     assert [e["data"]["archived"] for e in events if e["kind"] == "chat" and e["data"]["id"] == ALICE][-1] is False
 
 
+@pytest.mark.parametrize("unarchived_again", [False, True])
+async def test_a_slow_archive_check_retries_after_a_newer_chats_sync(env, monkeypatch, unarchived_again):
+    a = env.user("ann")
+    await a.link()
+    alice = env.fake.chats[a.sid][0]
+    alice["archived"] = True
+    await a.get("/chats")
+    alice["archived"] = False  # the hook's check will read this ...
+
+    real, calls = env.wa.chats, []
+
+    async def chats_then_a_sync_lands(sid, limit):
+        calls.append(1)
+        snapshot = [dict(c) for c in await real(sid, limit)]
+        if len(calls) == 1:  # ... but the chat is archived again, and /chats stores that, before it answers
+            alice["archived"] = True
+            await a.get("/chats")
+            alice["archived"] = not unarchived_again  # only a fresh check sees this
+        return snapshot
+
+    monkeypatch.setattr(env.wa, "chats", chats_then_a_sync_lands)
+    await a.hook("message.received", wa_msg("race1", ALICE, "hello", 1_700_000_900))
+    assert len(calls) == 3  # initial hook check, /chats sync, retried hook check
+    row = env.db.one("SELECT archived FROM chats WHERE id=?", (ALICE,))
+    assert bool(row["archived"]) is not unarchived_again
+    events = (await a.get("/events?since=0")).json()["events"]
+    assert [e["data"]["archived"] for e in events if e["kind"] == "msg"] == [not unarchived_again]
+
+
+@pytest.mark.parametrize("concurrent_refresh", ["other-user", "failed-same-user"])
+async def test_archive_check_still_unarchives_without_a_newer_successful_sync(
+    env, monkeypatch, concurrent_refresh,
+):
+    ann, bob = env.user("ann"), env.user("bob")
+    archived_alice = {"id": ALICE, "name": "Alice", "kind": "individual", "archived": True}
+    await ann.link([dict(archived_alice)])
+    await bob.link([dict(archived_alice)])
+    env.fake.chats[ann.sid][0]["archived"] = False
+    real_chats = env.wa.chats
+    refresh_started = False
+
+    async def chats(sid, limit):
+        nonlocal refresh_started
+        if refresh_started:
+            if concurrent_refresh == "failed-same-user" and sid == ann.sid:
+                raise OpenWAError(503, "temporarily unavailable")
+            return await real_chats(sid, limit)
+        assert sid == ann.sid
+        snapshot = await real_chats(sid, limit)
+        refresh_started = True
+        refreshing = bob if concurrent_refresh == "other-user" else ann
+        response = await refreshing.get("/chats")
+        assert response.status_code == 200
+        assert [chat["id"] for chat in response.json()["archived"]] == [ALICE]
+        return snapshot
+
+    monkeypatch.setattr(env.wa, "chats", chats)
+    message_id = "unarchive-after-refresh"
+    response = await ann.hook("message.received", wa_msg(message_id, ALICE, "hello", 1_700_000_900))
+    assert response.status_code == 200
+    assert refresh_started
+    events = (await ann.get("/events?since=0")).json()["events"]
+    assert [e["data"]["archived"] for e in events
+            if e["kind"] == "msg" and e["data"]["id"] == message_id] == [False]
+    assert [e["data"]["archived"] for e in events
+            if e["kind"] == "chat" and e["data"]["id"] == ALICE][-1:] == [False]
+
+
 async def test_a_cached_picture_swept_while_being_read_is_fetched_again(env, monkeypatch):
     a = env.user("ann")
     await a.link()

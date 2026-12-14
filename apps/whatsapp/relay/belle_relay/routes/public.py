@@ -19,7 +19,7 @@ PROTO = 2  # 2: signed requests, /pair, /health time
 
 
 def register(app, c) -> None:
-    # shared state and helpers from create_app() in app.py
+    # shared state and helpers: the Relay in app.py
     client_ip = c.client_ip
     db = c.db
     settings = c.settings
