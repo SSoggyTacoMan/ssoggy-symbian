@@ -71,6 +71,7 @@ Item {
     // Lite mode (quality plan S4): less motion until the N8's frame numbers
     // say the full effects keep up. On by default; Settings → Lite mode.
     property bool lite: Motion.parseFlag(settings.value("ui/lite", ""), true)
+    property bool liteMode: lite   // the name the Lite gating reads (quality plan 4.4)
     onLiteChanged: Motion.setLite(lite)
 
     function setLite(on) {
