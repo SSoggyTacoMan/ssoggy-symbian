@@ -216,7 +216,7 @@ Page {
         property int h: page.height > 0 ? Math.round(page.height / 8) * 8 : 640
         property string want: page.track && page.track.img ? page.store.mesh(page.track.img, w, h) : ""
         property bool aOnTop: true
-        property int fadeMs: page.store.lite ? 0 : 900   // MESH_FADE_MS; Lite mode cuts
+        property int fadeMs: page.store.liteMode ? 0 : 900   // MESH_FADE_MS; Lite mode cuts
 
         function arrived(img) {
             if (img.wanted !== want || img.status !== Image.Ready)
@@ -241,7 +241,7 @@ Page {
             fillMode: Image.Stretch
             opacity: backdrop.aOnTop && status === Image.Ready ? 1 : 0
             onStatusChanged: backdrop.arrived(meshA)
-            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: backdrop.fadeMs } }
         }
 
         Image {
@@ -252,7 +252,7 @@ Page {
             fillMode: Image.Stretch
             opacity: !backdrop.aOnTop && status === Image.Ready ? 1 : 0
             onStatusChanged: backdrop.arrived(meshB)
-            Behavior on opacity { NumberAnimation { duration: backdrop.fadeMs } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: backdrop.fadeMs } }
         }
     }
 
@@ -287,7 +287,7 @@ Page {
             opacity: page.landscape && page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: opacity === 1
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Text {
                 width: parent.width
@@ -344,7 +344,7 @@ Page {
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Column {
                 id: titleBlock
@@ -384,7 +384,7 @@ Page {
                     height: titleText.paintedHeight
                     clip: true
                     property bool overflows: titleText.paintedWidth > width + 1
-                    property bool run: overflows && !page.store.lite && page.status === PageStatus.Active
+                    property bool run: overflows && !page.store.liteMode && page.status === PageStatus.Active
                                        && Qt.application.active && artBox.offset === 0
                     onRunChanged: if (!run) titleText.x = 0
 
@@ -406,7 +406,7 @@ Page {
 
                     SequentialAnimation {
                         id: marquee
-                        running: titleClip.run
+                        running: titleClip.run && !page.store.liteMode
                         loops: Animation.Infinite
                         PauseAnimation { duration: 1500 }
                         NumberAnimation {
@@ -479,7 +479,7 @@ Page {
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Scrubber {
                 id: scrubber
@@ -519,7 +519,7 @@ Page {
             opacity: page.controlsAway ? 0 : 1
             visible: opacity > 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             IconButton {
                 anchors.left: parent.left
@@ -545,7 +545,7 @@ Page {
                 height: 76
                 scale: bigPlay.pressed ? 0.9 : 1
                 Behavior on scale {
-                    enabled: !page.store.lite
+                    enabled: !page.store.liteMode
                     SpringAnimation { spring: 4; damping: 0.25; epsilon: 0.002 }
                 }
 
@@ -604,7 +604,7 @@ Page {
             visible: opacity > 0 && !page.landscape
                      && (page.store.device !== null || page.local) && page.store.volume >= 0
             enabled: !page.controlsAway
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
 
             Image {
                 id: volLow
@@ -710,14 +710,14 @@ Page {
         property variant nextTrack: page.store.upNext
         // The sleeve shrinks back while paused (BitChord's artScale: 0.86
         // on a low-bouncy spring).
-        property real breathe: page.store.lite || page.store.playing || page.waiting ? 1 : 0.86
+        property real breathe: page.store.liteMode || page.store.playing || page.waiting ? 1 : 0.86
         Behavior on breathe {
-            enabled: !page.store.lite
+            enabled: !page.store.liteMode
             SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 }
         }
 
         Behavior on offset {
-            enabled: !swipe.pressed && !artBox.snapping
+            enabled: !page.store.liteMode && !swipe.pressed && !artBox.snapping
             NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
         }
 
@@ -743,7 +743,7 @@ Page {
             height: parent.height
             opacity: page.lyricsMode ? 0 : 1
             visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
             x: (artBox.width - width) / 2 + artBox.offset
             // Shrinks a little as it leaves, like Belle's photo viewer.
             scale: artBox.breathe * (1 - Math.min(0.08, Math.abs(artBox.offset) / artBox.step * 0.08))
@@ -858,7 +858,7 @@ Page {
             store: page.store
             opacity: page.lyricsMode ? 1 : 0
             visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { enabled: !page.store.liteMode; NumberAnimation { duration: 250 } }
             onBackgroundClicked: page.setLyricsMode(false)
         }
 
