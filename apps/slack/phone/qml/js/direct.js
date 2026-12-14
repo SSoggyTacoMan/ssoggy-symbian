@@ -2025,6 +2025,17 @@ function bucketTake() {
     return Math.round((1 - bucket.tokens) * SEND_INTERVAL / 10) / 100;
 }
 
+// Search limiter, mirroring Relay.search_bucket: 1 per 2 s, no burst — search is the
+// most scraper-like call the app makes.
+var searchBucket = { tokens: 1, updated: 0 };
+function searchBucketTake() {
+    var t = now();
+    searchBucket.tokens = Math.min(1, searchBucket.tokens + (t - searchBucket.updated) / 2000);
+    searchBucket.updated = t;
+    if (searchBucket.tokens >= 1) { searchBucket.tokens -= 1; return 0; }
+    return Math.round((1 - searchBucket.tokens) * 20) / 10;
+}
+
 function where(ch) {
     if (ch.kind === "dm") return "@" + ch.name;
     if (ch.kind === "group") return ch.name;
@@ -2465,6 +2476,8 @@ function edit(cid, ts, content) {
 }
 function remove(cid, ts) {
     ownMessage(cid, ts);
+    var wait = bucketTake();   // the relay counts deletes against the send bucket too
+    if (wait) throw new RateLimited(wait);
     return bDelete(cid, ts).then(function () { ingestDelete(cid, ts); return null; });
 }
 function react(cid, ts, name, on) {
@@ -2539,6 +2552,8 @@ function search(query, module, sort, cursor) {
     if (!query) throw new BackendError(400, "missing_param", "q");
     if (indexOf(["messages", "people", "channels", "files"], module) < 0) throw new BackendError(400, "bad_param", "module");
     if (sort !== "score" && sort !== "timestamp") throw new BackendError(400, "bad_param", "sort");
+    var wait = searchBucketTake();
+    if (wait) throw new RateLimited(wait);
     return bSearch(query.substring(0, 200), module, sort, cursor).then(function (page) {
         var items = [];
         for (var i = 0; i < page.items.length; i++) {
@@ -2672,6 +2687,8 @@ function route(method, path, body) {
         if (!POST) return null;
         var mch = pChannel(b.channel);
         info(mch);
+        var mw = bucketTake();   // mute write-backs share the send bucket, like the relay
+        if (mw) throw new RateLimited(mw);
         return bSetMuted(mch, bool(b.on, true)).then(function () { publish("tree"); return { ok: true }; });
     case "/permalink":
         if (!GET) return null;

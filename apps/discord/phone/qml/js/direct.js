@@ -857,6 +857,17 @@ var bucket = {
     }
 };
 
+// The relay counts every mutation against the send bucket (core.py), so direct mode does
+// too: a burst of reacts/typing/deletes is exactly what flags a self-bot.
+function sendBucketOr429(cb) {
+    var wait = bucket.take();
+    if (!wait) return false;
+    var e = new BackendError(429, "rate_limited");
+    e.retryAfter = wait;
+    cb(e);
+    return true;
+}
+
 // Read limiter for the listing calls that are new call types (threads/forum), mirroring
 // Relay.read_bucket: burst 2, then 1 per 2 s.
 var readBucket = {
@@ -2083,6 +2094,7 @@ function ack(cid, mid) {
 
 function typing(cid, cb) {
     if (!channelInfo(cid)) return cb(new BackendError(404, "unknown_channel"));
+    if (sendBucketOr429(cb)) return;
     api("POST", "/channels/" + cid + "/typing", null, function () { cb(null); });
 }
 
@@ -2125,6 +2137,7 @@ function editMessage(cid, mid, content, cb) {
 
 function deleteMessage(cid, mid, cb) {
     ownMessage(cid, mid);
+    if (sendBucketOr429(cb)) return;
     api("DELETE", messagePath(cid, mid), null, function (err) {
         if (err && err.status !== 404) {          // 404: already gone, which is what was asked
             if (err.status === 403) err = new BackendError(403, "forbidden", "you can't delete this message");
@@ -2139,6 +2152,7 @@ function react(cid, mid, emoji, on, cb) {
     if (!EMOJI_KEY_RE.test(emoji)) throw new BackendError(400, "bad_emoji");
     if (!channelInfo(cid)) throw new BackendError(404, "unknown_channel");
     if (!store.get(cid, mid)) throw new BackendError(404, "unknown_message");
+    if (sendBucketOr429(cb)) return;
     // The gateway's MESSAGE_REACTION_ADD/REMOVE echo updates the message.
     api(on ? "PUT" : "DELETE",
         messagePath(cid, mid) + "/reactions/" + encodeURIComponent(emoji) + "/@me?location=Message&type=0",

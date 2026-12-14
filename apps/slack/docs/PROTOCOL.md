@@ -50,13 +50,13 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
 | POST | `/messages` | `{channel, content, nonce?, thread_ts?, broadcast?}` → `{message}`. `broadcast` (also send to the channel) only with `thread_ts`. See *Sending*. |
 | POST | `/upload` | `multipart/form-data`: `channel, content?, nonce?, thread_ts?, file` (JPEG/PNG ≤ 1 MiB) → `{message}`. Re-encoded on the relay (EXIF stripped). `400 bad_photo`, `413 too_big`. |
 | POST | `/edit` | `{channel, ts, content}` → `{message}`. Your own messages only (`403 not_yours`). |
-| POST | `/delete` | `{channel, ts}` → `{ok}`. Your own messages only. |
-| POST | `/react` | `{channel, ts, emoji, on?}` → `{ok}`. `emoji` is a Slack name (`+1`, `partyparrot`, `wave::skin-tone-3`); `on:false` removes yours. The change arrives as an `edit` event. |
-| POST | `/typing` | `{channel}`. No-op while the relay is polling (no Slack WebSocket). |
+| POST | `/delete` | `{channel, ts}` → `{ok}`. Your own messages only. Counts against the send limit |
+| POST | `/react` | `{channel, ts, emoji, on?}` → `{ok}`. `emoji` is a Slack name (`+1`, `partyparrot`, `wave::skin-tone-3`); `on:false` removes yours. The change arrives as an `edit` event. Counts against the send limit |
+| POST | `/typing` | `{channel}`. No-op while the relay is polling (no Slack WebSocket). Counts against the send limit, so `429 rate_limited` when the burst is spent |
 | POST | `/read` | `{channel, ts?}`: move the read marker (default: newest) → `{unread, mentions, has_unread}` |
 | POST | `/unread-from` | `{channel, ts}`: mark unread from that message on |
 | POST | `/close` | `{channel}`: close a DM (hide it from the list) |
-| POST | `/mute` | `{channel, on?}` |
+| POST | `/mute` | `{channel, on?}`. Written back to Slack through the send limit (`429 rate_limited`) |
 
 ### Threads, activity, search
 
@@ -69,7 +69,7 @@ The relay is `slackrelay` (`relay/slackrelay/api.py` is the source of truth for 
 | GET | `/activity/views` | `{views:[{id, label}]}` |
 | POST | `/activity/read` · `/activity/unread` | `{entries:[…]}` |
 | GET | `/mentions[?cursor=C]` | Alias of `/activity?view=mentions` |
-| GET | `/search?q=Q[&module=messages│people│channels│files][&sort=score│timestamp][&cursor=C]` | Search results with `channel`, `ts`, `author`, `user`, `avatar` and a highlighted snippet. |
+| GET | `/search?q=Q[&module=messages│people│channels│files][&sort=score│timestamp][&cursor=C]` | Search results with `channel`, `ts`, `author`, `user`, `avatar` and a highlighted snippet. Rate-limited: 1 per 2 s, no burst (`429 rate_limited`) — the most scraper-like call this app makes |
 
 ### You
 
@@ -151,7 +151,7 @@ The relay keeps a numbered log (last 2000 events). The phone holds one `/events`
 | `del` | `channel, id` |
 | `typing` | `channel, user, user_id` (show for ~9 s) |
 | `thread` | `channel, ts, message` (a new reply; `edit:true` for an edited one) or `channel, ts, deleted`: for the open channel's thread rows and the open thread |
-| `unread` | `channel, guild, unread, mentions, has_unread, ping?{author, text, channel_name, id, kind}`. `ping` = play the tone |
+| `unread` | `channel, guild, unread, mentions, has_unread, ping?{author, text, channel_name, id, kind}`. `ping` = play the tone. `ping.kind` is one of `mention` (you were @mentioned, @here/@channel, or a highlight word matched), `dm` (a direct or group message), `thread` (a reply in a thread you follow), `channel` (anything else; only rings with 'All activity' on) |
 | `activity` | the Activity badge changed |
 | `presence` | your status, or a shown user's |
 | `dnd` | `active, until, snoozed` |
@@ -171,7 +171,7 @@ phone sees the same events either way.
   `@here`, `@channel` and `@everyone` are defused (a zero-width space): never sent from the phone.
 - **Rate limit:** token bucket (`SEND_BURST`, default 4, then 1 per `SEND_INTERVAL` 1.5 s), plus
   Slack's own `429`. Over the limit → `429 {"error":"rate_limited","retry_after":1.23}` and a
-  `Retry-After` header. The phone shows an inline hint and retries itself.
+  `Retry-After` header. The phone shows an inline hint and retries itself. Sends, edits, deletes, reactions, typing pings and mute write-backs all draw from the same bucket.
 - **Idempotency:** a client `nonce` (≤ 64 chars); retrying with the same nonce within 10 minutes
   returns the original message instead of posting twice. Retry after a WLAN drop is safe.
 

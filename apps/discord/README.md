@@ -143,7 +143,9 @@ Discord-synced mute settings.
   (burst 2, then 1 per 2 s → `429 rate_limited`), same as sends. **Search is stricter: 1 per 2 s
   with no burst**, the most scraper-like call this app makes. Opening a DM counts against the
   send limit. Mute changes made on the phone are written back to Discord through the same
-  bucket.
+  bucket. Typing pings too — they are one of Discord's most ban-sensitive calls, so they
+  share the send budget (the phone already pings at most once per 8 s while composing).
+  Reactions and deletes of your own messages count against it as well.
 - If Discord ever ends the session (password change, "log out all devices", a ban), the relay deletes
   the token and the app asks you to sign in again.
 
@@ -242,8 +244,8 @@ table in [docs/HARDWARE.md](docs/HARDWARE.md). Baseline re-run on `quality/disco
 relay 87 pytest, phone 106 Node tests, native C `slim`/`ws` suites pass. After D3 (2026-12-11):
 relay 93 pytest, phone 112 Node tests, harness 16 scenarios 0 errors (after D4). After D5
 (2026-12-11): relay 95 pytest, phone 114 Node tests, harness 17 scenarios 0 errors. After D6
-(2026-12-11): relay 96 pytest, phone 116 Node tests, harness 19 scenarios 0 errors. After D7 (2026-12-11): relay 97 pytest, phone 117 Node tests. After D9 (2026-12-11): relay 98 pytest, phone 121 Node tests, harness 19 scenarios 0 errors. After 2026-12-12 hygiene pass (`quality/continuous-all-apps`): relay 99 pytest (incl. SIGTERM clean-shutdown test) + ruff clean, phone 127 Node tests, harness 19 scenarios 0 errors. After the 2026-12-12 highlight-policy decision (`highlight.py`, mirrored in `direct.js`): relay 111 pytest (incl. `test_highlight.py` and the reply-to-mine end-to-end test), phone 130 Node tests (incl. the sourceSize guard and the end-to-end highlight-policy test), harness 19 scenarios 0 errors, ruff + `check_qml.sh` clean.
- After the 2026-12-12 protocol-doc parity test (`test_protocol_doc.py`): relay 112 pytest, phone 130 Node tests, harness 19 scenarios 0 errors.
+(2026-12-11): relay 96 pytest, phone 116 Node tests, harness 19 scenarios 0 errors. After D7 (2026-12-11): relay 97 pytest, phone 117 Node tests. After D9 (2026-12-11): relay 98 pytest, phone 121 Node tests, harness 19 scenarios 0 errors. After 2026-12-12 hygiene pass (`quality/continuous-all-apps`): relay 99 pytest (incl. SIGTERM clean-shutdown test) + ruff clean, phone 127 Node tests, harness 19 scenarios 0 errors. After the 2026-12-12 highlight-policy decision (`highlight.py`, mirrored in `direct.js`): relay 111 pytest (incl. `test_highlight.py` and the reply-to-mine end-to-end test), phone 131 Node tests (incl. the sourceSize guard and the end-to-end highlight-policy test), harness 19 scenarios 0 errors, ruff + `check_qml.sh` clean.
+ After the 2026-12-12 protocol-doc parity test (`test_protocol_doc.py`): relay 112 pytest, phone 131 Node tests, harness 19 scenarios 0 errors. After the 2026-12-12 `/typing` send-bucket guard: relay 122 pytest (incl. `test_typing_shares_send_rate_limit`, `test_react_and_delete_share_send_rate_limit`, `test_redact.py`), phone 131 Node tests, harness 19 scenarios 0 errors.
 
 **Status words used everywhere in this app:** *compile-checked* = the CI `.sis` build + `qml4check`
 (Qt 4.8) compiled it; *rendered* = the desktop harness (`tools/uiharness/run.py`, Qt 6) drew the

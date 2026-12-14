@@ -168,3 +168,23 @@ async def test_history_on_baileys_engine_comes_from_the_store(env, ann):
     assert [m["id"] for m in r["messages"]] == ["s1", "s2", "s3"]
     assert [m["me"] for m in r["messages"]] == [False, True, False]
     assert r["messages"][2]["type"] == "image"
+
+
+def test_media_refuses_decompression_bombs():
+    """A tiny file claiming 7000x7000 (49 MP): the header is checked before any decoding."""
+    import struct
+
+    from belle_relay import media
+
+    bomb = (b"BM" + struct.pack("<IHHI", 54, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 7000, 7000, 1, 24, 0, 0, 0, 0, 0, 0))
+    assert 7000 * 7000 > media.RECV_MAX_PIXELS and 7000 * 7000 > media.SEND_MAX_PIXELS
+    with pytest.raises(ValueError, match="too large"):
+        media.shrink_image(bomb, 320, False)
+    with pytest.raises(ValueError, match="too large"):
+        media.avatar(bomb, 48)
+    with pytest.raises(ValueError, match="too large"):
+        media.photo_for_send(bomb)
+    # a normal photo still converts
+    out, ctype = media.shrink_image(jpeg((800, 600), exif=False), 320, False)
+    assert ctype == "image/jpeg" and max(Image.open(io.BytesIO(out)).size) <= 320

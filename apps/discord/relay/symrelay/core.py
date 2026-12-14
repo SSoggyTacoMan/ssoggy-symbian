@@ -512,6 +512,10 @@ class Relay:
 
     async def delete(self, channel_id: int, message_id: int) -> None:
         self._own_message(channel_id, message_id)
+        # A delete is a mutation like an edit: it shares the send budget.
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         await self.backend.delete(channel_id, message_id)
         self.ingest_delete(channel_id, message_id)
 
@@ -523,6 +527,10 @@ class Relay:
         msg = self.store.get(message_id)
         if msg is None or msg.get("channel") != str(channel_id):
             raise BackendError(404, "unknown_message")
+        # Reactions are mutations too (a flood of them looks botty): send budget.
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         # The gateway echoes the change back; that event updates the message for every
         # phone, so there is nothing to apply here.
         await self.backend.react(channel_id, message_id, emoji, on)
@@ -713,4 +721,10 @@ class Relay:
     async def typing(self, channel_id: int) -> None:
         if self.backend.channel_info(channel_id) is None:
             raise BackendError(404, "unknown_channel")
+        # Typing pings are one of Discord's most ban-sensitive calls: a client that
+        # spams them looks like a self-bot. They share the send budget (the phone
+        # already pings at most once per 8 s while composing).
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
         await self.backend.typing(channel_id)

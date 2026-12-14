@@ -33,6 +33,8 @@ log = logging.getLogger("slackrelay.media")
 BG = (0, 0, 0)  # matches the QML theme's chat background (true black)
 MAX_FETCH = 8 * 1024 * 1024
 MIN_SIZE, MAX_SIZE = 16, 360
+SHRINK_MAX_PIXELS = 30_000_000  # check the header before decoding: refuses decompression bombs
+Image.MAX_IMAGE_PIXELS = SHRINK_MAX_PIXELS
 EXACT_HOSTS = {"files.slack.com", "emoji.slack-edge.com", "avatars.slack-edge.com", "ca.slack-edge.com",
                "secure.gravatar.com", "a.slack-edge.com"}
 PRIVATE_HOSTS = {"files.slack.com"}
@@ -73,6 +75,9 @@ def _circle(img: Image.Image, size: int) -> Image.Image:
 
 def shrink(data: bytes, size: int, circle: bool) -> bytes:
     with Image.open(io.BytesIO(data)) as im:
+        w, h = im.size  # header only: nothing decoded yet
+        if w < 1 or h < 1 or w * h > SHRINK_MAX_PIXELS:
+            raise ValueError("picture too large")
         im.seek(0)  # first frame of GIF/animated WebP
         im = ImageOps.exif_transpose(im)
         rgba = im.convert("RGBA")
@@ -91,6 +96,9 @@ def shrink(data: bytes, size: int, circle: bool) -> bytes:
 def shrink_png(data: bytes, size: int) -> bytes:
     """Emoji: keep alpha, fit into size x size."""
     with Image.open(io.BytesIO(data)) as im:
+        w, h = im.size
+        if w < 1 or h < 1 or w * h > SHRINK_MAX_PIXELS:
+            raise ValueError("picture too large")
         im.seek(0)
         rgba = im.convert("RGBA")
     rgba.thumbnail((size, size), Image.LANCZOS)

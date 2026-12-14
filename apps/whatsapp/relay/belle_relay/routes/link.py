@@ -18,7 +18,7 @@ FFMPEG = shutil.which("ffmpeg") is not None
 
 
 def register(app, c) -> None:
-    # shared state and helpers: the Relay in app.py
+    # shared state and helpers from create_app() in app.py
     db = c.db
     ensure_hook = c.ensure_hook
     ensure_session = c.ensure_session
@@ -36,6 +36,8 @@ def register(app, c) -> None:
 
     last_code_request: dict[int, float] = {}
     last_reset: dict[int, float] = {}
+    qr_cache: dict[int, tuple[bytes, float]] = {}  # user -> (PNG, fetched at)
+    QR_FETCH_GAP = 10.0  # the phone refreshes the QR every 15 s; cap gateway fetches at 1 per 10 s
 
     # -- account & linking -------------------------------------------------
     @app.get("/me")
@@ -107,10 +109,17 @@ def register(app, c) -> None:
     async def link_qr(u=Depends(user)):
         if not u["session_id"]:
             raise err(404, "no session")
+        # The QR changes only when the gateway restarts it, and the phone polls every 15 s:
+        # serve the cached PNG inside the gap so a stuck phone can't flood the gateway.
+        now = time.monotonic()
+        cached = qr_cache.get(u["id"])
+        if cached is not None and now - cached[1] < QR_FETCH_GAP:
+            return Response(cached[0], media_type="image/png", headers={"Cache-Control": "no-store"})
         try:
             png = await wa.qr_png(u["session_id"])
         except OpenWAError:
             raise err(404, "no QR yet")
+        qr_cache[u["id"]] = (png, now)
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @app.post("/link/reset")
@@ -121,6 +130,7 @@ def register(app, c) -> None:
         if now - last_reset.get(u["id"], -1e9) < 30:
             raise err(429, "wait before unlinking again", retry_after=30)
         last_reset[u["id"]] = now
+        qr_cache.pop(u["id"], None)  # a new link gets a new QR
         resets[u["id"]] = resets.get(u["id"], 0) + 1  # state checks already under way are now stale
         if u["session_id"]:
             try:

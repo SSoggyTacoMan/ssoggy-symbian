@@ -82,14 +82,14 @@ session signs the phone out too.
 
 | Part | State |
 |---|---|
-| Relay, relay mode (Phase 1) | Feature-complete against the plan. 112 tests, incl. a fake Slack server, sign-in flows, 429 handling, render vectors, token redaction |
-| Phone UI | Every screen built. Checked by 37 JS tests, the QML structure check and the desktop harness (56 screenshots in relay and direct mode at 360x640, again at 360x360 and in the light theme, 0 QML errors) |
+| Relay, relay mode (Phase 1) | Feature-complete against the plan. 189 tests, incl. a fake Slack server, sign-in flows, 429 handling, render vectors, token redaction |
+| Phone UI | Every screen built. Checked by 50 JS tests, the QML structure check and the desktop harness (65 screenshots in relay and direct mode at 360x640, again at 360x360 and in the light theme, 0 QML errors) |
 | Real Slack | **Not tried yet.** Endpoint shapes come from slacklet; guesses are marked in [VERIFY-LIVE.md](docs/VERIFY-LIVE.md) |
 | On an N8 | **Never run.** The C++ is only compiled by CI; see [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) |
 | Direct mode (Phase 2) | **Built, never run on an N8.** Polling only, no photo upload yet. Tested in Node against a fake Slack and in the harness. See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |
 | CI | `tests` on every push (relay, phone JS, UI harness); `Build .sis` by hand |
 
-Test counts (local run, 2026-12-12): relay **185 passed**, phone JS **48 node tests**, `sh phone/tools/check_qml.sh` ok (now also guards lite-mode gating), UI harness 6 scenarios × 2 themes with **0 QML errors**.
+Test counts (local run, 2026-12-12): relay **189 passed**, phone JS **50 node tests**, `sh phone/tools/check_qml.sh` ok (now also guards lite-mode gating), UI harness 6 scenarios × 2 themes with **0 QML errors**.
 
 **Reduce animation (Lite mode):** the You tab switch (default **on**) turns the status-pill pulse, sheet slide and skeleton pulse off; `check_qml.sh` keeps every animation gated. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 

@@ -535,6 +535,9 @@ class Relay:
             u = self.db.user_by_key(x_api_key)
             if not u:
                 raise err(401, "invalid key")
+            # Bound the body like the signed path below: Starlette would otherwise read
+            # an arbitrarily large one into memory before the route validates anything.
+            await self.read_capped(request, MAX_SIGNED_BODY)
             return u
         if "x-belle-sig" not in request.headers:
             raise err(401, "invalid key")

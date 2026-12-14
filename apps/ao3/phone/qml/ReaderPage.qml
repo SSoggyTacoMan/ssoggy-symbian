@@ -44,6 +44,7 @@ Page {
     property variant results: []
     property bool showToc: false
     property variant bookInfo: null   // chapters list for the jump-to-chapter overlay
+    property alias scrubMax: scrubber.maximumValue  // exposed for the UI harness
 
     function cacheKey() { return "page:" + bookId + ":" + ch + ":" + page; }
 
@@ -76,10 +77,26 @@ Page {
                 error = "";
                 // remember where we are (fire and forget: a lost write only costs the position)
                 app.postJson("/v1/book/" + bookId + "/progress", { ch: ch, page: page }, function () {});
+                prefetch(data.next);
             } else if (!cached) {
                 error = err === "" ? "Could not load the page." : err;
             }
         });
+    }
+
+    // Warm the local cache with the next page, so turning forward is instant (and works
+    // offline once read). Fire and forget: a failure just means the next turn loads normally.
+    function prefetch(ref) {
+        if (!ref)
+            return;
+        var key = "page:" + bookId + ":" + ref.ch + ":" + ref.page;
+        if (Store.getJson(key, null) !== null)
+            return;
+        app.getJson("/v1/book/" + bookId + "/ch/" + ref.ch + "?page=" + ref.page,
+                    function (status, data) {
+                        if (status === 200 && data)
+                            Store.setJson(key, data);
+                    });
     }
 
     function go(ref) {
@@ -91,6 +108,15 @@ Page {
         searching = false;
         showToc = false;
         load();
+    }
+
+    // page scrubber: jump to a book-wide page index (0 = first page of chapter 1)
+    function scrubTo(g) {
+        if (!bookInfo || !current)
+            return;
+        var r = Api.globalToRef(bookInfo.chapters, g);
+        if (r.ch !== ch || r.page !== page)
+            go(r);
     }
 
     function addBookmark() {
@@ -162,7 +188,7 @@ Page {
     Item {
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         visible: readerPage.showToc
-        Rectangle { anchors.fill: parent; color: app.light ? "#FFF2F2F2" : "#FF000000" }
+        Rectangle { anchors.fill: parent; color: app.pageColor }
         Column {
             anchors.fill: parent
             spacing: 0
@@ -198,7 +224,7 @@ Page {
     Item {
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         visible: readerPage.searching
-        Rectangle { anchors.fill: parent; color: app.light ? "#FFF2F2F2" : "#FF000000" }
+        Rectangle { anchors.fill: parent; color: app.pageColor }
         Column {
             anchors.fill: parent
             spacing: platformStyle.paddingSmall
@@ -241,10 +267,24 @@ Page {
         id: navBar
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: navRow.height + 2 * platformStyle.paddingSmall
+               + (scrubber.visible ? scrubber.height + platformStyle.paddingSmall : 0)
+
+        // book-wide page scrubber (hidden for single-page books)
+        Slider {
+            id: scrubber
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            visible: readerPage.current !== null && readerPage.current.book_pages > 1
+            minimumValue: 0
+            maximumValue: Math.max(1, (readerPage.current ? readerPage.current.book_pages : 1) - 1)
+            value: readerPage.current && readerPage.bookInfo
+                   ? Api.refToGlobal(readerPage.bookInfo.chapters, readerPage.current.ch, readerPage.current.page)
+                   : 0
+            onValueChanged: if (pressed) readerPage.scrubTo(Math.round(value))
+        }
 
         Row {
             id: navRow
-            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top }
+            anchors { horizontalCenter: parent.horizontalCenter; top: scrubber.visible ? scrubber.bottom : parent.top }
             spacing: platformStyle.paddingSmall
             Button {
                 text: "‹ Prev"

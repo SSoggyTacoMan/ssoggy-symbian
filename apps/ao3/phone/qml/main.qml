@@ -10,7 +10,7 @@ PageStackWindow {
     showStatusBar: true
     showToolBar: true
     initialPage: LibraryPage { }
-    platformInverted: light   // Belle's light chrome (status bar, toolbar)
+    platformInverted: light || sepia   // Belle's light chrome (status bar, toolbar)
 
     // ---- state shared by the pages
     property string baseUrl: Store.get("baseUrl", "")
@@ -23,9 +23,10 @@ PageStackWindow {
 
     // ---- theme colors (the system chrome follows platformInverted; app text is ours)
     property bool light: theme === "light"
-    property color textColor: light ? "#1A1A1A" : "#FFFFFF"
-    property color subColor: light ? "#4D4D4D" : "#A6A6A6"
-    property color pageColor: light ? "#F2F2F2" : "#0B0B0B"
+    property bool sepia: theme === "sepia"
+    property color textColor: sepia ? "#3B2F1E" : (light ? "#1A1A1A" : "#FFFFFF")
+    property color subColor: sepia ? "#7A6A52" : (light ? "#4D4D4D" : "#A6A6A6")
+    property color pageColor: sepia ? "#F4ECD8" : (light ? "#F2F2F2" : "#0B0B0B")
 
     function reloadSettings() {
         baseUrl = Store.get("baseUrl", "");
@@ -48,9 +49,11 @@ PageStackWindow {
     }
 
     // One XHR per call; cb(status, text). The key rides in a header, never in the URL.
+    // 30 s timeout: a hung relay must not leave the spinner running forever (status 0 on timeout).
     function request(method, url, body, cb) {
         var x = new XMLHttpRequest();
         x.open(method, url, true);
+        x.timeout = 30000;
         x.setRequestHeader("X-Relay-Key", relayKey);
         if (body !== null && body !== undefined)
             x.setRequestHeader("Content-Type", "application/json");
@@ -63,17 +66,27 @@ PageStackWindow {
         x.send(body === null || body === undefined ? null : body);
     }
 
+    // status 0 means the XHR never got an answer (timeout / network down), not an HTTP error
+    function errText(status, text, p) {
+        if (status === 0)
+            return "No answer from the relay (offline or timed out).";
+        if (!p.ok)
+            return text;
+        return "HTTP " + status;
+    }
+
     function getJson(path, cb) {
         request("GET", Api.joinUrl(baseUrl, path), null, function (status, text) {
             var p = Api.parseJson(text);
-            cb(status, p.ok ? p.data : null, status === 200 && p.ok ? "" : (p.ok ? "HTTP " + status : text));
+            cb(status, p.ok ? p.data : null, status === 200 && p.ok ? "" : errText(status, text, p));
         });
     }
 
     function postJson(path, obj, cb) {
         request("POST", Api.joinUrl(baseUrl, path), JSON.stringify(obj), function (status, text) {
             var p = Api.parseJson(text);
-            cb(status, p.ok ? p.data : null, status >= 200 && status < 300 && p.ok ? "" : (p.ok ? "HTTP " + status : text));
+            cb(status, p.ok ? p.data : null,
+               status >= 200 && status < 300 && p.ok ? "" : errText(status, text, p));
         });
     }
 

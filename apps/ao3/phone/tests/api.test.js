@@ -157,12 +157,20 @@ test("bookProgressFrac: exact pages-based fraction, clamped", () => {
     assert.equal(A.bookProgressFrac({ pages: 10, chapters: [{ pages: 4 }], progress: null }), 0);
 });
 
+test("fmtNum groups thousands with spaces", () => {
+    assert.equal(A.fmtNum(0), "0");
+    assert.equal(A.fmtNum(999), "999");
+    assert.equal(A.fmtNum(1234), "1 234");
+    assert.equal(A.fmtNum(1234567), "1 234 567");
+    assert.equal(A.fmtNum(undefined), "0");
+});
+
 test("bookStatsLabel: pages, words and % read", () => {
     const book = { pages: 10, words: 5000, chapters: [{ pages: 4 }, { pages: 6 }], progress: { ch: 1, page: 2 } };
     assert.equal(A.bookStatsLabel(null), "");
     assert.equal(A.bookStatsLabel({}), "");
-    assert.equal(A.bookStatsLabel(book), "10 pages · 5000 words · 60% read");  // 4 + 2 = 6/10
-    assert.equal(A.bookStatsLabel({ pages: 3, words: 0, chapters: [{ pages: 3 }], progress: null }), "3 pages · 0 words");
+    assert.equal(A.bookStatsLabel(book), "10 pages · 5 000 words · 60% read");  // 4 + 2 = 6/10
+    assert.equal(A.bookStatsLabel({ pages: 1234, words: 0, chapters: [{ pages: 3 }], progress: null }), "1 234 pages · 0 words");
 });
 
 test("clampChars clamps the re-chunk page size into [1000, 20000]", () => {
@@ -177,6 +185,42 @@ test("clampChars clamps the re-chunk page size into [1000, 20000]", () => {
 test("rechunkUrl builds the re-page URL with a clamped chars param", () => {
     assert.equal(A.rechunkUrl("http://r/", "abc", 5000), "http://r/v1/book/abc/rechunk?chars=5000");
     assert.equal(A.rechunkUrl("http://r", "a b", 1), "http://r/v1/book/a%20b/rechunk?chars=1000");
+});
+
+test("refToGlobal/globalToRef convert between {ch,page} and the book-wide page index", () => {
+    const toc = [{ pages: 4 }, { pages: 3 }, { pages: 3 }];  // 10 pages total
+    assert.equal(A.refToGlobal(toc, 0, 0), 0);
+    assert.equal(A.refToGlobal(toc, 0, 3), 3);
+    assert.equal(A.refToGlobal(toc, 1, 0), 4);
+    assert.equal(A.refToGlobal(toc, 2, 2), 9);
+    assert.equal(A.refToGlobal(toc, 99, 0), 7);   // ch clamps to the last chapter
+    assert.equal(A.refToGlobal(null, 1, 1), 0);
+    assert.deepEqual(plain(A.globalToRef(toc, 0)), { ch: 0, page: 0 });
+    assert.deepEqual(plain(A.globalToRef(toc, 3)), { ch: 0, page: 3 });
+    assert.deepEqual(plain(A.globalToRef(toc, 4)), { ch: 1, page: 0 });
+    assert.deepEqual(plain(A.globalToRef(toc, 6)), { ch: 1, page: 2 });
+    assert.deepEqual(plain(A.globalToRef(toc, 9)), { ch: 2, page: 2 });
+    assert.deepEqual(plain(A.globalToRef(toc, 999)), { ch: 2, page: 2 });  // clamps to the end
+    assert.deepEqual(plain(A.globalToRef(toc, -5)), { ch: 0, page: 0 });
+    assert.deepEqual(plain(A.globalToRef(null, 5)), { ch: 0, page: 0 });
+    // round trip
+    for (var g = 0; g < 10; g++)
+        assert.equal(A.refToGlobal(toc, A.globalToRef(toc, g).ch, A.globalToRef(toc, g).page), g);
+});
+
+test("continueBook picks the book with the newest progress", () => {
+    const books = [
+        { title: "a", progress: { ch: 0, page: 0, at: 100 } },
+        { title: "b", progress: null },
+        { title: "c", progress: { ch: 2, page: 1, at: 300 } },
+        { title: "d", progress: { ch: 1, page: 0, at: 200 } },
+    ];
+    assert.equal(A.continueBook(books).title, "c");
+    assert.equal(A.continueBook([{ title: "b", progress: null }]), null);
+    assert.equal(A.continueBook([]), null);
+    assert.equal(A.continueBook(null), null);
+    // no progress timestamps: first book with progress wins
+    assert.equal(A.continueBook([{ title: "x", progress: { ch: 0, page: 0 } }]).title, "x");
 });
 
 test("continueAt uses stored progress or the first page", () => {

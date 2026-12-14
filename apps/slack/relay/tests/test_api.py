@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+
+from slackrelay.ratelimit import TokenBucket
 from aiohttp import web
 from PIL import Image
 
@@ -115,6 +117,36 @@ async def test_send_rate_limit(env):
     assert r.status == 429 and int(r.headers["Retry-After"]) >= 1 and (await r.json())["retry_after"] > 0
 
 
+async def test_typing_shares_send_rate_limit(env):
+    from slackrelay.ratelimit import TokenBucket
+
+    client, relay, _ = env
+    # Unknown channel 404s before any token is spent.
+    r = await client.post("/typing", json={"channel": "C0NOPE"}, headers=H)
+    assert r.status == 404
+    relay.bucket = TokenBucket(2, 60)
+    await post(client, "/typing", {"channel": GEN})
+    await post(client, "/typing", {"channel": GEN})
+    r = await client.post("/typing", json={"channel": GEN}, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    # Typing pings draw from the send bucket, so a message right after is limited too.
+    r = await client.post("/messages", json={"channel": GEN, "content": "hi"}, headers=H)
+    assert r.status == 429
+
+
+async def test_delete_and_mute_share_send_rate_limit(env):
+    from slackrelay.ratelimit import TokenBucket
+
+    client, relay, _ = env
+    relay.bucket = TokenBucket(2, 60)
+    sent = (await post(client, "/messages", {"channel": GEN, "content": "x"}))["message"]
+    await post(client, "/react", {"channel": GEN, "message": sent["id"], "emoji": ":joy:"})  # burst of 2 now spent
+    r = await client.post("/delete", json={"channel": GEN, "message": sent["id"]}, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    r = await client.post("/mute", json={"channel": GEN, "on": True}, headers=H)
+    assert r.status == 429
+
+
 async def test_long_poll_wakes_on_send(env):
     client, relay, _ = env
     boot = await get(client, "/bootstrap")
@@ -164,7 +196,7 @@ async def test_edit_delete_react_read(env):
 
 
 async def test_activity_search_dnd_status(env):
-    client, *_ = env
+    client, relay, _ = env
     act = await get(client, "/activity")
     assert act["items"] and {"key", "type", "feed_ts", "title", "where", "kind"} <= act["items"][0].keys()
     views = await get(client, "/activity/views")
@@ -176,6 +208,7 @@ async def test_activity_search_dnd_status(env):
     assert (await post(client, "/activity/read", {"entries": [{"key": "x"}]}, 400))["error"] == "bad_param"
     s = await get(client, "/search?q=n8")
     assert s["module"] == "messages" and s["items"] and all(i["where"] for i in s["items"])
+    relay.search_bucket = TokenBucket(1, 2.0)  # refill: search is 1 per 2 s
     s = await get(client, "/search?q=ai&module=people")
     assert s["items"][0]["name"] == "Aino" and s["items"][0]["dm"] == "D0AINO"
     assert (await client.get("/search?q=x&module=bogus", headers=H)).status == 400
@@ -184,6 +217,14 @@ async def test_activity_search_dnd_status(env):
     assert not (await post(client, "/dnd", {"minutes": "off"}))["active"]
     assert (await post(client, "/status", {"status": "away"}))["status"] == "away"
     assert (await post(client, "/status", {"status": "invisible"}, 400))
+
+
+async def test_search_is_rate_limited_one_per_2s(env):
+    client, *_ = env
+    assert (await client.get("/search?q=first", headers=H)).status == 200  # burst 1
+    r = await client.get("/search?q=second", headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    assert int(r.headers["Retry-After"]) >= 1
 
 
 async def test_mute_close_pins_permalink(env):
@@ -301,6 +342,9 @@ async def test_wrong_handoff_codes_are_capped_per_ip(signed_out):
         assert (await client.get("/auth/WRONG%d" % i)).status == 404
     assert (await client.get("/auth/WRONGX")).status == 429   # capped now
     assert (await client.get("/?code=WRONGX")).status == 429  # the code box too
+    # Behind our own proxy the bucket key is X-Real-IP, not 127.0.0.1: another
+    # address still has its own budget.
+    assert (await client.get("/auth/WRONGZ", headers={"X-Real-IP": "203.0.113.9"})).status == 404
     text = await (await client.get("/auth/WRONGY")).text()
     assert "Too many wrong codes" in text
     # a real code is still accepted once the window is clear (fails count only on misses)

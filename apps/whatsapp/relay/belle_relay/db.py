@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 
 from . import signing
 import secrets
@@ -112,6 +113,8 @@ class DB:
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        if str(path) != ":memory:":
+            os.chmod(path, 0o600)  # holds hook secrets and key hashes: treat it like .env
         self.conn.row_factory = sqlite3.Row
         self.lock = threading.RLock()
         with self.lock:

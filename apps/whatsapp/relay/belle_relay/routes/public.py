@@ -22,6 +22,7 @@ def register(app, c) -> None:
     # shared state and helpers: the Relay in app.py
     client_ip = c.client_ip
     db = c.db
+    read_capped = c.read_capped
     settings = c.settings
 
     # -- invites ---------------------------------------------------------
@@ -37,6 +38,7 @@ def register(app, c) -> None:
                 or sum(1 for t, i in redeem_fails if i == ip and t > now - 600) >= REDEEM_FAILS_PER_IP):
             raise err(429, "too many tries, wait a while", retry_after=600)
         try:
+            await read_capped(request, 4096)  # unauthenticated: a tiny cap, checked before reading
             body = await request.json()
         except ValueError:
             raise err(400, "bad request")
@@ -95,6 +97,7 @@ def register(app, c) -> None:
         token = x_pair_token
         if not token:
             try:
+                await read_capped(request, 4096)  # unauthenticated: tiny cap
                 body = await request.json()
             except ValueError:
                 body = None

@@ -71,6 +71,7 @@ Item {
     // Lite mode (quality plan S4): less motion until the N8's frame numbers
     // say the full effects keep up. On by default; Settings → Lite mode.
     property bool lite: Motion.parseFlag(settings.value("ui/lite", ""), true)
+    property bool liteMode: lite   // the name the Lite gating reads (quality plan 4.4)
     onLiteChanged: Motion.setLite(lite)
 
     function setLite(on) {
@@ -302,7 +303,7 @@ Item {
             apply(body);
             // Ask again at once; the relay holds the request until something changes.
             poll(25);
-        }));
+        }, 0));  // timeoutMs 0: the long-poll's own watchdog cuts a hung one
     }
 
     function apply(state) {
@@ -814,6 +815,17 @@ Item {
         id: retryTimer
         repeat: false
         onTriggered: store.poll(0)
+    }
+
+    Component { id: requestTimer; Timer { repeat: false } }
+
+    // relay.js is a .pragma library and cannot own a Timer: it borrows one from
+    // here so every request can time out (a dead relay must not hang a screen).
+    function timeout(ms, fn) {
+        var t = requestTimer.createObject(store, { interval: ms });
+        t.triggered.connect(function () { fn(); t.destroy(); });
+        t.start();
+        return t;
     }
 
     // A long-poll that hangs past the relay's 25 s (WLAN gone) is restarted.

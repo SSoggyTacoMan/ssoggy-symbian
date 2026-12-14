@@ -32,6 +32,14 @@ MAX_VIDEO_SECONDS = 600
 MAX_VIDEO_SOURCE = 64 * 1024 * 1024   # bytes fetched from WhatsApp before converting; bigger -> "open it on your phone"
 MAX_FILE_BYTES = 25 * 1024 * 1024     # documents handed to the phone as they are
 MAX_DECODE_PIXELS = 4096 * 4096       # per frame; a tiny file claiming 60000x60000 is refused by the decoder
+RECV_MAX_PIXELS = 30_000_000          # received images/avatars: check the header before decoding
+SEND_MAX_PIXELS = 40_000_000          # own photos from the phone
+
+
+def _check_pixels(im, cap: int) -> None:
+    w, h = im.size  # header only: nothing is decoded yet
+    if w < 1 or h < 1 or w * h > cap:
+        raise ValueError("picture too large")
 FFMPEG_MEMORY = 1536 * 1024 * 1024    # address-space limit for one ffmpeg (Linux; macOS ignores RLIMIT_AS)
 _slots: dict = {}       # one semaphore per event loop (tests run several loops)
 
@@ -127,6 +135,7 @@ def sweep(root: Path, days: int, now: float) -> tuple[int, int, int]:
 
 def shrink_image(raw: bytes, width: int, sticker: bool) -> tuple[bytes, str]:
     im = Image.open(io.BytesIO(raw))
+    _check_pixels(im, RECV_MAX_PIXELS)
     im.seek(0)  # animated stickers: first frame
     im = ImageOps.exif_transpose(im)
     im.thumbnail((width, width), Image.LANCZOS)
@@ -148,6 +157,7 @@ def avatar(raw: bytes, size: int) -> bytes:
     from PIL import ImageDraw
 
     im = Image.open(io.BytesIO(raw))
+    _check_pixels(im, RECV_MAX_PIXELS)
     im = ImageOps.exif_transpose(im).convert("RGB")
     big = size * 4  # draw the mask large and scale down: smooth edge
     im = ImageOps.fit(im, (big, big), Image.LANCZOS)
@@ -163,6 +173,7 @@ def avatar(raw: bytes, size: int) -> bytes:
 def photo_for_send(raw: bytes) -> bytes:
     """A photo from the phone -> JPEG, at most 1600 px, upright, without EXIF (no location leaks)."""
     im = Image.open(io.BytesIO(raw))
+    _check_pixels(im, SEND_MAX_PIXELS)
     im = ImageOps.exif_transpose(im)
     if im.mode not in ("RGB", "L"):
         im = im.convert("RGB")

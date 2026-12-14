@@ -68,18 +68,22 @@ Page {
             }
             Label { text: "Theme"; font.bold: true }
             Row {
-                spacing: platformStyle.paddingMedium
+                spacing: platformStyle.paddingSmall
                 Button {
-                    text: "Dark"
+                    text: app.theme === "dark" ? "Dark ✓" : "Dark"
                     onClicked: { Store.set("theme", "dark"); app.reloadSettings(); }
                 }
                 Button {
-                    text: "Light"
+                    text: app.theme === "light" ? "Light ✓" : "Light"
                     onClicked: { Store.set("theme", "light"); app.reloadSettings(); }
+                }
+                Button {
+                    text: app.theme === "sepia" ? "Sepia ✓" : "Sepia"
+                    onClicked: { Store.set("theme", "sepia"); app.reloadSettings(); }
                 }
             }
             Label {
-                text: app.light ? "Light theme on" : "Dark theme on"
+                text: app.theme + " theme on"
                 font.italic: true
                 color: app.subColor
             }

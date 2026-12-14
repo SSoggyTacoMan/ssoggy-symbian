@@ -129,6 +129,17 @@ async def test_search_uses_ten_result_pages(client, auth_headers, signed_in, spo
     assert body["tracks"]["next"] == 10 and body["tracks"]["total"] == 25
 
 
+async def test_search_upstream_calls_are_rate_limited_but_cache_hits_are_free(client, auth_headers, signed_in, spotify):
+    r = await client.get("/v1/search", params={"q": "abba"}, headers=auth_headers)
+    assert r.status == 200
+    r = await client.get("/v1/search", params={"q": "abba"}, headers=auth_headers)  # cached
+    assert r.status == 200
+    r = await client.get("/v1/search", params={"q": "abba2"}, headers=auth_headers)  # new query, no token left
+    assert r.status == 429
+    assert (await r.json())["error"] == "rate_limited" and r.headers.get("Retry-After") == "2"
+    assert sum(1 for c in spotify.calls if c[1] == "/search") == 1
+
+
 async def test_browse_is_cached(client, auth_headers, signed_in, spotify):
     for _ in range(3):
         await client.get("/v1/playlists", headers=auth_headers)
@@ -199,6 +210,19 @@ async def test_no_device_anywhere_is_reported(client, auth_headers, signed_in, s
     spotify.fail_next["PUT /me/player/play"] = (404, {"error": {"status": 404, "message": "No active device found"}})
     resp = await client.post("/v1/cmd", json={"op": "resume"}, headers=auth_headers)
     assert resp.status == 400 and (await resp.json())["error"] == "no_device"
+
+
+async def test_commands_are_rate_limited_per_account(client, auth_headers, signed_in, spotify):
+    codes = []
+    last = None
+    for _ in range(9):  # burst 8, then 429 — all at the same instant, no refill
+        resp = await client.post("/v1/cmd", json={"op": "pause"}, headers=auth_headers)
+        codes.append(resp.status)
+        last = resp
+    assert codes == [200] * 8 + [429]
+    body = await last.json()
+    assert body["error"] == "rate_limited" and body["retry_after"] > 0
+    assert last.headers.get("Retry-After") == "1"
 
 
 async def test_command_rejects_bad_uri(client, auth_headers, signed_in, spotify):

@@ -271,43 +271,6 @@ class Harness:
 
     # ---- scenarios
 
-    def _scenario_library(self, step):
-        step(2500, lambda: self.shot("01-library"))
-        step(0, lambda: self.check(self.js("app.pageStack.currentPage.books.length") == 2,
-                                   "two books in the list"))
-        # mark the long book as read-into, re-fetch, switch to "recent": it must come first
-        def seed_recent():
-            self._set_progress(self.js(self.OPEN_LONG), 1, 0)
-            self.pjs("refresh()")
-        step(200, seed_recent)
-        step(2000, lambda: (self.js("app.cycleSort()"), self.pjs("reSort()")))
-        step(500, lambda: self.check(self.pjs("books[0].title") == "Long Sample",
-                                     "recent sort puts the book with progress first"))
-        step(100, lambda: self.shot("01b-library-recent"))
-        # filter box: typing narrows the list by title/author
-        step(100, lambda: self.pjs("filter = 'long'; apply()"))
-        step(300, lambda: self.check(self.pjs("books.length") == 1 and self.pjs("books[0].title") == "Long Sample",
-                                     "filter narrows to the matching book"))
-        step(100, lambda: self.pjs("filter = ''; apply()"))
-        step(300, lambda: self.check(self.pjs("books.length") == 2, "clearing the filter restores the list"))
-        # a term that matches no title/author but exists inside a book: global search finds it
-        step(100, lambda: self.pjs("filter = 'needle'; apply()"))
-        step(2000, lambda: self.check(self.pjs("books.length") == 0, "no local title match for 'needle'"))
-        step(0, lambda: self.check(self.pjs("globalResults.length") == 1
-                                   and "needle" in (self.pjs("Api.globalHitLabel(globalResults[0])") or ""),
-                                   "global /v1/search found the needle"))
-        step(100, lambda: self.shot("01c-library-globalsearch"))
-        # delete flow: removeBook opens the confirm dialog (ids don't resolve in page-scope
-        # expressions, so the dialog is found as a child object and driven from Python)
-        step(100, lambda: self.pjs("filter = ''; apply()"))
-        step(500, lambda: self.long_press(180, 100))
-        step(1200, lambda: self._open_delete_dialog())
-        step(100, lambda: self.check(self._dialog is not None and self.js("visible", self._dialog) == True,
-                                     "delete dialog opened"))
-        step(100, lambda: self.js("accept()", self._dialog))
-        step(2500, lambda: self.check(self.pjs("books.length") == 1, "list dropped to one book"))
-        step(0, lambda: self.check(len(self._http_library()) == 1, "relay also has one book left"))
-
     def _open_delete_dialog(self):
         self._dialog = None
         for c in self.root().findChildren(QObject):
@@ -328,6 +291,10 @@ class Harness:
         step(2500, lambda: self.shot("01-library"))
         step(0, lambda: self.check(self.js("app.pageStack.currentPage.books.length") == 2,
                                    "two books in the list"))
+        # the book with a cover gets a thumbnail (inline base64 -> data: URI)
+        step(2000, lambda: self.check(self.pjs("coversLoaded") >= 1,
+                                      "cover thumbnail loaded for the book that has one (coversLoaded=%s)"
+                                      % self.pjs("coversLoaded")))
         # mark the long book as read-into, re-fetch, switch to "recent": it must come first
         def seed_recent():
             self._set_progress(self.js(self.OPEN_LONG), 1, 0)
@@ -336,6 +303,10 @@ class Harness:
         step(2000, lambda: (self.js("app.cycleSort()"), self.pjs("reSort()")))
         step(500, lambda: self.check(self.pjs("books[0].title") == "Long Sample",
                                      "recent sort puts the book with progress first"))
+        # the "Continue" shortcut names the book with the newest progress
+        step(0, lambda: self.check(self.pjs("continueVisible") == True
+                                   and "Long Sample" in (self.pjs("continueText") or ""),
+                                   "continue button offers the in-progress book (text=%r)" % self.pjs("continueText")))
         step(100, lambda: self.shot("01b-library-recent"))
         # filter box: typing narrows the list by title/author
         step(100, lambda: self.pjs("filter = 'long'; apply()"))
@@ -346,14 +317,18 @@ class Harness:
         # a term that matches no title/author but exists inside a book: global search finds it
         step(100, lambda: self.pjs("filter = 'needle'; apply()"))
         step(2000, lambda: self.check(self.pjs("books.length") == 0, "no local title match for 'needle'"))
-        step(0, lambda: self.check(self.pjs("globalResults.length") == 1
+        # the relay rate-limits global search to 1 per 2 s and an earlier 'long' search may still
+        # be inside that window: the phone retries once after 2.1 s, so allow up to ~4 s here
+        step(2500, lambda: self.check(self.pjs("globalResults.length") == 1
                                    and "needle" in (self.pjs("Api.globalHitLabel(globalResults[0])") or ""),
-                                   "global /v1/search found the needle"))
+                                   "global /v1/search found the needle (results=%s)" % self.pjs("globalResults.length")))
         step(100, lambda: self.shot("01c-library-globalsearch"))
         # delete flow: removeBook opens the confirm dialog (ids don't resolve in page-scope
         # expressions, so the dialog is found as a child object and driven from Python)
         step(100, lambda: self.pjs("filter = ''; apply()"))
-        step(500, lambda: self.long_press(180, 100))
+        # open the confirm dialog via the page function (layout-independent; a long-press on
+        # coordinates would shift whenever the continue button appears/disappears)
+        step(300, lambda: self.pjs("removeBook(books[0].id)"))
         step(1200, lambda: self._open_delete_dialog())
         step(100, lambda: self.check(self._dialog is not None and self.js("visible", self._dialog) == True,
                                      "delete dialog opened"))
@@ -465,6 +440,10 @@ class Harness:
         step(100, lambda: self.pjs("go(current.next)"))
         step(2000, lambda: self.shot("04-reader-next"))
         step(0, lambda: self.check(self.pjs("current.page") == 1, "moved to page 2"))
+        # the page after the current one was prefetched into the local cache
+        step(1500, lambda: self.check(
+            self.pjs("Store.getJson('page:' + bookId + ':' + current.ch + ':' + (current.page + 1), null) !== null"),
+            "next page prefetched into the local cache"))
         # edge tap turns the page back (left edge x=20; right edge would go forward again)
         step(100, lambda: self.tap(20, 300))
         step(1500, lambda: self.check(self.pjs("current.page") == 0, "left-edge tap went back to page 1"))
@@ -483,6 +462,15 @@ class Harness:
         step(100, lambda: self.pjs("go({ ch: 0, page: 0 })"))
         step(1500, lambda: self.check(self.pjs("current.ch") == 0 and not self.pjs("showToc"),
                                        "jumped to chapter 1, overlay closed"))
+        # page scrubber: global page index -> {ch, page} (toc: ch 1 has 1 page, ch 2 has 3)
+        step(100, lambda: self.pjs("scrubTo(3)"))
+        step(1500, lambda: self.check(self.pjs("current.ch") == 1 and self.pjs("current.page") == 2,
+                                       "scrubber jumped to global page 3 (ch 2, page 3)"))
+        step(100, lambda: self.pjs("scrubTo(0)"))
+        step(1500, lambda: self.check(self.pjs("current.ch") == 0 and self.pjs("current.page") == 0,
+                                       "scrubber back to global page 0 (ch 1, page 1)"))
+        step(0, lambda: self.check(self.pjs("scrubMax") == self.pjs("current.book_pages") - 1,
+                                   "scrubber range is the book's page count"))
 
     def _check_progress(self):
         try:
@@ -553,7 +541,7 @@ def main():
                     choices=["all", "library", "book", "reader", "search", "settings"])
     ap.add_argument("--size", default="360x640")
     # The light theme: e.g. --theme light --out dist/ui-light
-    ap.add_argument("--theme", default="", choices=["", "dark", "light"])
+    ap.add_argument("--theme", default="", choices=["", "dark", "light", "sepia"])
     a = ap.parse_args()
     size = tuple(int(v) for v in a.size.lower().split("x"))
     out = Path(a.out).resolve()

@@ -82,7 +82,7 @@ Like `/invite`, the key travels once in clear on plain http.
 | GET | `/me` | `{name, state: ready\|linking\|connecting\|unlinked, gateway: up\|down, number, last_seq, ffmpeg}`; `number` (optional, string): a tag naming the linked WhatsApp number, `""` until known; `ffmpeg` (proto 2, bool): the server can convert voice notes |
 | POST | `/link/start` | `{state}`; starts the gateway session in the background |
 | POST | `/link/code` `{phone}` | `{code: "ABCD-EFGH"}` or `{state: "ready"}`. One request per 30 s (429) |
-| GET | `/link/qr.png` | PNG, `Cache-Control: no-store`; 404 while there is none |
+| GET | `/link/qr.png` | PNG, `Cache-Control: no-store`; 404 while there is none. The relay caches the PNG for 10 s per account (the phone polls every 15 s), so rapid re-asks don't hit the gateway |
 | POST | `/link/reset` | `{state: "unlinked", seq}`: logs out and forgets the cached chats. One per 30 s per phone → 429 `retry_after` (a gateway logout is not free) |
 
 ## Chats

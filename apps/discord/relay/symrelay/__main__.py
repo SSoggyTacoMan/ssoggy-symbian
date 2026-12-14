@@ -122,6 +122,8 @@ def main() -> None:
         format="%(asctime)s %(levelname)-5s %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
+    from . import redact
+    redact.install()   # every handler: Authorization/Bearer/X-Relay-Key/token= become [REDACTED]
     logging.getLogger("discord").setLevel(logging.WARNING if not args.verbose else logging.INFO)
 
     cfg = Config.from_env(args.env)

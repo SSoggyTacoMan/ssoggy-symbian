@@ -125,6 +125,33 @@ async def test_send_rate_limit_returns_429(env):
     assert int(r.headers["Retry-After"]) >= 1
 
 
+async def test_typing_shares_send_rate_limit(env):
+    client, *_ = env
+    # Unknown channel 404s before any token is spent.
+    r = await client.post("/typing", json={"channel": "999999999999999999"}, headers=H)
+    assert r.status == 404
+    for _ in range(2):  # burst of 2 in the fixture
+        r = await client.post("/typing", json={"channel": GENERAL}, headers=H)
+        assert r.status == 200
+    r = await client.post("/typing", json={"channel": GENERAL}, headers=H)
+    body = await r.json()
+    assert r.status == 429 and body["error"] == "rate_limited" and body["retry_after"] > 0
+    # Typing pings draw from the send bucket, so a message right after is limited too.
+    r = await client.post("/messages", json={"channel": GENERAL, "content": "hi"}, headers=H)
+    assert r.status == 429
+
+
+async def test_react_and_delete_share_send_rate_limit(env):
+    client, *_ = env
+    m = (await (await client.post("/messages", json={"channel": GENERAL, "content": "x"}, headers=H)).json())["message"]
+    r = await client.post("/react", json={"channel": GENERAL, "message": m["id"], "emoji": "👍"}, headers=H)
+    assert r.status == 200  # burst of 2 in the fixture is now spent
+    r = await client.post("/delete", json={"channel": GENERAL, "message": m["id"]}, headers=H)
+    assert r.status == 429 and (await r.json())["error"] == "rate_limited"
+    r = await client.post("/react", json={"channel": GENERAL, "message": m["id"], "emoji": "👍", "on": False}, headers=H)
+    assert r.status == 429
+
+
 async def test_send_validation_and_backend_error(env):
     client, *_ = env
     r = await client.post("/messages", json={"channel": GENERAL, "content": "   "}, headers=H)

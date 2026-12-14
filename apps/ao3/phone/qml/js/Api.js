@@ -84,11 +84,21 @@ function bookProgressFrac(book) {
     return frac;
 }
 
+// 1234567 -> "1 234 567" (space group separator; Qt 4.7 has no toLocaleString)
+function fmtNum(n) {
+    var s = "" + (n || 0), out = "";
+    while (s.length > 3) {
+        out = " " + s.slice(-3) + out;
+        s = s.slice(0, -3);
+    }
+    return s + out;
+}
+
 // "1 234 pages · 56 789 words · 42% read" for the book page header; "" when nothing to show
 function bookStatsLabel(book) {
     if (!book || !book.chapters || book.chapters.length < 1)
         return "";
-    var s = book.pages + " pages · " + (book.words || 0) + " words";
+    var s = fmtNum(book.pages) + " pages · " + fmtNum(book.words || 0) + " words";
     if (book.progress)
         s += " · " + Math.round(bookProgressFrac(book) * 100) + "% read";
     return s;
@@ -188,6 +198,34 @@ function fontPixelSize(boost) {
     return sizes[i];
 }
 
+// Global 0-based page index of a {ch, page} position within a book (toc carries per-chapter
+// page counts, from the book_info response). Used by the reader's page scrubber.
+function refToGlobal(toc, ch, page) {
+    if (!toc || toc.length < 1)
+        return 0;
+    if (ch < 0) ch = 0;
+    if (ch > toc.length - 1) ch = toc.length - 1;
+    var g = page || 0, i;
+    for (i = 0; i < ch; i++)
+        g += toc[i].pages || 0;
+    return g;
+}
+
+// Inverse of refToGlobal: which {ch, page} a global page index lands on.
+function globalToRef(toc, g) {
+    if (!toc || toc.length < 1)
+        return { ch: 0, page: 0 };
+    if (g < 0) g = 0;
+    var i, left = g;
+    for (i = 0; i < toc.length; i++) {
+        var p = toc[i].pages || 0;
+        if (left < p || i === toc.length - 1)
+            return { ch: i, page: Math.max(0, Math.min(left, Math.max(0, p - 1))) };
+        left -= p;
+    }
+    return { ch: toc.length - 1, page: 0 };
+}
+
 // next place to open a book: its stored progress, or the first page
 function continueAt(book) {
     if (book && book.progress && book.chapters && book.chapters.length > 0)
@@ -220,6 +258,20 @@ function filterBooks(books, q) {
         var hay = ((b.title || "") + " " + (b.author || "")).toLowerCase();
         return hay.indexOf(q) >= 0;
     });
+}
+
+// The book to offer "Continue reading" for: the one with the newest progress, or null.
+function continueBook(books) {
+    var best = null, bestAt = -1;
+    for (var i = 0; i < (books || []).length; i++) {
+        var b = books[i];
+        var at = b && b.progress ? b.progress.at || 0 : -1;
+        if (at > bestAt) {
+            bestAt = at;
+            best = b;
+        }
+    }
+    return best;
 }
 
 // Library ordering. "title" is what the relay already sends (case-insensitive); "recent" puts

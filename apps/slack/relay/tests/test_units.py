@@ -94,7 +94,7 @@ def test_redact_filter_covers_args_and_tracebacks(caplog):
     log = logging.getLogger("slackrelay.test")
     h = logging.Handler()
     seen = []
-    h.emit = lambda rec: seen.append(h.format(rec) if False else rec.getMessage() + (rec.exc_text or ""))
+    h.emit = lambda rec: seen.append(rec.getMessage() + (rec.exc_text or ""))
     h.addFilter(RedactFilter())
     log.addHandler(h)
     try:
@@ -107,3 +107,29 @@ def test_redact_filter_covers_args_and_tracebacks(caplog):
         log.removeHandler(h)
     text = "\n".join(seen)
     assert FAKE_TOKEN not in text and FAKE_D not in text and "RuntimeError" in text
+
+
+# ------------------------------------------------------------------ media
+def test_shrink_refuses_decompression_bombs():
+    import io
+    import struct
+
+    from PIL import Image
+
+    from slackrelay.media import SHRINK_MAX_PIXELS, shrink, shrink_png
+
+    # A BMP header claiming 6000x6000: Image.open reads the size without decoding pixels.
+    bomb = (b"BM" + struct.pack("<IHHI", 54, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 6000, 6000, 1, 24, 0, 0, 0, 0, 0, 0))
+    assert 6000 * 6000 > SHRINK_MAX_PIXELS
+    with pytest.raises(ValueError, match="too large"):
+        shrink(bomb, 64, False)
+    with pytest.raises(ValueError, match="too large"):
+        shrink_png(bomb, 64)
+
+    buf = io.BytesIO()  # a normal small picture still shrinks
+    Image.new("RGB", (64, 32), (200, 10, 10)).save(buf, "PNG")
+    out = shrink(buf.getvalue(), 64, False)
+    assert out[:3] == b"\xff\xd8\xff"  # JPEG
+    out = shrink_png(buf.getvalue(), 32)
+    assert out[:4] == b"\x89PNG"

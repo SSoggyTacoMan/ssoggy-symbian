@@ -83,9 +83,10 @@ fingerprints with `sudo openssl x509 -in /etc/nginx/ao3relay/relay.crt -outform 
 
 ## What lives in the data dir (back it up)
 
-`~/ao3relay/data/` holds one `<book-id>.json` (rendered book) and optional `<book-id>.cover` per book, plus
+`~/ao3relay/data/` holds one `<book-id>.json` (rendered book), `<book-id>.meta.json` (tiny listing/TOC sidecar
+the API reads instead of the big book file) and optional `<book-id>.cover` per book, plus
 `progress.json` (last reading position per book) and `bookmarks.json`. All are rewritten atomically
-(tmp + rename), so a crash never leaves half a file; deleting a book removes all three.
+(tmp + rename), so a crash never leaves half a file; deleting a book removes all four.
 
 ## Automatic deploys from GitHub (optional)
 

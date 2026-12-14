@@ -144,12 +144,37 @@ PageStackWindow {
     property alias outbox: outboxQueue
 
     // ---------------------------------------------------------------- network
-    function request(method, path, body, cb, base) {
+    Component { id: timerComponent; Timer { repeat: false } }
+
+    // cb(status, json). status 0 = network error / timeout. Returns the xhr.
+    // timeoutMs 0 = no client-side timeout (the long-poll has its own watchdog).
+    function request(method, path, body, cb, base, timeoutMs) {
         var xhr = new XMLHttpRequest();
         var epoch = linkEpoch;
+        var finished = false;
+        var timer = null;
+        if (timeoutMs !== 0) {
+            timer = timerComponent.createObject(app, { interval: timeoutMs || 15000 });
+            timer.triggered.connect(function () {
+                if (finished)
+                    return;
+                finished = true;
+                xhr.abort();
+                Pending.release(xhr);
+                if (cb)
+                    cb(0, null);  // the same answer a dead connection gives
+                timer.destroy();
+            });
+            timer.start();
+        }
         xhr.onreadystatechange = function () {
-            if (xhr.readyState !== XMLHttpRequest.DONE)
+            if (xhr.readyState !== XMLHttpRequest.DONE || finished)
                 return;
+            finished = true;
+            if (timer) {
+                timer.stop();
+                timer.destroy();
+            }
             Pending.release(xhr);
             var data = null;
             try {
@@ -620,6 +645,7 @@ PageStackWindow {
             return;
         pollWatchdog.restart();
         var epoch = linkEpoch;
+        // timeoutMs 0: the long-poll may legitimately hang ~25 s; the watchdog below cuts it
         Live.setXhr(request("GET", "/events?since=" + seq, null, function (status, data) {
             pollWatchdog.stop();
             if (!polling)
@@ -656,7 +682,7 @@ PageStackWindow {
                     retryTimer.start();
                 }
             }
-        }));
+        }, null, 0));
     }
 
     Timer {  // typing indicators fade out by themselves when WhatsApp never says "paused"
