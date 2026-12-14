@@ -534,18 +534,6 @@ Page {
                 text: "A bar sweeps the screen for 10 s while a 16 ms timer counts the frames the UI actually drew. Run it while scrolling a long list in another tab for a real number; the row alone is the idle case."
             }
 
-            FrameMeter {
-                id: frameMeter
-                x: platformStyle.paddingLarge
-                width: parent.width - 2 * x
-                height: 32
-                onDone: {
-                    page.frameDone = true;
-                    page.frameFps = avgFps;
-                    page.frameWorstMs = worstMs;
-                }
-            }
-
             Button {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
