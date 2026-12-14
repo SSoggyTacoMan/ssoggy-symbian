@@ -996,10 +996,8 @@ async def test_events_longpoll_cap_answers_429(env, monkeypatch):
     r = await client.get(url, headers=H)
     assert r.status == 429 and (await r.json())["error"] == "busy"
     parked.cancel()
-    try:
+    with pytest.raises(asyncio.CancelledError):
         await parked
-    except asyncio.CancelledError:
-        pass
 
 
 async def test_every_response_carries_nosniff(env):
