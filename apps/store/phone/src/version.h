@@ -5,8 +5,8 @@
 #define STORE_VERSION "1.1.0"
 // Direct mode fetches <repo>'s Latest release: .../releases/latest/download/<file>.
 #define STORE_REPO "SSoggyTacoMan/ssoggy-symbian"
-// Relay mode: the a1 server (relay/deploy/nginx-store.conf), TLS on its own port, certificate pinned on first use.
-#define STORE_DEFAULT_RELAY_HOST "belle.ssoggy.com"
+// Relay mode is opt-in and ships with no host: the user enters their own relay's host in Settings.
+// relay/deploy/nginx-store.conf is an optional deploy example listening on this port; no relay is live by default.
 #define STORE_DEFAULT_RELAY_PORT 9447
 // The manager's own entry in catalog.json (apps/store/catalog/apps.json).
 #define STORE_SELF_ID "symstore"

@@ -49,7 +49,7 @@ public:
     // The pinned relay certificate (SHA-256) as "AB:CD:...", "" if none yet.
     Q_INVOKABLE QString pinnedFingerprint() const;
     Q_INVOKABLE void resetPin();
-    // "direct" or "relay", as configured.
+    // "direct" or "relay", as configured; relay only when a relay host is set.
     Q_INVOKABLE QString mode() const;
     // How the last catalog that textDone delivered was checked: "signed", "unsigned" (taken without a
     // signature, rollout only) or "" (none yet).

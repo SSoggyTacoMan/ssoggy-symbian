@@ -5,7 +5,8 @@ Page {
     id: page
     orientationLock: PageOrientation.LockPortrait
 
-    property bool relay: config.get("mode", "direct") === "relay"
+    property bool relay: config.get("mode", "direct") === "relay" && config.get("relayHost", "") !== ""
+    property bool relayHostMissing: false
     property string pin: fetcher.pinnedFingerprint()
 
     tools: ToolBarLayout {
@@ -23,18 +24,30 @@ Page {
     // Safe to call more than once: it only reloads when the path really changed.
     function save() {
         var before = fetchPath();
-        config.set("mode", relay ? "relay" : "direct");
-        config.set("relayHost", hostField.text.replace(/^\s+|\s+$/g, "").toLowerCase());
+        var host = hostField.text.replace(/^\s+|\s+$/g, "").toLowerCase();
         var port = parseInt(portField.text, 10);
+        var key = keyField.text.replace(/^\s+|\s+$/g, "");
+        var wantRelay = relay && host !== "";
+        config.set("mode", wantRelay ? "relay" : "direct");
+        config.set("relayHost", host);
         config.set("relayPort", (port > 0 && port < 65536) ? "" + port : "9447");
-        config.set("relayKey", keyField.text.replace(/^\s+|\s+$/g, ""));
+        config.set("relayKey", key);
         config.set("autoCheck", autoSwitch.checked ? "1" : "0");
         if (fetchPath() !== before)
             app.refresh(true);
+        if (relay && host === "") {
+            relay = false;
+            if (!relayHostMissing)
+                app.toast("Enter a relay host to use Relay. Using Direct.");
+            relayHostMissing = true;
+        } else {
+            relayHostMissing = false;
+        }
     }
     function fetchPath() {
-        return config.get("mode", "direct") === "relay"
-            ? "relay " + config.get("relayHost", "belle.ssoggy.com") + ":" + config.get("relayPort", "9447") + " " + config.get("relayKey", "")
+        var host = config.get("relayHost", "");
+        return config.get("mode", "direct") === "relay" && host !== ""
+            ? "relay " + host + ":" + config.get("relayPort", "9447") + " " + config.get("relayKey", "")
             : "direct";
     }
     Component.onDestruction: save()
@@ -90,8 +103,8 @@ Page {
                 wrapMode: Text.WordWrap
                 color: platformStyle.colorDisabledLight
                 text: page.relay
-                    ? "Through your relay server. Works on any firmware. The relay's certificate is pinned the first time it connects."
-                    : "Straight from GitHub. Needs TLS 1.2 and current certificates (Reborn CFW). If it fails, use a relay."
+                    ? "Through your relay server. Works on any firmware. No relay is set up by default: enter your own relay's host below. The certificate is pinned the first time it connects."
+                    : "Straight from GitHub. Needs TLS 1.2 and current certificates (Reborn CFW). If it fails, enter your own relay under Relay."
             }
 
             Column {
@@ -100,12 +113,12 @@ Page {
                 spacing: platformStyle.paddingSmall
 
                 ListHeading { ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Relay" } }
-                Label { x: platformStyle.paddingLarge; text: "Host" }
+                Label { x: platformStyle.paddingLarge; text: "Host (required for Relay; empty keeps Direct)" }
                 TextField {
                     id: hostField
                     x: platformStyle.paddingLarge
                     width: parent.width - 2 * platformStyle.paddingLarge
-                    text: config.get("relayHost", "belle.ssoggy.com")
+                    text: config.get("relayHost", "")
                     inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
                 }
                 Label { x: platformStyle.paddingLarge; text: "Port" }
