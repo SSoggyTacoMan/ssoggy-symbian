@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"     # the server's Python
-      - run: sudo apt-get install -y -qq ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y -qq ffmpeg
       - name: Install
         run: pip install -q -e 'apps/discord/relay[test]'
       - name: Lint
@@ -67,6 +67,6 @@ jobs:
           python -m venv apps/discord/relay/.venv
           apps/discord/relay/.venv/bin/pip install -q -e apps/discord/relay
       - name: JS tests (direct mode, render parity, QML behavior, source guards)
-        run: node --test apps/discord/phone/tests/
+        run: node --test apps/discord/phone/tests/*.test.js
       - name: QML structure (Qt Quick 1.x imports, ES3 only, qrc completeness)
         run: sh apps/discord/phone/tools/check_qml.sh
