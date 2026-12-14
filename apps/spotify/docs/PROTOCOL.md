@@ -72,3 +72,34 @@ Each row lists relay route, test, phone consumer. Rows are added as the mileston
 | `POST /v1/quality {quality?, lead_s?, max_behind_s?}`: clamped (lead 1–6 s, drop-after 4–20 s), 400 on an unknown quality (S3) | `api.quality_set` | `tests/test_quality.py` | Settings → WLAN/Mobile buffer |
 | `GET /v1/stream?…&br=<kbps>`: MP3 128/160/192/320 or AAC 96/128; others keep the default; 400 if not a number (S3) | `api.stream` | `tests/test_quality.py` | `Store.streamUrl` |
 | State `stream: {format, kbps, clients, connects, dropped_behind, lead_s, max_behind_s, degraded}`; `degraded` is `""`, `no_audio`, `no_listener` or `fell_behind` (S3) | `AudioHub.stats` | `tests/test_quality.py` | Phone test, Now Playing hint (S5) |
+
+## Setup website and browser routes
+
+These serve the setup page in a browser (`symspot_relay/setup.py`), not the phone. Phones never call them.
+
+| Route | What |
+|---|---|
+| `GET /` | setup site home (redirects to `/setup` when unpaired) |
+| `GET /setup` | setup page |
+| `GET /setup/status` | setup state as JSON |
+| `POST /setup/client-id` `{client_id}` | store the Spotify app client ID |
+| `GET /setup/signin` | start Spotify sign-in |
+| `GET /login` | Spotify OAuth callback |
+| `POST /setup/signout` | sign out of Spotify |
+| `POST /setup/playback` | set up the playback device |
+| `POST /setup/playback/forget` | forget the playback device |
+| `POST /setup/playback/callback` `{url}` | finish playback sign-in from a pasted URL |
+| `POST /setup/phones/{key}/revoke` | revoke one paired phone |
+| `GET /c/{code}` | code link that fills in a pairing code |
+| `POST /setup/code` `{code}` | approve a pairing code entered by hand |
+| `POST /setup/logout` | log out the setup session |
+| `POST /setup/account/delete` | delete the stored account data |
+| `POST /setup/pair/{id}/{action}` | approve or deny a pending pairing |
+
+Routes that exist only in `--demo` mode (`symspot_relay/demo.py`):
+
+| Route | What |
+|---|---|
+| `GET /lrclib/api/get`, `GET /lrclib/api/search` | fake lyrics provider for the demo relay |
+| `POST /api/token` | fake Spotify token endpoint for the demo relay |
+
