@@ -42,7 +42,7 @@ Page {
         probePath = "";
         probe = null;
         running = true;
-        add(true, "Fetch path: " + fetcher.mode() + (fetcher.mode() === "relay" ? " (" + config.get("relayHost", "belle.ssoggy.com") + ":" + config.get("relayPort", "9447") + ")" : " (github.com)"));
+        add(true, "Fetch path: " + fetcher.mode() + (fetcher.mode() === "relay" ? " (" + config.get("relayHost", "") + ":" + config.get("relayPort", "9447") + ")" : " (github.com)"));
         if (bundle.available())
             add(true, "Bundled copy: yes, in " + bundle.dir());
         else if (bundle.problem() !== "")

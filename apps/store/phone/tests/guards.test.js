@@ -107,3 +107,16 @@ test("qml imports stay on the Qt Quick 1.1 whitelist", () => {
         }
     }
 });
+
+test("direct fetch is the default and no QML or version.h ships a relay host", () => {
+    const versionH = read("src/version.h");
+    const host = versionH.match(/#define\s+STORE_DEFAULT_RELAY_HOST\s+"([^"]*)"/);
+    assert.ok(!host || host[1] === "", "src/version.h must not compile in a default relay host");
+    for (const rel of qmlFiles.concat(["src/version.h", "src/fetcher.cpp"])) {
+        const src = read(rel);
+        assert.ok(!/belle\.ssoggy\.com/i.test(src), rel + " still points at the dead relay");
+        assert.ok(!/relayHost"\s*,\s*"[^"]+"/.test(src), rel + " has a non-empty relayHost fallback");
+    }
+    assert.match(read("src/fetcher.cpp"), /get\(QLatin1String\("mode"\), QLatin1String\("direct"\)\)/);
+    assert.match(read("qml/SettingsPage.qml"), /config\.get\("mode", "direct"\)/);
+});

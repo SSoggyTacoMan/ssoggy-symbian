@@ -68,13 +68,15 @@ Fetcher::~Fetcher()
 
 QString Fetcher::mode() const
 {
-    return m_config->get(QLatin1String("mode"), QLatin1String("direct")) == QLatin1String("relay")
-        ? QLatin1String("relay") : QLatin1String("direct");
+    if (m_config->get(QLatin1String("mode"), QLatin1String("direct")) == QLatin1String("relay")
+        && !relayHost().isEmpty())
+        return QLatin1String("relay");
+    return QLatin1String("direct");
 }
 
 QString Fetcher::relayHost() const
 {
-    return m_config->get(QLatin1String("relayHost"), QLatin1String(STORE_DEFAULT_RELAY_HOST)).trimmed().toLower();
+    return m_config->get(QLatin1String("relayHost")).trimmed().toLower();
 }
 
 int Fetcher::relayPort() const

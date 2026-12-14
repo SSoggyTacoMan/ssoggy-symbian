@@ -97,11 +97,16 @@ update, so no phone is stranded on a manager that can't read the store any more.
 
 ## Fetch paths
 
-| | Direct (default) | Relay (fallback) |
+| | Direct (default) | Relay (opt-in) |
 |---|---|---|
-| Goes to | `github.com/.../releases/latest/download/` | `https://belle.ssoggy.com:9447/store/` (a1, [relay/deploy](relay/deploy)) |
+| Goes to | `github.com/.../releases/latest/download/` | `https://<relay-host>:<port>/store/` on a relay you run (see [relay/deploy](relay/deploy)) |
 | Phone needs | TLS 1.2 and current root certificates: Reborn CFW | TLS 1.0, any Belle |
 | Certificate | normal validation, no exceptions | self-signed, pinned on first use |
+
+Direct is the working default and Symstore ships with no relay host configured. No Symstore relay is currently
+deployed; [relay/deploy](relay/deploy) is an optional template for running your own. Relay stays off until you
+choose **Relay** in Settings and enter that relay's host. If Relay is selected with a blank host, saving shows a
+notice and keeps Direct; Fetcher also treats a blank host as Direct and never sends a request to an empty address.
 
 The app never takes a URL from the catalog: QML names a file and the C++ fetcher maps it onto the chosen
 backend, follows redirects only to github.com / `*.githubusercontent.com` over https (relay: only its own host),
@@ -193,7 +198,7 @@ phone/                  the manager: Qt 4.7 + Qt Quick 1.1 + Symbian components 
   src/ed25519.*, sha512.*  catalog signature check (TweetNaCl, public domain), SHA-512 for it
   qml/js/Catalog.js       parsing and "update?" logic (no Qt, unit-tested)
 tools/                  make_meta.py, build_catalog.py, sign_catalog.py, collect.sh, tests
-relay/deploy/           nginx server block + README for a1
+relay/deploy/           optional nginx relay deploy template + README (no relay is deployed by default)
 ci/build-qt.cmd         the Windows build (SDK assembled by apps/whatsapp/ci)
 ```
 
@@ -223,13 +228,15 @@ The results table for these is [docs/HARDWARE.md](docs/HARDWARE.md) — the owne
 These are the assumptions no desktop test can settle. Settings > Test this phone covers 1 to 4.
 
 1. HTTPS to github.com works from the app on Reborn CFW and follows the redirect to the asset host (the TLS 1.2
-   patch was never confirmed on hardware, see `apps/discord/docs/DIRECT-MODE.md`). If not: switch to Relay.
+   patch was never confirmed on hardware, see `apps/discord/docs/DIRECT-MODE.md`). If not: deploy a relay and enter its
+   host under Relay.
 2. A `.sis` downloaded to `E:\Symstore` opens in the installer from `QDesktopServices::openUrl` (the
    `RApaLsSession::StartDocument` fallback is in place but equally untried).
 3. `RSisRegistryEntry` finds an installed app by its UID3 without capabilities (the test looks up Symstore itself).
-4. The relay, on a1 (port open, certificate pinned), and the catalog signature through it (the test page says
-   "Signature checked"). The Ed25519 check costs one SHA-512 and two scalar multiplications; expect well under
-   a second on the N8's 680 MHz ARM11, but it is unmeasured.
+4. A relay you deploy yourself with the [relay/deploy](relay/deploy) template (none is live by default): port open,
+   certificate pinned, and the catalog signature through it (the test page says "Signature checked"). The Ed25519
+   check costs one SHA-512 and two scalar multiplications; expect well under a second on the N8's 680 MHz ARM11,
+   but it is unmeasured.
 5. An update of Symchat/Symspot/Symbiscord installs over the sideloaded copy (needs the same certificate and vendor).
 6. Self-update: Symstore installs over itself while running.
 7. `store-release.yml` on GitHub: first run is `store/build-1`, seeded from the existing releases.

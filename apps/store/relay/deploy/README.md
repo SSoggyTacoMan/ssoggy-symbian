@@ -1,8 +1,12 @@
-# Symstore relay (a1)
+# Symstore relay (optional deploy template)
 
-The fallback fetch path. Symstore normally downloads straight from GitHub (**Direct**, needs Reborn
-CFW's TLS 1.2). When that fails on a phone, **Relay** goes through this server instead: a small nginx
-server block on a1 that mirrors the Latest release. Pure nginx, no code, no service to run.
+**No Symstore relay is currently deployed.** Direct from GitHub is Symstore's working default, and the
+app ships with Relay disabled and its host field blank. This folder is an optional template if you want
+to run your own fallback relay on a server (such as a1): a small nginx server block that mirrors the
+Latest release. Pure nginx, no code, no service to run.
+
+Once you deploy it and point DNS at the server, **Relay** in Symstore's Settings goes through your host
+instead when you enter its host name there.
 
 ```
 phone --TLS 1.0-1.2, self-signed cert pinned on first use--> a1:9447 /store/<file>
@@ -22,8 +26,9 @@ config has a commented line to require one). It caches nothing.
 
 ```sh
 sudo mkdir -p /etc/nginx/symstore && cd /etc/nginx/symstore
-# a certificate for the phone to pin (the host name is only a label; the phone pins the key)
-sudo openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=belle.ssoggy.com" \
+# a certificate for the phone to pin (replace relay.example.com with your relay's host name;
+# the CN is only a label, the phone pins the key)
+sudo openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=relay.example.com" \
     -keyout relay.key -out relay.crt
 sudo chmod 600 relay.key
 sudo openssl dhparam -out dhparam.pem 2048        # a minute or two
@@ -52,12 +57,13 @@ curl -sk -o /dev/null -w '%{http_code}\n' -X POST https://127.0.0.1:9447/store/c
 openssl s_client -connect 127.0.0.1:9447 -tls1 </dev/null 2>&1 | grep -E 'Protocol|Cipher'        # old phones' TLS
 ```
 
-On the phone: Symstore > Settings > Relay (host `belle.ssoggy.com`, port `9447`, the defaults), then
-Settings > Test this phone. The first connection pins the certificate. If you ever replace `relay.crt`,
-press **Reset pinned certificate** on each phone.
+On the phone: Symstore > Settings > Relay, then enter your relay's host name (for example
+`relay.example.com`) and port `9447` (the port field already defaults to `9447`; the host field starts
+blank). Then open Settings > Test this phone. The first connection pins the certificate. If you ever
+replace `relay.crt`, press **Reset pinned certificate** on each phone.
 
 Check that the pin is your certificate and not one in between: Settings shows the pinned SHA-256, which must
 equal `sudo openssl x509 -in relay.crt -outform DER | sha256sum` on a1.
 
 The firewall rule is the only thing that can't be tested from a1 itself: check it from another network
-(`curl -sk https://belle.ssoggy.com:9447/health`).
+at your relay's hostname, e.g. `curl -sk https://relay.example.com:9447/health`.

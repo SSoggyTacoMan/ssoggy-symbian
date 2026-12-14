@@ -243,6 +243,25 @@ class RepoConsistencyTests(unittest.TestCase):
         conf = (self.REPO / "apps/store/relay/deploy/nginx-store.conf").read_text()
         self.assertIn(f"listen {port} ssl;", conf)
 
+    def test_no_relay_host_ships_as_default_and_direct_is_the_default(self):
+        import re
+        store = self.REPO / "apps/store"
+        version_h = (store / "phone/src/version.h").read_text()
+        # A relay is opt-in: no non-empty default host may be compiled in (a dead host is not a fallback).
+        host = re.search(r'#define\s+STORE_DEFAULT_RELAY_HOST\s+"([^"]*)"', version_h)
+        self.assertTrue(host is None or host.group(1) == "", "version.h must not ship a default relay host")
+        fetcher = (store / "phone/src/fetcher.cpp").read_text()
+        self.assertIn('get(QLatin1String("mode"), QLatin1String("direct"))', fetcher)
+        self.assertIn('get(QLatin1String("relayHost"))', fetcher)
+        settings = (store / "phone/qml/SettingsPage.qml").read_text()
+        self.assertIn('config.get("mode", "direct")', settings)
+        for path in [store / "phone/src/version.h", store / "phone/src/fetcher.cpp",
+                     *sorted((store / "phone/qml").glob("*.qml"))]:
+            text = path.read_text()
+            self.assertNotIn("belle.ssoggy.com", text.lower(), f"{path.name} still points at the dead relay")
+            self.assertIsNone(re.search(r'relayHost"\s*,\s*"[^"]+"', text),
+                              f"{path.name} falls back to a non-empty relay host")
+
     def test_every_workflow_named_in_the_catalog_exists_and_uploads_that_artifact(self):
         for app in CONFIG["apps"]:
             wf = (self.REPO / ".github/workflows" / app["workflow"]).read_text()
