@@ -1,0 +1,4 @@
+# Extra deps for the desktop UI harness job, on top of pyproject [test].
+# Regenerate the lock with:
+# uv pip compile pyproject.toml requirements-ci.in --extra test --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --generate-hashes -o requirements-ci-ui.txt
+PySide6-Essentials

@@ -505,7 +505,7 @@ void Fetcher::onSslErrors(QNetworkReply *reply, const QList<QSslError> &)
     } else if (pinned == fingerprint) {
         accept = true;
     } else if (pinned.size() == 40
-               && pinned == QString::fromLatin1(QCryptographicHash::hash(der, QCryptographicHash::Sha1).toHex())) {
+               && pinned == QString::fromLatin1(QCryptographicHash::hash(der, QCryptographicHash::Sha1).toHex())) {  // NOSONAR: legacy SHA-1 pin migration compare only; new pins are SHA-256 (above)
         m_config->set(pinKey(), fingerprint);
         accept = true;
     }

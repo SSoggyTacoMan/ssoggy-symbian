@@ -72,7 +72,7 @@ Item {
     property bool lightTheme: false       // D9: light theme (applies at startup)
     property real fontScale: 1            // D9: Small 0.9 / Normal 1 / Large 1.15 (applies at startup)
     property int pendingRev: 0            // D9: bumps when the outbox changes; rows re-read waitingCount()
-    property var connLog: []              // D9: last 50 connection events {t, status, code} — no tokens, no text
+    property variant connLog: []              // D9: last 50 connection events {t, status, code} — no tokens, no text
 
     property alias guildModel: guildModel
     property alias channelModel: channelModel
@@ -108,7 +108,7 @@ Item {
     property string pinsChannel: ""
     property bool pinsLoading: false
     property alias forumModel: forumModel
-    property var forumTags: []
+    property variant forumTags: []
     property bool forumLoading: false
     property string forumChannel: ""
     property bool pinsFailed: false
@@ -455,7 +455,7 @@ Item {
 
     // Tap on a file attachment: download it to E:\\Downloads\\Symbiscord (relay streams it,
     // direct mode downloads the attachment's own CDN URL). downloadDone() reports back.
-    property var pendingSaves: ({})
+    property variant pendingSaves: ({})
     function openAttachment(mid) {
         var name = "", url = "";
         for (var i = 0; i < messageModel.count; i++) {
@@ -821,7 +821,7 @@ Item {
     }
 
     // Active threads of the guild, as rows under their parent channel (D4).
-    property var threadGuilds: ({})
+    property variant threadGuilds: ({})
     function loadThreads(gid) {
         if (threadGuilds[gid]) return;
         threadGuilds[gid] = true;
@@ -1253,13 +1253,13 @@ Item {
         // user-guild-settings). Fire and forget: the local mute always applies.
         var ch = S.channels[id];
         if (ch && ch.guild !== dmGuild) {
-            request("POST", "/settings/mute", { id: id, kind: "channel", guild: ch.guild, on: on },
+            request("POST", "/settings/mute", { id: id, kind: "channel", guild: ch.guild, "on": on },
                     function (st) {
                         if (st === 429) note("Discord rate limit: the mute will sync on the next change");
                         else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
                     }, 10000);
         } else if (!ch) {
-            request("POST", "/settings/mute", { id: id, kind: "guild", on: on },
+            request("POST", "/settings/mute", { id: id, kind: "guild", "on": on },
                     function (st) {
                         if (st === 429) note("Discord rate limit: the mute will sync on the next change");
                         else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
