@@ -546,7 +546,7 @@ Page {
                 height: 76
                 scale: bigPlay.pressed ? 0.9 : 1
                 Behavior on scale {
-                    enabled: !page.store.lite
+                    enabled: !page.store.liteMode
                     SpringAnimation { spring: 4; damping: 0.25; epsilon: 0.002 }
                 }
 
@@ -713,7 +713,7 @@ Page {
         // on a low-bouncy spring).
         property real breathe: page.store.lite || page.store.playing || page.waiting ? 1 : 0.86
         Behavior on breathe {
-            enabled: !page.store.lite
+            enabled: !page.store.liteMode
             SpringAnimation { spring: 2.2; damping: 0.2; epsilon: 0.002 }
         }
 
