@@ -18,9 +18,9 @@ Page {
     property string query: ""
     property bool loading: false
     property string error: ""
-    property var results: []
+    property variant results: []
     property int total: 0
-    property var next: null
+    property variant next: null
 
     tools: ToolBarLayout {
         ToolButton { iconSource: "toolbar-back"; onClicked: pageStack.pop() }

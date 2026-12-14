@@ -119,7 +119,7 @@ void RelayNam::onSslErrors(QNetworkReply *reply, const QList<QSslError> &errors)
         cert = errors.at(i).certificate();
     if (cert.isNull())
         return;
-    QByteArray fingerprint = cert.digest(QCryptographicHash::Sha1).toHex().toUpper();
+    QByteArray fingerprint = cert.digest(QCryptographicHash::Sha1).toHex().toUpper();  // NOSONAR: SHA-1 cert pin; Qt 4.7 computes only MD5/SHA-1 digests, and the relay prints the same SHA-1 fingerprint for the human to compare
     if (RelayConfig::instance().acceptCertificate(reply->url(), fingerprint))
         reply->ignoreSslErrors();
 #else

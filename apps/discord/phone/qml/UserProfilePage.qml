@@ -14,7 +14,7 @@ Page {
     objectName: "userprofile"
     orientationLock: PageOrientation.LockPortrait
 
-    property var profile: null
+    property variant profile: null
     property bool loading: false
     property string error: ""
     property bool dmBusy: false

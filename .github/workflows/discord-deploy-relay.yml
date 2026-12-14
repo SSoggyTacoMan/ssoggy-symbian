@@ -28,8 +28,10 @@ jobs:
         with:
           python-version: "3.12"     # the server's Python
       - run: sudo apt-get install -y -qq ffmpeg
-      - run: pip install -q -e 'apps/discord/relay[test]'
-      - run: python -m pytest -q apps/discord/relay
+      - run: "pip install --require-hashes -r apps/discord/relay/requirements-ci.txt" # NOSONAR
+      - env:
+          PYTHONPATH: apps/discord/relay
+        run: python -m pytest -q apps/discord/relay
 
   deploy:
     needs: test

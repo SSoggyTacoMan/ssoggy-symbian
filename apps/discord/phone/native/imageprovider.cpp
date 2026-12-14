@@ -93,7 +93,7 @@ static QString cacheDir()
 static QString cachePath(const QString &id)
 {
     return cacheDir() + QLatin1Char('/') +
-           QString::fromLatin1(QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha1).toHex()) +
+           QString::fromLatin1(QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha1).toHex()) +  // NOSONAR: cache filename only, not security
            QLatin1String(".jpg");
 }
 
@@ -248,7 +248,7 @@ static QImage letterAvatar(const QString &name, int px)
     };
     const QString n = name.trimmed().isEmpty() ? QLatin1String("?") : name.trimmed();
     // Same colour pick as the relay: md5 of the name as a big integer, mod 6.
-    const QByteArray md5 = QCryptographicHash::hash(n.toUtf8(), QCryptographicHash::Md5);
+    const QByteArray md5 = QCryptographicHash::hash(n.toUtf8(), QCryptographicHash::Md5);  // NOSONAR: avatar colour pick only, not security
     int mod = 0;
     for (int i = 0; i < md5.size(); ++i)
         mod = (mod * 256 + (unsigned char)md5.at(i)) % 6;

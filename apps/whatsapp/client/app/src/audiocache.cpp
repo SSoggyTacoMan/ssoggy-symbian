@@ -21,7 +21,7 @@ AudioCache::AudioCache(Config *config, QObject *parent)
 
 QString AudioCache::pathFor(const QString &messageId) const
 {
-    const QByteArray h = QCryptographicHash::hash(messageId.toUtf8(), QCryptographicHash::Sha1).toHex();
+    const QByteArray h = QCryptographicHash::hash(messageId.toUtf8(), QCryptographicHash::Sha1).toHex();  // NOSONAR: cache filename only, not security
     return m_dir + QLatin1Char('/') + QString::fromLatin1(h) + QLatin1String(".m4a");
 }
 
