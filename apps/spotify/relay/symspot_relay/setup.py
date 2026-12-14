@@ -364,9 +364,8 @@ class SetupRoutes:
         lib = a.librespot
         # First try the Spotify sign-in we already have: then there's nothing
         # more to approve.
-        if a.auth.signed_in and a.auth.has_scope("streaming"):
-            if await self._try_player_token(a):
-                return web.json_response({"ok": True, "done": True})
+        if a.auth.signed_in and a.auth.has_scope("streaming") and await self._try_player_token(a):
+            return web.json_response({"ok": True, "done": True})
         busy = self.ctx.signing_in_player()
         if busy is not None and busy is not a:
             return web.json_response(

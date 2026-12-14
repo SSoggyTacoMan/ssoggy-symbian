@@ -53,6 +53,16 @@ Write down what you see at each step. Anything odd goes in the **Notes** box on 
 
 If you get the **"couldn't load"** screen instead of the app, photograph it and stop there: the errors on it are what to fix first.
 
+#### If Symspot opens and closes again by itself
+
+1. Open `E:\Data\Symspot\startup.log` (File manager, or over USB). Each start-up step writes a line before it runs, so the last line names the step Symspot died in. Note all of it.
+   - **No file at all:** Symspot's code may never have run — the phone refused to load the program, which points to a library the phone doesn't have (go to step 3) — or it ran but
+     couldn't write the log: `startupStep()` gives up silently if the file won't open, and without `E:` the log goes to the temp folder instead. Check storage access and that fallback location before blaming a missing library.
+   - **Last line `media keys`, `widget start` or `library`:** open Symspot once more. It now leaves that part out and should open; Settings → About says what it left out.
+   - **Any other last line:** note it; that is the step to fix.
+2. From the quality/spotify branch on, the release leaves the home screen widget out (it was the most likely culprit, see [docs/HARDWARE.md](../docs/HARDWARE.md#0-launch)).
+3. Install the **safe** test build (`symspot-safe-sis` from the same CI run): it leaves out every native part no other app on your phone uses (home screen widget, volume/headset keys, PCM sound; it plays MP3). If the safe build opens and the release doesn't, one of those libraries is the cause. If neither opens, try `symspot-qmake-sis` (built with the Qt SDK's own tools, like Symchat): if that one opens, the custom build in `tools/symbuild.py` is at fault.
+
 ### 3. Pair
 
 - Let the app find the relay, or type its address.
@@ -106,6 +116,10 @@ Type your notes (firmware, Reborn version, SSL patch, battery bars, anything you
 
 - The relay's window prints `Phone test report saved: …`, and the file is in `~/.config/symspot/diag/`.
 - If sending fails, the page shows the report as text instead. Take a photo of it.
+- The top of the page has a **Summary** (one line per test, numbers only): a photo of it is enough.
+- Next to each saved report the relay writes a `.md` file with table rows for
+  [docs/HARDWARE.md](../docs/HARDWARE.md). They quote what was measured; you decide pass or fail and copy them
+  into the matching rows (SNI, ciphers, interruptions, battery and frame rows are filled by hand).
 
 ## Optional: music files on the phone
 
@@ -129,3 +143,15 @@ Tell Claude the report is in. It can read `~/.config/symspot/diag/` itself. The 
 - **M4:** every failed step turns into a fix.
 
 <!-- /coderabbit-ai-generated:v1 -->
+
+## UI harness (desktop, no phone)
+
+`tools/uiharness/run.py` runs the real QML on Qt 6 (PySide6) against `symspot-relay --demo`, a
+made-up Spotify on loopback. It screenshots every main screen into `dist/ui/` and fails on any
+QML warning or error. CI runs it (`spotify / ui-tests`) and keeps the screenshots.
+
+    cd relay && uv run --extra dev --extra ui python ../tools/uiharness/run.py --scenario main
+
+Scenarios: `welcome` (unpaired: renders the welcome and pairing screens with fields set directly — no pairing is completed), `main` (every page), `offline` (relay
+goes away). What it shows is "rendered (UI harness)": fonts, the Belle theme and Qt 4.7 differ, so
+it never stands in for the N8.

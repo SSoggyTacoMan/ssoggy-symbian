@@ -34,6 +34,9 @@ Item {
         height: hero.artHeight
         asynchronous: true
         fillMode: Image.Stretch
+        // The relay sends it at this size; never decode a bigger one.
+        sourceSize.width: hero.artWidth > 0 ? hero.artWidth : 1
+        sourceSize.height: hero.artHeight > 0 ? hero.artHeight : 1
         source: hero.img !== "" && hero.artWidth > 0 && hero.store
                 ? hero.store.header(hero.img, hero.artWidth, hero.artHeight) : ""
         opacity: status === Image.Ready ? 1 : 0

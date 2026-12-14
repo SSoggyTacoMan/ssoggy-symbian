@@ -24,6 +24,7 @@
     "src/pcmplayer.h",
     "src/mediakeys.h",
     "src/loader.h",
+    "src/startuplog.h",
     "src/streamproxy.h",
     "src/locallibrary.h",
     "src/nowplaying.h"
@@ -95,5 +96,29 @@
       "install": "!:\\data\\Symspot\\NOTICE.txt"
     }
   ],
-  "qml_dir": "../qml"
+  "qml_dir": "../qml",
+  "features": {
+    "hswidget": false,
+    "remcon": true,
+    "pcm": true
+  },
+  "feature_libs": {
+    "hswidget": [
+      "hswidgetpublisher"
+    ],
+    "remcon": [
+      "remconcoreapi",
+      "remconinterfacebase",
+      "remconmediainformationapi",
+      "remconplayerinformation"
+    ],
+    "pcm": [
+      "QtMultimedia"
+    ]
+  },
+  "feature_defines": {
+    "hswidget": "SYMSPOT_NO_HSWIDGET",
+    "remcon": "SYMSPOT_NO_REMCON",
+    "pcm": "SYMSPOT_NO_PCM"
+  }
 }

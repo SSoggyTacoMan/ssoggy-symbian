@@ -5,7 +5,13 @@ from __future__ import annotations
 import json
 from datetime import UTC, date, datetime
 
-from symspot_relay.replay import KEEP_MONTHS, ReplayLog, listened_ms, parse_played_at, period_start
+from symspot_relay.replay import (
+    KEEP_MONTHS,
+    ReplayLog,
+    listened_ms,
+    parse_played_at,
+    period_start,
+)
 
 from .conftest import sp_track
 

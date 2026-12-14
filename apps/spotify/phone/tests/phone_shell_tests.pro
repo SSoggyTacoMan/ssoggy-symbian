@@ -12,4 +12,6 @@ SOURCES += tst_phone_shell.cpp \
 HEADERS += ../shell/src/locallibrary.h \
     ../shell/src/nowplaying.h \
     ../shell/src/mediakeys.h \
-    ../shell/src/settings.h
+    ../shell/src/settings.h \
+    ../shell/src/startuplog.h \
+    ../shell/src/startupguard.h

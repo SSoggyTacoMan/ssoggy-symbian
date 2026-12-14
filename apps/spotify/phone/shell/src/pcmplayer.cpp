@@ -1,7 +1,25 @@
 #include "pcmplayer.h"
 
+#ifdef SYMSPOT_NO_PCM
+// The safe test build leaves QtMultimedia.dll out (tools/symbuild.py --variant safe). This stand-in
+// keeps the rest of the player compiling; ensureOutput() never creates one, so none of it runs.
+class QAudioOutput : public QObject
+{
+public:
+    int bufferSize() const { return 0; }
+    int bytesFree() const { return 0; }
+    int periodSize() const { return 0; }
+    void setBufferSize(int) {}
+    QIODevice *start() { return 0; }
+    void stop() {}
+    void suspend() {}
+    void resume() {}
+    QAudio::Error error() const { return QAudio::NoError; }
+};
+#else
 #include <QAudioFormat>
 #include <QAudioOutput>
+#endif
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -248,6 +266,11 @@ bool PcmPlayer::ensureOutput()
 {
     if (m_output && m_device)
         return true;
+#ifdef SYMSPOT_NO_PCM
+    // A test build without QtMultimedia (tools/symbuild.py --variant safe): MP3 only.
+    setStatus(QLatin1String("error"), QLatin1String("This test build plays MP3 only. Choose MP3 in Settings."));
+    return false;
+#else
     if (!m_output) {
         QAudioFormat format;
         format.setFrequency(44100);
@@ -272,6 +295,7 @@ bool PcmPlayer::ensureOutput()
     if (m_paused)
         m_output->suspend();
     return true;
+#endif
 }
 
 void PcmPlayer::flush()

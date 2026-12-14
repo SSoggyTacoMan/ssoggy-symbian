@@ -13,6 +13,7 @@
 
 #include "mediakeys.h"
 #include "settings.h"
+#include "startuplog.h"
 
 static const char kPopupsKey[] = "ui/popups";
 
@@ -245,7 +246,8 @@ NowPlaying::NowPlaying(QNetworkAccessManager *nam, MediaKeys *keys, Settings *se
                        QObject *parent)
     : QObject(parent), m_nam(nam), m_keys(keys), m_settings(settings), m_widget(0),
       m_coverSlot(0), m_durationMs(0), m_playing(false), m_positionMs(0),
-      m_popups(true), m_widgetOk(false), m_appActive(true), m_announced(true)
+      m_popups(true), m_widgetOk(false), m_appActive(true), m_announced(true),
+      m_widgetAllowed(true)
 {
     QVariant stored = m_settings->value(QLatin1String(kPopupsKey), true);
     // QSettings' INI files keep booleans as the text "true"/"false".
@@ -270,8 +272,15 @@ void NowPlaying::startWidget()
 {
     if (m_widget)
         return;
+    if (!m_widgetAllowed) {
+        startupStep("widget skipped");
+        return;
+    }
+    // startup.log: if Symspot dies in here, the next launch leaves the widget out.
+    startupStep("widget start");
     m_widget = new NowPlayingWidget(this);
     publish();
+    startupStep(m_widget->ok() ? "widget ok" : "widget unavailable");
 }
 
 NowPlaying::~NowPlaying()

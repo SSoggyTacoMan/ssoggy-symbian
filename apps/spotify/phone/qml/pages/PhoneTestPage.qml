@@ -7,6 +7,8 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
 import "../js/util.js" as Util
+import "../js/phonetest.js" as PhoneTest
+import "../js/framestats.js" as FrameStats
 
 Page {
     id: page
@@ -17,6 +19,7 @@ Page {
     property string tlsJson: "null"
     property string runsJson: "[]"
     property string eventsJson: "[]"
+    property string framesJson: "null"   // the frame meter's last result (Lite mode section)
     property int keyUp: 0
     property int keyDown: 0
     property int keyPlay: 0
@@ -28,12 +31,12 @@ Page {
     property int minutes: 30
     property bool running: false
     property int playedS: 0
-    property variant startedAt: 0   // ms; variant, qreal is float32 on ARM
+    property real startedAt: 0
     property int stalls: 0
     property int priorUnderruns: 0
-    property variant lastProgressAt: 0   // ms
+    property real lastProgressAt: 0
     property string lastStatus: "stopped"
-    property variant skipAt: 0   // ms
+    property real skipAt: 0
     property string skipsJson: "[]"
     property int epochN: 0
     property string audioStatus: fmt === "pcm" ? pcm.status
@@ -41,11 +44,6 @@ Page {
 
     property string busy: ""
     property string message: ""
-
-    // --- frame meter results (plan 4.3) -------------------------------------------
-    property bool frameDone: false
-    property real frameFps: 0
-    property real frameWorstMs: 0
 
     orientationLock: PageOrientation.LockPortrait
 
@@ -313,9 +311,9 @@ Page {
             relay: store.base, paired: store.paired, secure: store.secure,
             tls: JSON.parse(tlsJson),
             audio: JSON.parse(runsJson),
+            frames: JSON.parse(framesJson),
             keys: {available: mediaKeys.available, volume_up: keyUp, volume_down: keyDown,
                    play_pause: keyPlay, next: keyNext, previous: keyPrev},
-            frames: frameDone ? {avg_fps: Math.round(frameFps * 10) / 10, worst_ms: Math.round(frameWorstMs)} : null,
             notes: notes.text,
             sent: new Date().toString()
         };
@@ -380,6 +378,21 @@ Page {
                 visible: page.message !== ""
                 color: "#1db954"
                 text: page.message
+            }
+
+            // One screen to photograph for docs/HARDWARE.md: what was measured, not pass/fail.
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Summary (photograph this)" }
+            }
+
+            Label {
+                id: summary
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: PhoneTest.summaryLines(page.report()).join("\n")
             }
 
             ListHeading {
@@ -503,54 +516,7 @@ Page {
 
             ListHeading {
                 width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "3 · Frame meter" }
-            }
-
-            Label {
-                x: platformStyle.paddingLarge
-                width: parent.width - 2 * x
-                wrapMode: Text.WordWrap
-                font.pixelSize: platformStyle.fontSizeSmall
-                color: platformStyle.colorNormalMid
-                text: "A bar sweeps the screen for 10 s while a 16 ms timer counts the frames the UI actually drew. Run it while scrolling a long list in another tab for a real number; the row alone is the idle case."
-            }
-
-            FrameMeter {
-                id: frameMeter
-                x: platformStyle.paddingLarge
-                width: parent.width - 2 * x
-                height: 32
-                onDone: {
-                    page.frameDone = true;
-                    page.frameFps = avgFps;
-                    page.frameWorstMs = worstMs;
-                }
-            }
-
-            Button {
-                x: platformStyle.paddingLarge
-                width: parent.width - 2 * x
-                enabled: page.busy === "" && !frameMeter.running
-                text: frameMeter.running ? "Measuring…" : "Measure 10 s"
-                onClicked: { page.frameDone = false; frameMeter.start() }
-            }
-
-            Label {
-                x: platformStyle.paddingLarge
-                width: parent.width - 2 * x
-                wrapMode: Text.WordWrap
-                visible: page.frameDone
-                font.pixelSize: platformStyle.fontSizeSmall
-                color: page.frameFps >= 20 ? "#1db954" : platformStyle.colorNormalLight
-                text: page.frameDone
-                      ? "Average " + (Math.round(page.frameFps * 10) / 10) + " fps, worst frame "
-                        + Math.round(page.frameWorstMs) + " ms"
-                      : ""
-            }
-
-            ListHeading {
-                width: parent.width
-                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "4 · Keys" }
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "3 · Keys" }
             }
 
             Label {
@@ -561,6 +527,45 @@ Page {
                 text: "Press each side volume key, then the headset buttons if you have them.\n"
                       + "Vol + " + page.keyUp + " · Vol − " + page.keyDown
                       + " · Play/pause " + page.keyPlay + " · Next " + page.keyNext + " · Prev " + page.keyPrev
+            }
+
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "4 · Motion" }
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: "Slides a full-width panel across, as a page change would, and times each frame. "
+                      + "Run it once with Lite mode on and once off (Settings). Only the N8's numbers count."
+            }
+
+            FrameMeter {
+                id: frameMeter
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                height: 120
+                lite: page.store.lite
+                onFinished: page.framesJson = JSON.stringify(stats)
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                enabled: !frameMeter.measuring
+                text: frameMeter.measuring ? "Measuring…" : "Measure motion (3 s)"
+                onClicked: frameMeter.start()
+            }
+
+            Label {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                font.pixelSize: platformStyle.fontSizeSmall
+                text: FrameStats.verdictText(JSON.parse(page.framesJson))
             }
 
             ListHeading {

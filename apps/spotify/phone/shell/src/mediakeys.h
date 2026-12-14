@@ -21,7 +21,8 @@ class MediaKeys : public QObject
     Q_PROPERTY(bool songInfoAvailable READ songInfoAvailable CONSTANT)
 
 public:
-    explicit MediaKeys(QObject *parent = 0);
+    // native = false leaves RemCon out (startup guard, see startupguard.h): no keys, no song info.
+    explicit MediaKeys(QObject *parent = 0, bool native = true);
     ~MediaKeys();
 
     bool available() const;

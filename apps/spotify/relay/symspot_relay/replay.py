@@ -51,7 +51,7 @@ def parse_played_at(text: str) -> datetime | None:
     if not isinstance(text, str) or not text:
         return None
     try:
-        when = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        when = datetime.fromisoformat(text)
     except ValueError:
         return None
     return when if when.tzinfo else when.replace(tzinfo=UTC)
@@ -310,7 +310,7 @@ class ReplayLog:
         async def one(artist: dict[str, Any]) -> None:
             try:
                 body = await self.api.get(f"/artists/{artist['id']}")
-            except Exception:  # a missing picture is fine
+            except Exception:  # noqa: BLE001 - a missing picture is fine
                 return
             self._artist_imgs[artist["id"]] = shapes.image((body or {}).get("images"))
 

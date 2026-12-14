@@ -1,0 +1,46 @@
+name: spotify / shell tests
+
+# Desktop (Qt 5) tests of the phone shell's portable C++: the music file scanner, "now playing",
+# the start-up guard (startupguard.h) and settings. Symbian-only code is stubbed on the desktop.
+# Also the host tests of the build driver (tools/symbuild.py variants) and the local player JS.
+on:
+  push:
+    branches: [main]
+    paths: ["apps/spotify/phone/shell/**", "apps/spotify/phone/tests/**", "apps/spotify/phone/tools/symbuild.py",
+            ".github/workflows/spotify-shell-tests.yml"]
+  pull_request:
+    paths: ["apps/spotify/phone/shell/**", "apps/spotify/phone/tests/**", "apps/spotify/phone/tools/symbuild.py",
+            ".github/workflows/spotify-shell-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpp:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Qt 5
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qtbase5-dev qt5-qmake libqt5test5 >/dev/null
+      - name: Build and run
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          mkdir -p /tmp/shell-tests && cd /tmp/shell-tests
+          qmake "$GITHUB_WORKSPACE/apps/spotify/phone/tests/phone_shell_tests.pro"
+          make -s -j"$(nproc)"
+          ./phone_shell_tests
+
+  host:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/spotify/relay
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      # Locked by uv.lock; wheels only, so no dependency's build script runs.
+      - run: uv run --locked --no-build --python 3.13 --extra dev pytest -q ../phone/tests

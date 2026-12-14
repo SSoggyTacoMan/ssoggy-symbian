@@ -54,7 +54,7 @@ def p(path: Path) -> str:
 
 class Build:
     def __init__(self, sdk: Path, gcce: Path, project: Path, out: Path, debug: bool,
-                 signer: tuple[Path, Path] | None = None) -> None:
+                 signer: tuple[Path, Path] | None = None, variant: str = "release") -> None:
         self.sdk = sdk.resolve()
         # (certificate, private key) for signsis. None: Qt's public test cert,
         # which expired in 2019; used only where Symspot's key isn't available.
@@ -71,6 +71,8 @@ class Build:
         self.debug = debug
         self.cfg = json.loads((self.project / "project.json").read_text())
         self.target = self.cfg["target"]
+        self.variant_name = variant
+        self.features = features_for(self.cfg, variant)
         self.uid3 = self.cfg["uid3"].lower()
         self.obj_dir = self.out / "obj"
         self.moc_dir = self.out / "moc"
@@ -124,7 +126,21 @@ class Build:
             "__SYMBIAN_STDCPP_SUPPORT__",
         ]
         defs += ["_DEBUG"] if self.debug else ["NDEBUG", "QT_NO_DEBUG"]
+        defines = self.cfg.get("feature_defines", {})
+        defs += [defines[name] for name, on in sorted(self.features.items()) if not on and name in defines]
         return defs
+
+    def linked_qt_modules(self) -> list[str]:
+        """qt_modules minus the ones only a switched-off feature needs (headers stay on the
+        include path: the sources still name their types)."""
+        return [m for m in self.cfg["qt_modules"] if m not in self.dropped_libs()]
+
+    def linked_system_libs(self) -> list[str]:
+        return [lib for lib in self.cfg["system_libs"] if lib not in self.dropped_libs()]
+
+    def dropped_libs(self) -> set[str]:
+        libs = self.cfg.get("feature_libs", {})
+        return {lib for name, on in self.features.items() if not on for lib in libs.get(name, [])}
 
     @property
     def lib_dir(self) -> Path:
@@ -217,8 +233,8 @@ class Build:
 
     def link(self, objects: list[Path]) -> Path:
         sym = self.out / f"{self.target}.exe.sym"
-        dsos = [f"{m}.dso" for m in reversed(self.cfg["qt_modules"])]
-        dsos += [f"{lib}.dso" for lib in self.cfg["system_libs"]]
+        dsos = [f"{m}.dso" for m in reversed(self.linked_qt_modules())]
+        dsos += [f"{lib}.dso" for lib in self.linked_system_libs()]
         dsos += ["drtaeabi.dso", "dfpaeabi.dso"]
         for dso in dsos:
             if not (self.lib_dir / dso).exists():
@@ -341,12 +357,34 @@ class Build:
         if self.out.exists():
             shutil.rmtree(self.out)
         self.out.mkdir(parents=True)
-        log(f"building {self.target} ({self.variant}) from {self.project}")
+        off = sorted(name for name, on in self.features.items() if not on)
+        log(f"building {self.target} ({self.variant}, {self.variant_name} variant) from {self.project}"
+            + (f"; left out: {', '.join(off)}" if off else ""))
         sources = [self.project / s for s in self.cfg["sources"]] + self.moc() + self.rcc()
         exe = self.elf2e32(self.link(self.compile(sources)))
         sis = self.package(exe, self.resources())
         log(f"done: {sis} ({sis.stat().st_size} bytes)")
         return sis
+
+
+VARIANTS = ("release", "safe", "full")
+
+
+def features_for(cfg: dict, variant: str) -> dict[str, bool]:
+    """Which optional native parts go into the build (project.json "features").
+
+    release: as project.json says. safe: none of them, so the .exe imports only what apps that
+    are known to start on an N8 import (a test build for a phone where Symspot won't open).
+    full: all of them, as before the launch problem.
+    """
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant!r}")
+    features = dict(cfg.get("features", {}))
+    if variant == "safe":
+        return dict.fromkeys(features, False)
+    if variant == "full":
+        return dict.fromkeys(features, True)
+    return features
 
 
 def parse_version(text: str) -> list[int]:
@@ -369,6 +407,8 @@ def main() -> None:
     ap.add_argument("--debug", action="store_true", help="udeb build")
     ap.add_argument("--cert", type=Path, help="signing certificate (PEM); needs --key")
     ap.add_argument("--key", type=Path, help="unencrypted PEM private key for --cert")
+    ap.add_argument("--variant", choices=VARIANTS, default="release",
+                    help="which optional native parts to build in (see features_for)")
     ap.add_argument("--version", help="package version instead of project.json's, e.g. 0.3.61 (CI puts its build counter last)")
     args = ap.parse_args()
     version = None
@@ -385,7 +425,7 @@ def main() -> None:
             if not path.is_file() or path.stat().st_size == 0:
                 ap.error(f"missing or empty: {path}")
         signer = (args.cert, args.key)
-    build = Build(args.sdk, args.gcce, args.project, args.out, args.debug, signer)
+    build = Build(args.sdk, args.gcce, args.project, args.out, args.debug, signer, args.variant)
     if version:
         build.cfg["version"] = version
     build.all()

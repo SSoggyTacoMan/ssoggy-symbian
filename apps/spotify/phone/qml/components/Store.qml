@@ -9,6 +9,8 @@ import "../js/util.js" as Util
 import "../js/pending.js" as Pending
 import "../js/haptic.js" as Haptic
 import "../js/localqueue.js" as LocalQueue
+import "../js/quality.js" as Quality
+import "../js/motion.js" as Motion
 
 Item {
     id: store
@@ -61,21 +63,43 @@ Item {
                          : device && device.volume !== null && device.volume !== undefined ? device.volume : -1
 
     // Local clock minus the relay's, so positions from the relay line up.
-    property variant clockOffset: 0   // ms-scale; variant, qreal is float32 on ARM
+    property real clockOffset: 0
     property int positionMs: 0
     property int durationMs: localMode ? localDurationMs : (track ? track.ms : 0)
 
     // Audio on this phone
-    property string audioFormat: settings.value("audio/format", "pcm")
-    // Lite mode (quality plan 4.4): on by default until the owner's N8 frame numbers say
-    // otherwise. While on, the UI's animations are instant (see qmlcheck's lite guard);
-    // only short control-feedback fades stay.
-    property bool liteMode: String(settings.value("ui/liteMode", true)) === "true"
+    // Lite mode (quality plan S4): less motion until the N8's frame numbers
+    // say the full effects keep up. On by default; Settings → Lite mode.
+    property bool lite: Motion.parseFlag(settings.value("ui/lite", ""), true)
+    onLiteChanged: Motion.setLite(lite)
+
+    function setLite(on) {
+        lite = !!on;
+        settings.setValue("ui/lite", lite ? "true" : "false");
+    }
+
+    // Streaming quality (js/quality.js): auto | high | low. The older
+    // audio/format setting (pcm | mp3) seeds it once.
+    property string quality: Quality.fromOldFormat(settings.value("audio/quality", ""),
+                                                   settings.value("audio/format", "pcm"))
+    // wlan | mobile: how much the relay buffers ahead and how late a stream may fall.
+    property string bufferPreset: settings.value("audio/buffer", "wlan") === "mobile" ? "mobile" : "wlan"
     // The phone's own media player can't check the relay's certificate or
     // send the token, so over HTTPS it plays through the app's local proxy.
     property bool proxyReady: streamProxy.local("http://127.0.0.1/v1/stream") !== ""
     property bool mp3Allowed: !secure || proxyReady
-    property string playFormat: mp3Allowed ? audioFormat : "pcm"
+    // A test build without PCM (tools/symbuild.py --variant safe) plays MP3 whatever the setting says.
+    property bool pcmBuilt: typeof pcmAvailable === "undefined" || pcmAvailable
+    property variant streamChoice: Quality.choose(quality, remote, pcmBuilt, mp3Allowed)
+    property string playFormat: streamChoice.fmt
+    // Neither format playable (no PCM in this build, MP3 not allowed over HTTPS
+    // without the proxy): syncAudio stops and says so once, not on every poll.
+    property bool audioFormatWarned: false
+    // The MP3 player failed to load (this build has no Qt Mobility multimedia):
+    // syncAudio says so once per playback attempt, instead of falling back to
+    // the idle PCM player.
+    property bool mp3LoaderWarned: false
+    property bool lastServerPlaying: false
     property string audioStatus: localMode ? (localLoader.item ? localLoader.item.status : "stopped")
                                  : playFormat === "mp3" && mp3Loader.item ? mp3Loader.item.status : pcm.status
     property int audioLatencyMs: localMode || playFormat === "mp3" ? 0 : pcm.bufferedMs
@@ -278,7 +302,7 @@ Item {
             apply(body);
             // Ask again at once; the relay holds the request until something changes.
             poll(25);
-        }, 0));  // timeoutMs 0: the long-poll's own watchdog cuts a hung one
+        }));
     }
 
     function apply(state) {
@@ -354,6 +378,7 @@ Item {
         var u = url("/v1/stream?fmt=" + fmt);
         if (fmt !== "mp3")
             return u;
+        u += "&br=" + streamChoice.kbps;
         // The media player makes its own requests: over HTTPS through the
         // local proxy (which adds the token), on the LAN with the token in
         // the URL.
@@ -363,17 +388,36 @@ Item {
     }
 
     function syncAudio() {
+        if (mp3Allowed || pcmBuilt)
+            audioFormatWarned = false;
+        if (serverPlaying && !lastServerPlaying)
+            mp3LoaderWarned = false;
+        lastServerPlaying = serverPlaying;
         if (soundTest)
             return;
         if (!phoneIsPlayer || !paired || localMode) {
             stopAudio();
             return;
         }
+        if (!mp3Allowed && !pcmBuilt) {
+            stopAudio();
+            if (!audioFormatWarned) {
+                audioFormatWarned = true;
+                toast("Sound can't play here: this build has no PCM player and MP3 over HTTPS needs the local proxy. Install the full build or use the relay on this WLAN.");
+            }
+            return;
+        }
         if (playFormat === "mp3") {
             pcm.stop();
-            if (mp3Loader.item)
+            if (mp3Loader.item) {
+                mp3LoaderWarned = false;
                 mp3Loader.item.sync(streamUrl("mp3"), serverPlaying, epoch);
+            } else if (mp3Loader.status === Loader.Error && !mp3LoaderWarned) {
+                mp3LoaderWarned = true;
+                toast("This phone can't play MP3 streams: Qt Mobility's multimedia is missing in this build.");
+            }
         } else {
+            mp3LoaderWarned = false;
             if (mp3Loader.item)
                 mp3Loader.item.stop();
             if (serverPlaying || pcm.active) {
@@ -390,16 +434,52 @@ Item {
             mp3Loader.item.stop();
     }
 
-    function setAudioFormat(fmt) {
+    function setQuality(q) {
+        if (Quality.QUALITIES.indexOf(q) < 0)
+            return;
         stopAudio();
-        settings.setValue("audio/format", fmt);
-        audioFormat = fmt;
+        settings.setValue("audio/quality", q);
+        quality = q;
         syncAudio();
     }
 
-    function setLiteMode(on) {
-        settings.setValue("ui/liteMode", on);
-        liteMode = on;
+    // Relay.attach() has run (Component.onCompleted): before that, Relay.url()
+    // returns a bare path, which would post to a local-file URL.
+    property bool relayReady: false
+    // Sequence of setBufferPreset calls: a failure callback from an older call
+    // must not revert a newer selection.
+    property int bufferPresetSeq: 0
+
+    // Tell the relay this phone's buffer preset (it keeps lead and drop-after per account).
+    function postBufferPreset(onFailure) {
+        if (!relayReady || !paired || !base)
+            return;
+        Relay.post("/v1/quality", Quality.BUFFERS[bufferPreset], function (error) {
+            if (error && error.code !== "unpaired") {
+                if (onFailure)
+                    onFailure();
+                else
+                    toast("Couldn't change the relay's buffer.");
+            }
+        });
+    }
+
+    function setBufferPreset(preset) {
+        var previous = bufferPreset;
+        var wanted = preset === "mobile" ? "mobile" : "wlan";
+        bufferPreset = wanted;
+        settings.setValue("audio/buffer", wanted);
+        // Not unpaired: the saved choice is applied when pairing completes.
+        // Any other failure restores the preset the relay confirmed — unless a
+        // newer selection has superseded this one in the meantime.
+        var seq = ++bufferPresetSeq;
+        postBufferPreset(function () {
+            if (seq !== bufferPresetSeq)
+                return;
+            bufferPreset = previous;
+            settings.setValue("audio/buffer", previous);
+            toast("Couldn't change the relay's buffer.");
+        });
     }
 
     // Wait longer before starting across the internet; the player adds more
@@ -736,17 +816,6 @@ Item {
         onTriggered: store.poll(0)
     }
 
-    Component { id: requestTimer; Timer { repeat: false } }
-
-    // relay.js is a .pragma library and cannot own a Timer: it borrows one from
-    // here so every request can time out (a dead relay must not hang a screen).
-    function timeout(ms, fn) {
-        var t = requestTimer.createObject(store, { interval: ms });
-        t.triggered.connect(function () { fn(); t.destroy(); });
-        t.start();
-        return t;
-    }
-
     // A long-poll that hangs past the relay's 25 s (WLAN gone) is restarted.
     Timer {
         id: watchdog
@@ -848,18 +917,26 @@ Item {
     }
 
     Component.onCompleted: {
+        Motion.setLite(lite);
         Relay.attach(store);
-        if (paired)
+        relayReady = true;
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
 
     onPairedChanged: {
-        if (paired)
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
     onBaseChanged: {
         rev = 0;
-        if (paired)
+        if (paired) {
             start();
+            postBufferPreset();
+        }
     }
 }

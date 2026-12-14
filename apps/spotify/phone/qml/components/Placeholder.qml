@@ -2,6 +2,7 @@
 // empty-list message.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "../js/motion.js" as Motion
 
 Item {
     id: root
@@ -14,8 +15,8 @@ Item {
     signal retry()
 
     property bool skeleton: loading && skeletonRows > 0
-    // Lite mode: the skeleton pulse stops (set from the page's store).
-    property bool lite: false
+    // Lite mode: the grey rows stay still instead of pulsing (read once, at creation).
+    property bool lite: Motion.lite
 
     width: parent ? parent.width : 360
     height: skeleton ? skeletons.height

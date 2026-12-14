@@ -342,3 +342,31 @@ async def test_report_from_outside_lan_requires_valid_pairing(services, config, 
     assert accepted.status == 200
     saved = json.loads(accepted.body)["saved"]
     assert json.loads((directory / saved).read_text(encoding="utf-8"))["from"] == remote
+
+
+def test_markdown_excerpt_quotes_measurements_without_judging(tmp_path, monkeypatch):
+    monkeypatch.setattr(diag.time, "strftime", lambda _format: "20261210-101500")
+    report = {"app": "1.4", "qt": "4.7.4", "tls": {"protocol": "TLSv1", "cipher": "AES128-SHA", "ms": 900},
+              "audio": [{"fmt": "mp3", "minutes": 10, "played_s": 600, "stalls": 0, "underruns": None, "end": "finished"}],
+              "keys": {"available": True, "volume_up": 2, "next": 1},
+              "frames": {"samples": 90, "avg_fps": 24, "worst_ms": 120, "lite": True}}
+    path = diag.save_report(tmp_path, report, "phone")
+    md = path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "| T3 HTTPS to the relay | TLSv1 AES128-SHA 900 ms | 2026-12-10 |" in md
+    assert "| A MP3 long play | 600 s of 10 min, 0 stalls" in md
+    assert "M frame meter" in md
+    assert "pass" not in md.replace("pass/fail", "")
+
+
+def test_markdown_excerpt_cannot_break_the_table():
+    md = diag.hardware_excerpt({"tls": {"error": "x | y\n| injected |"}}, "20261210-000000")
+    assert md.count("\n") == 4  # comment, header, rule, one row
+    assert "| injected" not in md
+
+
+def test_old_excerpts_go_with_their_reports(tmp_path, monkeypatch):
+    monkeypatch.setattr(diag, "KEEP_REPORTS", 1)
+    first = diag.save_report(tmp_path, {}, "phone")
+    diag.save_report(tmp_path, {}, "phone")
+    assert not first.with_suffix(".md").exists()
+    assert len(list(tmp_path.glob("*.md"))) == 1

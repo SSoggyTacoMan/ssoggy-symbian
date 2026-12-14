@@ -90,12 +90,23 @@ jobs:
             Write-Output "::warning::SYMSPOT_SIGN_KEY is not set: signing with Qt's expired test certificate."
             Add-Content $env:GITHUB_OUTPUT "signer=qt"
           }
+          # The release, then the "safe" test build: the same app without the native parts no other
+          # app on the phone uses yet (home screen widget, RemCon keys, QtMultimedia PCM). If Symspot
+          # closes on a phone, the safe build tells whether one of those libraries is the cause.
           python apps/spotify/phone/tools/symbuild.py `
             --sdk "$env:SYMBIAN_ROOT\SymbianSR1Qt474" `
             --gcce "$env:SYMBIAN_ROOT\arm-2012.03" `
             --project apps/spotify/phone/shell `
             --version "$env:SIS_VERSION" --out build @sign
           $rc = $LASTEXITCODE
+          if ($rc -eq 0) {
+            python apps/spotify/phone/tools/symbuild.py `
+              --sdk "$env:SYMBIAN_ROOT\SymbianSR1Qt474" `
+              --gcce "$env:SYMBIAN_ROOT\arm-2012.03" `
+              --project apps/spotify/phone/shell --variant safe `
+              --version "$env:SIS_VERSION" --out build-safe @sign
+            $rc = $LASTEXITCODE
+          }
           if ($key) { Remove-Item $key -Force }
           exit $rc
 
@@ -127,6 +138,15 @@ jobs:
             build/symspot.exe.map
             build/LICENSE.txt
             build/NOTICE.txt
+          if-no-files-found: error
+
+      # Never released (store-release.yml takes symspot-sis only): for a phone where Symspot won't open.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: symspot-safe-sis
+          path: |
+            build-safe/symspot.sis
+            build-safe/symspot.exe.map
           if-no-files-found: error
 
   # The same app built the standard way (qmake + sbs + GCCE 4.4.1 from the Qt SDK, as Symchat is), as a
