@@ -3,3 +3,4 @@
 - Pass `--cert phone/signing/symspot.cer` and `--key` to `symbuild.py`, or it signs with Qt's expired test certificate.
 - For faster UI work, load QML from `phone/qml` via the `dev.txt` file on the phone, not a rebuild.
 - Regenerate missing toolbar icons with `phone/tools/make_icons.py` and do not hand-edit the PNGs in `phone/qml/images/`.
+- Performance budget (N8, 680 MHz ARM11): heap cap 64 MB (`EPOCHEAPSIZE 0x20000 0x4000000` in `phone/shell/symspot.pro`). the quality plan forbids new motion before the owner's N8 frame numbers (Lite mode + frame meter are planned first): keep list delegates shallow, `sourceSize` on every `Image`, no per-row timers or animations; audio runs through librespot/the relay, never decoded in QML.

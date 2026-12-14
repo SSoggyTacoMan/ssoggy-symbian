@@ -78,7 +78,10 @@ Item {
         font: body.font
     }
 
-    Text {  // single-line width of the sender's name (the visible one elides, so it can't measure itself)
+    Text {
+        // Remote string: never let rich text auto-detect. Also the single-line width
+        // measure of the sender's name (the visible one elides, so it can't measure itself).
+        textFormat: Text.PlainText
         id: authorMeasure
         visible: false
         text: model.author
@@ -118,6 +121,7 @@ Item {
 
             Text {
                 id: author
+                textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                 visible: row.isGroup && !row.mine && model.author !== ""
                 width: Math.min(row.maxW - 2 * row.pad, authorMeasure.paintedWidth + 2)
                 text: model.author
@@ -454,6 +458,7 @@ Item {
             Image {
                 id: stickerImg
                 anchors.fill: parent
+                sourceSize: Qt.size(140, 140)   // displayed at 140x140; the relay's 160 px still decodes smaller
                 asynchronous: true
                 smooth: true
                 fillMode: Image.PreserveAspectFit

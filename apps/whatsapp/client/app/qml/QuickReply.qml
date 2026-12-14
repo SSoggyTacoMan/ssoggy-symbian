@@ -85,6 +85,7 @@ Rectangle {
                 width: parent.width
                 height: Math.max(title.height, nav.height)
                 Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                     id: title
                     anchors { left: parent.left; right: nav.left; rightMargin: 8 }
                     text: sheet.cur ? sheet.cur.name : ""

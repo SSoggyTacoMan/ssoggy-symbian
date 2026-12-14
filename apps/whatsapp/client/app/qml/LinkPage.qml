@@ -174,6 +174,7 @@ Page {
                                 anchors.centerIn: parent
                                 width: 240
                                 height: 240
+                                sourceSize: Qt.size(240, 240)
                                 smooth: false
                                 cache: false
                                 fillMode: Image.PreserveAspectFit

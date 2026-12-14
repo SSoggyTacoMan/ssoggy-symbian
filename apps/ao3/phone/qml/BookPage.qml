@@ -1,0 +1,151 @@
+import QtQuick 1.1
+import com.nokia.symbian 1.1
+import "js/Api.js" as Api
+import "js/Store.js" as Store
+
+Page {
+    id: bookPage
+    anchors.margins: platformStyle.paddingMedium
+
+    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
+
+    property string bookId: ""
+    property variant book: null
+    property string coverUri: ""
+    property string error: ""
+
+    function load() {
+        error = "";
+        var cached = Store.getJson("book:" + bookId, null);  // book content is immutable per id
+        if (cached) {
+            book = cached;
+            if (cached.cover)
+                loadCover();
+        }
+        app.getJson("/v1/book/" + bookId, function (status, data, err) {
+            if (status === 200 && data) {
+                book = data;
+                Store.setJson("book:" + bookId, data);
+                if (data.cover)
+                    loadCover();
+            } else if (!cached) {
+                error = err === "" ? "Could not load the book." : err;
+            }
+        });
+    }
+
+    // QML Image cannot send the X-Relay-Key header, so the relay inlines the cover as base64 JSON.
+    function loadCover() {
+        app.getJson("/v1/book/" + bookId + "/cover?inline=1", function (status, data, err) {
+            if (status === 200 && data && data.b64)
+                coverUri = Api.dataUri(data.mime, data.b64);
+        });
+    }
+
+    function openAt(ch, page) {
+        app.pageStack.push(Qt.resolvedUrl("ReaderPage.qml"), { bookId: bookId, ch: ch, page: page });
+    }
+
+    function startOver() {
+        app.postJson("/v1/book/" + bookId + "/progress", { ch: 0, page: 0 }, function (status, data, err) {
+            if (status >= 200 && status < 300)
+                load();
+            else
+                app.toast("Could not reset progress: " + err);
+        });
+    }
+
+    title: book ? book.title : "Book"
+
+    Flickable {
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: headerColumn.height + toc.height
+        clip: true
+
+        Column {
+            id: headerColumn
+            width: parent.width
+            spacing: platformStyle.paddingMedium
+
+            Image {
+                id: cover
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width - 2 * platformStyle.paddingLarge, 200)
+                height: width * 1.4
+                sourceSize.width: width   // decode at display size, never the raw cover's pixels
+                sourceSize.height: height
+                fillMode: Image.PreserveAspectFit
+                source: bookPage.coverUri
+                visible: bookPage.coverUri !== "" && status === Image.Ready
+                onStatusChanged: if (status === Image.Error) bookPage.coverUri = ""  // data: URI unsupported -> no cover
+            }
+            Label {
+                width: parent.width
+                color: app.textColor
+                text: book ? book.title : ""
+                font.bold: true
+                wrapMode: Text.Wrap
+            }
+            Label {
+                width: parent.width
+                color: app.subColor
+                text: book ? (book.author || "Anonymous") + " · " + book.chapters.length + " chapters" : ""
+                font.italic: true
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: book !== null && Api.bookProgressLabel(book) !== ""
+                text: "Continue — " + Api.bookProgressLabel(book)
+                onClicked: {
+                    var at = Api.continueAt(book);
+                    bookPage.openAt(at.ch, at.page);
+                }
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: book !== null && Api.bookProgressLabel(book) !== ""
+                text: "Start over"
+                onClicked: bookPage.startOver()
+            }
+            Label {
+                color: app.subColor
+                text: bookPage.error
+                visible: bookPage.error !== ""
+            }
+        }
+
+        ListView {
+            id: toc
+            y: headerColumn.height + platformStyle.paddingMedium
+            width: parent.width
+            height: bookPage.height - y
+            model: book ? book.chapters : []
+            clip: true
+            delegate: ListItem {
+                height: tocText.height + 2 * platformStyle.paddingMedium
+                onClicked: bookPage.openAt(index, 0)
+                ListItemText {
+                    id: tocText
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingMedium }
+                    role: "Title"
+                    color: app.textColor
+                    text: Api.tocLabel(modelData, index)
+                }
+            }
+        }
+    }
+
+    tools: ToolBarLayout {
+        ToolButton {
+            text: "Back"
+            onClicked: app.pageStack.pop()
+        }
+        ToolButton {
+            text: "Reload"
+            onClicked: bookPage.load()
+        }
+    }
+
+    Component.onCompleted: load()
+}

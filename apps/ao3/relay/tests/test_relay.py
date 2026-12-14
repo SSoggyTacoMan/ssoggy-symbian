@@ -46,19 +46,30 @@ def test_work_page_fixture():
     assert "alert" not in text and "* * *" in text
 
 
-def _make_epub(path, c2_html="<html><body><h2>Two</h2><p>second</p></body></html>"):
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100  # magic bytes plus filler: enough to look like an image
+
+
+def _make_epub(path, c2_html="<html><body><h2>Two</h2><p>second</p></body></html>", cover=None):
+    """cover: None, "meta" (EPUB2 <meta name=cover>), "properties" (EPUB3 cover-image) or "fallback"
+    (no cover declared; the image is only big enough to be guessed)."""
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("META-INF/container.xml",
                    '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
                    '<rootfile full-path="OEBPS/content.opf"/></rootfiles></container>')
+        meta_extra = '<meta name="cover" content="cov"/>' if cover == "meta" else ""
+        item_extra = '<item id="cov" href="cover.png" media-type="image/png"%s/>' % (
+            ' properties="cover-image"' if cover == "properties" else "")
         z.writestr("OEBPS/content.opf",
                    '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">'
-                   '<metadata><dc:title>T</dc:title><dc:creator>Au</dc:creator></metadata>'
+                   '<metadata><dc:title>T</dc:title><dc:creator>Au</dc:creator>' + meta_extra + '</metadata>'
                    '<manifest><item id="a" href="c1.xhtml" media-type="application/xhtml+xml"/>'
-                   '<item id="b" href="c2.xhtml" media-type="application/xhtml+xml"/></manifest>'
+                   '<item id="b" href="c2.xhtml" media-type="application/xhtml+xml"/>' + item_extra + '</manifest>'
                    '<spine><itemref idref="b"/><itemref idref="a"/></spine></package>')
         z.writestr("OEBPS/c1.xhtml", "<html><body><h2>One</h2><p>first</p></body></html>")
         z.writestr("OEBPS/c2.xhtml", c2_html)
+        if cover:
+            size = 30_000 if cover == "fallback" else 100
+            z.writestr("OEBPS/cover.png", PNG[:8] + b"\x00" * size)
 
 
 def test_epub_reading_order(tmp_path):
@@ -67,6 +78,58 @@ def test_epub_reading_order(tmp_path):
     book = read_epub(p)
     assert (book["title"], book["author"]) == ("T", "Au")
     assert [c["title"] for c in book["chapters"]] == ["Two", "One"]
+    assert book["cover"] is None
+
+
+def test_epub_cover_via_meta_properties_and_fallback(tmp_path):
+    for mode in ("meta", "properties", "fallback"):
+        p = tmp_path / ("c_%s.epub" % mode)
+        _make_epub(p, cover=mode)
+        cover = read_epub(p)["cover"]
+        assert cover is not None and cover["mime"] == "image/png" and cover["data"].startswith(b"\x89PNG")
+
+
+def test_epub_meta_cover_taken_regardless_of_size(tmp_path):
+    # the size floor only guards the fallback guess; an explicitly declared cover is trusted
+    p = tmp_path / "small.epub"
+    _make_epub(p, cover="meta")
+    assert read_epub(p)["cover"]["mime"] == "image/png"
+
+
+def test_epub_cover_wrong_mime_is_ignored(tmp_path):
+    p = tmp_path / "bmp.epub"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("META-INF/container.xml",
+                   '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+                   '<rootfile full-path="c.opf"/></rootfiles></container>')
+        z.writestr("c.opf",
+                   '<package xmlns="http://www.idpf.org/2007/opf"><metadata>'
+                   '<meta name="cover" content="cov"/></metadata>'
+                   '<manifest><item id="cov" href="c.bmp" media-type="image/bmp"/>'
+                   '<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>'
+                   '<spine><itemref idref="a"/></spine></package>')
+        z.writestr("c.bmp", b"BM" + b"\x00" * 40000)
+        z.writestr("a.xhtml", "<html><body><h2>A</h2><p>x</p></body></html>")
+    assert read_epub(p)["cover"] is None
+
+
+def test_plain_text_strips_tags_and_entities():
+    from ao3relay.render import plain_text
+    # tags become spaces: words stay separate (this is what the word count splits on)
+    assert plain_text("a <b>b</b><br/>c &lt;x&gt; &amp; …") == "a b c <x> & …"
+
+
+def test_search_book_finds_pages_and_limits(tmp_path):
+    from ao3relay.render import search_book
+    chapters = [
+        {"title": "c0", "chunks": ["<p>the needle is here</p>", "<p>nothing</p>"]},
+        {"title": "c1", "chunks": ["<p>NEEDLE again, and <i>needle</i> twice</p>" + "<br/><br/>" + "<p>%s</p>" % ("filler " * 50)]},
+    ]
+    hits = search_book(chapters, "needle")
+    assert [(h["ch"], h["page"]) for h in hits] == [(0, 0), (1, 0), (1, 0)]
+    assert "needle" in hits[0]["snippet"].lower()
+    assert search_book(chapters, "absent") == []
+    assert len(search_book(chapters, "e", limit=2)) == 2  # limit caps total hits
 
 
 def test_epub_repeated_spine_entries_are_read_once(tmp_path):
@@ -156,7 +219,7 @@ def test_failed_save_leaves_no_temp_file(tmp_path, monkeypatch):
     def boom(*a, **k):
         raise OSError("disk full")
 
-    monkeypatch.setattr(json, "dump", boom)
+    monkeypatch.setattr(json, "dumps", boom)
     with pytest.raises(OSError):
         lib.save(dict(book, title="new"))
     assert [p.name for p in tmp_path.iterdir()] == ["0123456789abcdef.json"]

@@ -3,7 +3,8 @@
 The phone (Qt Quick 1.1 Text, textFormat: StyledText) only understands a few tags,
 so everything else is flattened to text. Output tags: <b> <i> <u> <br/>.
 """
-from html import escape
+import re
+from html import escape, unescape
 from html.parser import HTMLParser
 
 _BOLD = {"b", "strong"}
@@ -124,3 +125,32 @@ def chunk_paragraphs(paras, max_chars=5000):
 
 def render_chunks(html, max_chars=5000):
     return chunk_paragraphs(html_to_paragraphs(html), max_chars)
+
+
+def plain_text(styled):
+    """The readable text of a rendered chunk (tags out, entities back): what search matches on.
+    Tags become spaces, so words split correctly and snippets don't glue words together."""
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", styled)).split())
+
+
+def search_book(chapters, q, limit=25, before=40, after=60):
+    """Case-insensitive substring search over every page of every chapter.
+
+    Returns up to `limit` hits as {"ch", "page", "snippet"}; the snippet is plain text with an
+    ellipsis where it was cut. Overlapping hits on one page are collapsed (one hit per match run).
+    """
+    ql = q.lower()
+    out = []
+    for n, ch in enumerate(chapters):
+        for page, chunk in enumerate(ch["chunks"]):
+            text = plain_text(chunk)
+            hay = text.lower()
+            i = hay.find(ql)
+            while i >= 0 and len(out) < limit:
+                lo = max(0, i - before)
+                hi = min(len(text), i + len(q) + after)
+                snip = text[lo:hi].strip()
+                out.append({"ch": n, "page": page,
+                            "snippet": ("…" if lo else "") + snip + ("…" if hi < len(text) else "")})
+                i = hay.find(ql, i + len(ql))
+    return out

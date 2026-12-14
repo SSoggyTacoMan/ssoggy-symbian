@@ -22,6 +22,7 @@ Rectangle {
             verticalCenter: parent.verticalCenter
         }
         Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
             width: parent.width
             text: page.chatName
             elide: Text.ElideRight
@@ -40,6 +41,7 @@ Rectangle {
                 opacity: page.typingText !== "" ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 150 } }
                 Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                     id: typingLabel
                     text: page.typingText
                     color: app.green

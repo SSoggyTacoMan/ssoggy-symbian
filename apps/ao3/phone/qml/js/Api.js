@@ -1,0 +1,137 @@
+// Everything Symao3 decides about relay JSON and URLs, with no Qt in it, so node can test it
+// (tests/api.test.js). QML pages pass in what only the phone knows: the stored relay URL and key.
+.pragma library
+
+function joinUrl(base, path) {
+    base = "" + (base === undefined || base === null ? "" : base);
+    while (base.length > 0 && base.charAt(base.length - 1) === "/")
+        base = base.substring(0, base.length - 1);
+    if (path.charAt(0) !== "/")
+        path = "/" + path;
+    return base + path;
+}
+
+function libUrl(base) { return joinUrl(base, "/v1/library"); }
+function bookUrl(base, id) { return joinUrl(base, "/v1/book/" + encodeURIComponent(id)); }
+function chUrl(base, id, n, page) {
+    return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/ch/" + n + "?page=" + page);
+}
+function coverUrl(base, id, inline) {
+    return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/cover" + (inline ? "?inline=1" : ""));
+}
+function searchUrl(base, id, q) {
+    return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/search?q=" + encodeURIComponent(q));
+}
+function progressUrl(base, id) { return joinUrl(base, "/v1/book/" + encodeURIComponent(id) + "/progress"); }
+function healthUrl(base) { return joinUrl(base, "/v1/health"); }
+
+// text -> { ok, data, error }: never throws on remote text
+function parseJson(text) {
+    try {
+        return { ok: true, data: JSON.parse(text), error: "" };
+    } catch (e) {
+        return { ok: false, data: null, error: "" + e };
+    }
+}
+
+// "Ch 3/12 · p 2/5" for a library row (row.chapters is a count, row.progress may be null)
+function rowProgressLabel(row) {
+    var p = row && row.progress;
+    if (!p || typeof row.chapters !== "number" || row.chapters < 1)
+        return "";
+    return "Ch " + (p.ch + 1) + "/" + row.chapters + " · p " + (p.page + 1);
+}
+
+// same, for a book whose chapters are a list (book_info response)
+function bookProgressLabel(book) {
+    var p = book && book.progress;
+    if (!p || !book.chapters || book.chapters.length < 1)
+        return "";
+    return "Ch " + (p.ch + 1) + "/" + book.chapters.length + " · p " + (p.page + 1);
+}
+
+function pageLabel(page) {
+    if (!page)
+        return "";
+    return page.title + " · " + (page.page + 1) + "/" + page.pages;
+}
+
+// "~12 min left" from the book's word count and where we are (pages as the fraction read).
+// 200 wpm is a calm reading pace; returns "" when the relay didn't say the word count.
+function etaLabel(bookWords, chapters, ch, page, pages, wpm) {
+    if (!bookWords || !chapters || chapters < 1)
+        return "";
+    wpm = wpm || 200;
+    var frac = (ch + (pages > 0 ? page / pages : 0)) / chapters;
+    if (frac < 0) frac = 0;
+    if (frac > 1) frac = 1;
+    var left = Math.round(bookWords * (1 - frac) / wpm);
+    return "~" + left + " min left";
+}
+
+function tocLabel(ch, index) {
+    var pages = ch && typeof ch.pages === "number" ? " (" + ch.pages + " p)" : "";
+    return (index + 1) + ". " + (ch && ch.title ? ch.title : "Chapter " + (index + 1)) + pages;
+}
+
+function dataUri(mime, b64) {
+    return "data:" + mime + ";base64," + b64;
+}
+
+var _B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function b64encode(bytes) {
+    var out = "", i;
+    for (i = 0; i + 2 < bytes.length; i += 3) {
+        var n = (bytes.charCodeAt(i) << 16) | (bytes.charCodeAt(i + 1) << 8) | bytes.charCodeAt(i + 2);
+        out += _B64.charAt(n >> 18) + _B64.charAt((n >> 12) & 63) + _B64.charAt((n >> 6) & 63) + _B64.charAt(n & 63);
+    }
+    var rem = bytes.length - i;
+    if (rem === 1) {
+        var a = bytes.charCodeAt(i);
+        out += _B64.charAt(a >> 2) + _B64.charAt((a << 4) & 63) + "==";
+    } else if (rem === 2) {
+        var b = (bytes.charCodeAt(i) << 8) | bytes.charCodeAt(i + 1);
+        out += _B64.charAt(b >> 10) + _B64.charAt((b >> 4) & 63) + _B64.charAt((b << 2) & 63) + "=";
+    }
+    return out;
+}
+
+function b64decode(b64) {
+    var clean = "", i;
+    for (i = 0; i < b64.length; i++) {
+        var c = b64.charAt(i);
+        if (c !== "=" && c !== "\n" && c !== "\r" && c !== " ")
+            clean += c;
+    }
+    var out = "";
+    for (i = 0; i < clean.length; i += 4) {
+        var n = 0, k;
+        for (k = 0; k < 4; k++) {
+            var v = i + k < clean.length ? _B64.indexOf(clean.charAt(i + k)) : 0;
+            n = (n << 6) | (v < 0 ? 0 : v);
+        }
+        out += String.fromCharCode((n >> 16) & 255);
+        if (i + 2 < clean.length)
+            out += String.fromCharCode((n >> 8) & 255);
+        if (i + 3 < clean.length)
+            out += String.fromCharCode(n & 255);
+    }
+    return out;
+}
+
+// reader font size: base pixel size shifted by the stored boost steps
+function fontPixelSize(boost) {
+    var sizes = [14, 16, 18, 21, 24, 28];
+    var i = 2 + (boost || 0);           // default 18
+    if (i < 0) i = 0;
+    if (i > sizes.length - 1) i = sizes.length - 1;
+    return sizes[i];
+}
+
+// next place to open a book: its stored progress, or the first page
+function continueAt(book) {
+    if (book && book.progress && book.chapters && book.chapters.length > 0)
+        return { ch: book.progress.ch, page: book.progress.page };
+    return { ch: 0, page: 0 };
+}

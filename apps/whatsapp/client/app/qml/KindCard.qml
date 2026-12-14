@@ -47,6 +47,9 @@ Item {
             Image {
                 id: still
                 anchors.fill: parent
+                // decode at the card's display size, not at whatever the thumb's natural size is
+                sourceSize.width: card.cardW
+                sourceSize.height: Math.round(card.cardW * 9 / 16)
                 asynchronous: true
                 fillMode: Image.PreserveAspectCrop
                 clip: true
@@ -108,6 +111,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: card.cardW - 28 - 8 - 28 - 8
                 Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                     width: parent.width
                     text: card.ex.file ? card.ex.file.name : ""
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -146,6 +150,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: card.cardW - 36
                 Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                     width: parent.width
                     text: card.ex.location && card.ex.location.label !== "" ? card.ex.location.label : "Location"
                     wrapMode: Text.Wrap
@@ -178,6 +183,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: card.cardW - 36
                 Text {
+        textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                     width: parent.width
                     text: card.ex.contact && card.ex.contact.name !== "" ? card.ex.contact.name : "Contact"
                     elide: Text.ElideRight
@@ -210,6 +216,7 @@ Item {
                 spacing: 6
                 Image { anchors.verticalCenter: parent.verticalCenter; source: "../images/poll.png" }
                 Text {
+                    textFormat: Text.PlainText   // remote string: never let rich text auto-detect
                     width: card.cardW - 26
                     text: card.ex.poll ? card.ex.poll.q : ""
                     wrapMode: Text.Wrap

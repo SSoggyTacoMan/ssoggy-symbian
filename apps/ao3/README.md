@@ -1,28 +1,56 @@
 # Symao3
 
-Read fanfiction from [Archive of Our Own](https://archiveofourown.org) on a Nokia N8 (Symbian Belle). **Status: relay only; there is no phone app yet.**
+Read fanfiction from [Archive of Our Own](https://archiveofourown.org) on a Nokia N8 (Symbian Belle). **Status: relay plus a phone app (Qt Quick 1.1); neither has run on an N8 yet.**
 
 ## What exists
 
 ```
 you, in a browser: AO3 "Download > EPUB"  --upload-->  ao3relay (Python, on a1 or your computer)
-                                                          |  renders each chapter into ~5 KB chunks
-phone (planned, Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3relay
+                                                          |  renders each chapter into phone-sized chunks
+phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3relay
 ```
 
 - **Why EPUB upload, not scraping.** AO3 has no API, its `robots.txt` forbids `/downloads/`, search and autocomplete for bots,
   and a plain-User-Agent fetch got HTTP 429 ("our systems think you may be a robot"). So the relay never contacts AO3: you
   download an EPUB yourself with AO3's own button and upload it. Findings: [relay/spike/M0-FINDINGS.md](relay/spike/M0-FINDINGS.md).
-- **Relay** ([relay/](relay)): EPUB import, text rendering for the phone, a small JSON API
-  (`/v1/upload`, `/v1/library`, `/v1/book/<id>`, `/v1/book/<id>/ch/<n>?page=<k>`), key auth, upload and zip-bomb limits.
+- **Relay** ([relay/](relay)): EPUB import (zip-bomb limits, cover extraction), text rendering for the phone, reading
+  progress, in-book search, and a small JSON API:
+  - `POST /v1/upload?chars=<1000..20000>` — import an EPUB (page size optional, default 5000 chars); rate-limited
+    to one upload per 5 s per key (HTTP 429)
+  - `GET /v1/library` — books with chapter/page/word counts, cover MIME, and last reading position
+  - `GET /v1/book/<id>` — metadata, TOC with page counts, cover, progress, word count
+  - `GET /v1/book/<id>/ch/<n>?page=<k>` — one page of rendered text with prev/next links and the
+    book's total pages/words (the phone shows a "~N min left" estimate)
+  - `GET /v1/book/<id>/cover` (`?inline=1` for a base64 JSON form QML Image can use) — cover image
+  - `GET /v1/book/<id>/search?q=<text>` — case-insensitive search over all pages, with snippets
+  - `POST /v1/book/<id>/progress` `{"ch":n,"page":k}` — remember where the reader stopped
+  - `DELETE /v1/book/<id>` — remove the book, its cover and its progress
+  - `GET /v1/health` — open; every other `/v1/` path needs the `X-Relay-Key` header
+- **Phone app** ([phone/](phone)): pure-QML Qt Quick 1.1 reader — library list (with progress and offline cache),
+  book/page responses cached locally (content is immutable per book id, so cached pages are always valid — re-reading
+  works offline),
+  book page with cover, "Continue" and "Start over", paged reader with prev/next, edge-tap page turn,
+  "~min left" estimate, font size, in-book search, settings page
+  (relay URL + key, dark/light theme, stored in QML LocalStorage, key sent as a header only). JS logic lives in `qml/js/Api.js` and is
+  unit-tested with node (`node --test phone/tests/*.test.js`); `sh phone/tools/check_qml.sh` checks Qt Quick 1.1
+  imports, ES3-only syntax and qrc completeness; `ao3` is in the Qt 4.8 `qml4check` matrix; and
+  [tools/uiharness/run.py](tools/uiharness/run.py) renders the real QML on Qt 6 against the real relay seeded with
+  test EPUBs (screenshots in `dist/ui/`, fails on any QML error) — run it with
+  `relay/.venv/bin/python tools/uiharness/run.py --scenario all [--theme light --out dist/ui-light]` after
+  `uv pip install --python relay/.venv/bin/python PySide6-Essentials`.
+  `ao3-phone-tests.yml` runs all of these in CI.
 - **Deploy** ([relay/deploy/](relay/deploy/README.md)): systemd unit and nginx block for a1, plus an automatic deploy
   from GitHub Actions once set up.
 
 ## Not done / not verified
 
-- No phone app (QML reader) yet.
+- Nothing has run on an N8: the phone app is compile-checked by `qml4check` in CI, rendered in the Qt 6 harness
+  (not the phone: Belle theme, fonts and Qt 4.7 quirks differ), and its JS is node-tested — but it has never run
+  on the hardware. The relay has not been deployed to a1.
+- `ao3-build-sis.yml` builds a self-signed `Symao3.sis` on a Windows runner (same pinned-SDK toolchain as the
+  other apps) and leaves it as a workflow artifact; it is deliberately **not** wired into `store-release.yml`,
+  so nothing is published to the store release until the catalog lists symao3.
 - `ao3relay/workpage.py` (parses an AO3 work *page*) is checked only against a hand-written fixture; it is not used by the API.
-- Nothing has run on an N8, and the relay has not been deployed to a1.
 
 ## Run the relay locally
 

@@ -1,21 +1,65 @@
 """HTTP API the phone talks to (JSON over plain HTTP behind nginx's TLS). All /v1 paths except health need X-Relay-Key."""
 import asyncio
+import base64
 import hmac
+import time
 
 from aiohttp import web
 
 from .library import Library, build_book
+from .render import search_book
 
 MAX_UPLOAD = 25 * 1024 * 1024
+MIN_CHARS = 1000    # page size the phone asks for with ?chars= (clamped into [MIN_CHARS, MAX_CHARS])
+MAX_CHARS = 20000
+MAX_QUERY = 120     # longest search string accepted
+MAX_INLINE_COVER = 1_500_000  # cover bytes served as base64 JSON for QML Image data: URIs
+UPLOAD_MIN_INTERVAL = 5.0     # seconds between uploads per key (the relay is public-facing behind nginx)
 
-UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><title>Symao3 upload</title>
-<h3>Add an EPUB to Symao3</h3>
+
+class _RateLimit:
+    """One upload per UPLOAD_MIN_INTERVAL per key. In-memory: a restart resets it, which is fine."""
+
+    def __init__(self):
+        self._last = {}
+
+    def allow(self, key) -> bool:
+        now = time.monotonic()
+        last = self._last.get(key)
+        if last is not None and now - last < UPLOAD_MIN_INTERVAL:
+            return False
+        self._last[key] = now
+        return True
+
+
+_uploads = _RateLimit()
+
+UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Symao3</title>
+<style>body{font-family:sans-serif;max-width:34em;margin:1em auto;padding:0 .5em}li{margin:.4em 0}
+button{margin-left:.5em}pre{white-space:pre-wrap;background:#eee;padding:.5em}</style>
+<h3>Symao3 — EPUB library</h3>
 <p>Relay key: <input id=k type=password size=40></p>
-<p><input id=f type=file accept=".epub"> <button onclick=up()>Upload</button></p><pre id=o></pre>
+<p><input id=f type=file accept=".epub"> <button onclick=up()>Upload</button> <span id=s></span></p>
+<pre id=o></pre>
+<ul id=lib></ul>
 <script>
+function key(){return document.getElementById('k').value}
 function up(){var f=document.getElementById('f').files[0];if(!f)return;
-fetch('/v1/upload',{method:'POST',headers:{'X-Relay-Key':document.getElementById('k').value},body:f})
-.then(function(r){return r.text()}).then(function(t){document.getElementById('o').textContent=t})}
+document.getElementById('s').textContent='uploading…';
+fetch('/v1/upload',{method:'POST',headers:{'X-Relay-Key':key()},body:f})
+.then(function(r){return r.text().then(function(t){return {s:r.status,t:t}})})
+.then(function(r){document.getElementById('o').textContent=r.t;
+document.getElementById('s').textContent=r.s===200?'uploaded':'failed ('+r.s+')';list()})}
+function del(id){fetch('/v1/book/'+id,{method:'DELETE',headers:{'X-Relay-Key':key()}}).then(list)}
+function list(){fetch('/v1/library',{headers:{'X-Relay-Key':key()}}).then(function(r){return r.json()})
+.then(function(d){var u=document.getElementById('lib');u.textContent='';
+(d.books||[]).forEach(function(b){var li=document.createElement('li');
+li.textContent=b.title+(b.author?' — '+b.author:'')+' · '+b.chapters+' ch'+(b.pages?', '+b.pages+' p':'')
++(b.progress?' · at ch '+(b.progress.ch+1)+' p '+(b.progress.page+1):'');
+var btn=document.createElement('button');btn.textContent='remove';btn.onclick=function(){del(b.id)};
+li.appendChild(btn);u.appendChild(li)})})}
+list();
 </script>"""
 
 
@@ -35,6 +79,7 @@ def _chapter_page(book, n, page):
     elif n < len(chapters) - 1:
         nxt = {"ch": n + 1, "page": 0}
     return {"ch": n, "chapters": len(chapters), "title": ch["title"], "page": page, "pages": pages,
+            "book_pages": sum(len(c["chunks"]) for c in chapters), "book_words": book.get("words", 0),
             "text": ch["chunks"][page], "prev": prev, "next": nxt}
 
 
@@ -59,20 +104,35 @@ def make_app(data_dir, key: str) -> web.Application:
         return web.Response(text=UPLOAD_PAGE, content_type="text/html")
 
     async def upload(request):
+        if not _uploads.allow(request.headers.get("X-Relay-Key", "")):
+            return web.json_response({"error": "slow down: one upload per %d seconds" % UPLOAD_MIN_INTERVAL},
+                                     status=429)
         data = await request.read()
         if not data:
             return web.json_response({"error": "empty body"}, status=400)
+        raw_chars = request.query.get("chars")
+        if raw_chars is None:
+            max_chars = 5000
+        else:
+            try:
+                max_chars = min(MAX_CHARS, max(MIN_CHARS, int(raw_chars)))
+            except ValueError:
+                return web.json_response({"error": "chars must be an integer"}, status=400)
         try:
-            book = await asyncio.to_thread(build_book, data)
+            book = await asyncio.to_thread(build_book, data, max_chars)
         except Exception as e:  # bad zip, bad xml, too large, no chapters: the user's file is the problem
             return web.json_response({"error": "cannot import: %s" % e}, status=400)
         # Library I/O reads and writes whole books: keep it off the event loop so health checks stay responsive.
-        # Library is safe to call from threads: saves are atomic (tmp file + os.replace), the rest only read or unlink.
+        # Library is safe to call from threads: saves are atomic (tmp file + os.replace) and guarded by a lock.
         await asyncio.to_thread(lib.save, book)
-        return web.json_response({"id": book["id"], "title": book["title"], "chapters": len(book["chapters"])})
+        return web.json_response({"id": book["id"], "title": book["title"], "chapters": len(book["chapters"]),
+                                  "cover": book.get("cover")})
 
     async def library(_):
-        return web.json_response({"books": await asyncio.to_thread(lib.list)})
+        books = await asyncio.to_thread(lib.list)
+        for b in books:  # where the reader stopped, so the list can show "continue" without opening the book
+            b["progress"] = await asyncio.to_thread(lib.get_progress, b["id"])
+        return web.json_response({"books": books})
 
     async def _book(request):
         try:
@@ -82,7 +142,12 @@ def make_app(data_dir, key: str) -> web.Application:
 
     async def book_info(request):
         b = await _book(request)
+        bid = request.match_info["id"]
         return web.json_response({"id": b["id"], "title": b["title"], "author": b["author"],
+                                  "cover": b.get("cover"),
+                                  "progress": await asyncio.to_thread(lib.get_progress, bid),
+                                  "pages": sum(len(c["chunks"]) for c in b["chapters"]),
+                                  "words": b.get("words", 0),
                                   "chapters": [{"title": c["title"], "pages": len(c["chunks"])} for c in b["chapters"]]})
 
     async def chapter(request):
@@ -101,6 +166,44 @@ def make_app(data_dir, key: str) -> web.Application:
             raise web.HTTPNotFound(text='{"error":"no such book"}', content_type="application/json")
         return web.json_response({"ok": True})
 
+    async def set_progress(request):
+        bid = request.match_info["id"]
+        b = await _book(request)
+        try:
+            body = await request.json()
+            ch = int(body["ch"])
+            page = int(body["page"])
+        except (ValueError, TypeError, KeyError):
+            return web.json_response({"error": "body must be JSON with integer ch and page"}, status=400)
+        chapters = b["chapters"]
+        if not (0 <= ch < len(chapters)) or not (0 <= page < len(chapters[ch]["chunks"])):
+            return web.json_response({"error": "no such chapter or page"}, status=400)
+        prog = await asyncio.to_thread(lib.set_progress, bid, ch, page)
+        return web.json_response({"ok": True, "progress": prog})
+
+    async def cover(request):
+        bid = request.match_info["id"]
+        await _book(request)  # 404 for an unknown book
+        c = await asyncio.to_thread(lib.cover, bid)
+        if c is None:
+            raise web.HTTPNotFound(text='{"error":"no cover"}', content_type="application/json")
+        mime, data = c
+        if request.query.get("inline") == "1":
+            # QML Image can't send the X-Relay-Key header, so the phone asks for the cover as a
+            # base64 data: URI instead. Capped: a huge cover would choke the phone's JSON parser.
+            if len(data) > MAX_INLINE_COVER:
+                return web.json_response({"error": "cover too large to inline"}, status=413)
+            return web.json_response({"mime": mime, "b64": base64.b64encode(data).decode("ascii")})
+        return web.Response(body=data, content_type=mime)
+
+    async def search(request):
+        b = await _book(request)
+        q = request.query.get("q", "").strip()
+        if not q or len(q) > MAX_QUERY:
+            return web.json_response({"error": "q must be 1..%d characters" % MAX_QUERY}, status=400)
+        results = await asyncio.to_thread(search_book, b["chapters"], q)
+        return web.json_response({"q": q, "results": results})
+
     app = web.Application(middlewares=[auth], client_max_size=MAX_UPLOAD)
     app.add_routes([
         web.get("/v1/health", health),
@@ -109,6 +212,9 @@ def make_app(data_dir, key: str) -> web.Application:
         web.get("/v1/library", library),
         web.get("/v1/book/{id}", book_info),
         web.get("/v1/book/{id}/ch/{n}", chapter),
+        web.get("/v1/book/{id}/cover", cover),
+        web.get("/v1/book/{id}/search", search),
+        web.post("/v1/book/{id}/progress", set_progress),
         web.delete("/v1/book/{id}", delete),
     ])
     return app

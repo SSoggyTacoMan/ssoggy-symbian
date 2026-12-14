@@ -269,6 +269,8 @@ const CORPUS = [
     "😀 ❤️ ❤ 👩‍💻 🇫🇮 #️⃣ 1️⃣ © plain", "Ääkkönen ☃ snowman", "<t:1796240989:R> and <t:0>",
     "   lots   of\n\n space   here   and a long tail that will be cut off   ", "", "*", "**", "__a__b",
     "_a_ _ b_ _c _ *d *", "x*y* *z*w", "<@111>**bold**", "a\u0000b", "~~a~~~~b~~",
+    "# Big\n## Mid\n### Small", "1. one\n2) two\n3. three", "- a\n* b\n+ c", "-# subtext note",
+    "## Head\n1. one\n- a\n-# note\nplain tail",
 ];
 
 test("render matches relay/symrelay/render.py", { skip: !fs.existsSync(PY) && "relay venv missing" }, () => {
@@ -290,6 +292,10 @@ test("render matches relay/symrelay/render.py", { skip: !fs.existsSync(PY) && "r
         assert.equal(ctx.toText(s, r), expected[i].text, "to_text " + JSON.stringify(s));
         assert.equal(ctx.toHtml(s, r), expected[i].html, "to_html " + JSON.stringify(s));
         assert.equal(ctx.snippet(s, 20), expected[i].snippet, "snippet " + JSON.stringify(s));
+        // D5: custom emoji pictures, byte-identical to render.py emoji_view
+        // (JSON round-trip: the vm realm's Array prototype differs from this realm's)
+        assert.deepEqual(JSON.parse(JSON.stringify(ctx.emojiView(s))), expected[i].emojis,
+                         "emoji_view " + JSON.stringify(s));
     });
 });
 
@@ -604,7 +610,7 @@ test("system messages, replies, attachments, embeds", () => {
     assert.equal(r.attachments[0].image, true);
     assert.match(r.attachments[0].thumb, /^\/media\?s=240&u=https%3A%2F%2Fmedia\.discordapp\.net/);
     assert.equal(r.attachments[1].thumb, null);
-    assert.deepEqual(r.embeds, [{ title: "Title", text: "desc @Alice", color: "#5865f2" }]);
+    assert.deepEqual(r.embeds, [{ title: "Title", text: "desc @Alice", color: "#5865f2", thumb: null }]);
     assert.equal(msgs[1].system, true);
     assert.equal(msgs[1].text, "bob joined the server.");
     assert.equal(msgs[1].html, "<i>bob joined the server.</i>");
@@ -1681,4 +1687,434 @@ test("voice: a recording goes out as an audio file on the create-message endpoin
     assert.deepEqual(r.data.message.voice, { src: "/voice?u=" + encodeURIComponent("https://cdn.discordapp.com/attachments/1/9/voice-message.m4a"),
                                              secs: 0, wave: "", opus: false });
     assert.equal(d.run("POST", "/voice", { channel: GENERAL, nonce: "v2", path: "E:/notes.txt" }).data.error, "bad_audio");
+});
+
+// ---------------------------------------------------------------- D3: poll/sticker parity + unread-from
+
+test("poll and sticker views: same mapping as relay/symrelay/render.py", { skip: !fs.existsSync(PY) && "relay venv missing" }, () => {
+    const { ctx } = load();
+    const r = { user: function () { return null; }, role: function () { return null; }, channel: function () { return null; } };
+    const polls = [
+        { question: { text: "Which build?" },
+          answers: [{ answer_id: 1, poll_media: { text: "Belle" } }, { answer_id: 2, poll_media: { text: "Anna" } }],
+          expiry: "2030-01-01T00:00:00+00:00", allow_multiselect: true,
+          results: { answer_counts: [{ id: 1, count: 3, me_voted: true }, { id: 2, count: 1, me_voted: false }] } },
+        { question: { text: "<@111> ping?" }, answers: [{ answer_id: 7, poll_media: {} }], results: {} },
+        null,
+        { question: {}, answers: [] },
+        "not an object",
+    ];
+    const stickers = [
+        [{ id: "123", name: "happy", format_type: 1 }, { id: "456", name: "lottie", format_type: 3 },
+         { id: "789", name: "gif", format_type: 4 }, { id: "abc", name: "bad" }, { id: "999", name: "fourth" }],
+        [{ id: "42", name: "nopng" }],
+        null,
+    ];
+    const js = { polls: polls.map((p) => ctx.pollView(p, r)), stickers: stickers.map((s) => ctx.stickerView(s)) };
+    const script = [
+        "import json, sys",
+        "sys.path.insert(0, " + JSON.stringify(path.join(ROOT, "relay")) + ")",
+        "from symrelay.render import Resolvers, poll_view, sticker_view",
+        "r = Resolvers(user=lambda i: None, role=lambda i: None, channel=lambda i: None)",
+        "d = json.load(sys.stdin)",
+        "json.dump({'polls': [poll_view(p, r) for p in d['polls']],",
+        "           'stickers': [sticker_view(s) for s in d['stickers']]}, sys.stdout)"
+    ].join("\n");
+    const py = spawnSync(PY, ["-c", script], { input: JSON.stringify({ polls, stickers }), encoding: "utf8" });
+    assert.equal(py.status, 0, py.stderr);
+    assert.deepEqual(JSON.parse(JSON.stringify(js)), JSON.parse(py.stdout));
+});
+
+test("unread-from: marker rewinds, Discord acked with manual=true, state returned", () => {
+    const sfDec = (a) => String(BigInt(a) - 1n);   // snowflakes here are > 0
+    const d = boot({ routes: [(r) => /read-states\/ack$/.test(r.url) ? [200, {}] : undefined] });
+    let b = d.run("GET", "/bootstrap").data;
+    assert.equal(b.guilds[1].channels[0].has_unread, true);
+    d.run("POST", "/read", { channel: GENERAL });
+    b = d.run("GET", "/bootstrap").data;
+    assert.equal(b.guilds[1].channels[0].unread, 0);
+    const id = snow(Date.UTC(2026, 11, 3, 12, 5), 0);
+    d.dispatch("MESSAGE_CREATE", msg(id, GENERAL, BOB, "new one", { guild_id: GUILD }));
+    d.dispatch("MESSAGE_CREATE", msg(snow(Date.UTC(2026, 11, 3, 12, 6), 0), GENERAL, BOB, "new two", { guild_id: GUILD }));
+    const r = d.run("POST", "/unread-from", { channel: GENERAL, message_id: id });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.channel, GENERAL);
+    assert.equal(r.data.unread, 2, "unread from `id` on: it and the newer one both count");
+    assert.equal(r.data.has_unread, true);
+    const acks = d.env.calls.filter((c) => /read-states\/ack$/.test(c.url));
+    assert.equal(acks.length, 1);
+    assert.equal(acks[0].body.manual, true);
+    assert.equal(acks[0].body.message_id, sfDec(id));
+    // the marker really moved backwards and persists
+    d.env.advance(3100);
+    assert.equal(JSON.parse(d.env.kv.rs)[GENERAL], sfDec(id));
+    // no message_id: from the newest known message
+    const r2 = d.run("POST", "/unread-from", { channel: GENERAL });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.data.unread, 1);
+    // unknown channel
+    assert.equal(d.run("POST", "/unread-from", { channel: "424242" }).status, 404);
+});
+
+// ---------------------------------------------------------------- D4: threads and forums
+
+test("threadView: same mapping as relay/symrelay/render.py thread_view", { skip: !fs.existsSync(PY) && "relay venv missing" }, () => {
+    const { ctx } = load();
+    const names = { "960000000000000001": "announcement" };
+    const raws = [
+        { id: "935000000000000001", name: "N8 leak discussion", type: 11, parent_id: "930000000000000001",
+          guild_id: "920000000000000001", message_count: 12, member_count: 5,
+          last_message_id: "936000000000000001", applied_tags: [],
+          thread_metadata: { archived: false, locked: false, archive_timestamp: "2026-12-01", auto_archive_duration: 10080 } },
+        { id: "935000000000000010", name: "Belle FP2 is out", type: 11, parent_id: "930000000000000015",
+          guild_id: "920000000000000001", message_count: "8", member_count: "4",
+          last_message_id: null, applied_tags: ["960000000000000001", 42],
+          thread_metadata: { archived: true, locked: true } },
+        null,
+        { id: 935000000000000011, name: 7, message_count: "x" },   // junk tolerated
+    ];
+    const posts = raws.map((r) => !!(r && String(r.parent_id) === "930000000000000015"));
+    const js = raws.map((r, i) => ctx.threadView(r, names, posts[i]));
+    const script = [
+        "import json, sys",
+        "sys.path.insert(0, " + JSON.stringify(path.join(ROOT, "relay")) + ")",
+        "from symrelay.render import thread_view",
+        "d = json.load(sys.stdin)",
+        "json.dump([thread_view(r, d['names'], p) for r, p in zip(d['raws'], d['posts'])], sys.stdout)"
+    ].join("\n");
+    const py = spawnSync(PY, ["-c", script], { input: JSON.stringify({ raws, names, posts }), encoding: "utf8" });
+    assert.equal(py.status, 0, py.stderr);
+    assert.deepEqual(JSON.parse(JSON.stringify(js)), JSON.parse(py.stdout));
+});
+
+test("D4 routes: /threads, /forum, /thread/messages + read rate limit", () => {
+    const FORUM = "300000000000000099";
+    const T_ACTIVE = { id: "935000000000000001", name: "N8 leak discussion", type: 11,
+        parent_id: GENERAL, guild_id: GUILD, message_count: 12, member_count: 5,
+        last_message_id: snow(Date.UTC(2026, 11, 3, 12), 0), applied_tags: [],
+        thread_metadata: { archived: false, locked: false } };
+    const T_ARCHIVED = { id: "935000000000000002", name: "old Belle vs Anna", type: 11,
+        parent_id: GENERAL, guild_id: GUILD, message_count: 34, member_count: 9,
+        last_message_id: snow(Date.UTC(2026, 11, 1, 12), 0), applied_tags: [],
+        thread_metadata: { archived: true, locked: false } };
+    const POST = { id: "935000000000000010", name: "Belle FP2 is out", type: 11,
+        parent_id: FORUM, guild_id: GUILD, message_count: 8, member_count: 4,
+        last_message_id: snow(Date.UTC(2026, 11, 3, 13), 0), applied_tags: ["960000000000000001"],
+        thread_metadata: { archived: false, locked: false } };
+    const calls = [];
+    const d = boot({ routes: [(r) => {
+        calls.push(r.url);
+        const base = "https://discord.com/api/v9";
+        if (r.url === base + "/guilds/" + GUILD + "/threads/active")
+            return [200, JSON.stringify({ threads: [T_ACTIVE, T_ARCHIVED] })];
+        if (r.url.startsWith(base + "/channels/" + GENERAL + "/threads/active"))
+            return [200, JSON.stringify({ threads: [T_ACTIVE] })];
+        if (r.url.startsWith(base + "/channels/" + GENERAL + "/threads/archived/public"))
+            return [200, JSON.stringify({ threads: [T_ARCHIVED] })];
+        if (r.url.startsWith(base + "/channels/" + FORUM + "/threads/search"))
+            return [200, JSON.stringify({ threads: [POST], has_more: false, total: 1 })];
+        if (r.url.startsWith(base + "/channels/" + T_ACTIVE.id + "/messages"))
+            return [200, JSON.stringify([msg(snow(Date.UTC(2026, 11, 3, 12, 1), 0), T_ACTIVE.id, BOB, "in thread", { guild_id: GUILD })])];
+        return undefined;
+    }] });
+    d.dispatch("CHANNEL_CREATE", { id: FORUM, type: 15, name: "releases", guild_id: GUILD, position: 9,
+        available_tags: [{ id: "960000000000000001", name: "announcement" }] });
+    // the forum channel lists as kind "forum"
+    let b = d.run("GET", "/bootstrap").data;
+    const g = b.guilds.find((x) => x.id === GUILD);
+    assert.ok(g.channels.some((c) => c.id === FORUM && c.kind === "forum"), "forum channel in list");
+    // guild threads: active only (archived filtered), unread merged in
+    let r = d.run("GET", "/threads?guild=" + GUILD);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.threads.length, 1, "archived thread not in the active list");
+    assert.equal(r.data.threads[0].kind, "thread");
+    assert.equal(r.data.threads[0].parent, GENERAL);
+    assert.ok("unread" in r.data.threads[0] && "has_unread" in r.data.threads[0]);
+    // per-channel active vs archived hit the right Discord endpoints
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = d.env.now ? d.env.now() : 0;
+    r = d.run("GET", "/threads?channel=" + GENERAL);
+    assert.equal(r.data.threads.length, 1);
+    assert.ok(calls.some((u) => u.endsWith("/channels/" + GENERAL + "/threads/active")));
+    d.ctx.readBucket.tokens = 2;
+    r = d.run("GET", "/threads?channel=" + GENERAL + "&archived=1");
+    assert.equal(r.data.threads[0].name, "old Belle vs Anna");
+    assert.ok(calls.some((u) => u.indexOf("/threads/archived/public") >= 0));
+    // forum posts: post rows with resolved tag names + tags list
+    d.ctx.readBucket.tokens = 2;
+    r = d.run("GET", "/forum?channel=" + FORUM);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.posts.length, 1);
+    assert.equal(r.data.posts[0].kind, "forum_post");
+    assert.equal(r.data.posts[0].tags[0].name, "announcement");
+    assert.deepEqual(r.data.tags, [{ id: "960000000000000001", name: "announcement" }]);
+    assert.ok(calls.some((u) => u.indexOf("/channels/" + FORUM + "/threads/search?sort_order=0&limit=25&offset=0") >= 0));
+    assert.equal(d.run("GET", "/forum?channel=" + GENERAL).status, 404, "not a forum");
+    // /thread/messages answers like /messages for a thread id
+    d.ctx.readBucket.tokens = 2;
+    r = d.run("GET", "/thread/messages?channel=" + T_ACTIVE.id);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.channel, T_ACTIVE.id);
+    assert.equal(r.data.messages.length, 1);
+    assert.equal(r.data.messages[0].text, "in thread");
+    // read rate limit: burst 2, then 429 rate_limited
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    assert.equal(d.run("GET", "/threads?guild=" + GUILD).status, 200);
+    assert.equal(d.run("GET", "/threads?guild=" + GUILD).status, 200);
+    r = d.run("GET", "/threads?guild=" + GUILD);
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    assert.ok(r.data.retry_after > 0);
+});
+
+// ---------------------------------------------------------------- D5: attachments and media
+
+test("D5 /attachment route: CDN url + name, size cap, allow-list, rate limit, render parity of url field", () => {
+    const d = boot();
+    const mid = snow(Date.UTC(2026, 11, 3, 12), 40);
+    // renderMsg exposes the raw CDN url on every attachment (same field the relay bridge adds)
+    const b = d.run("GET", "/bootstrap").data;
+    const poll = d.req("GET", "/events?since=" + b.seq + "&epoch=" + b.epoch + "&channel=" + GENERAL + "&timeout=25");
+    d.dispatch("MESSAGE_CREATE", msg(mid, GENERAL, BOB, "files", { guild_id: GUILD, attachments: [
+        { filename: "changelog.pdf", size: 241000, content_type: "application/pdf",
+          url: "https://cdn.discordapp.com/attachments/300/300/changelog.pdf" },
+        { filename: "big.zip", size: 30 * 1024 * 1024, content_type: "application/zip",
+          url: "https://cdn.discordapp.com/attachments/300/300/big.zip" },
+        { filename: "evil.txt", size: 10, content_type: "text/plain", url: "https://evil.example/x.txt" },
+    ] }));
+    d.env.advance(10);
+    assert.ok(poll.done, "events poll did not finish");
+    const m = poll.data.events.filter((e) => e.type === "msg")[0].message;
+    assert.equal(m.attachments[0].url, "https://cdn.discordapp.com/attachments/300/300/changelog.pdf");
+    assert.equal(m.attachments[1].thumb, null, "non-image attachment has no thumb");
+
+    // readBucket caps at 2 tokens, so top it up before each non-limit call
+    const att = (p) => { d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0; return d.run("GET", p); };
+    let r = att("/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=0");
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data, { channel: GENERAL, msg: mid, idx: "0",
+        url: "https://cdn.discordapp.com/attachments/300/300/changelog.pdf",
+        name: "changelog.pdf", size: 241000, content_type: "application/octet-stream" });
+    // default idx = 0
+    r = att("/attachment?channel=" + GENERAL + "&msg=" + mid);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.name, "changelog.pdf");
+    // unknown message / out-of-range index / unknown channel
+    assert.equal(att("/attachment?channel=" + GENERAL + "&msg=424242&idx=0").status, 404);
+    assert.equal(att("/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=9").status, 404);
+    assert.equal(att("/attachment?channel=424242&msg=" + mid + "&idx=0").status, 404);
+    // declared size over the 25 MiB cap -> 413; off-CDN url -> 400
+    assert.equal(att("/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=1").status, 413);
+    assert.equal(att("/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=2").status, 400);
+    // missing params -> 400; then the read rate limit: burst 2, then 429 rate_limited
+    assert.equal(att("/attachment?channel=" + GENERAL).status, 400);
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    assert.equal(d.run("GET", "/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=0").status, 200);
+    assert.equal(d.run("GET", "/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=0").status, 200);
+    r = d.run("GET", "/attachment?channel=" + GENERAL + "&msg=" + mid + "&idx=0");
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    assert.ok(r.data.retry_after > 0);
+});
+
+test("D5 renderMsg exposes custom emoji as static CDN png paths", () => {
+    const d = boot();
+    const m = d.ctx.renderMsg(msg("77", GENERAL, BOB,
+        "ship it <:symbian:940000000000000001> <a:spin:940000000000000002> <:symbian:940000000000000001>",
+        { guild_id: GUILD }));
+    assert.equal(m.emojis.length, 2, "duplicate emoji dropped");
+    assert.equal(m.emojis[0].name, "symbian");
+    assert.equal(m.emojis[0].img,
+        "/media?s=32&u=" + encodeURIComponent("https://cdn.discordapp.com/emojis/940000000000000001.png"));
+    // static PNG even for the animated (a_) emoji (the img path is URL-encoded)
+    assert.ok(decodeURIComponent(m.emojis[1].img).indexOf("emojis/940000000000000002.png") > 0);
+});
+
+// ---------------------------------------------------------------- D6: search, profile, dm/open
+
+test("D6 /search: cache search, channel/guild scope, author filter, paging, 1-per-2s limit", () => {
+    const d = boot();
+    const b = d.run("GET", "/bootstrap").data;
+    const mid1 = snow(Date.UTC(2026, 11, 3, 12), 50);
+    const mid2 = snow(Date.UTC(2026, 11, 3, 12), 51);
+    const poll = d.req("GET", "/events?since=" + b.seq + "&epoch=" + b.epoch + "&channel=" + GENERAL + "&timeout=25");
+    d.dispatch("MESSAGE_CREATE", msg(mid1, GENERAL, BOB, "nokia n8 nokia", { guild_id: GUILD }));
+    d.dispatch("MESSAGE_CREATE", msg(mid2, GENERAL, ALICE, "nothing here", { guild_id: GUILD }));
+    d.env.advance(10);
+    assert.ok(poll.done, "events poll did not finish");
+    const top = (p) => { d.ctx.searchBucket.tokens = 1; d.ctx.searchBucket.updated = 0; return d.run("GET", p); };
+    let r = top("/search?q=nokia&channel=" + GENERAL);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.q, "nokia");
+    assert.equal(r.data.channel, GENERAL);
+    assert.equal(r.data.total, 1);
+    assert.equal(r.data.messages.length, 1);
+    assert.equal(r.data.messages[0].id, mid1, "newest first");
+    assert.equal(r.data.next, null);
+    // guild scope
+    r = top("/search?q=here&guild=" + GUILD);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.guild, GUILD);
+    assert.equal(r.data.total, 1);
+    assert.equal(r.data.messages[0].author.id, ALICE);
+    // author filter
+    assert.equal(top("/search?q=nokia&channel=" + GENERAL + "&author=" + ALICE).data.total, 0);
+    assert.equal(top("/search?q=nokia&channel=" + GENERAL + "&author=" + BOB).data.total, 1);
+    // paging: force two hits, page size 1 via cursor
+    d.dispatch("MESSAGE_CREATE", msg(snow(Date.UTC(2026, 11, 3, 12), 52), GENERAL, BOB, "nokia again", { guild_id: GUILD }));
+    d.env.advance(10);
+    r = top("/search?q=nokia&channel=" + GENERAL + "&cursor=0");
+    assert.equal(r.data.total, 2);
+    assert.equal(r.data.messages.length, 2, "page holds both hits (page size 25)");
+    assert.equal(r.data.next, null, "no more pages: next is null");
+    // cursor offsets into the result set
+    r = top("/search?q=nokia&channel=" + GENERAL + "&cursor=1");
+    assert.equal(r.data.messages.length, 1);
+    assert.equal(r.data.messages[0].text, "nokia n8 nokia", "oldest hit at cursor 1");
+    // validation: empty q, no scope, unknown channel, bad has
+    assert.equal(top("/search?q=&channel=" + GENERAL).status, 400);
+    assert.equal(top("/search?q=x").status, 400);
+    assert.equal(top("/search?q=x&channel=424242").status, 404);
+    assert.equal(top("/search?q=x&channel=" + GENERAL + "&has=bad;rm").status, 400);
+    // rate limit: burst 1, then 429 with retry_after (bucket refills only after 2 s)
+    d.ctx.searchBucket.tokens = 1; d.ctx.searchBucket.updated = 0;
+    assert.equal(d.run("GET", "/search?q=nokia&channel=" + GENERAL).status, 200);
+    r = d.run("GET", "/search?q=nokia&channel=" + GENERAL);
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    assert.ok(r.data.retry_after > 0);
+});
+
+test("D6 /user profile + POST /dm/open: shapes, dm channel row, send-bucket limit", () => {
+    const d = boot();
+    const b = d.run("GET", "/bootstrap").data;
+    const poll = d.req("GET", "/events?since=" + b.seq + "&epoch=" + b.epoch + "&channel=" + GENERAL + "&timeout=25");
+    d.dispatch("MESSAGE_CREATE", msg(snow(Date.UTC(2026, 11, 3, 12), 60), GENERAL, BOB, "hi", { guild_id: GUILD }));
+    d.env.advance(10);
+    assert.ok(poll.done);
+    const top = () => { d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0; };
+    // profile of a known user (seen via the message), in the guild scope
+    top();
+    let r = d.run("GET", "/user?id=" + BOB + "&guild=" + GUILD);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.id, BOB);
+    assert.ok(r.data.name && r.data.name.length > 0, "name present");
+    assert.ok(String(r.data.avatar).indexOf("/media?s=80") === 0 || String(r.data.avatar).indexOf("/avatar") === 0,
+              "avatar path: " + r.data.avatar);
+    assert.equal(r.data.guild, GUILD);
+    assert.ok(Array.isArray(r.data.roles) && Array.isArray(r.data.mutual));
+    // unknown user / missing id / read rate limit
+    top();
+    assert.equal(d.run("GET", "/user?id=999999999999999999").status, 404);
+    top();
+    assert.equal(d.run("GET", "/user").status, 400);
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    assert.equal(d.run("GET", "/user?id=" + BOB).status, 200);
+    assert.equal(d.run("GET", "/user?id=" + BOB).status, 200);
+    assert.equal(d.run("GET", "/user?id=" + BOB).status, 429);
+    // dm/open: mock Discord's POST /users/@me/channels
+    d.env.routes.push((req) => req.method === "POST" && req.url.endsWith("/users/@me/channels")
+        ? [200, { id: "555000000000000001", type: 1, recipients: [{ id: BOB, username: "bob", avatar: null }] }]
+        : undefined);
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    r = d.run("POST", "/dm/open", { user: BOB });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.channel.id, "555000000000000001");
+    assert.equal(r.data.channel.kind, "dm");
+    assert.ok("unread" in r.data.channel && !("last_message_id" in r.data.channel),
+              "channel row carries unread state, not raw ids");
+    // dm/open counts against the send bucket
+    d.ctx.bucket.tokens = 0; d.ctx.bucket.updated = d.env.t;
+    r = d.run("POST", "/dm/open", { user: BOB });
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    // missing user
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    assert.equal(d.run("POST", "/dm/open", {}).status, 400);
+});
+
+test("D7 /settings/mutes + /settings/mute: per-guild settings, channel overrides, write bucket", () => {
+    const d = boot();
+    d.env.routes.push((r) => r.method === "GET" && r.url.endsWith("/users/@me/guilds/" + GUILD + "/settings")
+        ? [200, { muted: true, mute_config: { end_time: "2026-12-12T00:00:00.000+00:00" },
+                  channel_overrides: [{ channel_id: GENERAL, muted: true, mute_config: null }] }]
+        : undefined);
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    let r = d.run("GET", "/settings/mutes");
+    assert.equal(r.status, 200);
+    assert.deepEqual(JSON.parse(JSON.stringify(r.data.guilds[GUILD])),
+                     { muted: true, until: "2026-12-12T00:00:00.000+00:00" });
+    assert.equal(r.data.channels[GENERAL].muted, true);
+    assert.equal(r.data.channels[GENERAL].until, null);
+    // write: channel override -> PATCH channel_overrides; guild mute -> PATCH {muted}
+    let patchBody = null;
+    d.env.routes.push((req) => req.method === "PATCH" && req.url.endsWith("/users/@me/guilds/" + GUILD + "/settings")
+        ? (patchBody = req.body, [200, {}]) : undefined);
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    r = d.run("POST", "/settings/mute", { id: GENERAL, kind: "channel", guild: GUILD, on: true });
+    assert.equal(r.status, 200);
+    assert.deepEqual(JSON.parse(JSON.stringify(patchBody)),
+                     { channel_overrides: [{ channel_id: GENERAL, muted: true }] });
+    assert.equal(r.data.kind, "channel");
+    assert.equal(r.data.muted, true);
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    r = d.run("POST", "/settings/mute", { id: GUILD, kind: "guild", on: false });
+    assert.equal(r.status, 200);
+    assert.deepEqual(JSON.parse(JSON.stringify(patchBody)), { muted: false });
+    // validation
+    d.ctx.bucket.tokens = 5; d.ctx.bucket.updated = 0;
+    assert.equal(d.run("POST", "/settings/mute", { id: GUILD, kind: "weird", on: true }).status, 400);
+    assert.equal(d.run("POST", "/settings/mute", { kind: "guild", on: true }).status, 400);
+    assert.equal(d.run("POST", "/settings/mute", { id: "424242", kind: "channel", guild: GUILD, on: true }).status, 404);
+    // write uses the send bucket
+    d.ctx.bucket.tokens = 0; d.ctx.bucket.updated = d.env.t;
+    r = d.run("POST", "/settings/mute", { id: GUILD, kind: "guild", on: true });
+    assert.equal(r.status, 429);
+    assert.equal(r.data.error, "rate_limited");
+    // read uses the read bucket (burst 2, then 429)
+    d.ctx.readBucket.tokens = 2; d.ctx.readBucket.updated = 0;
+    assert.equal(d.run("GET", "/settings/mutes").status, 200);
+    assert.equal(d.run("GET", "/settings/mutes").status, 200);
+    assert.equal(d.run("GET", "/settings/mutes").status, 429);
+});
+
+test("D9 huge account: 200 guilds / 5000 channels / 20k members bootstrap stays bounded (TriCord lesson)", () => {
+    const d = boot();
+    // 200 guilds x 25 channels, 100 members each — the "too many servers" shape that
+    // crashed TriCord on a 3DS. Members are capped in memory (membersCount resets at 3000).
+    for (let g = 0; g < 200; g++) {
+        const gid = String(500000000000000000n + BigInt(g));
+        const channels = [];
+        for (let c = 0; c < 25; c++)
+            channels.push({ id: String(600000000000000000n + BigInt(g * 100 + c)), type: 0,
+                            name: "ch-" + c, position: c, permission_overwrites: [] });
+        const members = [{ user: { id: ME, username: "me" }, roles: [], nick: null }];  // self first: addGuild runs
+        for (let m = 0; m < 100; m++)
+            members.push({ user: { id: String(700000000000000000n + BigInt(g * 100 + m)), username: "u" + m },
+                           roles: [], nick: null });
+        d.dispatch("GUILD_CREATE", {
+            id: gid,
+            properties: { name: "Guild " + g },
+            roles: [{ id: gid, name: "@everyone", permissions: String(1024 | 65536 | 2048), position: 0, color: 0 }],
+            channels, members,
+        });
+    }
+    d.env.advance(2000);
+    const b = d.run("GET", "/bootstrap");
+    assert.equal(b.status, 200);
+    const json = JSON.stringify(b.data);
+    // budget: the bootstrap of a huge account must stay small enough for a 64 MB heap phone
+    assert.ok(json.length < 3 * 1024 * 1024, "bootstrap JSON too big: " + json.length + " bytes");
+    assert.equal(b.data.guilds.length, 202, "DM pseudo-server + test guild + 200");
+    assert.ok(b.data.guilds[1].channels.length <= 25);
+    // members are capped, not accumulated without bound
+    let memberEntries = 0;
+    for (const k in d.ctx.members) memberEntries++;
+    assert.ok(memberEntries <= 3000, "member map capped: " + memberEntries);
+    // a channel deep in the list still resolves (no lazy-drop breakage)
+    const g50 = b.data.guilds.find((g) => g.name === "Guild 50");
+    const some = g50.channels[10].id;
+    assert.ok(d.ctx.channelInfo(some), "channel info works for a huge-account channel");
+    // memory rough number for the report (host only): heap delta after the bootstrap
+    const heap = process.memoryUsage().heapUsed;
+    assert.ok(heap < 512 * 1024 * 1024, "host heap sane: " + heap);
 });

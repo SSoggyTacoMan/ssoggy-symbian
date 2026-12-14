@@ -18,7 +18,8 @@ from .highlight import HighlightInput, HighlightRules, is_highlight
 from .hub import Hub
 from .media import clean_photo
 from .ratelimit import TokenBucket
-from .render import EMOJI_KEY_RE, apply_reaction, emoji_choices, emojize, gif_result, snippet
+from .render import (EMOJI_KEY_RE, apply_reaction, emoji_choices, emojize, gif_result, snippet,
+                     thread_view)
 from .store import Store
 
 log = logging.getLogger("symrelay")
@@ -27,6 +28,8 @@ MAX_CONTENT = 2000
 STATUSES = ("online", "idle", "dnd", "invisible")
 MENTIONS_MAX = 50
 DM_GUILD = 0  # the pseudo-server the backends file DMs under
+PROTO_VERSION = 2  # bump when the message JSON gains fields (D3 poll/stickers, D5 url/emojis, D6+)
+
 NONCE_TTL = 600  # seconds a send nonce is remembered for retry de-duplication
 
 
@@ -84,10 +87,24 @@ class Backend(Protocol):
         self, channel_id: int, content: str, nonce: str | None, reply_to: int | None, data: bytes, filename: str
     ) -> dict: ...
     async def set_status(self, status: str) -> None: ...
+    async def mark_unread(self, channel_id: int, target_ack_id: int) -> None: ...
     async def mentions(self, before: int | None, limit: int) -> MentionsPage: ...
     async def pins(self, channel_id: int) -> list[dict]: ...
     async def emojis(self, guild_id: int) -> list[dict]: ...  # Discord's raw emoji objects
     async def gifs(self, query: str) -> list[dict]: ...  # Discord's raw GIF search entries
+    async def guild_threads(self, guild_id: int) -> list[dict]: ...  # active threads (raw channel dicts)
+    async def channel_threads(self, channel_id: int, archived: bool) -> list[dict]: ...
+    async def forum_posts(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict: ...
+    async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict: ...  # {url,name,size,content_type,content?}
+    async def search(self, query: str, channel_id: int | None, guild_id: int | None,
+                     author_id: int | None, has: str | None, offset: int) -> dict: ...
+        # {"messages": [rendered...], "total": int, "next": int | None}
+    async def user_profile(self, user_id: int, guild_id: int | None) -> dict: ...
+    async def open_dm(self, user_id: int) -> dict | None: ...  # channel row, or None for unknown user
+    async def mutes(self, guild_ids: list[int]) -> dict: ...
+        # {"guilds": {gid: {"muted": bool, "until": str | None}}, "channels": {cid: {"muted": bool}}}
+    async def set_mute(self, kind: str, id: int, guild_id: int | None, on: bool) -> dict: ...
+        # {"kind": kind, "id": str(id), "muted": on}
     async def send_voice(
         self, channel_id: int, nonce: str | None, reply_to: int | None, ogg: bytes, secs: float, waveform: str
     ) -> dict: ...
@@ -100,6 +117,8 @@ class Relay:
         self.backend = backend
         self.hub = Hub()
         self.bucket = TokenBucket(config.send_burst, config.send_interval)
+        self.read_bucket = TokenBucket(2, 2.0)  # thread/forum listing: burst 2, then 1 per 2 s
+        self.search_bucket = TokenBucket(1, 2.0)  # search is the most scraper-like call: 1 per 2 s, no burst
         self.started_at = time.time()
         self._synced: set[int] = set()       # channels whose latest page we fetched this run
         self._floor: dict[int, int] = {}     # oldest id from which the cache is gap-free
@@ -243,6 +262,26 @@ class Relay:
                 "ack failed: %r", t.exception())))
         self._publish_unread(channel_id)
         info = self.backend.channel_info(channel_id) or {}
+        return self.unread_state(channel_id, info.get("last_message_id"), info.get("acked_id"))
+
+    def mark_unread(self, channel_id: int, message_id: int | None) -> dict:
+        """Discord's "mark as unread": the channel counts as unread from `message_id` on.
+        Locally that means the read marker moves to the message before it; Discord gets the
+        same via read-states/ack with manual=true (moving the marker backwards)."""
+        info = self.backend.channel_info(channel_id)
+        if info is None:
+            raise BackendError(404, "unknown_channel")
+        if message_id is None:
+            message_id = max(info.get("last_message_id") or 0, self.store.newest_id(channel_id))
+        target = message_id - 1
+        if target > 0:
+            self.store.set_last_read(channel_id, target, force=True)  # mark-as-unread moves it back
+        mu = getattr(self.backend, "mark_unread", None)
+        if mu and target > 0:
+            task = asyncio.get_running_loop().create_task(mu(channel_id, target))
+            task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.warning(
+                "mark-unread ack failed: %r", t.exception())))
+        self._publish_unread(channel_id)
         return self.unread_state(channel_id, info.get("last_message_id"), info.get("acked_id"))
 
     def read_elsewhere(self, channel_id: int, message_id: int) -> None:
@@ -530,6 +569,146 @@ class Relay:
         query = " ".join((query or "").split())[:80]
         raw = await self.backend.gifs(query)
         return {"query": query, "gifs": [g for g in (gif_result(x) for x in raw[:30]) if g]}
+
+    async def threads(self, channel_id: int | None = None, guild_id: int | None = None,
+                      archived: bool = False) -> dict:
+        """Thread rows for the channel list / a channel's thread list. Read-rate-limited:
+        listing calls are a new call type, so they get a bucket like sends (1 per 2 s)."""
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        if channel_id is not None:
+            info = self.backend.channel_info(channel_id)
+            if info is None:
+                raise BackendError(404, "unknown_channel")
+            raw = await self.backend.channel_threads(channel_id, archived)
+            return {"channel": str(channel_id), "threads": [self._thread_row(t) for t in raw]}
+        if guild_id is not None:
+            raw = await self.backend.guild_threads(guild_id)
+            return {"guild": str(guild_id), "threads": [self._thread_row(t) for t in raw]}
+        raise BackendError(400, "missing_param", "channel or guild")
+
+    def _thread_row(self, raw: dict, tag_names: dict | None = None, post: bool = False) -> dict:
+        """thread_view plus this relay's unread state for the thread channel."""
+        row = thread_view(raw, tag_names, post=post)
+        info = self.backend.channel_info(int(row["id"])) or {}
+        lmi = int(row["last_message_id"]) if row.get("last_message_id") else None
+        st = self.unread_state(int(row["id"]), lmi, info.get("acked_id"))
+        row.update(st)
+        return row
+
+    async def forum(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict:
+        """A forum channel's post list (title, tags, replies, last activity). Rate-limited
+        like /threads: forum browsing is a new call type against Discord's search API."""
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        info = self.backend.channel_info(channel_id)
+        if info is None or info.get("kind") != "forum":
+            raise BackendError(404, "unknown_channel")
+        page = await self.backend.forum_posts(channel_id, sort, tag, cursor)
+        tag_names = {t["id"]: t["name"] for t in page["tags"]}
+        return {
+            "channel": str(channel_id),
+            "tags": page["tags"],
+            "posts": [self._thread_row(t, tag_names, post=True) for t in page["threads"]],
+            "more": page["more"],
+            "next": page["next"],
+        }
+
+    async def attachment(self, channel_id: int, message_id: int, idx: int) -> dict:
+        """One attachment's metadata for /attachment. The URL must be on Discord's CDN
+        (allow-listed) unless the backend supplies the bytes itself (demo); the declared
+        size is capped at media.MAX_ATTACHMENT."""
+        from .media import MAX_ATTACHMENT, allowed_media_url
+
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        if self.backend.channel_info(channel_id) is None:
+            raise BackendError(404, "unknown_channel")
+        meta = await self.backend.attachment(channel_id, message_id, idx)
+        if not isinstance(meta, dict):
+            raise BackendError(404, "unknown_attachment")
+        url = meta.get("url")
+        if meta.get("content") is None and (not url or not allowed_media_url(url)):
+            raise BackendError(400, "bad_url", "only Discord CDN attachment URLs are downloadable")
+        if int(meta.get("size") or 0) > MAX_ATTACHMENT:
+            raise BackendError(413, "too_big", "max " + str(MAX_ATTACHMENT // (1024 * 1024)) + " MiB")
+        return meta
+
+    async def search_messages(
+        self, query: str, channel_id: int | None = None, guild_id: int | None = None,
+        author_id: int | None = None, has: str | None = None, offset: int = 0,
+    ) -> dict:
+        """Message search (D6). The most scraper-like call we make, so it has its own
+        bucket with no burst: 1 per 2 s (429 rate_limited beyond that)."""
+        wait = self.search_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        q = " ".join((query or "").split())[:80]
+        if not q:
+            raise BackendError(400, "missing_param", "q")
+        if channel_id is not None:
+            if self.backend.channel_info(channel_id) is None:
+                raise BackendError(404, "unknown_channel")
+            scope = {"channel": str(channel_id)}
+        elif guild_id is not None:
+            scope = {"guild": str(guild_id)}
+        else:
+            raise BackendError(400, "missing_param", "channel or guild")
+        has = (has or "")[:40] or None
+        if has and not re.fullmatch(r"[a-z0-9:_-]+", has):   # has:image, has:link, ...
+            raise BackendError(400, "bad_param", "has")
+        raw = await self.backend.search(q, channel_id, guild_id, author_id, has, max(0, offset))
+        return {"q": q, **scope, "messages": raw["messages"], "total": raw["total"], "next": raw["next"]}
+
+    async def profile(self, user_id: int, guild_id: int | None = None) -> dict:
+        """A user's profile card (D6): name, avatar, bio, roles in the guild, mutual
+        guilds (capped), presence when known. Read-rate-limited like other listings."""
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        return await self.backend.user_profile(user_id, guild_id)
+
+    async def open_dm(self, user_id: int) -> dict:
+        """Open or create a DM with a user (D6). Counts against the send bucket:
+        it creates a channel on the account."""
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        row = await self.backend.open_dm(user_id)
+        if row is None:
+            raise BackendError(404, "unknown_user")
+        st = self.unread_state(int(row["id"]), row.get("last_message_id"), row.get("acked_id"))
+        row = {k: v for k, v in row.items() if k not in ("last_message_id", "acked_id")}
+        return {"channel": {**row, **st}}
+
+    async def mutes(self) -> dict:
+        """Synced notification mutes (D7): every guild's user-guild-settings (capped at
+        30 guilds) — guild mutes and per-channel overrides, so a mute set in the official
+        app shows up here. Read-rate-limited like other listings."""
+        wait = self.read_bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        gids = [int(g["id"]) for g in self.guild_list()][:30]
+        return await self.backend.mutes(gids)
+
+    async def set_mute(self, kind: str, id: int, guild_id: int | None, on: bool) -> dict:
+        """Write a mute back to Discord (D7): PATCH user-guild-settings. A write, so it
+        counts against the send bucket."""
+        wait = self.bucket.take()
+        if wait:
+            raise RateLimited(wait)
+        if kind not in ("guild", "channel"):
+            raise BackendError(400, "bad_param", "kind")
+        if kind == "channel" and (guild_id is None or self.backend.channel_info(id) is None):
+            raise BackendError(404, "unknown_channel")
+        if kind == "guild":
+            if guild_id is not None and guild_id != id:
+                raise BackendError(404, "unknown_guild")
+            guild_id = id
+        return await self.backend.set_mute(kind, id, guild_id, on)
 
     async def typing(self, channel_id: int) -> None:
         if self.backend.channel_info(channel_id) is None:

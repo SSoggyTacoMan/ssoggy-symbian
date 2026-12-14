@@ -111,11 +111,17 @@ Page {
         if (!filtered)
             return;
         var q = query.toLowerCase();
+        var rows = [];
         for (var i = 0; i < app.chats.count; i++) {
             var c = app.chats.get(i);
             if (matches(c, q))
-                view.append(row(c, q !== "" ? "Chats" : ""));
+                rows.push(row(c, q !== "" ? "Chats" : ""));
         }
+        // the setting only reorders the plain list; search results keep their sections
+        if (q === "" && filter === "all" && app.unreadFirstPref)
+            rows = Util.unreadFirst(rows);
+        for (var r = 0; r < rows.length; r++)
+            view.append(rows[r]);
         // searching reaches archived chats too; the Unread and Groups chips keep to the main list
         for (var a = 0; q !== "" && filter === "all" && a < app.archived.count; a++) {
             var old = app.archived.get(a);
@@ -184,6 +190,7 @@ Page {
         searchTimer.restart();
     }
     onFilterChanged: rebuild()
+    Connections { target: app; onUnreadFirstPrefChanged: page.rebuild() }
 
     Timer { id: searchTimer; interval: 400; onTriggered: page.searchServer() }
     Timer { id: rebuildTimer; interval: 150; onTriggered: page.rebuild() }

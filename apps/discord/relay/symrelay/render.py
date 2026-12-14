@@ -30,6 +30,8 @@ USER_RE = re.compile(r"<@!?(\d+)>")
 ROLE_RE = re.compile(r"<@&(\d+)>")
 CHANNEL_RE = re.compile(r"<#(\d+)>")
 CUSTOM_EMOJI_RE = re.compile(r"<a?:(\w+):\d+>")
+CUSTOM_EMOJI_ID_RE = re.compile(r"<a?:(\w+):(\d{1,20})>")
+MAX_MSG_EMOJIS = 8  # custom emoji pictures shown under a message (D5)
 TIMESTAMP_RE = re.compile(r"<t:(-?\d+)(?::[tTdDfFR])?>")
 URL_RE = re.compile(r"https?://[^\s<]+")
 
@@ -130,6 +132,11 @@ def to_html(raw: str, r: Resolvers) -> str:
     s = re.sub(r"(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])", r"<i>\1</i>", s)
     s = re.sub(r"~~(.+?)~~", lambda m: _font(DIM_COLOR, m.group(1)), s)
     s = re.sub(r"^&gt; ?(.*)$", lambda m: _font(DIM_COLOR, "| " + m.group(1)), s, flags=re.M)
+    # Line-level constructs (headers, lists, subtext) come after inline, per line.
+    s = re.sub(r"^#{1,3}\s+(.*)$", r"<b>\1</b>", s, flags=re.M)
+    s = re.sub(r"^\s*(\d+[.)])\s+(.*)$", r"\1 \2", s, flags=re.M)
+    s = re.sub(r"^\s*[-*+]\s+(.*)$", "• \\1", s, flags=re.M)
+    s = re.sub(r"^-#\s+(.*)$", lambda m: _font(DIM_COLOR, m.group(1)), s, flags=re.M)
     s = s.replace("\n", "<br>")
     # 4) Put the stashed fragments back.
     return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], s)
@@ -148,6 +155,23 @@ def media_path(url: str | None, size: int, circle: bool = False) -> str | None:
 
     path = "/media?s=" + str(size) + "&u=" + quote(url, safe="")
     return path + "&shape=circle" if circle else path
+
+
+def emoji_view(content: str | None) -> list[dict]:
+    """The custom emoji a message uses, as small static PNGs on Discord's CDN (D5).
+    Animated emoji (a_ hash) get their static PNG: the phone cannot animate them
+    inline. Mirrors direct.js emojiView; parity-tested."""
+    out, seen = [], set()
+    for m in CUSTOM_EMOJI_ID_RE.finditer(content or ""):
+        eid = m.group(2)
+        if eid in seen:
+            continue
+        seen.add(eid)
+        out.append({"id": eid, "name": m.group(1),
+                    "img": media_path("https://cdn.discordapp.com/emojis/" + eid + ".png", 32)})
+        if len(out) >= MAX_MSG_EMOJIS:
+            break
+    return out
 
 
 # ---------------------------------------------------------------------- GIFs
@@ -289,6 +313,66 @@ def forwarded_html(body: str) -> str:
     return label + "<br>" + body if body else label
 
 
+# ---------------------------------------------------------------------- polls (read-only)
+# Discord user-API poll object (verified against discord-userdoccers message docs):
+#   poll.question.text, poll.answers[] = {answer_id, poll_media: {text, emoji?}},
+#   poll.expiry, poll.allow_multiselect, poll.results = {is_finalized, answer_counts:
+#   [{id, count, me_voted}]}. `results` can be missing (e.g. in gateway payloads before the
+#   first vote): counts then read 0. Mirrored in direct.js (pollView): keep in step.
+
+
+def poll_view(poll: dict | None, r: Resolvers) -> dict | None:
+    """A message's poll as the phone shows it (read-only): question, answers with counts."""
+    if not isinstance(poll, dict):
+        return None
+    q = poll.get("question") or {}
+    question = to_text(str(q.get("text") or ""), r)
+    counts: dict[int, dict] = {}
+    results = poll.get("results") or {}
+    for ac in results.get("answer_counts") or []:
+        try:
+            counts[int(ac.get("id"))] = {"n": int(ac.get("count") or 0), "me": bool(ac.get("me_voted"))}
+        except (TypeError, ValueError):
+            continue
+    answers = []
+    for a in poll.get("answers") or []:
+        pm = a.get("poll_media") or {}
+        try:
+            aid = int(a.get("answer_id"))
+        except (TypeError, ValueError):
+            continue
+        c = counts.get(aid, {"n": 0, "me": False})
+        answers.append({"text": to_text(str(pm.get("text") or ""), r), "n": c["n"], "me": c["me"]})
+    if not question and not answers:
+        return None
+    return {
+        "question": question,
+        "answers": answers,
+        "ends": str(poll.get("expiry") or ""),
+        "multi": bool(poll.get("allow_multiselect")),
+    }
+
+
+# ---------------------------------------------------------------------- stickers
+# Sticker object: {id, name, format_type}: 1=PNG, 2=APNG, 3=Lottie, 4=GIF. The phone shows a
+# still (PNG rendition) for 1/2/4, and just the name for Lottie (never animated).
+# CDN: https://cdn.discordapp.com/stickers/<id>.png. Mirrored in direct.js (stickerView).
+STICKER_CDN = "https://cdn.discordapp.com/stickers/"
+
+
+def sticker_view(stickers: list | None) -> list[dict]:
+    out = []
+    for s in (stickers or [])[:3]:  # a message carries at most a few
+        sid = str((s or {}).get("id") or "")
+        name = str((s or {}).get("name") or "sticker")
+        if not sid.isdigit():
+            continue
+        fmt = (s or {}).get("format_type")
+        thumb = media_path(STICKER_CDN + sid + ".png", 160) if fmt in (1, 2, 4, None) else None
+        out.append({"name": name, "thumb": thumb})
+    return out
+
+
 # ---------------------------------------------------------------------- reactions
 # A reaction as the phone sees it: `key` is what Discord's reaction endpoints take
 # (the emoji itself, or name:id for a custom one), `label` what the phone shows.
@@ -341,3 +425,42 @@ def apply_reaction(reactions: list[dict] | None, entry: dict, delta: int, mine: 
         hit["me"] = delta > 0
     hit["n"] = max(0, hit["n"] + (1 if delta > 0 else -1))
     return [r for r in out if r["n"] > 0]
+
+
+# ---------------------------------------------------------------------- threads/forums
+def thread_view(raw: dict, tag_names: dict | None = None, post: bool = False) -> dict:
+    """A thread (or forum post) channel as the phone lists it. `raw` is the Discord channel
+    object (type 11/12); `post=True` marks a forum post (parent is a forum channel, type 15).
+    Mirrored by direct.js threadView and parity-tested."""
+    if not isinstance(raw, dict):
+        return None
+    meta = raw.get("thread_metadata") or {}
+    names = tag_names or {}
+    tags = []
+    for t in raw.get("applied_tags") or []:
+        tid = str(t)
+        tags.append({"id": tid, "name": names.get(tid, tid)})
+    kind = "forum_post" if post else "thread"
+    try:
+        replies = int(raw.get("message_count") or 0)
+    except (TypeError, ValueError):
+        replies = 0
+    try:
+        members = int(raw.get("member_count") or 0)
+    except (TypeError, ValueError):
+        members = 0
+    lmi = raw.get("last_message_id")
+    lmi = str(lmi) if lmi else None   # snowflakes stay strings: qreal on Symbian is 32-bit
+    return {
+        "id": str(raw.get("id") or ""),
+        "name": str(raw.get("name") or "thread"),
+        "kind": kind,
+        "parent": str(raw.get("parent_id") or "") or None,
+        "guild": str(raw.get("guild_id") or "") or None,
+        "replies": replies,
+        "members": members,
+        "last_message_id": lmi,
+        "archived": bool(meta.get("archived")),
+        "locked": bool(meta.get("locked")),
+        "tags": tags,
+    }

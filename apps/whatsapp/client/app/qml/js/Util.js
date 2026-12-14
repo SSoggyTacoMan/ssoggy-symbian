@@ -385,3 +385,29 @@ function fileUrl(path) {
         return path;
     return path.charAt(0) === "/" ? "file://" + path : "file:///" + path;
 }
+
+// History cap (docs/PERFORMANCE.md): at most `max` message rows in memory per chat.
+// dropOldest=true when new messages arrive at the bottom (live chat grows unbounded
+// otherwise): remove from the top. dropOldest=false while the user scrolls up loading
+// older pages: remove from the bottom, the end that is off-screen. Returns how many rows
+// were removed so the caller can fix index-based state (the unread marker).
+function trimModel(model, max, dropOldest) {
+    var over = model.count - max;
+    for (var i = 0; i < over; i++) {
+        if (dropOldest)
+            model.remove(0);
+        else
+            model.remove(model.count - 1);
+    }
+    return over > 0 ? over : 0;
+}
+
+// "Unread chats first" setting: stable partition — rows with unread > 0 first, each
+// group keeps its incoming order (the relay's recency order). No Array.sort, so the
+// order is guaranteed on Qt 4.7's old JavaScriptCore too.
+function unreadFirst(rows) {
+    var hot = [], cold = [];
+    for (var i = 0; i < rows.length; i++)
+        (rows[i].unread > 0 ? hot : cold).push(rows[i]);
+    return hot.concat(cold);
+}

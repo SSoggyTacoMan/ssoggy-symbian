@@ -176,6 +176,22 @@ Page {
                     onCheckedChanged: if (app.voicePreviewPref !== checked) app.setPref("voicePreview", checked)
                 }
             }
+            Item {
+                width: parent.width
+                height: 64
+                Label {
+                    anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; right: unreadFirstSwitch.left; verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Unread chats first"
+                }
+                Switch {
+                    id: unreadFirstSwitch
+                    objectName: "unreadFirstSwitch"
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    Component.onCompleted: checked = app.unreadFirstPref
+                    onCheckedChanged: if (app.unreadFirstPref !== checked) app.setPref("chatsUnreadFirst", checked)
+                }
+            }
 
             ListItem {
                 objectName: "textSizeRow"

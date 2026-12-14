@@ -50,10 +50,10 @@ Quality plan W0-W8 (branch `quality/whatsapp`; [docs/QUALITY-REPORT.md](docs/QUA
 | W7 hold to record, voice preview, quick reply, quiet hours, reminders, save photo | tested against the fake gateway (1280 px save) | rendered; C++ compile-checked (recorder against QtMobility stand-ins) | not verified on N8 (H24-H31, H51-H54) |
 | W8 text size, storage settings, theme contrast | — | rendered; contrast tested; C++ compile-checked | not verified on N8 (H35, H36) |
 
-Not done (each is a follow-up, none is stubbed to look finished): messages kept in memory are not capped at 100 per chat
-(D-W4c); no local Archive and no unread-first sort in the chat list; no voice playback speed (QtMultimediaKit 1.1 on
-Belle may not support `playbackRate`; needs an N8 audit); no recording level meter (no input level on Belle); relay
-media cache has no age limit.
+Not done (each is a follow-up, none is stubbed to look finished): no local Archive; no voice playback speed (QtMultimediaKit 1.1 on Belle may not support `playbackRate`; needs an N8 audit); no
+recording level meter (no input level on Belle). Messages in memory are capped at 100 per chat (D-W4c, `Util.trimModel`,
+tested); the chat list has an opt-in "Unread chats first" sort (Settings, default off, `Util.unreadFirst`, tested); the relay media cache has an age limit (`RELAY_MEDIA_DAYS`, default 30 days, swept daily; tested in
+`test_media_sweep.py`).
 
 Test counts (local run, 2026-12-09): before the quality plan relay 160 passed, 4 skipped; `Util.js` 92; harness
 behaviour 10; harness screenshots 46; qml4check 0 compile errors. After W8: relay 293 passed, 4 skipped (3 need the

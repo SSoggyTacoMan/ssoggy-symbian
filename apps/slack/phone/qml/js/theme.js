@@ -57,10 +57,6 @@ var DARK = {}, LIGHT = {
     focusLine: "#868686", unreadLine: "#A9CFE4",
     okText: "#007A5A", okBox: "#E8F5EF", badText: "#C4144A", badBox: "#FCE8EE", badLine: "#F0A3BA"
 };
-var KEYS = ["bg", "raised", "container", "elevated", "pressed", "line", "lineStrong", "skeleton",
-            "text", "textBright", "text2", "text3", "aubergine", "aubergineHi", "blue", "blueTint",
-            "red", "green", "greenDeep", "amber", "bgMention", "unreadTint", "link", "focusLine", "unreadLine",
-            "okText", "okBox", "badText", "badBox", "badLine"];
 function current() {
     return { bg: bg, raised: raised, container: container, elevated: elevated, pressed: pressed,
              line: line, lineStrong: lineStrong, skeleton: skeleton, text: text, textBright: textBright,
@@ -129,9 +125,7 @@ var fontSmall  = 17;
 var fontTiny   = 15;
 var touch      = 56;
 var pad        = 12;
-var avatar     = 36;          // messages
-var avatarList = 40;          // DM rows
-var rowH       = 48;          // sidebar rows
+var avatar     = 36;          // messages (DM rows and sidebar rows use 40/48 inline)
 
 // Letter-avatar palette and hash: the same as the relay's render.avatar_color, so a person's
 // fallback disc has the colour of the avatar the relay draws for them (no flash of a new colour).

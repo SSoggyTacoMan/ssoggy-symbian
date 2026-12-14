@@ -169,6 +169,7 @@ APPS = {
     "spotify": ("apps/spotify/phone/qml", "stubs-spotify", "", ""),
     "whatsapp": ("apps/whatsapp/client/app/qml", "stubs-whatsapp", "", ""),
     "store": ("apps/store/phone/qml", "stubs-store", "", ""),
+    "ao3": ("apps/ao3/phone/qml", "stubs-ao3", "", ""),
 }
 
 

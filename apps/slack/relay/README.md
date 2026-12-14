@@ -49,6 +49,7 @@ The relay has two modes:
 | `RELAY_TOKEN_FILE` | `session.json` | Key mode: the Slack session, owner-only (`0600`) |
 | `RELAY_DB` | `relay.db` | Key mode: message cache and read markers |
 | `RELAY_MEDIA_CACHE` | `media-cache` | Key mode: shrunk images, avatars, emoji |
+| `RELAY_MEDIA_DAYS` | `30` | Age limit for the on-disk media cache, swept hourly (`0` = keep forever) |
 | `RELAY_EMOJI_DIR` | `emoji-png` | Optional standard emoji PNGs named by code point (Twemoji works) |
 | `RELAY_EMOJI_FONT` | | Optional colour emoji font to draw standard emoji (Noto Color Emoji; Apple Color Emoji on a Mac) |
 | `HIGHLIGHT_WORDS` | | Extra words that highlight a message, comma-separated |

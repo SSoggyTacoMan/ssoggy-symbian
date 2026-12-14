@@ -1,18 +1,18 @@
 # Symbian apps
 
-Four hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay, and **Symstore**, an on-phone store that installs and updates them. One repo, one folder per app, full git history of each kept.
+Five hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay, and **Symstore**, an on-phone store that installs and updates them. One repo, one folder per app, full git history of each kept.
 
 | App | Folder | What it is | Phone app | Relay | Original repo (archived) |
 |---|---|---|---|---|---|
 | **Symchat** | [`apps/whatsapp`](apps/whatsapp) | Unofficial WhatsApp client | `client/` | `relay/`, `gateway/` | [belle-chat](https://github.com/SSoggyTacoMan/belle-chat) |
 | **Symspot** | [`apps/spotify`](apps/spotify) | Spotify client and Connect player | `phone/` | `relay/` | [symspot](https://github.com/SSoggyTacoMan/symspot) |
 | **Symbiscord** | [`apps/discord`](apps/discord) | Discord client | `phone/` | `relay/` | [symbiscord](https://github.com/SSoggyTacoMan/symbiscord) |
-| **Symao3** | [`apps/ao3`](apps/ao3) | AO3 reader: upload an EPUB, read it on the phone | not built yet | `relay/` | new here |
+| **Symao3** | [`apps/ao3`](apps/ao3) | AO3 reader: upload an EPUB, read it on the phone | `phone/` (Qt Quick 1.1, not yet on a device) | `relay/` | new here |
 | **Symbslack** | [`apps/slack`](apps/slack) | Slack client (relay mode, plus an experimental direct mode) | `phone/` | `relay/` | [symbslack](https://github.com/SSoggyTacoMan/symbslack) |
 
 | **Symstore** | [`apps/store`](apps/store) | On-phone app store for the three above | `phone/` | `relay/deploy` (an nginx block, no code) | new here |
 
-Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the three relays are separate Python packages.
+Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the relays are separate Python packages.
 
 ## Licenses
 

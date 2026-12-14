@@ -24,4 +24,9 @@ jobs:
         with:
           python-version: "3.12"     # the server's Python
       - run: "pip install -q --only-binary=:all: uv==0.13.8"
-      - run: uv sync --frozen --no-build --no-install-project --extra dev && uv run --no-sync pytest -q
+      - run: uv sync --frozen --no-build --no-install-project --extra dev
+      - name: Lint
+        run: |
+          uv run --no-sync --no-build ruff check ao3relay tests
+          uv run --no-sync --no-build python -m compileall -q ao3relay tests
+      - run: uv run --no-sync --no-build pytest -q

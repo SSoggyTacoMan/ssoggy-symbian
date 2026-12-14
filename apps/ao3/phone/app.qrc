@@ -1,0 +1,12 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<qresource prefix="/">
+    <file>icons/symao3.svg</file>
+    <file>qml/main.qml</file>
+    <file>qml/LibraryPage.qml</file>
+    <file>qml/BookPage.qml</file>
+    <file>qml/ReaderPage.qml</file>
+    <file>qml/SettingsPage.qml</file>
+    <file>qml/js/Api.js</file>
+    <file>qml/js/Store.js</file>
+</qresource>
+</RCC>

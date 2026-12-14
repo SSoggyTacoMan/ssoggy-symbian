@@ -40,6 +40,8 @@ class Config:
     port: int = 8080
     db_path: Path = Path("relay.db")
     media_cache: Path = Path("media-cache")
+    # Age limit for the on-disk media cache (0 = keep forever); swept hourly (X6 hygiene)
+    media_days: int = 30
     emoji_dir: Path = Path("emoji-png")
     emoji_font: str = ""
     highlight_words: list[str] = field(default_factory=list)
@@ -69,6 +71,7 @@ class Config:
             port=int(e("RELAY_PORT", "8080")),
             db_path=Path(e("RELAY_DB", "relay.db")),
             media_cache=Path(e("RELAY_MEDIA_CACHE", "media-cache")),
+            media_days=max(0, int(e("RELAY_MEDIA_DAYS", "30"))),
             emoji_dir=Path(e("RELAY_EMOJI_DIR", "emoji-png")),
             emoji_font=e("RELAY_EMOJI_FONT", ""),
             highlight_words=[w.lower() for w in _csv("HIGHLIGHT_WORDS")],

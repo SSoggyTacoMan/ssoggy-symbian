@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import getpass
 import logging
+import signal
 import socket
 import sys
 from pathlib import Path
@@ -58,6 +59,18 @@ async def run(cfg: Config) -> None:
 
         account = relay.account = Account(relay, cfg.token_file, lambda t: Bridge(t, cfg.guild_allowlist))
     media = MediaCache(cfg.media_cache)
+    # X6 hygiene: the on-disk media cache grows forever otherwise; sweep at startup and hourly.
+    if cfg.media_days > 0:
+        removed, freed, _ = await asyncio.to_thread(media.sweep, cfg.media_days)
+        if removed:
+            log.info("media cache sweep: removed %d files, freed %.1f MiB", removed, freed / 1048576)
+
+    async def cache_sweeper() -> None:
+        while True:
+            await asyncio.sleep(3600)
+            await asyncio.to_thread(media.sweep, cfg.media_days)
+
+    sweeper = asyncio.create_task(cache_sweeper()) if cfg.media_days > 0 else None
     app = make_app(relay, media)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
@@ -71,17 +84,31 @@ async def run(cfg: Config) -> None:
     log.info("symrelay %s%s listening on %s:%d", __version__, " (DEMO)" if cfg.demo else "", cfg.host, cfg.port)
     log.info("phone setup: relay address http://%s:%d  key: %s", lan_ip(), cfg.port,
              "(set)" if cfg.relay_key else "(none; set RELAY_KEY!)")
+    # SIGTERM/SIGINT must reach the finally below: the deploy script stops the unit
+    # with SIGTERM and expects a clean close of the SQLite handle (X6 relay hygiene).
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):  # not the main thread / no loop support
+            pass
     try:
-        await asyncio.Event().wait()
+        await stop.wait()
     finally:
+        log.info("shutting down")
+        if sweeper:
+            sweeper.cancel()
         await relay.backend.stop()
+        await media.close()
         await runner.cleanup()
         store.close()
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="symrelay", description="Discord relay for Symbian phones")
-    ap.add_argument("--demo", action="store_true", help="fake Discord with chatty test users; no token needed")
+    ap.add_argument("--demo", "--mock", dest="demo", action="store_true",
+                    help="fake Discord with chatty test users; no token needed (--mock is an alias)")
     ap.add_argument("--port", type=int, help="override RELAY_PORT")
     ap.add_argument("--env", type=Path, default=Path(".env"), help="env file to load (default .env)")
     ap.add_argument("--set-token", action="store_true",

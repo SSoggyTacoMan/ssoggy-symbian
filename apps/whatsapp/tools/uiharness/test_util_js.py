@@ -362,3 +362,87 @@ def test_quiet_and_remind_labels(util):
 
 def test_text_size_label(util):
     assert [util("textSizeLabel", n) for n in (0, 2, 4)] == ["Normal", "Large", "Larger"]
+
+
+# ---------------------------------------------------------------- trimModel (history cap, D-W4c)
+
+def test_trim_model_caps_both_ends(util):
+    # The util fixture calls a function with JSON args; trimModel needs a model with methods,
+    # so evaluate a small script that builds a fake ListModel instead.
+    engine = util.keep[1]
+    script = """
+    (function () {
+        function fake(n) {
+            var rows = [];
+            for (var i = 0; i < n; i++) rows.push(i);
+            return { rows: rows,
+                     get count() { return rows.length; },
+                     get: function (i) { return rows[i]; },
+                     remove: function (i) { rows.splice(i, 1); } };
+        }
+        var out = [];
+        var m = fake(150);
+        out.push(trimModel(m, 100, true));            // live growth: oldest leave first
+        out.push(m.count, m.get(0), m.get(m.count - 1));
+        m = fake(150);
+        out.push(trimModel(m, 100, false));           // scroll-up: newest (off-screen) leave
+        out.push(m.count, m.get(0), m.get(m.count - 1));
+        out.push(trimModel(m, 100, true));            // already at the cap: no-op
+        out.push(trimModel(fake(40), 100, true));     // under the cap: no-op
+        return out;
+    })()
+    """
+    value = engine.evaluate(script)
+    assert not value.isError(), value.toString()
+    assert value.toVariant() == [50, 100, 50, 149, 50, 100, 0, 99, 0, 0]
+
+
+# ---------------------------------------------------------------- QML source guard: PlainText
+
+QML_DIR = Path(__file__).resolve().parents[2] / "client" / "app" / "qml"
+# Bindings that can carry remote text (names, file/location/contact labels, typing lines).
+# Specific remote fields (names, poll questions, file/location/contact labels, typing
+# lines). Local formatting (Util.listTime(model.ts)) and literal ternaries don't match.
+REMOTE_TEXT = re.compile(
+    r"text:\s*[^\n]*\b(model\.(name|author|snippet|title|body|text|lastMessage)"
+    r"|card\.ex\.(file\.name|location\.label|contact\.name|poll\.q)"
+    r"|chatName|typingText|cur\.name|row\.name)\b")
+# Pages whose rows are built locally (device check, diagnostics): nothing remote there.
+LOCAL_PAGES = {"DeviceCheckPage.qml", "DiagnosticsPage.qml"}
+
+
+def test_remote_strings_render_as_plain_text():
+    """Qt Quick's default is AutoText, which auto-detects rich text — a remote name with
+    markup would render styled (and <a> becomes clickable). Only relay-built HTML
+    (bodyHtml/linkified text) may use StyledText; everything else is PlainText."""
+    bad = []
+    for qml in sorted(QML_DIR.glob("*.qml")):
+        if qml.name in LOCAL_PAGES:
+            continue
+        src = qml.read_text()
+        for m in re.finditer(r"\bText\s*\{", src):
+            start = m.end()
+            depth, i = 1, start
+            while i < len(src) and depth:
+                if src[i] == "{":
+                    depth += 1
+                elif src[i] == "}":
+                    depth -= 1
+                i += 1
+            block = src[start:i]
+            if "textFormat" in block or "StyledText" in block or "RichText" in block:
+                continue
+            if REMOTE_TEXT.search(block):
+                line = src[: m.start()].count("\n") + 1
+                bad.append(f"{qml.name}:{line}")
+    assert bad == [], "Text showing remote data without textFormat: Text.PlainText: " + ", ".join(bad)
+
+
+def test_unread_first_is_a_stable_partition(util):
+    rows = [
+        {"id": "a", "unread": 0}, {"id": "b", "unread": 3}, {"id": "c", "unread": 0},
+        {"id": "d", "unread": 1}, {"id": "e", "unread": 0},
+    ]
+    assert [r["id"] for r in util("unreadFirst", rows)] == ["b", "d", "a", "c", "e"]
+    assert [r["id"] for r in util("unreadFirst", [])] == []
+    assert [r["id"] for r in util("unreadFirst", [{"id": "x", "unread": 0}])] == ["x"]

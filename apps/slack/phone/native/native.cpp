@@ -12,6 +12,7 @@
 #include <QtNetwork/QNetworkCookie>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
+#include <QtNetwork/QSslSocket>
 
 #include "pair.h"
 #include "photos.h"
@@ -444,6 +445,15 @@ void Native::pairSetBusy(bool busy)
 {
     if (m_pair)
         m_pair->setBusy(busy);
+}
+
+bool Native::sslSupported() const
+{
+#ifndef QT_NO_OPENSSL
+    return QSslSocket::supportsSsl();
+#else
+    return false;
+#endif
 }
 
 bool Native::openUrl(const QString &url)

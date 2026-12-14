@@ -23,7 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv run --python ${{ matrix.python }} --extra dev pytest -q
+      - name: Lint
+        env:
+          PY: ${{ matrix.python }}
+        run: uv run --frozen --no-build --python "$PY" --extra dev ruff check symspot_relay tests
+      - env:
+          PY: ${{ matrix.python }}
+        run: uv run --frozen --no-build --python "$PY" --extra dev pytest -q
 
   # Deploys to the server (ssh a1) once the tests pass on main. The key may
   # only run apps/spotify/relay/deploy/update.sh there (see apps/spotify/relay/deploy/README.md).

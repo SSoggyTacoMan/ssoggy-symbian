@@ -7,6 +7,7 @@ import asyncio
 import getpass
 import logging
 import os
+import signal
 import socket
 import sys
 from pathlib import Path
@@ -35,6 +36,19 @@ def lan_ip() -> str:
         s.close()
 
 
+async def wait_for_stop() -> None:
+    """Block until SIGINT/SIGTERM, so the caller's finally block actually runs (X6:
+    the deploy unit stops the service with SIGTERM and needs a clean SQLite close)."""
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):  # no loop support on this platform
+            pass
+    await stop.wait()
+
+
 async def serve(cfg: Config, app: web.Application) -> web.AppRunner:
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
@@ -53,8 +67,10 @@ async def run_users(cfg: Config) -> None:
              cfg.port, cfg.max_users, ", ".join(cfg.workspaces) or "any")
     log.info("phone setup: relay address http://%s:%d  (no key to type)", lan_ip(), cfg.port)
     try:
-        await asyncio.Event().wait()
+        await wait_for_stop()
     finally:
+        log.info("shutting down")
+        await users.close()
         await runner.cleanup()
 
 
@@ -88,6 +104,18 @@ async def run(cfg: Config) -> None:
         account = relay.account = Account(relay, cfg.token_file, lambda creds: Bridge(creds, cfg, store),
                                           cfg.api_base)
     media = MediaCache(cfg.media_cache, cfg.emoji_dir, cfg.emoji_font)
+    # X6 hygiene: the on-disk media cache grows forever otherwise; sweep at startup and hourly.
+    if cfg.media_days > 0:
+        removed, freed, _ = await asyncio.to_thread(media.sweep, cfg.media_days)
+        if removed:
+            log.info("media cache sweep: removed %d files, freed %.1f MiB", removed, freed / 1048576)
+
+    async def cache_sweeper() -> None:
+        while True:
+            await asyncio.sleep(3600)
+            await asyncio.to_thread(media.sweep, cfg.media_days)
+
+    sweeper = asyncio.create_task(cache_sweeper()) if cfg.media_days > 0 else None
     app = make_app(relay, media)
     runner = await serve(cfg, app)
     if account:
@@ -99,9 +127,13 @@ async def run(cfg: Config) -> None:
     log.info("phone setup: relay address http://%s:%d  key: %s", lan_ip(), cfg.port,
              "(set)" if cfg.relay_key else "(none)")
     try:
-        await asyncio.Event().wait()
+        await wait_for_stop()
     finally:
+        log.info("shutting down")
+        if sweeper:
+            sweeper.cancel()
         await relay.backend.stop()
+        await media.close()
         await runner.cleanup()
         store.close()
 

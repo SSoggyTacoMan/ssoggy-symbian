@@ -103,6 +103,8 @@ Page {
             anchors.fill: parent
             anchors.margins: 4
             fillMode: Image.PreserveAspectFit
+            // no sourceSize: AnimatedImage.sourceSize is read-only in Qt 4.8 (the preview is
+            // user-tapped, so a full decode here is the bounded case that matters least)
             asynchronous: true
             source: page.previewSrc !== "" && page.client ? page.client.mediaUrl(page.previewSrc) : ""
         }

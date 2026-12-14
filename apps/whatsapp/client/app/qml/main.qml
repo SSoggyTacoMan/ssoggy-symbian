@@ -94,6 +94,7 @@ PageStackWindow {
     property bool sendTypingPref: Store.flag("typing", true)
     property bool enterSendsPref: Store.flag("enterSends", false)
     property bool voicePreviewPref: Store.flag("voicePreview", false)   // play a voice note back before it goes (W7)
+    property bool unreadFirstPref: Store.flag("chatsUnreadFirst", false) // list unread chats on top
     // W7 notifications: quiet hours (no tone or vibration from quietFrom up to quietTo, -1 = off) and
     // reminders about unread messages every remindEvery minutes, at most 3 times (0 = off, plan D7).
     property int quietFrom: Store.num("quietFrom", -1)
@@ -531,6 +532,7 @@ PageStackWindow {
         if (name === "typing") sendTypingPref = on;
         if (name === "enterSends") enterSendsPref = on;
         if (name === "voicePreview") voicePreviewPref = on;
+        if (name === "chatsUnreadFirst") unreadFirstPref = on;
     }
 
     function setNumPref(name, value) {
