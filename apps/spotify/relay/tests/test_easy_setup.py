@@ -1,8 +1,7 @@
-import asyncio
-
 """Code links and QR codes: the phone's pairing screen opens the setup site
 with its code filled in."""
 
+import asyncio
 import io
 import re
 import shutil

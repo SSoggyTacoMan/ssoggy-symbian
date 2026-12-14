@@ -509,7 +509,8 @@ def main(argv: list[str]) -> int:
         snippets.extend(p.snippets)
     # The shipped default must be lite ON (dev builds may flip it, the .sis may not).
     store_qml = root / "components" / "Store.qml"
-    if store_qml.exists() and 'settings.value("ui/liteMode", true)' not in store_qml.read_text(encoding="utf-8"):
+    store_src = store_qml.read_text(encoding="utf-8") if store_qml.exists() else ""
+    if store_qml.exists() and 'settings.value("ui/liteMode", true)' not in store_src and 'parseFlag(settings.value("ui/lite", ""), true)' not in store_src:
         print(f"{store_qml.relative_to(root.parent)}: liteMode must default to true")
         errors += 1
     # Directories imported over HTTP (developer mode) need a complete qmldir.

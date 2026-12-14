@@ -275,6 +275,7 @@ Page {
                 wrapMode: Text.WordWrap
                 color: platformStyle.colorNormalMid
                 font.pixelSize: platformStyle.fontSizeSmall
+                textFormat: Text.PlainText
                 text: page.store.bufferPreset === "wlan"
                       ? "Short buffer: skips feel quick. Use Mobile if music cuts out on 3G."
                       : "Longer buffer: fewer cut-outs on 3G, skips take a moment longer."

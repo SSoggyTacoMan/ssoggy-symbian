@@ -63,7 +63,7 @@ Item {
                          : device && device.volume !== null && device.volume !== undefined ? device.volume : -1
 
     // Local clock minus the relay's, so positions from the relay line up.
-    property real clockOffset: 0
+    property variant clockOffset: 0
     property int positionMs: 0
     property int durationMs: localMode ? localDurationMs : (track ? track.ms : 0)
 

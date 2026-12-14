@@ -31,12 +31,12 @@ Page {
     property int minutes: 30
     property bool running: false
     property int playedS: 0
-    property real startedAt: 0
+    property variant startedAt: 0
     property int stalls: 0
     property int priorUnderruns: 0
-    property real lastProgressAt: 0
+    property variant lastProgressAt: 0
     property string lastStatus: "stopped"
-    property real skipAt: 0
+    property variant skipAt: 0
     property string skipsJson: "[]"
     property int epochN: 0
     property string audioStatus: fmt === "pcm" ? pcm.status

@@ -159,7 +159,7 @@ Page {
 
     // "Sleeps in 12 min": the relay holds the deadline; the phone only
     // works out what's left, every 30 s and only while this page shows.
-    property real nowMs: new Date().getTime()
+    property variant nowMs: new Date().getTime()
 
     function sleepText() {
         var s = store.sleep;
@@ -389,6 +389,7 @@ Page {
                     onRunChanged: if (!run) titleText.x = 0
 
                     Text {
+                        textFormat: Text.PlainText
                         id: titleText
                         color: "#ffffff"
                         font.family: platformStyle.fontFamilyRegular
@@ -439,6 +440,7 @@ Page {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         width: parent.width - (npBadge.visible ? npBadge.width + parent.spacing : 0)
                         elide: Text.ElideRight
                         color: page.chromeDim
