@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install relay test deps (pytest for the tool test files)
-        run: pip install -q -e 'apps/spotify/relay[test]'
+        run: "pip install --only-binary :all: --require-hashes -r apps/spotify/relay/requirements-ci.txt"
       - name: QML syntax + ES3/PlainText guards
         run: python apps/spotify/phone/tools/qmlcheck.py apps/spotify/phone/qml
       - name: Node suites (tools + tests/)
