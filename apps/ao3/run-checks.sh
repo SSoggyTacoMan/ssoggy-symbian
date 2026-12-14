@@ -8,7 +8,7 @@ fail=0
 say() { echo "== $*"; }
 
 say "relay: pytest + ruff + compileall"
-(cd relay && .venv/bin/python -m pytest -q && uvx ruff@0.17.7 check ao3relay tests && .venv/bin/python -m compileall -q ao3relay tests) || fail=1
+(cd relay && .venv/bin/python -m pytest -q && uvx --no-build ruff@0.17.7 check ao3relay tests && .venv/bin/python -m compileall -q ao3relay tests) || fail=1
 
 say "phone: node tests"
 node --test phone/tests/*.test.js || fail=1
