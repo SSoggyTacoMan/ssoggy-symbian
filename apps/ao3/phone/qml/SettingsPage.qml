@@ -12,11 +12,13 @@ Page {
     title: "Settings"
 
     // Verifies the entered URL *and key* by listing the library: 200 means both are good.
-    function testConnection() {
-        var base = urlField.text.replace(/\s+/g, "");
+    // Optional overrides make the flow testable without touching the fields.
+    function testConnection(urlOverride, keyOverride) {
+        var base = (urlOverride !== undefined ? urlOverride : urlField.text).replace(/\s+/g, "");
+        var key = keyOverride !== undefined ? keyOverride : keyField.text;
         var x = new XMLHttpRequest();
         x.open("GET", Api.libUrl(base), true);
-        x.setRequestHeader("X-Relay-Key", keyField.text);
+        x.setRequestHeader("X-Relay-Key", key);
         x.onreadystatechange = function () {
             if (x.readyState !== 4)
                 return;
@@ -86,6 +88,7 @@ Page {
                 onClicked: {
                     Store.set("baseUrl", urlField.text.replace(/\s+/g, ""));
                     Store.set("relayKey", keyField.text);
+                    Store.setNum("rechunkChars", Api.clampChars(rechunkField.text));
                     app.reloadSettings();
                     app.toast("Saved.");
                     app.pageStack.pop();
@@ -95,6 +98,21 @@ Page {
                 text: "Test connection"
                 enabled: urlField.text !== "" && keyField.text !== ""
                 onClicked: settingsPage.testConnection()
+            }
+            Label { text: "Page size for re-chunking a book (1000–20000)"; font.bold: true }
+            TextField {
+                id: rechunkField
+                width: parent.width
+                text: "" + app.rechunkChars
+                inputMethodHints: Qt.ImhDigitsOnly
+            }
+            Label { text: "Cached book text on this phone"; font.bold: true }
+            Button {
+                text: "Clear cached books and pages"
+                onClicked: {
+                    Store.clearContentCache();
+                    app.toast("Local cache cleared.");
+                }
             }
         }
     }

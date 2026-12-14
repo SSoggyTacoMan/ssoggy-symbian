@@ -8,6 +8,15 @@ from slackrelay.store import Store
 from .fake_slack import FAKE_D, FAKE_TOKEN, FakeSlack, boot_responses
 
 
+@pytest.fixture(autouse=True)
+def _clear_code_fails():
+    """The wrong-handoff-code cap is process-global; reset it around every test."""
+    from slackrelay import api
+    api._code_fails.clear()
+    yield
+    api._code_fails.clear()
+
+
 @pytest.fixture
 async def fake(aiohttp_server):
     fs = FakeSlack(responses=boot_responses())

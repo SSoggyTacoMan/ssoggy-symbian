@@ -201,6 +201,14 @@ async def test_read_mute_hide_delete(env):
     assert ALICE in ids
 
 
+async def test_link_reset_is_rate_limited(env):
+    a = env.user("ann")
+    await a.link()
+    assert (await a.post("/link/reset")).status_code == 200
+    r = await a.post("/link/reset")
+    assert r.status_code == 429 and r.json()["retry_after"] == 30   # one unlink per 30 s, like /link/code
+
+
 async def test_link_reset_forgets_cache(env):
     a = env.user("ann")
     await a.link()

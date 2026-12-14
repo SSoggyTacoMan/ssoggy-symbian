@@ -201,6 +201,7 @@ Item {
         }
 
         footer: Placeholder {
+ lite: tab.store.liteMode
             width: list.width
             loading: tab.loading
             error: tab.error

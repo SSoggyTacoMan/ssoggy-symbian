@@ -216,19 +216,19 @@ PageStackWindow {
         SequentialAnimation {
             id: noticeAnim
             ParallelAnimation {
-                NumberAnimation { target: queueNotice; property: "opacity"; to: 1; duration: 150 }
+                NumberAnimation { target: queueNotice; property: "opacity"; to: 1; duration: appStore.liteMode ? 0 : 150 }
                 NumberAnimation {
                     id: noticeIn
                     target: queueNotice
                     property: "lift"
                     from: 12
                     to: 0
-                    duration: 150
+                    duration: appStore.liteMode ? 0 : 150
                     easing.type: Easing.OutCubic
                 }
             }
             PauseAnimation { duration: 2000 }
-            NumberAnimation { target: queueNotice; property: "opacity"; to: 0; duration: 250 }
+            NumberAnimation { target: queueNotice; property: "opacity"; to: 0; duration: appStore.liteMode ? 0 : 250 }
         }
     }
 

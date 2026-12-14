@@ -1,6 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "js/Util.js" as Util
+import "js/Store.js" as Store
 
 // Quick reply (W7), the nokia-whatsapp idea in Belle clothes: messages that popped up while the app was
 // in the background are shown one by one when it comes back, with Reply, Open and Mark read, and
@@ -19,7 +20,7 @@ Rectangle {
     color: Qt.rgba(0, 0, 0, 0.6)
     visible: opacity > 0
     opacity: shown && items && items.count > 0 ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: 160 } }
+    Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 160 } }
     z: 50
 
     function show() {

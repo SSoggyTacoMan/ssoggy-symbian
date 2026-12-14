@@ -85,13 +85,17 @@ cd relay && uv run --python 3.13 --extra dev pytest    # relay tests
 python3 phone/tools/qmlcheck.py phone/qml              # QML/JS syntax check + remote-text PlainText guard (needs node)
 ```
 
+Test counts (local run, 2026-12-12): relay **261 passed**, `qmlcheck.py` **43 QML files OK** (syntax + PlainText + ES3 + sourceSize + import + lite-mode guards), phone tool tests **12+17+25+11+9 passed** (node + `test_symbuild.py` pytest).
+
+**Lite mode:** Settings → Appearance → "Reduce animation" (default **on** until the owner's N8 frame numbers say otherwise) makes every store-bound animation instant and stops the skeleton pulse and title marquee; only short press feedback stays. The budget, the kill list for < 20 fps and the frame meter are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md). The phone ↔ relay HTTP API is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
 **Faster UI changes:** in a debug/dev build, create `E:\Data\Symspot\dev.txt` on the phone containing the relay's address (`http://192.168.1.20:8800`). The app then loads its screens from `phone/qml` on your computer instead of the copy built into the `.sis`, so a QML change needs only a restart of the app, not a new build. Delete the file to go back. Release `.sis` builds compile this out (`NDEBUG` in `tools/symbuild.py`), so a shipped app never loads QML from the memory card — same hardening as Symbiscord.
 
 Icons that Belle doesn't have (shuffle, repeat, heart, …) are drawn by `phone/tools/make_icons.py`.
 
 ## How the phone app is built
 
-GitHub Actions builds the `.sis` on a Windows runner (`.github/workflows/build-sis.yml`). It downloads the archived Qt 4.7.4 Belle SDK and GCCE 4.6.3 from the Internet Archive, verifies their checksums, and runs `phone/tools/symbuild.py`, a small build driver that replaces Nokia's Raptor build system. See `phone/toolchain/SOURCES.md`.
+GitHub Actions builds the `.sis` on a Windows runner (`.github/workflows/spotify-build-sis.yml`). It downloads the archived Qt 4.7.4 Belle SDK and GCCE 4.6.3 from the Internet Archive, verifies their checksums, and runs `phone/tools/symbuild.py`, a small build driver that replaces Nokia's Raptor build system. See `phone/toolchain/SOURCES.md`.
 
 ## Legal
 

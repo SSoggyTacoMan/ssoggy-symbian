@@ -10,6 +10,7 @@ Item {
     property bool shown: false
     property string title: ""
     property int lift: 0                    // the split-screen keyboard's height: sit above it
+    property bool lite: false               // lite mode: no slide/fade (set from client.liteMode)
     // The most height the panel may take. Content taller than this scrolls inside the sheet
     // (a 360x360 screen, or the keyboard up); content can size itself to it (ReactionPicker).
     property int room: sheet.height - 40 - sheet.lift
@@ -26,7 +27,7 @@ Item {
         anchors.fill: parent
         color: "#000000"
         opacity: sheet.shown ? 0.6 : 0
-        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on opacity { enabled: !sheet.lite; NumberAnimation { duration: 150 } }
         MouseArea { anchors.fill: parent; enabled: sheet.shown; onClicked: sheet.close() }
     }
 
@@ -35,7 +36,7 @@ Item {
         width: parent.width
         height: Math.min(sheet.room, col.height + 8)
         y: sheet.shown ? sheet.height - height + 12 - sheet.lift : sheet.height
-        Behavior on y { NumberAnimation { duration: 170; easing.type: Easing.OutQuad } }
+        Behavior on y { enabled: !sheet.lite; NumberAnimation { duration: 170; easing.type: Easing.OutQuad } }
         radius: 12
         smooth: true
         color: T.container

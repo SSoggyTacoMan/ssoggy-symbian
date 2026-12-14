@@ -41,7 +41,9 @@ test("parseJson never throws", () => {
 
 test("progress labels are empty without progress and 1-based with it", () => {
     assert.equal(A.rowProgressLabel({ chapters: 5, progress: null }), "");
-    assert.equal(A.rowProgressLabel({ chapters: 5, progress: { ch: 2, page: 1 } }), "Ch 3/5 · p 2");
+    assert.equal(A.rowProgressLabel({ chapters: 5, progress: { ch: 2, page: 1 } }), "Ch 3/5 · p 2 · 40%");
+    assert.equal(A.rowProgressLabel({ chapters: 5, progress: { ch: 9, page: 0 } }), "Ch 10/5 · p 1 · 100%");  // past end clamps
+    assert.equal(A.rowProgressLabel({ chapters: 5, progress: { ch: -1, page: 0 } }), "Ch 0/5 · p 1 · 0%");   // negative clamps
     assert.equal(A.bookProgressLabel({ chapters: [1, 2, 3], progress: { ch: 0, page: 0 } }), "Ch 1/3 · p 1");
     assert.equal(A.bookProgressLabel({ chapters: [1], progress: null }), "");
 });
@@ -90,6 +92,18 @@ test("etaLabel estimates minutes left from the fraction read", () => {
     assert.equal(A.etaLabel(10000, 10, -5, 0, 1), "~50 min left");   // negative clamps to start
 });
 
+test("progressFrac: fraction of the book read, clamped to [0, 1]", () => {
+    assert.equal(A.progressFrac(null), 0);
+    assert.equal(A.progressFrac({}), 0);
+    assert.equal(A.progressFrac({ chapters: 0, ch: 0, page: 0, pages: 1 }), 0);
+    assert.equal(A.progressFrac({ chapters: 10, ch: 0, page: 0, pages: 2 }), 0);        // start
+    assert.equal(A.progressFrac({ chapters: 10, ch: 4, page: 1, pages: 2 }), 0.45);     // ch 5 of 10, half its pages
+    assert.equal(A.progressFrac({ chapters: 10, ch: 9, page: 0, pages: 1 }), 0.9);      // last chapter
+    assert.equal(A.progressFrac({ chapters: 10, ch: 99, page: 0, pages: 1 }), 1);       // past end clamps
+    assert.equal(A.progressFrac({ chapters: 10, ch: -5, page: 0, pages: 1 }), 0);       // negative clamps
+    assert.equal(A.progressFrac({ chapters: 4, ch: 1, page: 0, pages: 0 }), 0.25);     // pages=0 counts as chapter start
+});
+
 test("sortBooks: title alphabetical, recent puts newest progress first", () => {
     const books = [
         { title: "zebra", progress: null },
@@ -130,6 +144,39 @@ test("bookmarkUrl and bookmarkLabel", () => {
     assert.equal(A.bookmarkLabel({ ch: 2, page: 4, note: "the good part" }), "Ch 3 p 5 — the good part");
     assert.equal(A.bookmarkLabel({ ch: 0, page: 0, note: "" }), "Ch 1 p 1");
     assert.equal(A.bookmarkLabel(null), "");
+});
+
+test("bookProgressFrac: exact pages-based fraction, clamped", () => {
+    const book = { pages: 10, chapters: [{ pages: 4 }, { pages: 3 }, { pages: 3 }], progress: { ch: 1, page: 1 } };
+    assert.equal(A.bookProgressFrac(null), 0);
+    assert.equal(A.bookProgressFrac({}), 0);
+    assert.equal(A.bookProgressFrac(book), 0.5);                       // 4 done + page 1 of ch 2 -> 5/10
+    assert.equal(A.bookProgressFrac({ pages: 10, chapters: [{ pages: 4 }], progress: { ch: 5, page: 9 } }), 0.9); // ch clamps to last chapter
+    assert.equal(A.bookProgressFrac({ pages: 10, chapters: [{ pages: 4 }], progress: { ch: 0, page: 99 } }), 1); // page past end clamps
+    assert.equal(A.bookProgressFrac({ pages: 10, chapters: [{ pages: 4 }], progress: { ch: -1, page: -2 } }), 0); // clamps
+    assert.equal(A.bookProgressFrac({ pages: 10, chapters: [{ pages: 4 }], progress: null }), 0);
+});
+
+test("bookStatsLabel: pages, words and % read", () => {
+    const book = { pages: 10, words: 5000, chapters: [{ pages: 4 }, { pages: 6 }], progress: { ch: 1, page: 2 } };
+    assert.equal(A.bookStatsLabel(null), "");
+    assert.equal(A.bookStatsLabel({}), "");
+    assert.equal(A.bookStatsLabel(book), "10 pages · 5000 words · 60% read");  // 4 + 2 = 6/10
+    assert.equal(A.bookStatsLabel({ pages: 3, words: 0, chapters: [{ pages: 3 }], progress: null }), "3 pages · 0 words");
+});
+
+test("clampChars clamps the re-chunk page size into [1000, 20000]", () => {
+    assert.equal(A.clampChars(5000), 5000);
+    assert.equal(A.clampChars(1), 1000);
+    assert.equal(A.clampChars(999999), 20000);
+    assert.equal(A.clampChars("abc"), 5000);       // not a number -> default
+    assert.equal(A.clampChars(undefined), 5000);
+    assert.equal(A.clampChars("  3000 "), 3000);   // parseInt tolerates spaces
+});
+
+test("rechunkUrl builds the re-page URL with a clamped chars param", () => {
+    assert.equal(A.rechunkUrl("http://r/", "abc", 5000), "http://r/v1/book/abc/rechunk?chars=5000");
+    assert.equal(A.rechunkUrl("http://r", "a b", 1), "http://r/v1/book/a%20b/rechunk?chars=1000");
 });
 
 test("continueAt uses stored progress or the first page", () => {

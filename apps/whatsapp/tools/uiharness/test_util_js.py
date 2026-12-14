@@ -580,3 +580,86 @@ def test_qml_imports_stay_on_the_qt4_whitelist():
             if line.startswith("import ") and not IMPORT_OK.match(line.strip()):
                 bad.append(f"{qml.name}: {line.strip()}")
     assert bad == [], "imports outside the Qt Quick 1.1 whitelist: " + "; ".join(bad)
+
+
+# ------------------------------------------------- lite mode guard ("Reduce animation")
+def test_animations_are_gated_on_lite_mode():
+    """Settings > Appearance > "Reduce animation" (default on until the owner's N8 frame
+    numbers say otherwise): every Behavior must be gated on Store.liteMode() and every
+    endless animation must reference it, so the switch turns all continuous motion off
+    at once (it applies on next start)."""
+    bad = []
+    for qml in sorted(QML_DIR.glob("*.qml")):
+        src = qml.read_text()
+        for pat, what in ((r"\bBehavior on [\w.]+ \{", "Behavior"),
+                          (r"\b(?:Sequential|Parallel)Animation(?: on [\w.]+)? \{", "endless animation")):
+            for m in re.finditer(pat, src):
+                start = m.end()
+                depth, i = 1, start
+                while i < len(src) and depth:
+                    if src[i] == "{":
+                        depth += 1
+                    elif src[i] == "}":
+                        depth -= 1
+                    i += 1
+                block = src[start:i]
+                if what == "endless animation" and "Animation.Infinite" not in block:
+                    continue
+                if "liteMode" not in block:
+                    bad.append(f"{qml.name}:{src[: m.start()].count(chr(10)) + 1} {what} not gated on liteMode")
+    assert bad == [], "ungated animation: " + "; ".join(bad)
+
+
+def test_lite_mode_defaults_on_in_the_shipped_app():
+    """The harness copy of Store.js flips the default to render animations; the shipped
+    app must keep it on (until the owner's N8 frame numbers say otherwise)."""
+    assert 'getJson("liteMode", true)' in (QML_DIR / "js" / "Store.js").read_text()
+
+
+# ---------------------------------------------------------------- Store.js prefs
+STORE_JS = QML_DIR / "js" / "Store.js"
+
+STUB = """
+var __kv = {};
+function openDatabaseSync() {
+    function tx() {
+        return { executeSql: function (sql, args) {
+            if (sql.indexOf("CREATE TABLE") === 0) return { rows: { length: 0 } };
+            if (sql.indexOf("SELECT v FROM kv") === 0) {
+                var v = __kv[args[0]];
+                return { rows: { length: v === undefined ? 0 : 1,
+                                item: function () { return { v: v }; } } };
+            }
+            if (sql.indexOf("INSERT OR REPLACE INTO kv") === 0) { __kv[args[0]] = args[1]; return { rows: { length: 0 } }; }
+            if (sql.indexOf("DELETE FROM kv") === 0) { delete __kv[args[0]]; return { rows: { length: 0 } }; }
+            throw new Error("unexpected sql: " + sql);
+        } };
+    }
+    return { transaction: function (fn) { fn(tx()); }, readTransaction: function (fn) { fn(tx()); } };
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def store():
+    app = QCoreApplication.instance() or QCoreApplication([])
+    engine = QJSEngine()
+    source = STORE_JS.read_text().replace(".pragma library", "", 1)
+    result = engine.evaluate(STUB + "\n" + source, str(STORE_JS))
+    assert not result.isError(), result.toString()
+
+    def call(name, *args):
+        value = engine.evaluate(f"{name}({', '.join(json.dumps(a) for a in args)})")
+        assert not value.isError(), value.toString()
+        return value.toVariant()
+
+    call.keep = (app, engine)
+    return call
+
+
+def test_lite_mode_pref_defaults_on_and_round_trips(store):
+    assert store("liteMode") is True                 # default when never set
+    store("setLiteMode", False)
+    assert store("liteMode") is False
+    store("setLiteMode", True)
+    assert store("liteMode") is True

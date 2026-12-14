@@ -106,14 +106,17 @@ Page {
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: platformStyle.paddingMedium }
                 role: "Title"
                 color: app.textColor
-                text: Api.esc(modelData.title) + (modelData.author ? " — " + Api.esc(modelData.author) : "")
+                textFormat: Text.PlainText
+text: Api.esc(modelData.title) + (modelData.author ? " — " + Api.esc(modelData.author) : "")
             }
             ListItemText {
                 id: subText
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: platformStyle.paddingMedium }
-                role: "SubTitle"
+                textFormat: Text.PlainText
+role: "SubTitle"
                 color: app.subColor
                 text: modelData.chapters + " chapter" + (modelData.chapters === 1 ? "" : "s")
+                      + (modelData.pages ? " · " + modelData.pages + " p" : "")
                       + (Api.rowProgressLabel(modelData) !== "" ? " · " + Api.rowProgressLabel(modelData) : "")
             }
         }
@@ -127,7 +130,8 @@ Page {
             anchors.centerIn: parent
             visible: !libraryPage.loading && books.length === 0
             color: app.subColor
-            text: libraryPage.error !== "" ? Api.esc(libraryPage.error)
+            textFormat: Text.PlainText
+text: libraryPage.error !== "" ? Api.esc(libraryPage.error)
                  : (libraryPage.allBooks.length === 0
                     ? "No books yet.\nUpload an EPUB from the relay's /upload page."
                     : "No title/author matches for \"" + Api.esc(libraryPage.filter) + "\".")
@@ -137,7 +141,8 @@ Page {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; margins: platformStyle.paddingSmall }
             visible: libraryPage.error !== "" && books.length > 0
             color: app.subColor
-            text: Api.esc(libraryPage.error) + " (showing the last good list)"
+            textFormat: Text.PlainText
+text: Api.esc(libraryPage.error) + " (showing the last good list)"
             font.italic: true
         }
     }
@@ -169,7 +174,8 @@ Page {
                     role: "SubTitle"
                     color: app.subColor
                     wrapMode: Text.Wrap
-                    text: Api.globalHitLabel(modelData)
+                    textFormat: Text.PlainText
+text: Api.globalHitLabel(modelData)
                 }
             }
         }

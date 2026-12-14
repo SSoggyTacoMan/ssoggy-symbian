@@ -33,6 +33,24 @@ def test_oversized_paragraph_is_one_chunk():
     assert len(chunk_paragraphs(["y" * 9000], max_chars=1000)) == 1
 
 
+def test_render_survives_random_tag_soup():
+    # Deterministic fuzz: random tags/text must never raise and output must stay balanced,
+    # so a hostile EPUB chapter can't break the phone's Text item.
+    import random
+
+    from ao3relay.render import _balance, html_to_paragraphs
+
+    rng = random.Random(42)
+    tags = ["<b>", "</b>", "<i>", "</i>", "<u>", "</u>", "<p>", "</p>", "<br/>", "<hr/>",
+            "<script>", "</script>", "<div>", "</div>", "<h1>", "</h1>", "<", ">", "&amp;", "x"]
+    for _ in range(500):
+        soup = "".join(rng.choice(tags) for _ in range(rng.randint(0, 60)))
+        paras = html_to_paragraphs(soup)  # must not raise
+        for p in paras:
+            assert p == _balance(p)  # balanced output
+            assert "<script" not in p.lower()
+
+
 def test_work_page_fixture():
     html = (FIX / "work_sample.html").read_text()
     meta = parse_work(html)
@@ -222,5 +240,73 @@ def test_failed_save_leaves_no_temp_file(tmp_path, monkeypatch):
     monkeypatch.setattr(json, "dumps", boom)
     with pytest.raises(OSError):
         lib.save(dict(book, title="new"))
-    assert [p.name for p in tmp_path.iterdir()] == ["0123456789abcdef.json"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["0123456789abcdef.json", "0123456789abcdef.meta.json"]
     assert lib.get(book["id"])["title"] == "T"  # the old book survived
+
+
+def test_get_caches_by_mtime_and_delete_invalidates(tmp_path):
+    from ao3relay.library import Library
+
+    lib = Library(tmp_path)
+    book = {"id": "0123456789abcdef", "title": "T", "author": "", "chapters": [{"title": "c", "chunks": ["x"]}]}
+    lib.save(book)
+    a = lib.get(book["id"])
+    b = lib.get(book["id"])
+    assert a is b  # second call served from the parsed-book cache
+    lib.delete(book["id"])
+    try:
+        lib.get(book["id"])
+        raise AssertionError("expected KeyError after delete")
+    except KeyError:
+        pass
+    lib.save(book)  # re-upload: cache must not resurrect the deleted entry's staleness
+    assert lib.get(book["id"])["title"] == "T"
+
+
+def test_meta_falls_back_when_sidecar_is_corrupt(tmp_path):
+    from ao3relay.library import Library
+
+    lib = Library(tmp_path)
+    book = {"id": "0123456789abcdef", "title": "T", "author": "A", "words": 7,
+            "chapters": [{"title": "c1", "chunks": ["a", "b"]}, {"title": "c2", "chunks": ["c"]}]}
+    lib.save(book)
+    m = lib.meta(book["id"])
+    assert m["toc"] == [{"title": "c1", "pages": 2}, {"title": "c2", "pages": 1}]
+    assert m["pages"] == 3 and m["words"] == 7
+    (tmp_path / "0123456789abcdef.meta.json").write_text("{ nope", encoding="utf-8")
+    m2 = lib.meta(book["id"])  # corrupt sidecar -> parse the book JSON once
+    assert m2["toc"] == m["toc"] and m2["title"] == "T"
+    try:
+        lib.meta("ffffffffffffffff")
+        raise AssertionError("expected KeyError for unknown book")
+    except KeyError:
+        pass
+    assert lib.exists(book["id"]) is True
+    assert lib.exists("ffffffffffffffff") is False
+    assert lib.exists("../progress") is False  # id validation, no path escape
+
+
+def test_list_uses_meta_sidecar_and_falls_back_without_it(tmp_path):
+    import json
+
+    from ao3relay.library import Library
+
+    lib = Library(tmp_path)
+    book = {"id": "0123456789abcdef", "title": "T", "author": "A",
+            "chapters": [{"title": "c", "chunks": ["x" * 10]}]}
+    lib.save(book)
+    rows = lib.list()
+    assert rows == [{"id": "0123456789abcdef", "title": "T", "author": "A",
+                     "chapters": 1, "pages": 1, "words": 0}]
+    # sidecar present, book JSON unreadable: list must still work (and never parse the big file)
+    (tmp_path / "0123456789abcdef.json").write_text("{ not json", encoding="utf-8")
+    assert lib.list() == rows
+    # legacy library without a sidecar: falls back to parsing the book JSON
+    (tmp_path / "0123456789abcdef.meta.json").unlink()
+    (tmp_path / "0123456789abcdef.json").write_text(
+        json.dumps(book), encoding="utf-8")
+    assert lib.list() == rows
+    # delete removes the sidecar too
+    lib.delete(book["id"])
+    assert lib.list() == []
+    assert not (tmp_path / "0123456789abcdef.meta.json").exists()

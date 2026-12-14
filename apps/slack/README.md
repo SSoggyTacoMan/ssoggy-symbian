@@ -19,7 +19,7 @@ WebSocket work off the N8's 680 MHz CPU. On a Reborn CFW phone with TLS 1.2 ther
 |---|---|
 | [`relay/`](relay/README.md) | `slackrelay`: the Slack connection, cache, sign-in, demo mode |
 | [`phone/`](phone/README.md) | The Symbian app (QML + a little C++) |
-| [`docs/`](docs/) | [Protocol v2](docs/PROTOCOL.md), [what needs a live check](docs/VERIFY-LIVE.md), [roadmap](docs/ROADMAP.md), [direct mode](docs/DIRECT-MODE.md), [UI checklist](docs/UI-CHECKLIST.md), [hardware results](docs/HARDWARE.md) |
+| [`docs/`](docs/) | [Protocol v2](docs/PROTOCOL.md), [what needs a live check](docs/VERIFY-LIVE.md), [roadmap](docs/ROADMAP.md), [direct mode](docs/DIRECT-MODE.md), [UI checklist](docs/UI-CHECKLIST.md), [hardware results](docs/HARDWARE.md), [performance budget](docs/PERFORMANCE.md) |
 | [`tools/uiharness/`](tools/uiharness/run.py) | Runs the phone's real QML on a computer and screenshots every screen |
 | [`pys60/`](pys60/symbslack_pipe.py) | PyS60 pipe test: phone → relay → Slack in two minutes, no SDK |
 
@@ -88,6 +88,10 @@ session signs the phone out too.
 | On an N8 | **Never run.** The C++ is only compiled by CI; see [phone/README.md](phone/README.md#things-that-only-hardware-can-confirm) |
 | Direct mode (Phase 2) | **Built, never run on an N8.** Polling only, no photo upload yet. Tested in Node against a fake Slack and in the harness. See [DIRECT-MODE.md](docs/DIRECT-MODE.md) |
 | CI | `tests` on every push (relay, phone JS, UI harness); `Build .sis` by hand |
+
+Test counts (local run, 2026-12-12): relay **185 passed**, phone JS **48 node tests**, `sh phone/tools/check_qml.sh` ok (now also guards lite-mode gating), UI harness 6 scenarios × 2 themes with **0 QML errors**.
+
+**Reduce animation (Lite mode):** the You tab switch (default **on**) turns the status-pill pulse, sheet slide and skeleton pulse off; `check_qml.sh` keeps every animation gated. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Terms of Service and risk (read this)
 

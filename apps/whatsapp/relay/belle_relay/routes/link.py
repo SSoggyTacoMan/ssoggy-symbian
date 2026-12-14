@@ -35,6 +35,7 @@ def register(app, c) -> None:
     wa = c.wa
 
     last_code_request: dict[int, float] = {}
+    last_reset: dict[int, float] = {}
 
     # -- account & linking -------------------------------------------------
     @app.get("/me")
@@ -114,7 +115,12 @@ def register(app, c) -> None:
 
     @app.post("/link/reset")
     async def link_reset(u=Depends(user)):
-        """Unlink this account from the gateway and forget its cached chats (a new link may be another number)."""
+        """Unlink this account from the gateway and forget its cached chats (a new link may be another number).
+        Rate-limited like /link/code: a logout on the gateway is not free, and a stuck phone must not loop it."""
+        now = time.monotonic()
+        if now - last_reset.get(u["id"], -1e9) < 30:
+            raise err(429, "wait before unlinking again", retry_after=30)
+        last_reset[u["id"]] = now
         resets[u["id"]] = resets.get(u["id"], 0) + 1  # state checks already under way are now stale
         if u["session_id"]:
             try:

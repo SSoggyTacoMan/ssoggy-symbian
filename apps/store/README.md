@@ -202,6 +202,8 @@ ci/build-qt.cmd         the Windows build (SDK assembled by apps/whatsapp/ci)
 ```sh
 python3 -m unittest discover -s apps/store/tools          # release tools, signer + repo consistency (UIDs, workflows, file lists, rollout flag)
 node --test apps/store/phone/tests/*.test.js                    # catalog parsing, version compare, update state
+
+Test counts (local run, 2026-12-12): phone JS **29 node tests**, tools **48 pytest** (catalog build/sign/verify).
 python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml
 cd apps/store/phone/tests && c++ -std=c++98 -I../src sha256_test.cpp ../src/sha256.cpp && ./a.out
 cd apps/store/phone/tests && c++ -std=c++98 -pedantic -I../src ed25519_test.cpp ../src/ed25519.cpp ../src/sha512.cpp && ./a.out fixtures
@@ -216,7 +218,7 @@ a `meta.json` (`tools/make_meta.py`, see the existing workflows), add its workfl
 
 ## Phone checklist (what is still unproven)
 
-The results table for these is [docs/HARDWARE.md](docs/HARDWARE.md) — the owner fills the N8 result column.
+The results table for these is [docs/HARDWARE.md](docs/HARDWARE.md) — the owner fills the N8 result column. The performance budget (32 MB heap, shallow rows, no decode on the UI thread) is [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 These are the assumptions no desktop test can settle. Settings > Test this phone covers 1 to 4.
 

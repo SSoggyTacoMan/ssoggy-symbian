@@ -23,6 +23,10 @@ Node/Qt 6 harness on this Mac and only prove the code paths, not the phone.
 - `Image.sourceSize` on every image (avatar, thumb, emoji, sticker, embed thumb).
 - No `Loader` per delegate, no `clip` in delegates, no animations in delegates (except the single
   arrival slide-in, gated to the newest row).
+- **Reduce animation (Lite mode)**: settings row on the home menu (default **on** until the N8
+  frame numbers say otherwise) gates every animation on `client.liteMode` — the arrival slide, the
+  badge pop, the status-pill pulse/fade, the recording-dot pulse, the skeleton pulse. `check_qml.sh`
+  fails on any ungated `Behavior on …` or ungated `Animation.Infinite` loop. Applies at once.
 - IDs and timestamps stay strings (Symbian `qreal` is 32-bit).
 - Direct mode: the gateway frame slimming in `wire.c` drops heavy fields; the member map is
   capped at 3000 entries (resets); messages per channel are LRU-capped in `store`.

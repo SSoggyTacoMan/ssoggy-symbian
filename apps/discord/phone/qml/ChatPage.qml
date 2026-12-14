@@ -1075,6 +1075,7 @@ Page {
     }
 
     Skeleton {
+        lite: page.client ? page.client.liteMode : false
         x: T.pad; y: header.height + 50
         width: parent.width - 2 * T.pad
         visible: page.client && page.client.loadingMessages
@@ -1309,7 +1310,7 @@ Page {
                     color: T.red
                     smooth: true
                     SequentialAnimation on opacity {
-                        running: recorder.recording
+                        running: recorder.recording && !(page.client && page.client.liteMode)
                         loops: Animation.Infinite
                         NumberAnimation { to: 0.25; duration: 600; easing.type: Easing.InOutQuad }
                         NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutQuad }

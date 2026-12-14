@@ -147,6 +147,7 @@ Page {
         }
 
         footer: Placeholder {
+ lite: page.store.liteMode
             width: list.width
             loading: page.loading
             error: page.error

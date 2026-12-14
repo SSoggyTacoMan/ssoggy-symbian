@@ -1,5 +1,6 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
+import "js/Store.js" as Store
 
 // A quiet "nothing here" screen: a drawn icon, a title and a hint.
 // Icons are built from shapes: the phone's font can't be trusted with symbols.
@@ -10,7 +11,7 @@ Column {
     property string hint: ""
     spacing: platformStyle.paddingMedium
     opacity: visible ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: 200 } }
+    Behavior on opacity { enabled: !Store.liteMode();  NumberAnimation { duration: 200 } }
 
     Item {
         anchors.horizontalCenter: parent.horizontalCenter

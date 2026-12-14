@@ -7,7 +7,8 @@ var _db = null;
 
 function db() {
     if (!_db) {
-        _db = openDatabaseSync("Symao3", "1.0", "Symao3 reader", 1000000);
+        // estimated size 20 MB: cached book pages of a large book must fit, or writes fail
+        _db = openDatabaseSync("Symao3", "1.0", "Symao3 reader", 20000000);
         _db.transaction(function (tx) {
             tx.executeSql("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)");
         });
@@ -56,3 +57,11 @@ function setNum(name, value) { set("pref:" + name, "" + value); }
 
 function cachedLibrary() { return get("cache:library", ""); }
 function cacheLibrary(text) { set("cache:library", text); }
+
+// Drop the cached book info and pages (offline re-reading then needs the relay once).
+// Settings/library text keys stay.
+function clearContentCache() {
+    db().transaction(function (tx) {
+        tx.executeSql("DELETE FROM kv WHERE k LIKE 'page:%' OR k LIKE 'book:%'");
+    });
+}

@@ -7,6 +7,7 @@ import "js/theme.js" as T
 import "js/emojis.js" as E
 
 Sheet {
+    lite: client ? client.liteMode : false
     id: picker
     property variant client
     property string cid: ""

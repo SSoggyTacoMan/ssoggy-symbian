@@ -24,7 +24,7 @@ Rectangle {
     color: mode === "offline" || mode === "auth" || mode === "stopped" ? T.red : T.orange
     opacity: label === "" ? 0 : 1
     visible: opacity > 0
-    Behavior on opacity { NumberAnimation { duration: 200 } }
+    Behavior on opacity { enabled: !(client && client.liteMode); NumberAnimation { duration: 200 } }
 
     Rectangle {
         id: dot
@@ -33,7 +33,7 @@ Rectangle {
         anchors.left: parent.left; anchors.leftMargin: 9
         anchors.verticalCenter: parent.verticalCenter
         SequentialAnimation on opacity {
-            running: pill.visible && pill.mode !== "offline" && pill.mode !== "auth" && pill.mode !== "stopped"
+            running: pill.visible && pill.mode !== "offline" && pill.mode !== "auth" && pill.mode !== "stopped" && !(client && client.liteMode)
             loops: Animation.Infinite
             NumberAnimation { to: 0.2; duration: 500 }
             NumberAnimation { to: 1.0; duration: 500 }
