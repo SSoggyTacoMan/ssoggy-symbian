@@ -125,6 +125,9 @@ def main() -> None:
         format="%(asctime)s %(levelname)-5s %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
+    from .observability import init_sentry
+
+    init_sentry()
     from . import redact
     redact.install()   # every handler: Authorization/Bearer/X-Relay-Key/token= become [REDACTED]
     logging.getLogger("discord").setLevel(logging.WARNING if not args.verbose else logging.INFO)

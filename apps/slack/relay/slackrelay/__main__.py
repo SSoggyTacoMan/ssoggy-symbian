@@ -169,6 +169,9 @@ def main() -> None:
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)-5s %(name)s: %(message)s", datefmt="%H:%M:%S")
+    from .observability import init_sentry
+
+    init_sentry()
     redact.install()   # every handler: xoxc-/xoxd-/d=/magic tokens become [REDACTED]
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
 
