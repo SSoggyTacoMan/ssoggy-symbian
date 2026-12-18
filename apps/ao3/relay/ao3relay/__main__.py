@@ -5,9 +5,11 @@ import sys
 from aiohttp import web
 
 from .api import make_app
+from .observability import init_sentry
 
 
 def main():
+    init_sentry()
     key = os.environ.get("AO3RELAY_KEY", "")
     if len(key) < 16:
         sys.exit("Set AO3RELAY_KEY to a random string of at least 16 characters (e.g. `openssl rand -hex 16`).")
