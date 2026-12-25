@@ -154,9 +154,9 @@ def clean_title(title: str) -> str:
     return cleaned or title.strip()
 
 
-def first_artist(artists: str) -> str:
-    # The phone's track shape joins artists with ", ".
-    return artists.split(", ")[0].strip() if artists else ""
+def first_artist(track: dict[str, Any]) -> str:
+    """The first artist of a `shapes.track`, which joins their names with ", "."""
+    return track.get("artist") or (track.get("artists") or "").split(", ")[0].strip()
 
 
 # --- sources ------------------------------------------------------------------
@@ -166,6 +166,11 @@ class Query:
     artists: str
     album: str
     duration_ms: int
+    artist: str = ""  # the first one, if `artists` doesn't start with it and a ", "
+
+    @property
+    def first_artist(self) -> str:
+        return first_artist({"artist": self.artist, "artists": self.artists})
 
 
 @dataclass
@@ -228,7 +233,7 @@ class LrcLib:
 
     async def find(self, q: Query) -> Found | None:
         title = clean_title(q.title)
-        artist = first_artist(q.artists)
+        artist = q.first_artist
         seconds = round(q.duration_ms / 1000)
         hit: Obj | None = None
         if title and artist and seconds:

@@ -57,6 +57,10 @@ class Config:
         "https://lyricsplus-seven.vercel.app",
         "https://lyrics-plus-backend.vercel.app",
     )
+    # Scrobbling (scrobble.py): nothing is sent before an account is connected.
+    listenbrainz_base: str = "https://api.listenbrainz.org"
+    lastfm_base: str = "https://ws.audioscrobbler.com/2.0/"
+    lastfm_auth_url: str = "https://www.last.fm/api/auth/"
     # The public setup site, e.g. "https://symspot.example.com" ("" = none).
     # nginx (with a real certificate) forwards it to `public_port`, which the
     # relay opens on 127.0.0.1 only. See deploy/README.md.

@@ -38,6 +38,7 @@ only, **not verified on N8**).
 | `GET /v1/lyrics-sources` | `{sources:[{name, label, detail, words, on}]}` in the order they are asked | only LRCLIB unless the relay runs with `SYMSPOT_WORD_LYRICS=1` |
 | `POST /v1/lyrics-sources {sources:[{name, on}]}` | the same list, reordered or switched; answers like the GET | 400 unless every source is named once |
 | `GET /v1/replay?period=&tz=` | listening stats | |
+| `GET /v1/scrobble/status` | `{services:[{name, user, rejected, approving, waiting}]}` for ListenBrainz and Last.fm | no keys or tokens; accounts are connected on the setup page |
 | `GET /v1/stream?fmt=pcm|mp3|aac&epoch=&test=tone&minutes=` | live audio of the "N8" Connect device; header `X-Symspot-Epoch` | MP3/AAC need ffmpeg (503 otherwise) |
 | `POST /v1/diag` | phone test report, saved under `~/.config/symspot/diag/` | no tokens in it; unpaired only from a LAN address |
 | `POST /internal/event` | librespot `--onevent` hook | loopback only |
@@ -120,6 +121,10 @@ These serve the setup page in a browser (`symspot_relay/setup.py`), not the phon
 | `POST /setup/playback/forget` | forget the playback device |
 | `POST /setup/playback/callback` `{url}` | finish playback sign-in from a pasted URL |
 | `POST /setup/phones/{key}/revoke` | revoke one paired phone |
+| `POST /setup/scrobble/listenbrainz` `{token}` | connect ListenBrainz |
+| `POST /setup/scrobble/lastfm` `{key, secret}` | start connecting Last.fm; answers `{url}` to approve at |
+| `POST /setup/scrobble/lastfm/finish` | finish once that page was approved |
+| `POST /setup/scrobble/{service}/off` | disconnect `listenbrainz` or `lastfm` |
 | `GET /c/{code}` | code link that fills in a pairing code |
 | `POST /setup/code` `{code}` | approve a pairing code entered by hand |
 | `POST /setup/logout` | log out the setup session |

@@ -55,6 +55,20 @@ function lyricsSource(name) {
     return labels.hasOwnProperty(name) ? labels[name] : name || "";
 }
 
+// Settings' line about scrobbling, from GET /v1/scrobble/status ("" = nothing connected).
+function scrobbleLine(services) {
+    var names = {listenbrainz: "ListenBrainz", lastfm: "Last.fm"}, out = [];
+    for (var i = 0; i < (services || []).length; ++i) {
+        var s = services[i], name = names[s.name] || s.name;
+        if (s.rejected)
+            out.push(name + " stopped accepting " + s.user + ". Connect it again on the setup page.");
+        else if (s.user)
+            out.push("Songs are added to " + name + " as " + s.user
+                     + (s.waiting ? " (" + plural(s.waiting, "song", "songs") + " waiting)" : "") + ".");
+    }
+    return out.join("\n");
+}
+
 // `list` with item `i` moved one place up; a copy, since QML hands out copies anyway.
 function movedUp(list, i) {
     var out = [];

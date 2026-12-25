@@ -36,7 +36,6 @@ from .lyrics import (
     Obj,
     Query,
     clean_title,
-    first_artist,
 )
 
 # A lyric that arrives after the second chorus is of no use to anyone.
@@ -403,7 +402,7 @@ class BetterLyrics(_WordSource):
         self.base = base.rstrip("/")
 
     async def find(self, q: Query) -> Found | None:
-        params = {"s": clean_title(q.title), "a": first_artist(q.artists)}
+        params = {"s": clean_title(q.title), "a": q.first_artist}
         if q.duration_ms >= 1000:
             params["d"] = str(q.duration_ms // 1000)
         if q.album:
@@ -436,7 +435,7 @@ class BiniLyrics(_WordSource):
                 or (there.scheme, there.netloc) == (home.scheme, home.netloc))
 
     async def find(self, q: Query) -> Found | None:
-        params = {"track": clean_title(q.title), "artist": first_artist(q.artists)}
+        params = {"track": clean_title(q.title), "artist": q.first_artist}
         if q.album:
             params["album"] = q.album
         if q.duration_ms >= 1000:
@@ -467,7 +466,7 @@ class LyricsPlus(_WordSource):
         return self._found(parse_lyricsplus(_loads(await self._get(mirror + "/v2/lyrics/get", params))))
 
     async def find(self, q: Query) -> Found | None:
-        params = {"title": clean_title(q.title), "artist": first_artist(q.artists)}
+        params = {"title": clean_title(q.title), "artist": q.first_artist}
         if q.duration_ms >= 1000:
             params["duration"] = str(q.duration_ms // 1000)
         if q.album:

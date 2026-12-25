@@ -31,6 +31,8 @@ from yarl import URL
 from . import tls
 from .accounts import MAIN, SESSION_DAYS, AccountsFull, normalize_code, show_code
 from .auth import AuthError
+from .scrobble import SERVICES as SCROBBLE_SERVICES
+from .scrobble import ConnectError
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +99,10 @@ class SetupRoutes:
         r.add_post("/setup/playback", self.playback)
         r.add_post("/setup/playback/forget", self.playback_forget)
         r.add_post("/setup/phones/{key}/revoke", self.revoke)
+        r.add_post("/setup/scrobble/listenbrainz", self.scrobble_listenbrainz)
+        r.add_post("/setup/scrobble/lastfm", self.scrobble_lastfm)
+        r.add_post("/setup/scrobble/lastfm/finish", self.scrobble_lastfm_finish)
+        r.add_post("/setup/scrobble/{service}/off", self.scrobble_off)
         if self.public:
             r.add_get("/", self.home)
             r.add_get("/c/{code}", self.code_link)
@@ -177,6 +183,7 @@ class SetupRoutes:
                 for k, v in c.pairing.phones(a.id).items()
             ],
             "log": list(a.librespot.log_tail)[-15:],
+            "scrobble": a.scrobbler.status(),
             "tls": {
                 "port": c.config.tls_port or None,
                 "fingerprint": tls.short_fingerprint(c.tls_fingerprint) if c.tls_fingerprint else "",
@@ -427,6 +434,38 @@ class SetupRoutes:
         a = self._post(request)
         return web.json_response({"ok": self.ctx.pairing.revoke(request.match_info["key"], a.id)})
 
+    # --- scrobbling (scrobble.py) --------------------------------------------
+    @staticmethod
+    async def _connecting(job) -> web.Response:
+        try:
+            url = await job
+        except ConnectError as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": True, "url": url} if url else {"ok": True})
+
+    async def scrobble_listenbrainz(self, request: web.Request) -> web.Response:
+        a = self._post(request)
+        token = str((await _json(request)).get("token", "")).strip()
+        return await self._connecting(a.scrobbler.connect_listenbrainz(token))
+
+    async def scrobble_lastfm(self, request: web.Request) -> web.Response:
+        a = self._post(request)
+        body = await _json(request)
+        return await self._connecting(a.scrobbler.begin_lastfm(
+            str(body.get("key", "")).strip().lower(), str(body.get("secret", "")).strip().lower()))
+
+    async def scrobble_lastfm_finish(self, request: web.Request) -> web.Response:
+        a = self._post(request)
+        return await self._connecting(a.scrobbler.finish_lastfm())
+
+    async def scrobble_off(self, request: web.Request) -> web.Response:
+        a = self._post(request)
+        service = request.match_info["service"]
+        if service not in SCROBBLE_SERVICES:
+            raise web.HTTPNotFound()
+        a.scrobbler.disconnect(service)
+        return web.json_response({"ok": True})
+
     # --- the page ----------------------------------------------------------
     async def page(self, request: web.Request) -> web.Response:
         c = self.ctx.config
@@ -570,6 +609,22 @@ PAGE = r"""<!doctype html>
   <div id="pending"></div>
   <div id="phones"></div>
 </section>
+<section id="s5"><h2>Scrobbling <span class="muted">(optional)</span></h2>
+  <p>Adds every song you play to your listening history, whichever device plays it.</p>
+  <div id="lb"><p><b>ListenBrainz</b> <span id="lbstate" class="muted"></span></p>
+    <div class="row" id="lbform"><input id="lbtoken" type="password" placeholder="User token" autocomplete="off">
+    <button class="primary" onclick="scrobble('listenbrainz', {token: val('lbtoken')})">Connect</button>
+    <a class="btn" href="https://listenbrainz.org/settings/" target="_blank" rel="noopener">Find my token</a></div>
+    <button id="lboff" hidden onclick="scrobble('listenbrainz/off')">Disconnect</button></div>
+  <div id="lf"><p><b>Last.fm</b> <span id="lfstate" class="muted"></span></p>
+    <div id="lfform"><p class="muted">Make a free <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">API account</a> (any name, no callback address), then copy both values here.</p>
+    <div class="row"><input id="lfkey" placeholder="API key" autocomplete="off" spellcheck="false">
+    <input id="lfsecret" type="password" placeholder="Shared secret" autocomplete="off">
+    <button class="primary" onclick="connectLastfm()">Connect</button></div></div>
+    <div id="lfwait" hidden><p>Allow access in the Last.fm tab that opened, then come back.</p>
+    <button class="primary" onclick="scrobble('lastfm/finish')">I allowed it</button></div>
+    <button id="lfoff" hidden onclick="scrobble('lastfm/off')">Disconnect</button></div>
+</section>
 <p id="logoutrow" hidden><button onclick="logout()">Sign this browser out</button>
   <button onclick="deleteAccount()">Delete my account</button></p>
 </div>
@@ -624,6 +679,24 @@ async function saveClientId() {
   const j = await post("/setup/client-id", {client_id: document.getElementById("cid").value});
   if (!j.ok) alert(j.error || "That doesn't look like a Client ID.");
   else editingCid = false;
+}
+const val = id => document.getElementById(id).value;
+async function scrobble(what, body) {
+  const j = await post("/setup/scrobble/" + what, body);
+  if (!j.ok) alert(j.error || "That didn't work.");
+  else for (const id of ["lbtoken", "lfkey", "lfsecret"]) document.getElementById(id).value = "";
+  return j;
+}
+async function connectLastfm() {
+  const j = await scrobble("lastfm", {key: val("lfkey"), secret: val("lfsecret")});
+  if (j.url) window.open(j.url, "_blank", "noopener");
+}
+function showScrobble(id, row) {
+  const on = !!row.user;
+  document.getElementById(id + "state").textContent = row.rejected ? "Connect again: it stopped accepting " + row.user + "."
+    : on ? "Connected as " + row.user + "." + (row.waiting ? " " + row.waiting + " waiting to be sent." : "") : "";
+  document.getElementById(id + "form").hidden = (on && !row.rejected) || row.approving;
+  document.getElementById(id + "off").hidden = !on && !row.approving;
 }
 function editCid() { editingCid = true; refresh(); }
 async function startPlayback() {
@@ -712,6 +785,8 @@ async function refresh() {
   document.getElementById("tlsnote").hidden = !s.tls.fingerprint || s.public;
   document.getElementById("tlsfp").textContent = s.tls.fingerprint;
   document.getElementById("pairkey").hidden = !s.tls.fingerprint;
+  for (const row of s.scrobble) showScrobble(row.name === "lastfm" ? "lf" : "lb", row);
+  document.getElementById("lfwait").hidden = !s.scrobble.some(row => row.approving);
   const pend = document.getElementById("pending"); pend.replaceChildren(); pend.hidden = s.public;
   for (const r of s.pending) {
     pend.append(el("div", {className: "row"},

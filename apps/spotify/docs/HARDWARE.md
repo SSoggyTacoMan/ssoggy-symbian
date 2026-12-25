@@ -120,6 +120,7 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | M22 | Landscape Now Playing | Turn the phone on Now Playing | Turns; other pages stay portrait | | | |
 | M24 | Duets and background vocals (E3) | Relay with `SYMSPOT_WORD_LYRICS=1`; a duet with lyrics open | Second singer on the right, backing line smaller; scrolling still smooth | | | |
 | M25 | Lyrics sources (E4) | Settings → Where lyrics come from; switch one off, move one up, reopen lyrics | Remembered; lyrics come from the first one that is on | | | |
+| M26 | Scrobbling (C4) | Connect ListenBrainz or Last.fm on the setup page; play a song past half; open Settings | The song is in that account's history once; Settings names the account | | | |
 | M23 | Light/high contrast and font size (S9) | Settings → Theme, Text size (blocked: those settings do not exist yet — S9) | Readable in sunlight; nothing clipped | | | |
 
 ## 6. Local files and offline

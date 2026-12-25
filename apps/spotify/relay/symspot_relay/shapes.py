@@ -38,6 +38,7 @@ def track(t: Obj | None) -> Obj | None:
         return None
     album = t.get("album") or {}
     artists = t.get("artists") or []
+    first = (artists[0].get("name") or "") if artists else ""
     return {
         "kind": "track",
         "id": t.get("id") or "",
@@ -52,6 +53,8 @@ def track(t: Obj | None) -> Obj | None:
         "explicit": bool(t.get("explicit")),
         "playable": t.get("is_playable", True) is not False,
         "local": bool(t.get("is_local")),
+        # Only for names `artists` can't be split back into ("Tyler, The Creator, Kali Uchis").
+        **({"artist": first} if ", " in first else {}),
     }
 
 

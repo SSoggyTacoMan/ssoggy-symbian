@@ -33,6 +33,11 @@ check("words are substrings", U.matchesWords("Workout Mix", "work"));
 
 check("lyrics source names", U.lyricsSource("lrclib") === "LRCLIB" && U.lyricsSource("newone") === "newone"
       && U.lyricsSource("") === "" && U.lyricsSource("toString") === "toString");
+check("scrobble line", U.scrobbleLine([]) === "" && U.scrobbleLine(undefined) === ""
+      && U.scrobbleLine([{name: "lastfm", user: ""}]) === ""
+      && U.scrobbleLine([{name: "listenbrainz", user: "alice", waiting: 0}, {name: "lastfm", user: "bob", waiting: 1}])
+         === "Songs are added to ListenBrainz as alice.\nSongs are added to Last.fm as bob (1 song waiting)."
+      && /Connect it again/.test(U.scrobbleLine([{name: "lastfm", user: "bob", rejected: true}])));
 check("moved up", U.movedUp(["a", "b", "c"], 2).join("") === "acb" && U.movedUp(["a", "b"], 0).join("") === "ab"
       && U.movedUp(["a", "b"], 5).join("") === "ab" && U.movedUp([], 0).length === 0);
 

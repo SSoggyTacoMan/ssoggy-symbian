@@ -12,6 +12,7 @@ Page {
     property bool showMiniPlayer: true
     property string siteLink: page.store.setup.link ? page.store.setup.link : ""
     property bool codeBusy: false
+    property string scrobbling: ""
     signal unpairRequested()
     signal exitRequested()
 
@@ -58,6 +59,14 @@ Page {
         settings.setValue("relay/base", base);
         address.text = base;
         store.toast("Saved. Connecting to " + base);
+    }
+
+    Component.onCompleted: {
+        // Older relays don't know the question: then there is nothing to say.
+        Relay.get("/v1/scrobble/status", function (err, body) {
+            if (!err && body)
+                page.scrobbling = Util.scrobbleLine(body.services);
+        });
     }
 
     Connections {
@@ -186,6 +195,15 @@ Page {
                 wrapMode: Text.WordWrap
                 color: platformStyle.colorNormalMid
                 text: "Phone player: " + page.phoneText(page.store.phone.status)
+            }
+
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                visible: text !== ""
+                color: platformStyle.colorNormalMid
+                text: page.scrobbling
             }
 
             ListHeading {

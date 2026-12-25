@@ -201,6 +201,7 @@ class PhoneApi:
         r.add_get("/v1/replay", self.replay)
         r.add_get("/v1/stream", self.stream)
         r.add_post("/v1/diag", self.diag_report)
+        r.add_get("/v1/scrobble/status", self.scrobble_status)
         r.add_get("/v1/quality", self.quality_get)
         r.add_post("/v1/quality", self.quality_set)
         r.add_post("/internal/event", self.librespot_event)
@@ -441,7 +442,7 @@ class PhoneApi:
             if not track.get("name"):
                 return None
             return Query(track["name"], track.get("artists", ""), track.get("album", ""),
-                         int(track.get("ms") or 0))
+                         int(track.get("ms") or 0), track.get("artist", ""))
 
         try:
             chosen = [s for s, on in a.lyrics_choice.ordered(self.s.lyrics.sources) if on]
@@ -666,6 +667,10 @@ class PhoneApi:
             await proc.wait()
 
     # --- phone test reports (phone/TESTING.md) --------------------------------
+    async def scrobble_status(self, request: web.Request) -> web.Response:
+        rows = request[ACCOUNT_KEY].scrobbler.status()
+        return web.json_response({"services": rows}, headers={"Cache-Control": "no-store"})
+
     # --- streaming quality (quality.py) ------------------------------------------
     async def quality_get(self, request: web.Request) -> web.Response:
         a = request[ACCOUNT_KEY]
