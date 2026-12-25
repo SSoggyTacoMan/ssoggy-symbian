@@ -21,7 +21,8 @@ for f in $qml $js; do
     found 'Object\.(keys|assign|entries|values)\(|Date\.now\(|\.trim\(|\.bind\(|Qt\.binding' && say "$f: a function Qt 4.7 doesn't have"
     # Lite mode: motion must be switched by it. The only animations allowed are gated Behaviors.
     printf "%s\n" "$code" | grep 'Behavior on' | grep -v 'enabled:.*liteMode' | grep . && say "$f: Behavior without liteMode"
-    printf "%s\n" "$code" | grep -E 'Animation( on [a-z.]+)? *\{|Transition *\{|BusyIndicator' | grep -v 'Behavior on' | grep . && say "$f: animation outside a gated Behavior"
+    # The frame meter measures by animating, and only exists while it is switched on.
+    [ "$f" != qml/components/FrameMeter.qml ] && printf "%s\n" "$code" | grep -E 'Animation( on [a-z.]+)? *\{|Transition *\{|BusyIndicator' | grep -v 'Behavior on' | grep . && say "$f: animation outside a gated Behavior"
     # 32-bit qreal on the phone can't hold a time in milliseconds.
     found 'property (real|int) [A-Za-z]*(At|Time|Until)\b' && say "$f: a time in a real or int property"
     [ "$f" != qml/js/api.js ] && found 'XMLHttpRequest' && say "$f: XMLHttpRequest belongs in js/api.js"
@@ -38,6 +39,8 @@ for f in $qml; do
     [ "$images" -gt "$sizes" ] && say "$f: $images Image, $sizes with sourceSize"
 done
 
+grep -q 'source: client.showMeter ? "components/FrameMeter.qml" : ""' qml/main.qml || say "main.qml: the frame meter may only exist while it is switched on"
+grep -q 'Cache.flag("meter", false)' qml/components/Client.qml || say "Client.qml: the frame meter must be off by default"
 grep -q 'Cache.flag("lite", true)' qml/components/Client.qml || say "Client.qml: Lite mode must be on by default"
 
 for f in $qml $js qml/images/*.png icons/*.svg; do

@@ -15,6 +15,7 @@
     <file>qml/components/EmptyState.qml</file>
     <file>qml/components/EntryList.qml</file>
     <file>qml/components/EntryRow.qml</file>
+    <file>qml/components/FrameMeter.qml</file>
     <file>qml/components/Header.qml</file>
     <file>qml/components/IconButton.qml</file>
     <file>qml/components/PlainText.qml</file>

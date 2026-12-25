@@ -27,7 +27,7 @@ N8 run (rows H22–H24 in [HARDWARE.md](HARDWARE.md)).
   section header per day. Guarded by `phone/tools/check_qml.sh`.
 - **Lite mode default on** ("Minder animatie"): the only animation in the UI is the Today
   banner's `Behavior on height`, gated by `!client.liteMode`; the guard fails ungated
-  animations. Page push/pop animation is also switched off by `client.liteMode` in `main.qml`.
+  animations. The one exception is the frame meter below, which only exists while switched on. Page push/pop animation is also switched off by `client.liteMode` in `main.qml`.
 - **Phone cache** (`js/cache.js`, QML LocalStorage / SQLite): at most 50 articles and 2,000,000
   characters of article text; one article max 60,000 characters; least-recently-used unstarred
   texts are trimmed first; starred texts last. A write failure (full or broken storage) falls
@@ -56,10 +56,17 @@ N8 run (rows H22–H24 in [HARDWARE.md](HARDWARE.md)).
 - `node --test phone/tests/*.test.js` — JS logic, cache trimming with a real SQLite, guards.
 - `relay/.venv/bin/python tools/uiharness/run.py --scenario all` — renders every screen on Qt 6
   against the demo relay and fails on any QML error (screenshots in `dist/ui/`).
-- Relay: `cd relay && .venv/bin/python -m pytest -q` (129 passed on 2026-12-25).
+- Relay: `cd relay && .venv/bin/python -m pytest -q` (130 passed on 2026-12-26).
+
+## Measuring on the phone
+
+Meer → "Meet beeldsnelheid" shows a counter at the top: frames per second, and the longest wait
+between two frames in the last second. It moves a small dot to have something to draw, so leave it
+off for the battery test (H24). The number is what the UI thread manages to animate, which is what
+scrolling competes with. Plan targets: 30 fps while scrolling 100 entries.
 
 ## Not measured yet
 
-There is no frame-counter overlay measurement on the N8 yet. The plan's numbers (≤ 3.5 s cold
-start, ≤ 20 MB heap steady, 30 fps scrolling 100 entries, reader ≤ 400 ms) become measurements
-only after the owner runs H22–H24 in [HARDWARE.md](HARDWARE.md) and records them there.
+Nothing has been measured on an N8. The plan's numbers (≤ 3.5 s cold start, ≤ 20 MB heap steady,
+30 fps scrolling 100 entries, reader ≤ 400 ms) become measurements only after the owner runs H6
+and H22–H24 in [HARDWARE.md](HARDWARE.md) and records them there.

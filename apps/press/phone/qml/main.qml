@@ -25,6 +25,12 @@ PageStackWindow {
         }
     }
     Loader { id: playerLoader; source: "components/Player.qml" }
+    // Only there while someone measures: its animation would otherwise cost battery.
+    Loader {
+        anchors { top: parent.top; topMargin: 30; horizontalCenter: parent.horizontalCenter }
+        z: 100
+        source: client.showMeter ? "components/FrameMeter.qml" : ""
+    }
     Connections {
         target: playerLoader.item
         onFailed: app.toast(S.audioFailed)

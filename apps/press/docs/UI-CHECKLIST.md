@@ -1,7 +1,7 @@
 # UI checklist: the phone screens item by item
 
 What "done" means for the UI. Each row was checked against the code and the desktop harness
-(`tools/uiharness/run.py --scenario all`: **32 screenshots** in `dist/ui/`, 0 QML errors). The
+(`tools/uiharness/run.py --scenario all`: **36 screenshots** in `dist/ui/`, 0 QML errors). The
 harness is not the phone: fonts, the Belle theme and Qt 4.7 differ, and **nothing here has run
 on an N8**. The hardware protocol in [HARDWARE.md](HARDWARE.md) closes that gap.
 
@@ -27,7 +27,9 @@ Status: **Done** (built and rendered), **Differs** (built another way, with the 
 | Screen / feature | Status | Where / screenshot |
 |---|---|---|
 | **Setup / pairing**: relay address + 6-digit code, demo relay switch, `/health` probe, Dutch errors | Done | `SetupPage.qml`, `Client.pair`; `setup-01-empty`, `setup-02-wrong-code`, `setup-03-paired` |
-| Optional "Nederlandse media toevoegen" right after pairing when no feeds | **Differs** | Not a modal after pairing: the Feeds tab shows the preset suggestions ("Voorstellen: Nederlandse media") whenever any bundle feeds are missing; `lists-04-feeds`, `lists-05-bundle` |
+| Optional "Nederlandse media toevoegen" right after pairing when no feeds | Done | An empty Vandaag offers it (and "Feed toevoegen"); the Feeds tab also lists it while bundle feeds are missing; `firstrun-01-no-feeds` … `firstrun-03-bundle-added`, `lists-04-feeds` |
+| Name of this phone (shown on the relay's page), default "Nokia N8" | Done | `SetupPage.qml`, `MoreTab.qml`; `setup-01-empty` |
+| Frame-rate meter for the hardware pass, off by default | Done | `FrameMeter.qml`; `firstrun-04-meter` |
 | **Vandaag**: unread view (default) + "Vandaag" all-of-today view, newest first, day headings (Vandaag / Gisteren / date) | Done | `TodayTab.qml`, `EntryRow.qml`; `lists-01-unread`, `lists-02-today` |
 | Row: feed title + time, title (2 lines), 2-line summary, unread bar, star button, podcast marker | Done | `EntryRow.qml`; `lists-01-unread` |
 | In-app banner "N nieuwe artikelen" from long-poll; does not jump the list; tap reloads | Done | `TodayTab.qml` banner; `lists-03-banner` |
@@ -60,6 +62,8 @@ Status: **Done** (built and rendered), **Differs** (built another way, with the 
 Scenarios and screenshots (`dist/ui/`):
 
 - `setup`: `setup-01-empty`, `setup-02-wrong-code`, `setup-03-paired`
+- `firstrun` (a relay without feeds): `firstrun-01-no-feeds`, `firstrun-02-feeds-tab`,
+  `firstrun-03-bundle-added`, `firstrun-04-meter`
 - `lists`: `lists-01-unread`, `lists-02-today`, `lists-03-banner`, `lists-04-feeds`,
   `lists-05-bundle`, `lists-06-add`, `lists-07-feed-menu`, `lists-08-remove`,
   `lists-09-one-feed`, `lists-10-starred`, `lists-11-more`, `lists-12-more-below`,

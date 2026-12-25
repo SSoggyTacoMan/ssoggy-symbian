@@ -42,6 +42,11 @@ Item {
                 toggle: true; checked: tab.ready && tab.client.liteMode
                 onClicked: tab.client.setSetting("lite", !tab.client.liteMode)
             }
+            SettingRow {
+                title: S.settingMeter; detail: S.settingMeterText
+                toggle: true; checked: tab.ready && tab.client.showMeter
+                onClicked: tab.client.setSetting("meter", !tab.client.showMeter)
+            }
             Item {
                 width: parent.width
                 height: 64
@@ -64,6 +69,7 @@ Item {
                 title: S.settingRelay
                 detail: tab.ready ? tab.client.relayName + (tab.client.demo ? " (" + S.demo + ")" : "") + " · " + tab.client.base : ""
             }
+            SettingRow { title: S.settingDevice; detail: tab.ready ? tab.client.deviceName : "" }
             SettingRow { title: S.unpair; danger: true; onClicked: tab.app.confirm(S.unpair, S.unpairAsk, S.unpair, function () { tab.client.unpair(); }) }
             SettingRow { title: S.about; detail: S.aboutText(S.version) }
         }

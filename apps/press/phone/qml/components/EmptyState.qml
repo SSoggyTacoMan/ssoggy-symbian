@@ -1,4 +1,4 @@
-// What an empty list says, with at most one button.
+// What an empty list says, with at most two buttons.
 import QtQuick 1.1
 import "../js/theme.js" as T
 
@@ -7,7 +7,9 @@ Column {
     property string title: ""
     property string text: ""
     property string action: ""
+    property string secondary: ""
     signal clicked
+    signal secondaryClicked
 
     width: 290
     spacing: 10
@@ -30,8 +32,16 @@ Column {
     PushButton {
         visible: e.action !== ""
         anchors.horizontalCenter: parent.horizontalCenter
-        width: 220
+        width: parent.width
         text: e.action
         onClicked: e.clicked()
+    }
+    PushButton {
+        visible: e.secondary !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: parent.width
+        quiet: true
+        text: e.secondary
+        onClicked: e.secondaryClicked()
     }
 }

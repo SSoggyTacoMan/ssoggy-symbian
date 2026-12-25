@@ -127,7 +127,7 @@ Page {
             Item { width: 1; height: 4 }
             PlainText {
                 x: T.pad; width: parent.width - 2 * T.pad
-                text: page.feedTitle + "  ·  " + F.longDate(F.parseIso(page.published), new Date().getTime())
+                text: page.feedTitle + (page.published ? "  ·  " + F.longDate(F.parseIso(page.published), new Date().getTime()) : "")
                 color: T.accent
                 font.pixelSize: T.tiny
             }

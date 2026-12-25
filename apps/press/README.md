@@ -20,6 +20,8 @@ on Qt 6 by the desktop UI harness. Those are three different levels of done:
 
 | Area | Relay tests | Phone checks (local) | Compile-checked in CI | Rendered in the harness | Verified on an N8 |
 |---|---|---|---|---|---|
+| First day (no feeds), bundle from Vandaag | pytest (preset install idempotent, demo) | node + checks | workflow added, not yet run | `firstrun-01-no-feeds` … `firstrun-03-bundle-added` | untested |
+| Frame-rate meter | none (phone only) | check_qml (off by default) | workflow added, not yet run | `firstrun-04-meter` | untested |
 | Pairing / setup | pytest (TTL, single use, 5-try lockout, `/health`, demo) | node (`api`, `guards`) + check_qml/qmlcheck | workflow added, not yet run | `setup-01-empty`, `setup-02-wrong-code`, `setup-03-paired` | untested |
 | Today / unread / today views | pytest (filters, cursor, counts) | node (`util`, `api`) + checks | workflow added, not yet run | `lists-01-unread`, `lists-02-today`, `lists-15-nothing-left` | untested |
 | Feeds, add/rename/remove, presets | pytest (CRUD, discovery, preset install idempotent) | node + checks | workflow added, not yet run | `lists-04-feeds` … `lists-09-one-feed` | untested |
@@ -32,10 +34,12 @@ on Qt 6 by the desktop UI harness. Those are three different levels of done:
 | Settings / OPML hint / disconnect | pytest (OPML round-trip, admin, unpair) | node + checks | workflow added, not yet run | `lists-11-more`, `lists-12-more-below` | untested |
 
 `workflow added, not yet run` means the `.github/workflows/press-*.yml` files are in the branch
-but have not run on GitHub yet (no push without the owner asking). Locally, `check_qml.sh`,
-`qmlcheck.py`, the node tests and the UI harness all pass; the Qt 4.8 `qml4check` needs Docker
-and has not run on this machine. The hardware protocol is
-[docs/HARDWARE.md](docs/HARDWARE.md); only the owner fills in its N8 column.
+but have not run on GitHub yet (no push without the owner asking). Their steps were run in
+Linux containers on 2026-12-26 (arm64, not GitHub's x86_64 runners): relay and node checks, and
+the UI harness, all pass. The Qt 4.8 `qml4check` also passes locally (Podman, Ubuntu 18.04).
+It compiles the QML with the engine closest to the phone's, but it is not CI and not the phone.
+The hardware protocol is [docs/HARDWARE.md](docs/HARDWARE.md); only the owner fills in its N8
+column.
 
 ## Layout
 
@@ -111,10 +115,12 @@ Sympress is MIT ([LICENSE](LICENSE)). Relay dependencies all allow MIT use: aioh
 transitive packages are weak copyleft: chardet (LGPL) and certifi (MPL-2.0); pip installs them
 and they are not vendored in this repo. The phone app has no third-party code.
 
-## Checks run (2026-12-25, local)
+## Checks run (2026-12-26, local)
 
-- relay `pytest -q`: **129 passed**, 6 warnings; `ruff` clean.
+- relay `pytest -q`: **130 passed**, 6 warnings; `ruff` clean.
 - phone node tests: **37 passed** (api 7, cache 6, guards 8, util 16).
-- `sh phone/tools/check_qml.sh`: ok (22 QML, 8 JS files).
-- `qmlcheck.py phone/qml`: 22 QML files, 1097 scripts, OK.
-- UI harness `--scenario all`: **32 screenshots** in `dist/ui/`, 0 QML errors.
+- `sh phone/tools/check_qml.sh`: ok (23 QML, 8 JS files).
+- `qmlcheck.py phone/qml`: 23 QML files, 1160 scripts, OK.
+- UI harness `--scenario all`: **36 screenshots** in `dist/ui/`, 0 QML errors.
+- `tools/qml4check/run.sh press` (Qt 4.8 in Podman): 0 compile errors. Its 4 run-time messages
+  come from the check's stand-ins (no `pageStack` or `Audio` internals).

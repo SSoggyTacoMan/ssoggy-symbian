@@ -27,7 +27,7 @@ readability fallback, feed summary fallback with reason).
   cursor paging, bulk read, events long-poll with shutdown wake-up, OPML import/export, preset
   bundle install, admin page + pairing codes/devices/revoke, demo mode with ~40 made-up Dutch
   entries, images and a podcast.
-- Tests: **129 passed** (`pytest -q`, no network), ruff clean, redaction sweep, compileall.
+- Tests: **130 passed** (`pytest -q`, no network), ruff clean, redaction sweep, compileall.
 - Live Gate B recorded in [VERIFY-LIVE.md](VERIFY-LIVE.md): the 11-feed bundle installed in one
   go (480 entries, no errors), two articles per feed opened with pictures, a podcast fetched
   through the relay, search answered.
@@ -42,20 +42,28 @@ readability fallback, feed summary fallback with reason).
   progress), Entries per feed, Reader (sanitised rich text, lead image, image toggle, text
   size, star, open in browser, next unread, source/reason note, mark unread, podcast play/pause
   and open in phone player), Sterren, Meer/Search (FTS5), settings (pictures, refresh on open,
-  prefetch, Lite mode, text size, OPML hint, clear cache, disconnect, about).
+  prefetch, Lite mode, text size, OPML hint, clear cache, disconnect, about). Setup also takes a
+  name for the phone, and on a relay without feeds Vandaag offers "Nederlandse media toevoegen".
+- Frame-rate meter for the hardware pass (plan §5.3): Meer → "Meet beeldsnelheid" shows frames per
+  second and the longest wait between two. Off by default, and nothing runs while it is off.
 - Offline cache in QML LocalStorage (chosen in C2 over a C++ E:\ helper: no C++ code, atomic
   SQLite writes, private to the app): lists, feeds, article texts (50 / 2 MB cap), pending
   read/star queue flushed on reconnect, offline badge and queued retry loop.
-- JS tests: **37 node tests** (api 7, cache 6, guards 8, util 16); `check_qml.sh` ok (22 QML,
-  8 JS); shared `qmlcheck.py` OK (22 QML, 1097 scripts).
+- JS tests: **37 node tests** (api 7, cache 6, guards 8, util 16); `check_qml.sh` ok (23 QML,
+  8 JS); shared `qmlcheck.py` OK (23 QML, 1160 scripts).
 - Desktop UI harness (`tools/uiharness/run.py`): real QML on Qt 6 with Symbian stand-ins
-  against `sympress_relay --demo`: **4 scenarios, 32 screenshots** in `dist/ui/`, 0 QML errors.
+  against `sympress_relay --demo`: **5 scenarios, 36 screenshots** in `dist/ui/`, 0 QML errors.
+  It also fails on a button label or setting title that is cut off.
   `--scenario all` now isolates each scenario in its own process (Qt's LocalStorage path is
   per-process).
 - Docs: [UI-CHECKLIST.md](UI-CHECKLIST.md), [PERFORMANCE.md](PERFORMANCE.md),
   [HARDWARE.md](HARDWARE.md), [README](../README.md), `run-checks.sh`; monorepo integration:
   `press-tests.yml`, `press-ui-tests.yml`, `press-build-sis.yml`, `phone-qml4check.yml` matrix,
   `run-all-checks.sh`, SonarCloud exclusions, root README row, MIT license.
+
+- 2026-12-26: `tools/qml4check` (Qt 4.8) run for the first time, in Podman. It found one QML file
+  the phone's engine would likely have refused (`Prompt.qml`); fixed, now 0 errors. The steps of
+  `press-tests.yml` and `press-ui-tests.yml` were run in Linux containers (arm64).
 
 **Gate C (pending):** the phone's `.sis` build and the N8 pass need the owner: run the
 workflows, then fill in HARDWARE.md (cold start ≤ 3.5 s, heap ≤ 20 MB, battery, TLS question).
@@ -65,8 +73,7 @@ workflows, then fill in HARDWARE.md (cold start ≤ 3.5 s, heap ≤ 20 MB, batte
 1. **Push / CI runs** — workflows are written but not run (no push/PR without the owner).
    `press-tests.yml` (relay pytest + phone node tests + QML guards), `press-ui-tests.yml`
    (PySide6 harness + screenshots), `press-build-sis.yml` (Windows Qt SDK, artifact-only,
-   not in `store-release.yml`). Also `press` in the shared `phone-qml4check.yml` matrix; local
-   `qml4check` needs Docker (not installed on the Mac at the last run).
+   not in `store-release.yml`). Also `press` in the shared `phone-qml4check.yml` matrix.
 2. **First N8 pass** — install `Sympress.sis`, pair with a real relay, read 3 Dutch feeds
    online/offline, image toggle, stars, long-poll banner, memory + start time; fill in
    [HARDWARE.md](HARDWARE.md) rows H1–H24 including the stock-Reborn TLS question (H5).
@@ -91,6 +98,6 @@ workflows, then fill in HARDWARE.md (cold start ≤ 3.5 s, heap ≤ 20 MB, batte
 ## Later (plan v1.2, only if asked)
 
 - Folders/tags, custom smart folders, swipe actions, curated extra preset bundles (tech, sport,
-  regional), image cache eviction limits beyond the phone's cache, frame-counter perf overlay.
+  regional), image cache eviction limits beyond the phone's cache.
 - Push notifications are not planned on the N8 (no background service); the in-app banner and
   unread badge are the answer.

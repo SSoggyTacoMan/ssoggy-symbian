@@ -23,8 +23,8 @@ for 15 minutes after its last request.
 | H3 | Pair with demo relay | Start `--demo`, enter the relay address, switch "Dit is een demo-relay" (code fills 123456), tap "Koppel" | Toast "Gekoppeld met …"; home opens on Vandaag with 20+ unread articles; header shows "bijgewerkt om HH:MM" | untested | | |
 | H4 | Pair with real relay | Start the relay with the Dutch bundle preset, enter the pairing code within 5 min | Same as H3; relaunch stays paired and opens on the saved list before the network answers | untested | | |
 | H5 | TLS to the relay (optional) | Point at the nginx TLS port (9449, self-signed certificate) | **Open question**: stock Belle Qt 4.7 likely rejects the self-signed cert; Reborn CFW's TLS patch may allow it. Record which path works | untested | | stock / Reborn |
-| H6 | Today list scrolling | On Vandaag / Ongelezen scroll through 30–100 entries; switch Ongelezen ↔ Vandaag | Rows are readable, no clipping, day headings show Vandaag/Gisteren/date; badge and view switch work | untested | | |
-| H7 | Install Dutch presets | Open Feeds; when the relay has no feeds, the "Voorstellen: Nederlandse media" block shows; tap "N feeds toevoegen" | Header shows progress "x van y opgehaald…"; feeds appear one by one with titles and icons; suggestion disappears when done | untested | | |
+| H6 | Today list scrolling | On Vandaag / Ongelezen scroll through 30–100 entries; switch Ongelezen ↔ Vandaag | Rows are readable, no clipping, day headings show Vandaag/Gisteren/date; badge and view switch work. With Meer → "Meet beeldsnelheid" on: note the fps and longest wait while scrolling (target 30 fps), then switch it off | untested | | |
+| H7 | Install Dutch presets | On a relay without feeds, Vandaag shows "Nog geen feeds"; tap "Nederlandse media toevoegen" (or Feeds → "N feeds toevoegen") | Header shows progress "x van y opgehaald…"; feeds appear one by one with titles and icons; suggestion disappears when done | untested | | |
 | H8 | Per-feed list + mark all read | Tap a feed; tap the all-read icon; confirm "Ja" | Feed's entries list newest first; after confirm the list empties with "Alles is gelezen." | untested | | |
 | H9 | Add feed by URL | Tap + on Feeds, enter a live feed URL (e.g. one from `docs/VERIFY-LIVE.md`); also enter a non-feed URL and an HTML page that names a feed | Live feed adds and loads; non-feed says "Op dit adres staat geen RSS- of Atom-feed."; HTML page adds the feed it names | untested | | |
 | H10 | Rename + long-press menu | Long-press a feed → "Andere naam", rename; long-press again → refresh; long-press → "Verwijder" confirm | Rename shows in Feeds and entries; refresh fetches; delete asks, then removes the feed (starred stay under the old feed name) | untested | | |
@@ -63,6 +63,7 @@ for its lists scenario).
 - Phone: `node --test` covers `api.js` (timeouts/errors/URLs), `cache.js` (trim, forget, queue
   persistence), `util.js` (blocks, queue, next unread, dates), and guards (ES3, strings, import
   whitelist, qrc, version/UID); `check_qml.sh` and `qmlcheck.py` cover Qt Quick 1.1 syntax rules;
-  the UI harness renders all 32 screens against the demo relay with 0 QML errors.
+  the UI harness renders all 36 screens against the demo relay with 0 QML errors; `tools/qml4check`
+  compiles the QML with Qt 4.8 (the phone has 4.7.4).
 - Not proved: anything about Belle's theme/fonts, Qt 4.7 quirks, actual touch/scroll feel,
   keyboard behaviour, heap/start time/battery, or TLS acceptance. That is what the table is for.

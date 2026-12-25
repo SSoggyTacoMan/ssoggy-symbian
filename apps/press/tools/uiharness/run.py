@@ -8,7 +8,7 @@ It is not the phone: fonts, the Belle theme and Qt 4.7's quirks differ (tools/qm
 Qt 4 syntax). It finds script errors, broken bindings and layout mistakes.
 
   uv pip install --python relay/.venv/bin/python PySide6-Essentials
-  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|lists|reader|offline|all] [--out DIR]
+  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|firstrun|lists|reader|offline|all] [--out DIR]
 """
 
 from __future__ import annotations
@@ -241,9 +241,22 @@ class Harness(HarnessBase):
 
     def shot(self, name: str):
         self.wait(120)
+        self.check_labels(name)
         p = self.out / f"{self.scenario}-{name}.png"
         self.view.grabWindow().save(str(p))
         self.shots.append(str(p))
+
+    def check_labels(self, shot: str):
+        """Button labels and setting titles are ours: none may be cut off (fonts differ per machine)."""
+        for item in self.items():
+            if item.property("quiet") is not None:                                  # a PushButton
+                labels = item.childItems()
+            elif item.property("toggle") is not None:                               # a SettingRow
+                labels = [c for column in item.childItems() for c in column.childItems()]
+            else:
+                continue
+            for label in labels:
+                self.check(f"{shot}: cut off: {label.property('text')!r}", not (label.isVisible() and label.property("truncated")))
 
     # ---- scenarios
     def pair(self):
@@ -273,6 +286,7 @@ class Harness(HarnessBase):
         self.shot("02-wrong-code")
         self.tap("Dit is een demo-relay")
         self.check("the demo switch fills in the code", any(i.property("text") == "123456" for i in self.items()))
+        self.type("Nokia N8", "Testtoestel")
         self.tap("Koppel")
         self.on_page("home")
         self.until("first list", lambda: self.client("viewModel.count") > 20)
@@ -280,6 +294,39 @@ class Harness(HarnessBase):
         self.start_app()
         self.on_page("home")
         self.check("still paired after a restart, list there at once", self.client("viewModel.count") > 20)
+        self.check("the device keeps its name", self.client("deviceName") == "Testtoestel")
+
+    def run_firstrun(self):
+        """A relay as it is on the first day: no feeds."""
+        setup = {"Authorization": "Bearer " + self.post("/pair", {"code": "123456", "name": "opzet"})["device_token"]}
+        for entry in self.get("/entries?view=starred", setup)["entries"]:
+            self.post(f"/entries/{entry['id']}/star", {"starred": False}, setup)
+        for feed in self.get("/feeds", setup):
+            self.get(f"/feeds/{feed['id']}", setup, "DELETE")
+        self.start_app()
+        self.on_page("setup")
+        self.type("192.168.1.10:8790", f"127.0.0.1:{self.relay.port}")
+        self.type("6 cijfers", "123456")
+        self.tap("Koppel")
+        self.on_page("home")
+        self.until("empty", lambda: self.sees("Nog geen feeds") and not self.client("loading"))
+        self.until("toast gone", lambda: not self.sees("Gekoppeld met"), 5000)
+        self.shot("01-no-feeds")
+        self.tap("Feeds")
+        self.shot("02-feeds-tab")
+        self.tap("Vandaag")
+        self.tap("Nederlandse media toevoegen")
+        self.until("articles", lambda: self.client("viewModel.count") > 20 and self.client("presetAll") == 0, 20000)
+        self.check("all feeds of the bundle", self.client("feedCount") == 11)
+        self.until("toast gone again", lambda: not self.sees("toegevoegd"), 5000)
+        self.shot("03-bundle-added")
+        self.tap("Meer")
+        self.scroll(self.biggest_flickable(), 240)
+        self.tap("Meet beeldsnelheid")
+        self.until("frames counted", lambda: any(t.endswith(" ms") and " fps · langste " in t and not t.startswith("0 ") for t in self.texts()), 6000)
+        self.shot("04-meter")
+        self.tap("Meet beeldsnelheid")
+        self.check("the meter is gone", not any(" fps " in t for t in self.texts()))
 
     def run_lists(self):
         self.pair()
@@ -520,6 +567,16 @@ class Harness(HarnessBase):
                 return db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] >= n
         return False
 
+    def get(self, path: str, headers: dict, method: str = "GET"):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.relay.port}/api/v1{path}", headers=headers, method=method)
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)
+
+    def post(self, path: str, data: dict, headers: dict | None = None):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.relay.port}/api/v1{path}", data=json.dumps(data).encode(), headers=headers or {})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)
+
     def ask(self, path: str, data: dict | None = None):
         req = urllib.request.Request(f"http://127.0.0.1:{self.relay.port}/api/v1{path}", data=None if data is None else json.dumps(data).encode(),
                                      headers={"Authorization": f"Bearer {self.client('token')}"})
@@ -556,7 +613,7 @@ def run(scenario: str, out: Path) -> list[str]:
 
 
 def main() -> int:
-    names = ["setup", "lists", "reader", "offline"]
+    names = ["setup", "firstrun", "lists", "reader", "offline"]
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenario", choices=[*names, "all"], default="all")
     ap.add_argument("--out", type=Path, default=ROOT / "dist" / "ui")

@@ -14,6 +14,7 @@ Item {
     property string base: ""
     property string token: ""
     property string relayName: ""
+    property string deviceName: ""
     property bool demo: false
     property bool configured: token !== ""
     property bool offline: false
@@ -46,6 +47,7 @@ Item {
     property bool refreshOnOpen: true
     property bool prefetchOn: true
     property bool liteMode: true
+    property bool showMeter: false
     property int textStep: 2
 
     property alias viewModel: viewModel
@@ -105,11 +107,13 @@ Item {
         base = Cache.get("base", "");
         token = Cache.get("token", "");
         relayName = Cache.get("relayName", "");
+        deviceName = Cache.get("device", S.deviceDefault);
         demo = Cache.get("demo", "") === "1";
         showPictures = Cache.flag("pictures", true);
         refreshOnOpen = Cache.flag("onOpen", true);
         prefetchOn = Cache.flag("prefetch", true);
         liteMode = Cache.flag("lite", true);
+        showMeter = Cache.flag("meter", false);
         textStep = Cache.number("textStep", 2);
         State.queue = Cache.getJson("queue", []);
         State.lastEvent = 0;
@@ -140,15 +144,15 @@ Item {
         sync(refreshOnOpen);
     }
 
-    function pair(typed, code, cb) {
-        var url = U.relayUrl(typed);
+    function pair(typed, code, name, cb) {
+        var url = U.relayUrl(typed), device = String(name).replace(/^\s+|\s+$/g, "") || S.deviceDefault;
         Api.send({ base: url, method: "GET", path: "/health", later: later, texts: S }, function (r) {
             if (!r.ok || !r.data || r.data.demo === undefined) {
                 cb(false, r.status ? S.notSympress : r.message);
                 return;
             }
             var isDemo = r.data.demo;
-            Api.send({ base: url, method: "POST", path: "/pair", body: { code: U.cleanCode(code), name: "Nokia N8" },
+            Api.send({ base: url, method: "POST", path: "/pair", body: { code: U.cleanCode(code), name: device },
                        later: later, texts: S }, function (p) {
                 if (!p.ok) {
                     cb(false, p.message);
@@ -158,6 +162,7 @@ Item {
                 Cache.set("base", url);
                 Cache.set("token", p.data.device_token);
                 Cache.set("relayName", p.data.relay_name);
+                Cache.set("device", device);
                 Cache.set("demo", isDemo ? "1" : "0");
                 load();
                 start();
@@ -177,7 +182,7 @@ Item {
         stopPoll();
         Cache.forget();
         token = "";
-        relayName = "";
+        relayName = deviceName = "";
         started = offline = loading = refreshing = false;
         starredLoaded = feedsLoaded = false;
         State.queue = [];
@@ -199,6 +204,7 @@ Item {
         if (name === "pictures") showPictures = on;
         else if (name === "onOpen") refreshOnOpen = on;
         else if (name === "lite") liteMode = on;
+        else if (name === "meter") showMeter = on;
         else if (name === "prefetch") {
             prefetchOn = on;
             if (on) prefetchArticles();

@@ -19,7 +19,7 @@ Page {
         if (error !== "")
             return;
         busy = true;
-        client.pair(address.text, code.text, function (ok, message) {
+        client.pair(address.text, code.text, device.text, function (ok, message) {
             busy = false;
             if (ok) {
                 page.app.toast(message);
@@ -56,6 +56,14 @@ Page {
                 placeholderText: S.pairCodePlaceholder
                 inputMethodHints: Qt.ImhDigitsOnly
                 maximumLength: 7
+            }
+            PlainText { text: S.deviceName; font.pixelSize: T.small; font.bold: true }
+            TextField {
+                id: device
+                width: parent.width
+                placeholderText: S.deviceDefault
+                maximumLength: 40
+                Component.onCompleted: text = page.client && page.client.deviceName ? page.client.deviceName : S.deviceDefault
             }
             PlainText { visible: text !== ""; width: parent.width; text: page.error; wrapMode: Text.WordWrap; color: T.red; font.pixelSize: T.small }
             PushButton { text: page.busy ? S.pairBusy : S.pairButton; enabled: !page.busy; onClicked: page.go() }

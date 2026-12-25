@@ -25,6 +25,8 @@ var fillAddress = "Vul het adres van de relay in.";
 var fillCode = "Vul de code van 6 cijfers in.";
 var notSympress = "Op dit adres draait geen Sympress-relay.";
 var paired = "Gekoppeld met ";
+var deviceName = "Naam van dit toestel";
+var deviceDefault = "Nokia N8";
 var unpairedByRelay = "Deze telefoon is ontkoppeld. Koppel hem opnieuw.";
 
 // ---- lists
@@ -55,6 +57,7 @@ function newEntries(n) { return n === 1 ? "1 nieuw artikel" : n + " nieuwe artik
 
 // ---- feeds
 var addFeed = "Feed toevoegen";
+var addDutch = "Nederlandse media toevoegen";
 var addFeedPlaceholder = "adres van de feed of site";
 var add = "Voeg toe";
 var addBusy = "Feed zoeken…";
@@ -122,6 +125,10 @@ var settingLite = "Minder animatie";
 var settingLiteText = "Rustiger, en sneller op deze telefoon";
 var settingTextSize = "Tekstgrootte";
 var settingRelay = "Relay";
+var settingDevice = "Dit toestel";
+var settingMeter = "Meet beeldsnelheid";
+var settingMeterText = "Een teller bovenin, voor de test op de telefoon";
+function meterText(fps, gap) { return fps + " fps · langste " + gap + " ms"; }
 var refreshAll = "Alle feeds verversen";
 var opmlHint = "Lijst importeren (OPML)";
 var opmlHintText = "Open op je computer de pagina van de relay: ";

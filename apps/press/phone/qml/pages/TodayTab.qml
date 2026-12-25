@@ -11,11 +11,16 @@ Item {
     property variant app
     property bool ready: client ? true : false
     property bool empty: ready && client.viewModel.count === 0
+    // A new relay has no feeds yet: offer the Dutch bundle right here, straight after pairing.
+    property bool fresh: ready && client.feedCount === 0 && !client.offline
+    property variant bundle: fresh && client.presets.length > 0 && client.presets[0].missing > 0 ? client.presets[0] : null
 
     function toTop() { list.positionViewAtBeginning(); }
     function status() {
         if (!ready)
             return "";
+        if (client.presetAll > 0)
+            return S.presetBusy(client.presetDone, client.presetAll);
         var text = client.refreshing ? S.refreshing : F.updated(client.updatedAt, new Date().getTime(), S.updatedAt, S.updatedOn);
         return client.offline ? S.offline + (text ? " — " + text : "") : text;
     }
@@ -89,13 +94,17 @@ Item {
         title: !tab.ready ? "" : tab.client.offline ? S.offlineEmpty : tab.client.feedCount === 0 ? S.noFeeds
                : tab.client.view === "today" ? S.noToday : S.noUnread
         text: !tab.ready ? "" : tab.client.offline ? S.offlineEmptyText : tab.client.feedCount === 0 ? S.noFeedsText : S.noUnreadText
-        action: !tab.ready ? "" : tab.client.offline ? S.tryAgain : tab.client.feedCount === 0 ? S.addFeed : ""
+        action: !tab.ready ? "" : tab.client.offline ? S.tryAgain : tab.bundle ? S.addDutch : tab.fresh ? S.addFeed : ""
+        secondary: tab.bundle ? S.addFeed : ""
         onClicked: {
             if (tab.client.offline)
                 tab.client.sync(false);
+            else if (tab.bundle)
+                tab.client.installPreset(tab.bundle.id);
             else
                 tab.app.openTab("feeds");
         }
+        onSecondaryClicked: tab.app.openTab("feeds")
     }
     PlainText { anchors.centerIn: list; visible: tab.empty && tab.client.loading; text: S.loading; color: T.text2 }
 }

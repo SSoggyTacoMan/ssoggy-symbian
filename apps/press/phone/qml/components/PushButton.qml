@@ -18,6 +18,8 @@ Rectangle {
     PlainText {
         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 8 }
         horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap         // a long label takes two lines; the button is high enough
+        maximumLineCount: 2
         text: b.text
         color: b.quiet ? T.text : (b.enabled ? "#1A0E05" : T.text3)
         font.pixelSize: T.small + 1
