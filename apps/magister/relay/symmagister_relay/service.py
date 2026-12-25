@@ -1,0 +1,481 @@
+"""What the phone's requests mean: cached, normalised answers over Magister (or the demo school).
+
+Every list goes through `_cached`: fresh from SQLite when it can, one upstream fetch per key at
+a time, and the old answer marked `stale` when Magister is slow, busy, down or wants a new
+login. A fetch is its own task, so a phone that hangs up doesn't throw the result away.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from . import normalize
+from .config import Config
+from .errors import RelayError, bad_request, no_account, not_allowed, not_found, unavailable, upstream_timeout
+from .events import EventLog, grade_changes, new_messages, schedule_changes
+from .magister import load_profile
+from .store import Store
+
+log = logging.getLogger("symmagister.service")
+
+# What the phone may offer: rights the school gave (Read), limited to what this relay serves.
+CAPABILITIES = {"schedule": ("Afspraken",), "grades": ("Cijfers", "Aanmeldingen"), "messages": ("Berichten",)}
+RESOURCES = tuple(CAPABILITIES)
+REPLY = 12.0                # seconds for a phone request; its own timeout is 15
+BACKGROUND = 60.0
+MAX_DAYS = 31
+PAGE, MAX_PAGE = 25, 50
+INBOX = "1"
+MAX_FILE = 15 * 1024 * 1024
+ACTIVE = 30 * 60            # poll Magister only while a phone was here this recently
+REFRESH_EVERY = 30          # seconds between forced refreshes per phone
+COLUMN_TTL = 14 * 86400     # weights rarely change
+
+
+@dataclass
+class Answer:
+    payload: dict
+    fetched_at: int
+    stale: bool = False
+
+
+class Deadline:
+    def __init__(self, seconds: float):
+        self.at = time.monotonic() + seconds
+
+    def left(self) -> float:
+        return max(0.0, self.at - time.monotonic())
+
+
+class Relay:
+    def __init__(self, config: Config, store: Store, upstream, events: EventLog):
+        self.config = config
+        self.store = store
+        self.upstream = upstream
+        self.events = events
+        self._flights: dict[str, asyncio.Task] = {}
+        self._fills: dict[str, asyncio.Task] = {}
+        self._epoch = 0                             # goes up when another account signs in or out
+        self._refreshed: dict[int, float] = {}      # phone -> when it last forced a refresh
+
+    async def close(self) -> None:
+        tasks = [*self._flights.values(), *self._fills.values()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await self.upstream.close()
+
+    def account_changed(self) -> None:
+        """Somebody signed in or out. Answers still on their way belong to before: nothing may keep them."""
+        self._epoch += 1
+        self._flights, self._fills = {}, {}
+        self.events.publish("account.changed")
+
+    # ---------------------------------------------------------------- who and what
+    def now(self) -> datetime:
+        return datetime.fromtimestamp(self.store.clock(), normalize.AMSTERDAM)
+
+    def today(self) -> date:
+        return self.now().date()
+
+    def _account(self) -> dict:
+        account = self.store.account()
+        if account is None:
+            raise no_account()
+        return account
+
+    def _allowed(self, account: dict, *rights: str, access: str = "Read") -> bool:
+        return all(access in account["permissions"].get(right, []) for right in rights)
+
+    def _require(self, capability: str) -> dict:
+        account = self._account()
+        if not self._allowed(account, *CAPABILITIES[capability]):
+            raise not_allowed()
+        return account
+
+    def _person(self, account: dict, child: str | None) -> str:
+        """Whose schedule and grades: the pupil, or one of a parent's children (the first by default)."""
+        ids = [c["id"] for c in account["children"]] or [str(account["person_id"])]
+        if child is None:
+            return ids[0]
+        if child not in ids:
+            raise not_found("Dit kind hoort niet bij dit account.")
+        return child
+
+    def capabilities(self) -> list[str]:
+        account = self.store.account()
+        return [name for name, rights in CAPABILITIES.items() if account and self._allowed(account, *rights)]
+
+    def session(self) -> dict:
+        account = self.store.account()
+        return {
+            "account": account and {
+                "name": account["person_name"], "school": account["tenant"].split(".", 1)[0],
+                "state": account["state"], "children": account["children"]},
+            "capabilities": self.capabilities(),
+            "demo": self.config.demo,
+            "last_event_id": self.store.event_bounds()[1],
+            "now": normalize.iso(self.now()),
+        }
+
+    # ---------------------------------------------------------------- cache
+    async def _cached(self, key: str, ttl: str, fetch: Callable, deadline: Deadline, *, force: bool = False,
+                      today_only: bool = False, changed: Callable[[dict, dict], None] | None = None) -> Answer:
+        hit = self.store.cache_get(key)
+        if hit and not force:
+            age = self.store.now() - hit[1]
+            same_day = not today_only or normalize.stamp(hit[1])[:10] == self.today().isoformat()
+            if 0 <= age < self.config.ttl[ttl] and same_day:
+                return Answer(*hit)
+        task = self._flights.get(key)
+        if task is None:
+            task = self._flights[key] = asyncio.get_running_loop().create_task(self._fetch(key, fetch, changed))
+            task.add_done_callback(lambda t: self._landed(key, t))
+        try:
+            payload = await asyncio.wait_for(asyncio.shield(task), deadline.left())
+            return Answer(payload, self.store.now())
+        except asyncio.TimeoutError:
+            error = upstream_timeout()
+        except RelayError as e:
+            error = e
+        if hit and error.stale_ok:
+            return Answer(hit[0], hit[1], stale=True)
+        raise error
+
+    async def _fetch(self, key: str, fetch: Callable, changed: Callable | None) -> dict:
+        epoch = self._epoch
+        payload = await fetch()
+        if epoch != self._epoch:
+            raise unavailable()
+        old = self.store.cache_get(key)
+        self.store.cache_put(key, payload)
+        if old and changed:
+            changed(old[0], payload)
+        return payload
+
+    def _landed(self, key: str, task: asyncio.Task) -> None:
+        if self._flights.get(key) is task:
+            del self._flights[key]
+        if not task.cancelled():
+            task.exception()            # seen, even when every waiting phone has gone
+
+    @staticmethod
+    def _envelope(answers: list[Answer]) -> dict:
+        return {"updated_at": normalize.stamp(min(a.fetched_at for a in answers)),
+                "stale": any(a.stale for a in answers)}
+
+    # ---------------------------------------------------------------- schedule
+    async def schedule(self, start: date | None = None, end: date | None = None, child: str | None = None, *,
+                       force: bool = False, limit: float = REPLY) -> dict:
+        start = start or self.today()
+        end = end or start + timedelta(days=6)
+        if not 0 <= (end - start).days < MAX_DAYS:
+            raise bad_request(f"Vraag 1 tot {MAX_DAYS} dagen tegelijk op.")
+        person = self._person(self._require("schedule"), child)
+        deadline = Deadline(limit)
+        weeks: dict[date, Answer] = {}
+        problem = None
+        monday = start - timedelta(days=start.weekday())
+        while monday <= end:            # whole weeks, so overlapping requests share their cache
+            try:
+                weeks[monday] = await self._week(person, monday, deadline, force)
+            except RelayError as e:
+                if not e.stale_ok:
+                    raise
+                problem = e
+            monday += timedelta(days=7)
+        if not weeks:
+            raise problem
+        days = []
+        for n in range((end - start).days + 1):
+            day = start + timedelta(days=n)
+            week = weeks.get(day - timedelta(days=day.weekday()))
+            known = week.payload["days"].get(day.isoformat()) if week else None
+            days.append({"date": day.isoformat(), "is_today": day == self.today(), "known": week is not None,
+                         **(known or {"items": [], "breaks": []})})
+        current, upcoming = normalize.now_and_next(days, self.now())
+        envelope = self._envelope(list(weeks.values()))
+        envelope["stale"] = envelope["stale"] or problem is not None
+        return normalize.public({"days": days, "now": normalize.iso(self.now()), "now_id": current,
+                                 "next_id": upcoming, **envelope})
+
+    async def _week(self, person: str, monday: date, deadline: Deadline, force: bool) -> Answer:
+        sunday = monday + timedelta(days=6)
+
+        async def fetch() -> dict:
+            raw = await self.upstream.get("schedule", f"personen/{person}/afspraken",
+                                          {"van": monday.isoformat(), "tot": sunday.isoformat()})
+            days = normalize.schedule(raw)
+            return {"days": {d: v for d, v in days.items() if monday.isoformat() <= d <= sunday.isoformat()}}
+
+        def changed(old: dict, new: dict) -> None:
+            for change in schedule_changes(old["days"], new["days"], self.today().isoformat()):
+                self.events.publish("schedule.changed", person=person, **change)
+
+        return await self._cached(f"schedule:{person}:{monday}", "schedule", fetch, deadline, force=force,
+                                  today_only=True, changed=changed)
+
+    # ---------------------------------------------------------------- grades
+    async def grades(self, year: str | None = None, child: str | None = None, *, force: bool = False,
+                     limit: float = REPLY) -> dict:
+        person = self._person(self._require("grades"), child)
+        deadline = Deadline(limit)
+        known = await self._cached(f"years:{person}", "years", lambda: self._years(person), deadline)
+        rows = known.payload["years"]
+        chosen = normalize.current_year(rows, self.today()) if year is None else next(
+            (y for y in rows if y["id"] == year), None)
+        if chosen is None and year is not None:
+            raise not_found("Dit schooljaar staat niet in Magister.")
+        if chosen is None:              # a new pupil: no enrolment yet
+            return {"years": [], "selected_year": None, "subjects": [], "grades": [], "weights_pending": False,
+                    **self._envelope([known])}
+
+        def changed(old: dict, new: dict) -> None:
+            fresh, other = grade_changes(old, new)
+            for etype, grades in (("grade.new", fresh), ("grade.changed", other)):
+                for grade in grades:
+                    self.events.publish(etype, person=person, year=chosen["id"], **grade)
+
+        kept = await self._cached(f"grades:{person}:{chosen['id']}", "grades",
+                                  lambda: self._grade_list(person, chosen), deadline, force=force, changed=changed)
+        key = f"columns:{person}:{chosen['id']}"
+        columns = (self.store.cache_get(key) or ({}, 0))[0]
+        pending = self._fill_columns(key, person, chosen["id"], kept.payload, columns)
+        return normalize.public({"years": rows, "selected_year": chosen["id"],
+                                 **normalize.grades(kept.payload, columns), "weights_pending": pending,
+                                 **self._envelope([kept])})
+
+    async def _years(self, person: str) -> dict:
+        # Without a range Magister gives only the current year. January 1st next year includes it for sure.
+        raw = await self.upstream.get("grades", f"leerlingen/{person}/aanmeldingen",
+                                      {"begin": "2013-01-01", "einde": f"{self.today().year + 1}-01-01"})
+        return {"years": normalize.years(raw)}
+
+    async def _grade_list(self, person: str, year: dict) -> dict:
+        return normalize.grade_list(await self.upstream.get(
+            "grades", f"personen/{person}/aanmeldingen/{year['id']}/cijfers/cijferoverzichtvooraanmelding",
+            {"actievePerioden": "false", "alleenBerekendeKolommen": "false", "alleenPTAKolommen": "false",
+             "peildatum": year["_until"]}))
+
+    def _fill_columns(self, key: str, person: str, year: str, kept: dict, columns: dict) -> bool:
+        """The overview has no weights, and asking takes one call per grade. So they come in the
+        background, newest first, and a `grade.changed` event tells the phone when they are there."""
+        old = self.store.now() - COLUMN_TTL
+        missing = [str(g["_column"]) for g in kept["grades"] if g["_column"] and g["weight"] is None
+                   and columns.get(str(g["_column"]), {"at": -1})["at"] < old]
+        if missing and key not in self._fills:
+            task = asyncio.get_running_loop().create_task(self._fetch_columns(key, person, year,
+                                                                              list(dict.fromkeys(missing))))
+            self._fills[key] = task
+            task.add_done_callback(lambda t: self._filled(key, t))
+        return bool(missing)
+
+    async def _fetch_columns(self, key: str, person: str, year: str, missing: list[str]) -> None:
+        epoch, found = self._epoch, False
+        for column_id in missing:
+            await self.upstream.spare()
+            try:
+                info = normalize.column(await self.upstream.get(
+                    "columns", f"personen/{person}/aanmeldingen/{year}/cijfers/extracijferkolominfo/{column_id}"))
+                found = True
+            except RelayError as e:
+                if e.stale_ok:          # Magister is busy or down: the next /grades starts again from here
+                    break
+                info = {"weight": None, "description": "", "test_date": None}
+            if epoch != self._epoch:
+                return
+            columns = (self.store.cache_get(key) or ({}, 0))[0]
+            self.store.cache_put(key, {**columns, column_id: {**info, "at": self.store.now()}})
+        if found and epoch == self._epoch:
+            self.events.publish("grade.changed", person=person, year=year, reason="weights")
+
+    def _filled(self, key: str, task: asyncio.Task) -> None:
+        if self._fills.get(key) is task:
+            del self._fills[key]
+        if not task.cancelled() and task.exception():
+            log.error("fetching grade weights failed", exc_info=task.exception())
+
+    # ---------------------------------------------------------------- messages
+    async def messages(self, folder: str | None = None, query: str = "", skip: int = 0, count: int = PAGE,
+                       since: str | None = None, *, force: bool = False, limit: float = REPLY) -> dict:
+        person = self._require("messages")["person_id"]
+        deadline = Deadline(limit)
+
+        async def fetch_folders() -> dict:
+            return {"folders": normalize.folders(await self.upstream.get("messages", "berichten/mappen/alle"))}
+
+        known = await self._cached(f"folders:{person}", "messages", fetch_folders, deadline, force=force)
+        folders = known.payload["folders"]
+        if folder is None:
+            chosen = next((f for f in folders if f["id"] == INBOX), folders[0] if folders else None)
+        else:
+            chosen = next((f for f in folders if f["id"] == folder), None)
+        if chosen is None:
+            raise not_found("Deze map staat niet in Magister.")
+
+        async def fetch() -> dict:
+            params = {"top": str(count), "skip": str(skip)}
+            if query:
+                params["trefwoorden"] = query
+            return {"items": normalize.messages(await self.upstream.follow("messages", chosen["_href"], params))}
+
+        def changed(old: dict, new: dict) -> None:
+            for message in new_messages(old["items"], new["items"]):
+                self.events.publish("message.new", **message)
+
+        inbox = chosen["id"] == INBOX and not query and skip == 0 and count == PAGE
+        listed = await self._cached(f"messages:{person}:{chosen['id']}:{skip}:{count}:{query}", "messages", fetch,
+                                    deadline, force=force, changed=changed if inbox else None)
+        rows = listed.payload["items"]
+        more = len(rows) >= count
+        if since is not None:
+            newer = next((n for n, m in enumerate(rows) if m["id"] == since), None)
+            rows, more = (rows, more) if newer is None else (rows[:newer], False)
+        for row in rows:
+            if not row["preview"]:      # the list may come without bodies; an opened message has one
+                opened = self.store.cache_get(f"message:{person}:{row['id']}")
+                row["preview"] = normalize.preview(opened[0]["body_markup"]) if opened else ""
+        return normalize.public({"folders": folders, "folder": chosen["id"], "items": rows, "more": more,
+                                 **self._envelope([known, listed])})
+
+    async def _message(self, message_id: str) -> Answer:
+        person = self._require("messages")["person_id"]
+        row = next((m for _, _, m in self._cached_rows(person, message_id)), None)
+
+        async def fetch() -> dict:
+            if row and row["_self"]:
+                raw = await self.upstream.follow("messages", row["_self"])
+            else:
+                raw = await self.upstream.get("messages", f"berichten/berichten/{message_id}")
+            message = normalize.message(raw)
+            if message["_files"]:
+                message["attachments"] = normalize.attachments(
+                    await self.upstream.follow("messages", message["_files"]))
+            return message
+
+        return await self._cached(f"message:{person}:{message_id}", "message", fetch, Deadline(REPLY))
+
+    async def message(self, message_id: str) -> dict:
+        answer = await self._message(message_id)
+        return normalize.public({**answer.payload, **self._envelope([answer])})
+
+    def _cached_rows(self, person: int, message_id: str):
+        """(cache key, its answer, the row) for every cached list this message is in."""
+        for key in self.store.cache_keys(f"messages:{person}:"):
+            payload = self.store.cache_get(key)[0]
+            for row in payload["items"]:
+                if row["id"] == message_id:
+                    yield key, payload, row
+
+    async def mark_read(self, message_id: str) -> dict:
+        account = self._require("messages")
+        if not self._allowed(account, "Berichten", access="Update"):
+            raise not_allowed()
+        await self.upstream.patch("messages", "berichten/berichten", {"berichten": [{
+            "berichtId": int(message_id),
+            "operations": [{"op": "replace", "path": "/IsGelezen", "value": True}]}]})
+        self._mark_cached(account["person_id"], message_id)
+        return {"read": True}
+
+    def _mark_cached(self, person: int, message_id: str) -> None:
+        """Keep the cached lists right without asking Magister for them again."""
+        was_unread = set()
+        for key, payload, row in list(self._cached_rows(person, message_id)):
+            if row["unread"]:
+                row["unread"] = False
+                was_unread.add(key.split(":")[2])
+                self._rewrite(key, payload)
+        folders = self.store.cache_get(f"folders:{person}")
+        if folders and was_unread:
+            for folder in folders[0]["folders"]:
+                if folder["id"] in was_unread:
+                    folder["unread"] = max(0, folder["unread"] - 1)
+            self._rewrite(f"folders:{person}", folders[0])
+        opened = self.store.cache_get(f"message:{person}:{message_id}")
+        if opened:
+            self._rewrite(f"message:{person}:{message_id}", {**opened[0], "unread": False})
+
+    def _rewrite(self, key: str, payload: dict) -> None:
+        """Correct a cached answer; it stays as old as it was."""
+        self.store.cache_put(key, payload, self.store.cache_get(key)[1])
+
+    async def attachment(self, message_id: str, attachment_id: str):
+        """(attachment, an open download). The size cap is checked again while streaming."""
+        message = (await self._message(message_id)).payload
+        found = next((a for a in message["attachments"] if a["id"] == attachment_id), None)
+        if found is None:
+            raise not_found("Deze bijlage staat niet bij dit bericht.")
+        if found["size"] > MAX_FILE:
+            raise too_big()
+        return found, self.upstream.download("files", found["_href"])
+
+    # ---------------------------------------------------------------- keeping up to date
+    async def refresh(self, device_id: int, resources: list[str]) -> dict:
+        """The phone's "Alles verversen"."""
+        self._account()
+        last = self._refreshed.get(device_id)
+        if last is not None and time.monotonic() - last < REFRESH_EVERY:
+            raise RelayError(429, "slow_down", "Net al ververst. Wacht even.", retry_after=REFRESH_EVERY)
+        self._refreshed[device_id] = time.monotonic()
+        return await self._update(resources, REPLY)
+
+    async def _update(self, resources: list[str], limit: float) -> dict:
+        """Fetch the hot lists now; finding news in them publishes the events."""
+        wanted = [r for r in resources if r in self.capabilities()]
+        results = await asyncio.gather(*(self._hot(r, limit) for r in wanted), return_exceptions=True)
+        failed = {}
+        for resource, result in zip(wanted, results, strict=True):
+            if isinstance(result, RelayError):
+                failed[resource] = result.as_dict()["error"]
+            elif isinstance(result, BaseException):
+                raise result
+            elif result:
+                failed[resource] = {"code": "stale", "message": "Magister gaf geen nieuw antwoord."}
+        return {"refreshed": [r for r in wanted if r not in failed], "failed": failed}
+
+    async def _hot(self, resource: str, limit: float) -> bool:
+        """True when only an old answer could be had."""
+        if resource == "messages":
+            return (await self.messages(force=True, limit=limit))["stale"]
+        fetch = self.schedule if resource == "schedule" else self.grades
+        stale = False
+        for child in [c["id"] for c in self._account()["children"]] or [None]:
+            stale = (await fetch(child=child, force=True, limit=limit))["stale"] or stale
+        return stale
+
+    async def poll_once(self) -> bool:
+        """One background round. False when nobody is looking or nobody is signed in."""
+        self.store.sweep()
+        account = self.store.account()
+        if account is None or account["state"] == "needs_login" or not self.store.seen_since(ACTIVE):
+            return False
+        person = account["person_id"]
+        try:
+            profile = await self._cached(
+                f"account:{person}", "account",
+                lambda: load_profile(lambda path, params: self.upstream.get("account", path, params)), Deadline(BACKGROUND))
+            if not profile.stale and profile.payload["person_id"] == person:
+                self.store.save_profile(profile.payload["name"], profile.payload["children"],
+                                        profile.payload["permissions"])
+        except RelayError as e:
+            log.info("background: account not refreshed (%s)", e.code)
+        for resource, error in (await self._update(list(RESOURCES), BACKGROUND))["failed"].items():
+            log.info("background: %s not refreshed (%s)", resource, error["code"])
+        return True
+
+    async def poll(self) -> None:
+        while True:
+            await asyncio.sleep(self.config.poll_seconds)
+            try:
+                await self.poll_once()
+            except Exception:
+                log.exception("background refresh failed")
+
+
+def too_big() -> RelayError:
+    return RelayError(413, "too_big", f"Deze bijlage is groter dan {MAX_FILE // (1024 * 1024)} MB.")

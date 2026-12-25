@@ -1,6 +1,6 @@
 # Symbian apps
 
-Five hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay, and **Symstore**, an on-phone store that installs and updates them. One repo, one folder per app, full git history of each kept.
+Six hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML phone app plus a small self-hosted Python relay (Symmagister has only its relay so far), and **Symstore**, an on-phone store that installs and updates them. One repo, one folder per app, full git history of each kept.
 
 | App | Folder | What it is | Phone app | Relay | Original repo (archived) |
 |---|---|---|---|---|---|
@@ -9,6 +9,7 @@ Five hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML 
 | **Symbiscord** | [`apps/discord`](apps/discord) | Discord client | `phone/` | `relay/` | [symbiscord](https://github.com/SSoggyTacoMan/symbiscord) |
 | **Symao3** | [`apps/ao3`](apps/ao3) | AO3 reader: upload an EPUB, read it on the phone | `phone/` (Qt Quick 1.1, not yet on a device) | `relay/` | new here |
 | **Symbslack** | [`apps/slack`](apps/slack) | Slack client (relay mode, plus an experimental direct mode) | `phone/` | `relay/` | [symbslack](https://github.com/SSoggyTacoMan/symbslack) |
+| **Symmagister** | [`apps/magister`](apps/magister) | Magister (Dutch school portal): timetable, grades, messages | not built yet | `relay/` (not yet tried with a real account) | new here |
 
 | **Symstore** | [`apps/store`](apps/store) | On-phone app store for the three above | `phone/` | `relay/deploy` (an nginx block, no code) | new here |
 
@@ -26,6 +27,7 @@ Each app is licensed on its own, and they share no code:
 | `apps/store` | MIT |
 | `apps/ao3` | MIT |
 | `apps/slack` | none chosen yet (no LICENSE file) |
+| `apps/magister` | GPL-3.0-only (see its `NOTICE.md`) |
 
 Vendored third-party code, such as mbedtls in `apps/discord/phone/3rdparty`, keeps its own license.
 
@@ -41,7 +43,7 @@ Run everything from the repository root with **`sh tools/run-all-checks.sh`**: e
 
 ## CI
 
-Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`). Each one only runs when files under its own `apps/<name>/` change. The test workflows (relay tests, phone node tests, UI harnesses, `phone-qml4check.yml`, `spotify-phone-tests.yml`) also run on `quality/continuous-all-apps`; build, deploy and release workflows stay `main`-only. The Symchat, Symspot and Symbiscord build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symbslack's build (`slack-build-sis.yml`) is manual-only and is not in the store yet. Symao3's build (`ao3-build-sis.yml`) is artifact-only as well, until the store catalog lists `symao3` (see `apps/ao3/README.md`).
+Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`, `magister-*`). Each one only runs when files under its own `apps/<name>/` change. The test workflows (relay tests, phone node tests, UI harnesses, `phone-qml4check.yml`, `spotify-phone-tests.yml`) also run on `quality/continuous-all-apps`; build, deploy and release workflows stay `main`-only. The Symchat, Symspot and Symbiscord build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symbslack's build (`slack-build-sis.yml`) is manual-only and is not in the store yet. Symao3's build (`ao3-build-sis.yml`) is artifact-only as well, until the store catalog lists `symao3` (see `apps/ao3/README.md`). Symmagister has only `magister-tests.yml`; its build and deploy workflows wait for the phone app and the owner.
 
 ## Releases
 

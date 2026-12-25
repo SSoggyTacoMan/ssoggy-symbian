@@ -22,7 +22,7 @@ run() {  # run <label> <cmd...>
 }
 skip() { printf '\n== %s: SKIPPED (%s)\n' "$1" "$2"; }
 
-for app in ao3 slack discord spotify whatsapp; do
+for app in ao3 slack discord spotify whatsapp magister; do
     if [ -x "apps/$app/relay/.venv/bin/python" ]; then
         run "$app relay pytest" apps/$app/relay/.venv/bin/python -m pytest -q --rootdir="apps/$app/relay" -c "apps/$app/relay/pyproject.toml" "apps/$app/relay"
     else
@@ -57,7 +57,8 @@ if command -v uvx >/dev/null 2>&1; then
         apps/discord/relay/symrelay apps/discord/relay/tests \
         apps/slack/relay/slackrelay apps/slack/relay/tests \
         apps/whatsapp/relay/belle_relay apps/whatsapp/relay/tests \
-        apps/spotify/relay/symspot_relay apps/spotify/relay/tests
+        apps/spotify/relay/symspot_relay apps/spotify/relay/tests \
+        apps/magister/relay/symmagister_relay apps/magister/relay/tests
 else
     skip "ruff (all relay trees)" "no uvx on this machine"
 fi

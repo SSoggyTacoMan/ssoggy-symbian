@@ -1,0 +1,29 @@
+# Runs the Symmagister relay on a Linux machine at home. Install: see README.md next to this file.
+# Fix User and the paths first; they assume the user `pi` and a clone in /home/pi/ssoggy-symbian.
+[Unit]
+Description=Symmagister relay (Magister for Nokia N8)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/ssoggy-symbian/apps/magister/relay
+# Holds SYMMAGISTER_SECRET_KEY and SYMMAGISTER_RELAY_KEY. Create it by hand, mode 600. Never commit it.
+EnvironmentFile=/home/pi/symmagister/relay.env
+Environment=SYMMAGISTER_DATA_DIR=/home/pi/symmagister/data
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/pi/ssoggy-symbian/apps/magister/relay/.venv/bin/python -m symmagister_relay
+Restart=on-failure
+RestartSec=5
+# A refresh in progress must be able to save its new token before the relay stops.
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/home/pi/symmagister/data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,366 @@
+"""HTTP: the phone's JSON API under /api/v1 and the operator's pages. docs/PROTOCOL.md describes both.
+
+Conventions:
+  * the phone sends `Authorization: Bearer <device token>` on everything but /health and /pair;
+  * ids are strings, times are ISO 8601 with Amsterdam's offset;
+  * JSON is ASCII-only (\\uXXXX escapes), so no client trips over encodings;
+  * errors are {"error": {"code", "message"}} with a Dutch message that can be shown as it is.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import socket
+from datetime import date
+from urllib.parse import quote
+
+from aiohttp import web
+
+from . import __version__, pages
+from .auth import Auth
+from .errors import RelayError, bad_request
+from .pairing import CODE_TTL, SESSION_TTL, Operator, Pairing
+from .service import MAX_FILE, MAX_PAGE, PAGE, RESOURCES, Relay, too_big
+
+log = logging.getLogger("symmagister.web")
+
+RELAY = web.AppKey("relay", Relay)
+AUTH = web.AppKey("auth", Auth)
+PAIRING = web.AppKey("pairing", Pairing)
+OPERATOR = web.AppKey("operator", Operator)
+DEVICE = web.RequestKey("device", dict)
+
+API = "/api/v1"
+OPEN = {API + "/health", API + "/pair"}
+COOKIE = "symmagister"
+LONGPOLL, LONGPOLL_MAX = 25.0, 30.0
+
+
+# -------------------------------------------------------------------- plumbing
+def jresp(data: dict, status: int = 200) -> web.Response:
+    return web.Response(text=json.dumps(data, ensure_ascii=True, separators=(",", ":")), status=status,
+                        content_type="application/json", headers={"Cache-Control": "no-store"})
+
+
+def _error(e: RelayError) -> web.Response:
+    response = jresp(e.as_dict(), e.status)
+    if e.retry_after is not None:
+        response.headers["Retry-After"] = str(e.retry_after)
+    return response
+
+
+def _source(request: web.Request) -> str:
+    """The caller's address. A proxy on this machine is believed when it names the real one."""
+    remote = request.remote or ""
+    if remote in ("127.0.0.1", "::1"):
+        return request.headers.get("X-Real-IP") or remote
+    return remote
+
+
+async def _body(request: web.Request) -> dict:
+    """A JSON object, or a form."""
+    if request.content_type in ("application/x-www-form-urlencoded", "multipart/form-data"):
+        return {k: v for k, v in (await request.post()).items() if isinstance(v, str)}
+    try:
+        data = json.loads(await request.text() or "{}")
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict):
+        raise bad_request("De aanvraag is geen geldige JSON.", "bad_json")
+    return data
+
+
+HTTP_ERRORS = {404: ("not_found", "Dit adres bestaat niet op de relay."),
+               405: ("bad_method", "Dit kan niet op dit adres."),
+               413: ("too_big", "De aanvraag is te groot.")}
+
+
+def unpaired() -> RelayError:
+    return RelayError(401, "unpaired", "Deze telefoon is niet (meer) gekoppeld.")
+
+
+@web.middleware
+async def middleware(request: web.Request, handler) -> web.StreamResponse:
+    try:
+        if request.path.startswith("/api/") and request.path not in OPEN:
+            scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+            device = request.app[RELAY].store.device(token.strip()) if scheme.lower() == "bearer" else None
+            if device is None:
+                raise unpaired()
+            request[DEVICE] = device
+        response = await handler(request)
+    except RelayError as e:
+        response = _error(e)
+    except web.HTTPException as e:
+        response = _error(RelayError(e.status, *HTTP_ERRORS.get(e.status, ("bad_request", "De aanvraag klopt niet."))))
+    except Exception:
+        log.exception("unhandled error on %s", request.match_info.route.resource.canonical
+                      if request.match_info.route.resource else "an unknown path")
+        response = jresp({"error": {"code": "internal", "message": "Er ging iets mis op de relay."}}, 500)
+    if not response.prepared:
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    return response
+
+
+# -------------------------------------------------------------------- query parameters
+def _match(request: web.Request, name: str, pattern: str) -> str | None:
+    value = request.query.get(name)
+    if value in (None, ""):
+        return None
+    if not re.fullmatch(pattern, value, re.ASCII):
+        raise bad_request(f"{name} klopt niet.")
+    return value
+
+
+def _date(request: web.Request, name: str) -> date | None:
+    value = _match(request, name, r"20\d{2}-\d{2}-\d{2}")
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        raise bad_request(f"{name} is geen datum.")
+
+
+def _number(request: web.Request, name: str, default: int, low: int, high: int) -> int:
+    value = _match(request, name, r"\d{1,9}")
+    return default if value is None else max(low, min(high, int(value)))
+
+
+ID = r"\d{1,18}"
+
+
+# -------------------------------------------------------------------- the phone
+async def health(request: web.Request) -> web.Response:
+    return jresp({"ok": True, "app": "symmagister-relay", "version": __version__,
+                  "demo": request.app[RELAY].config.demo})
+
+
+async def pair(request: web.Request) -> web.Response:
+    body = await _body(request)
+    token = request.app[PAIRING].redeem(str(body.get("code", "")), str(body.get("name", "")), _source(request))
+    log.info("a phone was paired")
+    name = "Symmagister (demo)" if request.app[RELAY].config.demo else f"Symmagister op {socket.gethostname()}"
+    return jresp({"device_token": token, "relay_name": name})
+
+
+async def unpair(request: web.Request) -> web.Response:
+    relay = request.app[RELAY]
+    relay.store.remove_device(request[DEVICE]["id"])
+    relay.events.wake()
+    return jresp({"unpaired": True})
+
+
+async def session(request: web.Request) -> web.Response:
+    return jresp(request.app[RELAY].session())
+
+
+async def schedule(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].schedule(_date(request, "from"), _date(request, "to"),
+                                                   _match(request, "child", ID)))
+
+
+async def grades(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].grades(_match(request, "year", ID), _match(request, "child", ID)))
+
+
+async def messages(request: web.Request) -> web.Response:
+    query = request.query.get("q", "").strip()
+    if query and not 2 <= len(query) <= 100:
+        raise bad_request("Zoek op 2 tot 100 tekens.")
+    return jresp(await request.app[RELAY].messages(
+        _match(request, "folder", ID), query, _number(request, "skip", 0, 0, 5000),
+        _number(request, "limit", PAGE, 1, MAX_PAGE), _match(request, "since", ID)))
+
+
+async def message(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].message(request.match_info["id"]))
+
+
+async def message_read(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].mark_read(request.match_info["id"]))
+
+
+async def attachment(request: web.Request) -> web.StreamResponse:
+    found, download = await request.app[RELAY].attachment(request.match_info["id"], request.match_info["file"])
+    async with download as (length, chunks):
+        if length is not None and length > MAX_FILE:
+            raise too_big()
+        plain = re.sub(r"[^A-Za-z0-9._ -]", "_", found["name"])
+        response = web.StreamResponse(headers={
+            "Content-Type": found["mime"], "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+            "Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(found['name'], safe='')}"})
+        response.content_length = length
+        await response.prepare(request)
+        try:
+            sent = 0
+            async for chunk in chunks:
+                sent += len(chunk)
+                if sent > MAX_FILE:
+                    raise too_big()
+                await response.write(chunk)
+            await response.write_eof()
+        except Exception as e:
+            # The headers are out, so the only honest ending is a cut connection: the phone sees a failed download.
+            log.warning("an attachment stopped halfway: %s", type(e).__name__)
+            if request.transport:
+                request.transport.abort()
+    return response
+
+
+async def events(request: web.Request) -> web.Response:
+    relay, device = request.app[RELAY], request[DEVICE]
+    since = _match(request, "since", ID)
+    timeout = float(_number(request, "timeout", int(LONGPOLL), 0, int(LONGPOLL_MAX)))
+
+    def check() -> None:
+        if not relay.store.device_exists(device["id"]):
+            raise unpaired()
+
+    news = await relay.events.wait(int(since) if since else None, timeout, check)
+    return web.Response(status=204) if news is None else jresp(news)
+
+
+async def refresh(request: web.Request) -> web.Response:
+    wanted = (await _body(request)).get("resources", list(RESOURCES))
+    if not isinstance(wanted, list) or any(r not in RESOURCES for r in wanted):
+        raise bad_request("Kies uit: " + ", ".join(RESOURCES) + ".")
+    return jresp(await request.app[RELAY].refresh(request[DEVICE]["id"], list(dict.fromkeys(wanted))))
+
+
+# -------------------------------------------------------------------- the operator
+def _html(text: str, status: int = 200) -> web.Response:
+    return web.Response(text=text, status=status, content_type="text/html", headers=pages.HEADERS)
+
+
+def _back() -> web.Response:
+    """After a form: a fresh GET of the page, so a reload never repeats the action."""
+    return web.Response(status=303, headers={"Location": "/", "Cache-Control": "no-store"})
+
+
+async def home(request: web.Request) -> web.Response:
+    relay = request.app[RELAY]
+    opened = request.app[OPERATOR].session(request.cookies.get(COOKIE))
+    if opened is None:
+        return _html(pages.unlock())
+    return _html(pages.home(opened, relay.store.account(), relay.store.devices(), relay.config.demo))
+
+
+async def unlock(request: web.Request) -> web.Response:
+    operator = request.app[OPERATOR]
+    try:
+        operator.check_key(str((await _body(request)).get("key", "")), _source(request))
+    except RelayError as e:
+        return _html(pages.unlock(e.message), e.status)
+    response = _back()
+    response.set_cookie(COOKIE, operator.unlock(), max_age=SESSION_TTL, httponly=True, samesite="Strict",
+                        secure=request.secure)
+    return response
+
+
+def operator_action(action):
+    """A form on the page (cookie + csrf, answered with a redirect back) or a curl call (X-Relay-Key, JSON)."""
+    async def handler(request: web.Request) -> web.Response:
+        operator, body = request.app[OPERATOR], await _body(request)
+        key = request.headers.get("X-Relay-Key")
+        if key is not None:
+            operator.check_key(key, _source(request))
+            return jresp((await action(request, body))[1])
+        opened = operator.session(request.cookies.get(COOKIE))
+        if opened is None:
+            return _back()
+        if str(body.get("csrf", "")) != opened["csrf"]:
+            raise RelayError(403, "bad_csrf", "Dit formulier is verouderd. Open de pagina opnieuw.")
+        try:
+            shown, result = await action(request, body)
+            opened.update({"login": None} if action is login_complete else {}, **{shown: result.get("text", result)})
+        except RelayError as e:
+            opened["error"] = e.message
+        return _back()
+    return handler
+
+
+# An action answers (what the page shows it as, the JSON answer).
+async def login_start(request: web.Request, body: dict) -> tuple[str, dict]:
+    if AUTH not in request.app:
+        raise RelayError(409, "demo", "In de demo hoef je niet in te loggen.")
+    return "login", request.app[AUTH].start_login(str(body.get("school", "")), str(body.get("username", "")))
+
+
+async def login_complete(request: web.Request, body: dict) -> tuple[str, dict]:
+    if AUTH not in request.app:
+        raise RelayError(409, "demo", "In de demo hoef je niet in te loggen.")
+    await request.app[AUTH].complete_login(str(body.get("login_id", "")), str(body.get("redirect", "")))
+    relay = request.app[RELAY]
+    relay.account_changed()
+    return "notice", {**relay.session(), "text": "Gelukt: de relay is ingelogd bij Magister."}
+
+
+async def account_forget(request: web.Request, _: dict) -> tuple[str, dict]:
+    relay = request.app[RELAY]
+    if relay.config.demo:
+        raise RelayError(409, "demo", "De demo heeft geen echt account.")
+    relay.store.forget_account()
+    relay.account_changed()
+    return "notice", {"forgotten": True, "text": "Het account en de bewaarde gegevens zijn van deze relay gewist."}
+
+
+async def pair_new(request: web.Request, _: dict) -> tuple[str, dict]:
+    return "code", {"code": request.app[PAIRING].new_code(), "expires_in": CODE_TTL}
+
+
+async def device_revoke(request: web.Request, body: dict) -> tuple[str, dict]:
+    relay = request.app[RELAY]
+    device_id = str(body.get("id", ""))
+    if not re.fullmatch(r"\d{1,9}", device_id, re.ASCII) or not relay.store.remove_device(int(device_id)):
+        raise RelayError(404, "not_found", "Deze telefoon was al ontkoppeld.")
+    relay.events.wake()
+    return "notice", {"revoked": True, "text": "De telefoon is ontkoppeld."}
+
+
+async def lock(request: web.Request, _: dict) -> tuple[str, dict]:
+    request.app[OPERATOR].lock(request.cookies.get(COOKIE))
+    return "notice", {"locked": True, "text": ""}
+
+
+# -------------------------------------------------------------------- the app
+def make_app(relay: Relay, pairing: Pairing, operator: Operator, auth: Auth | None = None,
+             background: bool = True) -> web.Application:
+    app = web.Application(middlewares=[middleware], client_max_size=64 * 1024)
+    app[RELAY], app[PAIRING], app[OPERATOR] = relay, pairing, operator
+    if auth is not None:
+        app[AUTH] = auth
+    r = app.router
+    r.add_get("/api/v1/health", health)
+    r.add_post("/api/v1/pair", pair)
+    r.add_post("/api/v1/unpair", unpair)
+    r.add_get("/api/v1/session", session)
+    r.add_get("/api/v1/schedule", schedule)
+    r.add_get("/api/v1/grades", grades)
+    r.add_get("/api/v1/messages", messages)
+    r.add_get(r"/api/v1/messages/{id:\d{1,18}}", message)
+    r.add_post(r"/api/v1/messages/{id:\d{1,18}}/read", message_read)
+    r.add_get(r"/api/v1/messages/{id:\d{1,18}}/attachments/{file:\d{1,18}}", attachment)
+    r.add_get("/api/v1/events", events)
+    r.add_post("/api/v1/refresh", refresh)
+    r.add_get("/", home)
+    r.add_post("/unlock", unlock)
+    r.add_post("/lock", operator_action(lock))
+    r.add_post("/login/start", operator_action(login_start))
+    r.add_post("/login/complete", operator_action(login_complete))
+    r.add_post("/account/forget", operator_action(account_forget))
+    r.add_post("/pair/new", operator_action(pair_new))
+    r.add_post("/devices/revoke", operator_action(device_revoke))
+
+    async def lifespan(_: web.Application):
+        poller = asyncio.create_task(relay.poll()) if background and not relay.config.demo else None
+        yield
+        if poller:
+            poller.cancel()
+            await asyncio.gather(poller, return_exceptions=True)
+        await relay.close()
+
+    app.cleanup_ctx.append(lifespan)
+    return app

@@ -1,0 +1,43 @@
+# Relay checks for Symmagister. The relay runs against a made-up school and a fake Magister; nothing
+# here talks to Magister. Phone tests, the UI harness and the .sis build come with the phone app.
+name: magister / tests
+
+on:
+  push:
+    paths:
+      - "apps/magister/**"
+      - ".github/workflows/magister-tests.yml"
+  pull_request:
+    paths:
+      - "apps/magister/**"
+      - ".github/workflows/magister-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python: ["3.12", "3.13"]     # the usual server Python, and the one we develop on
+    defaults:
+      run:
+        working-directory: apps/magister/relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: "pip install -q --only-binary=:all: uv==0.13.8"
+      - run: uv sync --frozen --no-build --no-install-project --extra dev
+      - name: Lint
+        run: |
+          uv run --no-sync --no-build ruff check symmagister_relay tests
+          uv run --no-sync --no-build python -m compileall -q symmagister_relay tests
+      - run: uv run --no-sync --no-build pytest -q
+      - name: No tokens in the tree
+        run: |
+          ! git grep -n -E 'eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.' -- ..

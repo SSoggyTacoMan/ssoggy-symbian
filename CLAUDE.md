@@ -1,0 +1,5 @@
+- Load QML from E:\\Data only in dev builds; release builds must never do this.
+- Keep Slack tokens out of the repo; CI fails when `xox` token strings appear in the tree.
+- In apps/slack, keep QML to Qt Quick 1.1 imports and ES3 JavaScript; check with `sh phone/tools/check_qml.sh`.
+- Tick off items in `BITCHORD_PLAN.md` as you finish them, using its [x], [~] and [ ] markers.
+- Run Symstore's Python tests with `python3 -m unittest discover -s apps/store/tools -v`.

@@ -1,0 +1,50 @@
+# Roadmap
+
+[x] done · [~] built, but not checked where it counts · [ ] not started. Task numbers are those of the plan
+(`~/Symbian/SYMMAGISTER-PLAN.md`, §10).
+
+## Phase A: live facts and fixtures
+
+- [ ] A1-A4 Sign in, call the API, refresh and hit the rate limit with a **real account**. Needs the owner: [VERIFY-LIVE.md](VERIFY-LIVE.md)
+- [x] A5 Fake Magister, synthetic fixtures, [PROTOCOL.md](PROTOCOL.md)
+- [x] A6 License (GPL-3.0-only, the plan's choice), CLAUDE.md, README, branch
+
+## Phase B: relay
+
+- [x] B1 Skeleton, configuration, SQLite, `/health`, demo school
+- [~] B2 Sign-in and token refresh: tested against the fake Magister only
+- [x] B3 Pairing, operator page
+- [~] B4 Timetable, grades, messages, attachments, events, cache, rate limit: tested against the fake Magister only
+- [x] B5 Redaction, sanitiser corpus, caps, file modes, systemd unit
+- [ ] Gate B: `/grades` returns real grades after a browser-only login. Needs the owner
+
+## Phase C: phone app (next)
+
+- [ ] C1 Skeleton from `apps/ao3/phone`, QML guard, node tests, `magister-build-sis.yml`
+- [ ] C2 `api.js`, `cache.js`, `format.js`, `strings.js`
+- [ ] C3 Setup page against `--demo`
+- [ ] C4 Vandaag and Rooster
+- [ ] C5 Cijfers and the calculator
+- [ ] C6 Berichten and attachments
+- [ ] C7 Offline, errors, unpairing
+- [ ] C8 Desktop harness screenshots, HARDWARE.md, UI-CHECKLIST.md, PERFORMANCE.md
+- [ ] C9 On the N8. Needs the owner
+
+C1-C8 need neither a real account nor a phone: the demo school serves every screen.
+
+## Phase D: later
+
+- [ ] Study guides, activities, assignments, absences, week view
+- [ ] Child switcher on the phone (the relay already takes `child=`)
+- [ ] Writing messages
+- [ ] Images in messages
+
+## Open decisions for the owner
+
+- License: GPL-3.0-only is in place; nothing copied so far forces it.
+- Tokens at rest: the relay refuses to listen on the network without `SYMMAGISTER_SECRET_KEY`, unless
+  `SYMMAGISTER_ALLOW_PLAINTEXT=1`. Fine as a default?
+- The operator page always asks for the relay key (the plan made it optional). Without one, anybody on the Wi-Fi could pair
+  a phone and read the grades.
+- Where the relay will run (a Pi at home, a1), and with that a deploy workflow and HTTPS.
+- Symstore entry, once there is a phone app.
