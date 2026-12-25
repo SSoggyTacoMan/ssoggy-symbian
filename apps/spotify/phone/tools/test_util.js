@@ -31,6 +31,11 @@ check("a missing word fails", !U.matchesWords("Late Night Drive", "drive morning
 check("accents ignored both ways", U.matchesWords("Café del Mar", "cafe") && U.matchesWords("Cafe del Mar", "café"));
 check("words are substrings", U.matchesWords("Workout Mix", "work"));
 
+check("lyrics source names", U.lyricsSource("lrclib") === "LRCLIB" && U.lyricsSource("newone") === "newone"
+      && U.lyricsSource("") === "" && U.lyricsSource("toString") === "toString");
+check("moved up", U.movedUp(["a", "b", "c"], 2).join("") === "acb" && U.movedUp(["a", "b"], 0).join("") === "ab"
+      && U.movedUp(["a", "b"], 5).join("") === "ab" && U.movedUp([], 0).length === 0);
+
 check("thousands grouped", U.groupThousands(1234567) === "1,234,567" && U.groupThousands(999) === "999");
 check("thousands copes with junk", U.groupThousands(null) === "0" && U.groupThousands(-5) === "0" && U.groupThousands(1000.7) === "1,000");
 check("replay line", U.replayLine(12, 40 * 60000) === "12 plays \u00b7 40 min");

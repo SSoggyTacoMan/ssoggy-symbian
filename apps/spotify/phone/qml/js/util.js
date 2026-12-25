@@ -49,6 +49,22 @@ function idFromUri(uri) {
 }
 
 
+// Where a song's lyrics came from, for people (relay lyrics.py, wordlyrics.py).
+function lyricsSource(name) {
+    var labels = {lrclib: "LRCLIB", betterlyrics: "BetterLyrics", binilyrics: "BiniLyrics", lyricsplus: "LyricsPlus"};
+    return labels.hasOwnProperty(name) ? labels[name] : name || "";
+}
+
+// `list` with item `i` moved one place up; a copy, since QML hands out copies anyway.
+function movedUp(list, i) {
+    var out = [];
+    for (var k = 0; k < list.length; ++k)
+        out.push(list[k]);
+    if (i > 0 && i < out.length)
+        out.splice(i - 1, 2, out[i], out[i - 1]);
+    return out;
+}
+
 // Human text for an error code from the relay.
 function errorText(code, message) {
     switch (code) {

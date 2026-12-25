@@ -235,11 +235,13 @@ relay-side work being done once. Those all port. The table says which bucket eac
 ## Phase E roadmap: lyrics, round two
 
 ### E1. Word-timed lyrics on the relay (from `TtmlLyrics.kt`, `BetterLyrics.kt`, `LyricsPlus.kt`, `BiniLyrics.kt`)
-- [ ] Port the TTML parser: words, syllables joined into words, singer (`ttm:agent`), background vocals
-- [ ] Sources ahead of LRCLIB in BitChord's order; all asked at once, word-timed answer wins
-      (the `ask_all` loop already does this)
-- [ ] These hosts are unofficial mirrors of Apple Music lyrics: **off by default**, one switch to turn on
-- [ ] Shape gains `"w": [[startMs, endMs, "word"], ...]` per line; line-only sources unchanged
+- [x] Port the TTML parser: words, syllables joined into words, singer (`ttm:agent`), background vocals
+      (`relay/symspot_relay/wordlyrics.py`; DTDs refused, documents capped at 1 MB)
+- [x] Sources ahead of LRCLIB in BitChord's order (BiniLyrics, BetterLyrics, LyricsPlus); all asked at
+      once, a word-timed answer wins, else the first line-timed one
+- [x] These hosts are unofficial mirrors of Apple Music lyrics: **off by default**, one switch to turn on
+      (`SYMSPOT_WORD_LYRICS=1` on the relay). Tested against fake hosts only, never the real ones
+- [x] Shape gains `"w": [[startMs, endMs, "word"], ...]` per line; line-only sources unchanged
 
 ### E2. Word-by-word lighting on the phone
 - [ ] Only the sung line is built from words: a `Flow` of `Text`s, each at 0.45 (`UNSUNG_ALPHA`)
@@ -247,11 +249,13 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [ ] Spike: is one `Flow` rebuild per line change smooth on the N8?
 
 ### E3. Duets and background vocals (`LyricAlignments.kt`)
-- [ ] Lines alternate sides when the singer changes; the whole song flips if nearly all of it lands right
-- [ ] Background vocals smaller (0.94) and dimmer (0.72) under their line
+- [~] Lines alternate sides when the singer changes; the whole song flips if nearly all of it lands right
+      (sides worked out and tested on the relay)
+- [~] Background vocals smaller (0.94) and dimmer (0.72) under their line
 
 ### E4. Lyrics settings
-- [ ] Source list with on/off and order, like BitChord's `LyricsSourcesDialog`
+- [~] Source list with on/off and order, like BitChord's `LyricsSourcesDialog` (Settings → Where lyrics
+      come from; kept per account on the relay, `GET`/`POST /v1/lyrics-sources`)
 
 ### E5. Landscape Now Playing (`LandscapePlayer.kt`)
 - [~] Turn the phone: cover on the left, title and controls on the right; full-screen lyrics grow over the cover

@@ -346,6 +346,19 @@ Page {
 
             ListHeading {
                 width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Lyrics" }
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                text: "Where lyrics come from"
+                enabled: page.store.connected
+                onClicked: pageStack.push(Qt.resolvedUrl("LyricsSourcesPage.qml"), {store: page.store})
+            }
+
+            ListHeading {
+                width: parent.width
                 ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "About" }
             }
 

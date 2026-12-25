@@ -2,10 +2,14 @@
 // down, the others fading with distance from it. Tap a line to jump there;
 // drag to read ahead, and the list follows the song again 3 s after you let go.
 //
+// In a duet the second singer's lines sit on the right, and a background vocal
+// is a smaller, dimmer line under the one it answers.
+//
 // Constants and behaviour from BitChord's PlayerLyrics.kt (GPL-3.0), cut down
 // to what Qt Quick 1.1 can draw on an N8: no blur, no per-word sweep.
 import QtQuick 1.1
 import "../js/haptic.js" as Haptic
+import "../js/util.js" as Util
 
 Item {
     id: view
@@ -20,6 +24,9 @@ Item {
     property real gapDotRest: 0.25      // GAP_DOT_REST
     property real gapRestScale: 0.76    // GAP_REST_SCALE
     property int settleMs: 400          // LYRIC_SETTLE_MS
+    property real backingScale: 0.94    // BACKING_SCALE
+    property real backingAlpha: 0.72    // BACKING_ALPHA
+    property real duetWidth: 0.86       // leaves the other singer's side visibly empty
 
     // A finger is reading ahead: don't pull the list back yet.
     property bool browsing: false
@@ -106,27 +113,45 @@ Item {
                     id: row
                     property bool gap: !!modelData.gap
                     property bool current: view.synced && index === view.lyrics.index
+                    property bool rightSide: view.lyrics.duet && !!modelData.right
                     width: flick.width
-                    height: gap ? 28 : text.paintedHeight + 4
+                    height: gap ? 28 : text.paintedHeight + 4 + (backing.visible ? backing.paintedHeight + 2 : 0)
                     // An empty plain-lyrics line is a verse break.
                     visible: gap ? view.synced : true
 
                     Text {
                         id: text
                         visible: !row.gap
-                        width: parent.width
+                        x: row.rightSide ? parent.width - width : 0
+                        width: parent.width * (view.lyrics.duet ? view.duetWidth : 1)
+                        horizontalAlignment: row.rightSide ? Text.AlignRight : Text.AlignLeft
                         wrapMode: Text.WordWrap
                         color: "#ffffff"
                         font.family: platformStyle.fontFamilyRegular
                         font.pixelSize: view.synced ? 24 : 20
                         font.bold: view.synced
                         text: row.gap ? "" : modelData.x
-                        transformOrigin: Item.Left
+                        transformOrigin: row.rightSide ? Item.Right : Item.Left
                         opacity: view.alphaFor(index)
                         scale: tap.pressed ? view.pressedScale : row.current || !view.synced ? 1 : view.inactiveScale
 
                         Behavior on opacity { enabled: !view.store.liteMode; NumberAnimation { duration: view.settleMs } }
                         Behavior on scale { enabled: !view.store.liteMode; NumberAnimation { duration: 160 } }
+                    }
+
+                    Text {
+                        id: backing
+                        visible: !row.gap && !!modelData.bg
+                        x: text.x
+                        y: text.paintedHeight + 2
+                        width: text.width
+                        horizontalAlignment: text.horizontalAlignment
+                        wrapMode: Text.WordWrap
+                        color: "#ffffff"
+                        font.family: platformStyle.fontFamilyRegular
+                        font.pixelSize: Math.round(text.font.pixelSize * view.backingScale)
+                        opacity: text.opacity * view.backingAlpha
+                        text: visible ? modelData.bg : ""
                     }
 
                     // An instrumental break, counted out by three dots.
@@ -185,7 +210,7 @@ Item {
                     color: platformStyle.colorNormalMid
                     font.family: platformStyle.fontFamilyRegular
                     font.pixelSize: platformStyle.fontSizeSmall - 2
-                    text: (view.lyrics.source === "lrclib" ? "Lyrics from LRCLIB" : "Lyrics")
+                    text: (view.lyrics.source !== "" ? "Lyrics from " + Util.lyricsSource(view.lyrics.source) : "Lyrics")
                           + (!view.synced ? "\nNot synced to the song"
                              : view.lyrics.offsetMs === 0 ? ""
                              : "\nWords " + Math.abs(view.lyrics.offsetMs / 1000).toFixed(2) + " s "

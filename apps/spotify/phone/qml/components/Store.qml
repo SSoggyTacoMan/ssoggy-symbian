@@ -67,6 +67,9 @@ Item {
     property int positionMs: 0
     property int durationMs: localMode ? localDurationMs : (track ? track.ms : 0)
 
+    // Counts changes made on the Lyrics sources page, so open lyrics are fetched again.
+    property int lyricsSourcesRev: 0
+
     // Audio on this phone
     // Lite mode (quality plan S4): less motion until the N8's frame numbers
     // say the full effects keep up. On by default; Settings → Lite mode.

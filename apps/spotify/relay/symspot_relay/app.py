@@ -37,7 +37,7 @@ from .config import Config
 from .discovery import start_discovery
 from .images import MAX_SOURCE_BYTES, ImageCache
 from .librespot import Librespot
-from .lyrics import LrcLib, Lyrics, LyricsCache
+from .lyrics import LrcLib, Lyrics, LyricsCache, LyricsChoice, Source
 from .pairing import Pairing
 from .quality import QualitySettings, QualityStore
 from .replay import ReplayLog
@@ -46,6 +46,7 @@ from .sleep import SleepTimer
 from .state import PlayerSync, StateHub
 from .store import JsonStore
 from .webapi import WebApi
+from .wordlyrics import BetterLyrics, BiniLyrics, LyricsPlus
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ class Account:
         self.audio = AudioHub()
         self.quality = QualityStore(JsonStore(config.config_dir / "quality.json"))
         self.apply_quality(self.quality.get())
+        self.lyrics_choice = LyricsChoice(JsonStore(config.config_dir / "lyrics.json"))
         self.librespot = Librespot(
             config, self.audio, self.hub, self.sync, f"http://127.0.0.1:{config.port}/internal/event"
         )
@@ -124,13 +126,24 @@ class Services:
         if not c.public_url:
             self.accounts.ensure_main()
         self.images = ImageCache(c.cache_dir / "img", c.image_cache_bytes)
-        self.lyrics = Lyrics(
-            LyricsCache(c.cache_dir / "lyrics"), [LrcLib(c.lrclib_base, lambda: self.session)]
-        )
+        self.lyrics = Lyrics(LyricsCache(c.cache_dir / "lyrics"), self._lyrics_sources())
         if self.fetch is None:
             self.fetch = self._fetch_image
         for account_id in self.accounts.all():
             self._load(account_id)
+
+    def _lyrics_sources(self) -> list[Source]:
+        c = self.config
+
+        def session() -> ClientSession | None:
+            return self.session
+
+        sources: list[Source] = [LrcLib(c.lrclib_base, session)]
+        if c.word_lyrics:
+            # BitChord's order: the one that matches the recording, then the steadiest host.
+            sources[:0] = [BiniLyrics(c.binilyrics_base, session), BetterLyrics(c.betterlyrics_base, session),
+                           LyricsPlus(c.lyricsplus_mirrors, session)]
+        return sources
 
     # --- accounts -------------------------------------------------------------
     @property

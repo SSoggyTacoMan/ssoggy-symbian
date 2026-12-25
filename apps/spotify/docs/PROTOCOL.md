@@ -12,7 +12,7 @@ only, **not verified on N8**).
 
 - Plain HTTP on port 8800 (home WLAN) and HTTPS on 8801 with the relay's self-signed certificate. The phone pins
   the certificate's SHA-1 at pairing (`phone/shell/src/relaynet.cpp`); the setup page shows the same fingerprint.
-- Every `/v1/*` route except `health`, `pair`, `pair/<id>`, `pair/<id>/qr` and `diag` needs a paired phone:
+- Every route under `/v1` except `health`, `pair`, `pair/<id>`, `pair/<id>/qr` and `diag` needs a paired phone:
   header `X-Symspot-Token: <token>` (or `?t=<token>` where a header can't be set, e.g. the MP3 stream through the
   phone's media player). Unknown or revoked token: `401 {"error": "unpaired", "message": "…"}`. (`diag` is the
   exception that proves it: unpaired requests are accepted there only from a LAN address, and are rate-limited.)
@@ -34,7 +34,9 @@ only, **not verified on N8**).
 | `GET /v1/devices`, `/v1/queue`, `/v1/saved?uris=` (≤ 40) | Connect devices, queue (read only: the Web API can't remove or reorder), liked flags | |
 | `GET /v1/img?u=&s=` | cover resized to a baseline JPEG, disk-cached | Spotify CDN hosts only |
 | `GET /v1/mesh?u=&w=&h=`, `/v1/palette?u=`, `/v1/header?u=&w=&h=&fade=` | BitChord-style backdrop, colours, header (`art.py`) | |
-| `GET /v1/lyrics/<id>` | `{id, source, synced, instrumental, lines:[{t,x}|{t,gap}]}` | 404 unknown track, 502 `lyrics_unavailable` |
+| `GET /v1/lyrics/<id>` | `{id, source, synced, instrumental, lines:[{t,x,w?,right?,bg?}|{t,gap}]}` | 404 unknown track, 502 `lyrics_unavailable`. `w`: `[[startMs, endMs, "word"], …]`; `right: 1`: the other singer of a duet; `bg`: the background vocal under the line. Only word-timed sources send them |
+| `GET /v1/lyrics-sources` | `{sources:[{name, label, detail, words, on}]}` in the order they are asked | only LRCLIB unless the relay runs with `SYMSPOT_WORD_LYRICS=1` |
+| `POST /v1/lyrics-sources {sources:[{name, on}]}` | the same list, reordered or switched; answers like the GET | 400 unless every source is named once |
 | `GET /v1/replay?period=&tz=` | listening stats | |
 | `GET /v1/stream?fmt=pcm|mp3|aac&epoch=&test=tone&minutes=` | live audio of the "N8" Connect device; header `X-Symspot-Epoch` | MP3/AAC need ffmpeg (503 otherwise) |
 | `POST /v1/diag` | phone test report, saved under `~/.config/symspot/diag/` | no tokens in it; unpaired only from a LAN address |
@@ -65,8 +67,8 @@ routes on the public setup site (`/` and `/c/{code}` only exist there):
 | `POST /setup/account/delete` | delete the Spotify account link (public site) |
 
 Demo mode additionally fakes the upstream endpoints the relay calls, so the
-demo runs with no network: `POST /api/token` (Spotify accounts) and
-`GET /lrclib/api/get`, `GET /lrclib/api/search` (lyrics) — see `demo.py`.
+demo runs with no network: `POST /api/token` (Spotify accounts),
+`GET /lrclib/api/get`, `GET /lrclib/api/search` and `GET /better/getLyrics` (lyrics) — see `demo.py`.
 
 ## State (`GET /v1/state`)
 

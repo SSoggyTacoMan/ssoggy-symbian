@@ -19,6 +19,8 @@ which BitChord file it comes from in its header.
 | Symspot file | Ported from (BitChord) |
 |---|---|
 | `relay/symspot_relay/lyrics.py` | `shared/.../data/lyrics/LrcLib.kt`, `LyricGaps.kt`, `LyricSections.kt`, `LyricsRepository.kt` |
+| `relay/symspot_relay/wordlyrics.py` | `shared/.../data/lyrics/TtmlLyrics.kt`, `LyricAlignments.kt`, `LyricGaps.kt`, `BetterLyrics.kt`, `LyricsPlus.kt`, `BiniLyrics.kt`, `LrcRed.kt` (matching a recording) |
+| `phone/qml/pages/LyricsSourcesPage.qml` | `app/.../ui/components/LyricsSourcesDialog.kt` (idea) |
 | `phone/qml/js/lyricclock.js` | `sharedUi/.../ui/player/LyricClock.kt`, `LyricFocus.kt` |
 | `phone/qml/components/LyricsView.qml` | `sharedUi/.../ui/player/PlayerLyrics.kt` (constants and behaviour) |
 | `relay/symspot_relay/art.py` | `sharedUi/.../ui/player/ArtworkMeshBackdrop.kt`, `sharedUi/.../ui/theme/ArtworkPalette.kt`, `DetailScreen.kt` (full-bleed sleeve), `graphics/FadeCurve.kt` |
@@ -45,3 +47,6 @@ which BitChord file it comes from in its header.
 
 Lyrics come from [LRCLIB](https://lrclib.net), a free community database. The relay fetches them
 on demand and caches them on the relay host; they aren't part of this repository.
+
+With `SYMSPOT_WORD_LYRICS=1` the relay also asks BetterLyrics, BiniLyrics and LyricsPlus, which are
+unofficial mirrors of other services' lyrics. That is off by default.

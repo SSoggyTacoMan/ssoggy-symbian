@@ -192,6 +192,8 @@ class PhoneApi:
         r.add_get("/v1/saved", self.saved)
         r.add_get("/v1/img", self.image)
         r.add_get("/v1/lyrics/{id}", self.lyrics)
+        r.add_get("/v1/lyrics-sources", self.lyrics_sources)
+        r.add_post("/v1/lyrics-sources", self.lyrics_sources_set)
         r.add_get("/v1/mesh", self.mesh)
         r.add_get("/v1/palette", self.palette)
         r.add_get("/v1/header", self.header)
@@ -442,7 +444,8 @@ class PhoneApi:
                          int(track.get("ms") or 0))
 
         try:
-            body = await self.s.lyrics.get(track_id, query)
+            chosen = [s for s, on in a.lyrics_choice.ordered(self.s.lyrics.sources) if on]
+            body = await self.s.lyrics.get(track_id, query, chosen)
         except ApiError as exc:
             return _error(exc)
         except LyricsUnavailable:
@@ -450,8 +453,31 @@ class PhoneApi:
                 {"error": "lyrics_unavailable", "message": "The lyrics service didn't answer."},
                 status=502,
             )
-        # Lyrics for a track never change; the phone may keep them a day.
-        return web.json_response(body, headers={"Cache-Control": "private, max-age=86400"})
+        # Lyrics for a track never change, but which source answers is a setting: the
+        # phone may keep them a day, unless there is a choice to change its mind about.
+        keep = "no-store" if len(self.s.lyrics.sources) > 1 else "private, max-age=86400"
+        return web.json_response(body, headers={"Cache-Control": keep})
+
+    async def lyrics_sources(self, request: web.Request) -> web.Response:
+        rows = request[ACCOUNT_KEY].lyrics_choice.ordered(self.s.lyrics.sources)
+        return web.json_response({"sources": [
+            {"name": s.name, "label": s.label, "detail": s.detail, "words": s.word_timed, "on": on} for s, on in rows
+        ]}, headers={"Cache-Control": "no-store"})
+
+    async def lyrics_sources_set(self, request: web.Request) -> web.Response:
+        """`{"sources": [{"name", "on"}]}`, all of them, in the order to ask them."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        rows = body.get("sources") if isinstance(body, dict) else None
+        known = {s.name for s in self.s.lyrics.sources}
+        if not isinstance(rows, list) or not all(
+            isinstance(r, dict) and isinstance(r.get("on"), bool) for r in rows
+        ) or sorted(str(r.get("name")) for r in rows) != sorted(known):
+            raise web.HTTPBadRequest(text="every source once, each with a name and on")
+        request[ACCOUNT_KEY].lyrics_choice.save([r["name"] for r in rows], [r["name"] for r in rows if not r["on"]])
+        return await self.lyrics_sources(request)
 
     # --- covers ------------------------------------------------------------
     async def _cover(self, url: str, size: int) -> bytes:

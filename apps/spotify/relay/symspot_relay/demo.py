@@ -152,6 +152,9 @@ class DemoSpotify:
         # LRCLIB (lyrics.py asks /api/get, then /api/search)
         app.router.add_get("/lrclib/api/get", self.lrclib_get)
         app.router.add_get("/lrclib/api/search", self.lrclib_search)
+        # BetterLyrics (wordlyrics.py): the same song as a word-timed duet. The other two
+        # word sources have nothing here (404).
+        app.router.add_get("/better/getLyrics", self.betterlyrics_get)
         return app
 
     # aiohttp handlers must be coroutines, even when nothing here awaits.
@@ -344,6 +347,26 @@ class DemoSpotify:
                                   "instrumental": title == "Pentaband", "plainLyrics": "",
                                   "syncedLyrics": None if title == "Pentaband" else self._lrc()})
 
+    @staticmethod
+    def _ttml() -> str:
+        lines = []
+        sung = [(t, x) for t, x in LYRICS if x]
+        for i, (t, text) in enumerate(sung):
+            words = text.split()
+            step = 2.4 / len(words)
+            spans = " ".join(f'<span begin="{t / 1000 + k * step:.3f}" end="{t / 1000 + (k + 1) * step:.3f}">{w}</span>'
+                             for k, w in enumerate(words))
+            if i == 1:
+                spans += f' <span ttm:role="x-bg"><span begin="{t / 1000 + 2.4}" end="{t / 1000 + 3}">(ring ring)</span></span>'
+            lines.append(f'<p begin="{t / 1000}" end="{t / 1000 + 3}" ttm:agent="v{1 + i // 2 % 2}">{spans}</p>')
+        return "<tt><body><div>" + "".join(lines) + "</div></body></tt>"
+
+    # aiohttp handlers must be coroutines, even when nothing here awaits.
+    async def betterlyrics_get(self, request: web.Request) -> web.Response:  # NOSONAR
+        if request.query.get("s", "").startswith(("Ovi", "Pentaband")):
+            return web.json_response({"error": "not found"}, status=404)
+        return web.json_response({"ttml": self._ttml()})
+
     # aiohttp handlers must be coroutines, even when nothing here awaits.
     async def lrclib_search(self, request: web.Request) -> web.Response:  # NOSONAR
         return web.json_response([])
@@ -404,6 +427,8 @@ def demo_config(config, base: str, state_dir):
     state_dir = Path(state_dir)
     return dataclasses.replace(
         config, accounts_base=base, api_base=base + "/v1", lrclib_base=base + "/lrclib/api",
+        word_lyrics=True, betterlyrics_base=base + "/better", binilyrics_base=base + "/bini",
+        lyricsplus_mirrors=(base + "/plus",),
         cache_dir=state_dir / "cache", config_dir=state_dir / "config", librespot=None, tls_port=0,
         public_url="",
     )
