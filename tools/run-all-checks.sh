@@ -22,7 +22,7 @@ run() {  # run <label> <cmd...>
 }
 skip() { printf '\n== %s: SKIPPED (%s)\n' "$1" "$2"; }
 
-for app in ao3 slack discord spotify whatsapp; do
+for app in ao3 slack discord spotify whatsapp press; do
     if [ -x "apps/$app/relay/.venv/bin/python" ]; then
         run "$app relay pytest" apps/$app/relay/.venv/bin/python -m pytest -q --rootdir="apps/$app/relay" -c "apps/$app/relay/pyproject.toml" "apps/$app/relay"
     else
@@ -32,7 +32,7 @@ done
 run "store tools unittest" sh -c "cd apps/store/tools && python3 -m unittest discover -s ."
 # node --test with explicit files: directory mode would miss tools/test_*.js.
 # No `|| true` here: a failing phone suite must fail this script.
-for t in "ao3:apps/ao3/phone" "discord:apps/discord/phone" "spotify:apps/spotify/phone" "slack:apps/slack/phone" "store:apps/store/phone"; do
+for t in "ao3:apps/ao3/phone" "discord:apps/discord/phone" "spotify:apps/spotify/phone" "slack:apps/slack/phone" "store:apps/store/phone" "press:apps/press/phone"; do
     app=${t%%:*}; dir=${t#*:}
     files=$(ls "$dir"/tests/*.test.js "$dir"/tests/*.test.cjs "$dir"/tests/*.test.mjs \
             "$dir"/tools/test_*.js "$dir"/tools/*.test.js "$dir"/tools/*.test.cjs 2>/dev/null)
@@ -42,13 +42,14 @@ for t in "ao3:apps/ao3/phone" "discord:apps/discord/phone" "spotify:apps/spotify
         skip "$app phone node tests" "no test files matched"
     fi
 done
-for app in ao3 slack discord; do
+for app in ao3 slack discord press; do
     run "$app check_qml" sh -c "cd apps/$app/phone && sh tools/check_qml.sh"
 done
 run "spotify qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/spotify/phone/qml
 run "whatsapp qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/whatsapp/client/app/qml
 run "store qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml
 run "ao3 shared qmlcheck guards" python3 apps/spotify/phone/tools/qmlcheck.py apps/ao3/phone/qml
+run "press shared qmlcheck guards" python3 apps/spotify/phone/tools/qmlcheck.py apps/press/phone/qml
 run "qmlcheck unit tests" sh -c "cd apps/spotify/phone/tools && ../../relay/.venv/bin/python -m pytest test_qmlcheck.py -q"
 run "spotify tool pytest" sh -c "cd apps/spotify/relay && .venv/bin/python -m pytest -q ../phone/tools/test_symbuild.py ../phone/tests/test_phone.py"
 
@@ -57,7 +58,8 @@ if command -v uvx >/dev/null 2>&1; then
         apps/discord/relay/symrelay apps/discord/relay/tests \
         apps/slack/relay/slackrelay apps/slack/relay/tests \
         apps/whatsapp/relay/belle_relay apps/whatsapp/relay/tests \
-        apps/spotify/relay/symspot_relay apps/spotify/relay/tests
+        apps/spotify/relay/symspot_relay apps/spotify/relay/tests \
+        apps/press/relay/sympress_relay apps/press/relay/tests
 else
     skip "ruff (all relay trees)" "no uvx on this machine"
 fi
@@ -72,6 +74,11 @@ if [ -x apps/ao3/relay/.venv/bin/python ] && apps/ao3/relay/.venv/bin/python -c 
     run "ao3 UI harness (dark+light+sepia)" sh apps/ao3/run-checks.sh
 else
     skip "ao3 UI harness" "no PySide6 in apps/ao3/relay/.venv"
+fi
+if [ -x apps/press/relay/.venv/bin/python ] && apps/press/relay/.venv/bin/python -c "import PySide6" 2>/dev/null; then
+    run "press UI harness" apps/press/relay/.venv/bin/python apps/press/tools/uiharness/run.py
+else
+    skip "press UI harness" "no PySide6 in apps/press/relay/.venv"
 fi
 if command -v docker >/dev/null 2>&1; then
     run "qml4check (Qt 4.8, docker)" sh tools/qml4check/run.sh
