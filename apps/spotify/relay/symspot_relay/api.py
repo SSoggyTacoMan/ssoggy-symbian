@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__, art, card, diag, health, qr, quality, shapes
+from . import API_VERSION, __version__, art, card, diag, health, qr, quality, shapes, wordlyrics
 from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClosed
 from .commands import CommandError
@@ -578,6 +578,8 @@ class PhoneApi:
                 {"error": "lyrics_unavailable", "message": "The lyrics service didn't answer."},
                 status=502,
             )
+        if request.query.get("words") != "1":
+            body = wordlyrics.without_words(body)
         # Lyrics for a track never change, but which source answers is a setting: the
         # phone may keep them a day, unless there is a choice to change its mind about.
         keep = "no-store" if len(self.s.lyrics.sources) > 1 else "private, max-age=86400"

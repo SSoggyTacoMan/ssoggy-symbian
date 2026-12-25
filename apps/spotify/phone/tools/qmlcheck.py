@@ -19,6 +19,17 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+# Every QtQuick 1.1 Item already has these. Declaring one again with
+# `property` fails at load time ("Cannot override FINAL property"), and the
+# whole page goes with it: S7 shipped `property bool right` this way.
+ITEM_PROPERTIES = {
+    "x", "y", "z", "width", "height", "opacity", "visible", "enabled", "clip", "focus", "activeFocus",
+    "parent", "children", "data", "resources", "states", "transitions", "state", "anchors", "left", "right",
+    "top", "bottom", "horizontalCenter", "verticalCenter", "baseline", "rotation", "scale", "smooth",
+    "transform", "transformOrigin", "transformOriginPoint", "childrenRect", "implicitWidth",
+    "implicitHeight", "objectName",
+}
+PROPERTY_DECL = re.compile(r"^\s*(?:default\s+|readonly\s+)?property\s+\w+\s+(\w+)", re.M)
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 OPEN = "([{"
 CLOSE = ")]}"
@@ -507,6 +518,12 @@ def main(argv: list[str]) -> int:
             errors += 1
             continue
         snippets.extend(p.snippets)
+        source = f.read_text(encoding="utf-8")
+        for m in PROPERTY_DECL.finditer(source):
+            if m.group(1) in ITEM_PROPERTIES:
+                line = source.count("\n", 0, m.start()) + 1
+                print(f"{f.relative_to(root.parent)}:{line}: property '{m.group(1)}' is already an Item property")
+                errors += 1
     # The shipped default must be lite ON (dev builds may flip it, the .sis may not).
     store_qml = root / "components" / "Store.qml"
     store_src = store_qml.read_text(encoding="utf-8") if store_qml.exists() else ""

@@ -489,3 +489,12 @@ class LyricsPlus(_WordSource):
         if not answered:
             raise LyricsUnavailable("no LyricsPlus mirror answered")
         return None
+
+
+def without_words(body: Obj) -> Obj:
+    """The answer with each line's word timings (`w`) dropped: the phone doesn't
+    light words up yet (E2 waits for N8 frame numbers), so it needn't parse them."""
+    lines = body.get("lines") or []
+    if not any("w" in line for line in lines):
+        return body
+    return dict(body, lines=[{k: v for k, v in line.items() if k != "w"} for line in lines])

@@ -318,7 +318,10 @@ async def test_nobody_unofficial_is_asked_by_default(client, auth_headers, signe
 async def test_words_beat_lines_from_a_source_ahead(client, auth_headers, signed_in, hosts):
     hosts.better = {"ttml": ttml('<p begin="1" end="2">line</p>')}
     hosts.plus1, hosts.lrclib = WORDS, {"syncedLyrics": "[00:01.00]line"}
-    assert (await ask(client, auth_headers))["source"] == "lyricsplus"
+    answer = await ask(client, auth_headers)
+    assert answer["source"] == "lyricsplus" and all("w" not in line for line in answer["lines"])
+    timed = await (await client.get(f"/v1/lyrics/{TRACK7}?words=1", headers=auth_headers)).json()
+    assert any("w" in line for line in timed["lines"])
 
 
 async def test_lines_from_the_first_source_when_nobody_has_words(client, auth_headers, signed_in, hosts):

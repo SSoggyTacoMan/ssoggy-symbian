@@ -34,7 +34,7 @@ only, **not verified on N8**).
 | `GET /v1/devices`, `/v1/queue`, `/v1/saved?uris=` (≤ 40) | Connect devices, queue (read only: the Web API can't remove or reorder), liked flags | |
 | `GET /v1/img?u=&s=` | cover resized to a baseline JPEG, disk-cached | Spotify CDN hosts only |
 | `GET /v1/mesh?u=&w=&h=`, `/v1/palette?u=`, `/v1/header?u=&w=&h=&fade=` | BitChord-style backdrop, colours, header (`art.py`) | |
-| `GET /v1/lyrics/<id>` | `{id, source, synced, instrumental, lines:[{t,x,w?,right?,bg?}|{t,gap}]}` | 404 unknown track, 502 `lyrics_unavailable`. `w`: `[[startMs, endMs, "word"], …]`; `right: 1`: the other singer of a duet; `bg`: the background vocal under the line. Only word-timed sources send them |
+| `GET /v1/lyrics/<id>` | `{id, source, synced, instrumental, lines:[{t,x,w?,right?,bg?}|{t,gap}]}` | 404 unknown track, 502 `lyrics_unavailable`. `w`: `[[startMs, endMs, "word"], …]`; `right: 1`: the other singer of a duet; `bg`: the background vocal under the line. Only word-timed sources send them, and `w` only with `?words=1` (the phone doesn't light words up yet) |
 | `GET /v1/lyrics-sources` | `{sources:[{name, label, detail, words, on}]}` in the order they are asked | only LRCLIB unless the relay runs with `SYMSPOT_WORD_LYRICS=1` |
 | `POST /v1/lyrics-sources {sources:[{name, on}]}` | the same list, reordered or switched; answers like the GET | 400 unless every source is named once |
 | `POST /v1/lyrics-card {id, lines:[index, …]}` | a 9:16 picture of up to 8 lines → `{id, url, expires_s}` | `url` opens on any phone for an hour; 422 `no_font` if the relay can't draw the letters |
