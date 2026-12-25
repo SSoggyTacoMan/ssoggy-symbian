@@ -187,3 +187,49 @@ var unpairTitle = "Dit apparaat ontkoppelen?";
 var unpairBody = "De telefoon vergeet het apparaat-token en alle bewaarde gegevens. Je kunt daarna opnieuw koppelen.";
 var unpairButton = "Ontkoppel";
 var attachmentsFolder = "Bijlagen worden opgeslagen in E:\\Symmagister.";
+
+// ---- school lists (studiewijzers, opdrachten, activiteiten, verzuim)
+var schoolTitle = "School";
+var assignmentsTitle = "Opdrachten";
+var studiesTitle = "Studiewijzers";
+var activitiesTitle = "Activiteiten";
+var absencesTitle = "Verzuim";
+var noAssignments = "Geen opdrachten in deze weken.";
+var noStudies = "Geen studiewijzers.";
+var noSections = "Geen onderdelen.";
+var noActivities = "Geen activiteiten.";
+var noAbsences = "Geen verzuim in de laatste twee weken.";
+var dueLabel = "Inleveren: ";
+var submittedLabel = "Ingeleverd: ";
+var gradedLabel = "Beoordeeld: ";
+var teacherLabel = "Docent: ";
+var feedbackTitle = "Beoordeling";
+var handInElsewhere = "Inleveren kan in de browser, niet in deze app.";
+var signUp = "Inschrijven";
+var signOff = "Uitschrijven";
+var signedUp = "Ingeschreven";
+var signUpRequired = "Verplicht ingeschreven";
+var signUpClosed = "Inschrijven kan nu niet";
+var signUpQuestion = "Inschrijven voor dit onderdeel?";
+var signOffQuestion = "Uitschrijven voor dit onderdeel?";
+var signedUpDone = "Je bent ingeschreven.";
+var signedOffDone = "Je bent uitgeschreven.";
+function places(n) { return n === 1 ? "nog 1 plaats" : "nog " + n + " plaatsen"; }
+
+// ---- week view and writing messages
+var weekView = "Week";
+var dayView = "Per dag";
+var newMessage = "Nieuw bericht";
+var reply = "Beantwoorden";
+var recipientSearch = "Naam van ontvanger";
+var noContacts = "Niemand gevonden.";
+var subjectHint = "Onderwerp";
+var replySubjectHint = "Onderwerp (leeg: RE: …)";
+var bodyHint = "Je bericht";
+var send = "Versturen";
+var sendQuestion = "Dit bericht versturen?";
+var sent = "Bericht verstuurd.";
+var sendAgain = "Toch opnieuw sturen";
+var needRecipient = "Kies minstens één ontvanger.";
+var needSubject = "Vul een onderwerp in.";
+var needBody = "Schrijf eerst een bericht.";

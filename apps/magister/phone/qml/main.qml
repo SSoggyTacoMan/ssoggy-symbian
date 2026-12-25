@@ -124,7 +124,11 @@ PageStackWindow {
         target: app.hasDownloader ? downloader : null
         onSaved: {
             app.toast(Strings.downloadedAt + path);
-            Qt.openUrlExternally("file:///" + path.replace(/^\//, ""));
+            var url = "file:///" + path.replace(/^\//, "");
+            if (/\.(png|jpe?g|gif)$/i.test(path))
+                app.openPage("ImagePage.qml", { source: url, heading: path.substring(path.lastIndexOf("/") + 1) });
+            else
+                Qt.openUrlExternally(url);
         }
         onFailed: app.toast(Strings.downloadFailed + message)
     }

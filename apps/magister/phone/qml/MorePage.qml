@@ -13,6 +13,16 @@ Item {
         return index === 0;
     }
 
+    function schoolLists() {
+        var all = [{ kind: "assignments", title: Strings.assignmentsTitle }, { kind: "studies", title: Strings.studiesTitle },
+                   { kind: "activities", title: Strings.activitiesTitle }, { kind: "absences", title: Strings.absencesTitle }];
+        var out = [];
+        for (var i = 0; i < all.length; i++) {
+            if (app.hasCapability(all[i].kind)) out.push(all[i]);
+        }
+        return out;
+    }
+
     Flickable {
         anchors.fill: parent
         contentWidth: width
@@ -120,6 +130,29 @@ Item {
                 text: Strings.childLabel + ": " + (app.kids.length > 0 ? app.kids[0].name : "")
                 color: app.subColor
                 font.pixelSize: 12
+            }
+
+            Text {
+                x: 12
+                visible: schoolColumn.height > 0
+                textFormat: Text.PlainText
+                text: Strings.schoolTitle
+                color: app.textColor
+                font.pixelSize: 15
+                font.bold: true
+            }
+            Column {
+                id: schoolColumn
+                x: 8
+                spacing: 6
+                Repeater {
+                    model: page.schoolLists()
+                    delegate: Chip {
+                        preferredWidth: col.width - 16
+                        text: modelData.title
+                        onClicked: app.openPage("InfoListPage.qml", { kind: modelData.kind })
+                    }
+                }
             }
 
             Text {

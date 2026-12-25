@@ -34,7 +34,9 @@
 
 - [~] Relay: study guides (with their parts and files), assignments, activities with sign-up, absences, contacts,
   sending and answering messages. Tested against the demo school and the fake Magister only
-- [ ] Phone screens for those, absence line on Vandaag, week view, child switcher, news banner, images in messages
+- [~] Phone screens for those, absence line on Vandaag, week view, child switcher, news banner, downloaded pictures shown
+  in the app: rendered in the harness
+- [ ] Home-screen widget (a separate native Symbian task; needs the SDK and the N8)
 - [ ] On-device tuning. Needs the owner's N8
 
 ## Open decisions for the owner

@@ -167,6 +167,13 @@ Page {
                 text: page.readBusy ? Strings.loading : Strings.markRead
                 onClicked: page.markRead()
             }
+            Chip {
+                x: 12
+                visible: !!page.doc && app.hasCapability("compose")
+                preferredWidth: 190
+                text: Strings.reply
+                onClicked: app.openPage("ComposePage.qml", { replyTo: page.messageId, replyName: page.doc.from })
+            }
             Text {
                 x: 12
                 width: parent.width - 24
@@ -178,125 +185,9 @@ Page {
                 font.pixelSize: 13
             }
 
-            Rectangle {
-                x: 8
-                width: parent.width - 16
-                height: bodyText.height + 24
-                visible: !!page.doc
-                radius: 6
-                color: app.cardColor
-                border.color: app.borderColor
-                border.width: 1
-
-                Text {
-                    id: bodyText
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
-                    textFormat: Text.StyledText
-                    wrapMode: Text.Wrap
-                    text: page.doc ? Format.styled(page.doc.body_markup, "#7CB6F0") : ""
-                    color: app.textColor
-                    font.pixelSize: 14
-                }
-            }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: !!page.doc && !!page.doc.truncated
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: Strings.truncatedBody
-                color: app.subColor
-                font.pixelSize: 11
-                font.italic: true
-            }
-
-            Text {
-                x: 12
-                visible: !!page.doc && page.doc.links && page.doc.links.length > 0
-                textFormat: Text.PlainText
-                text: Strings.links
-                color: app.textColor
-                font.pixelSize: 14
-                font.bold: true
-            }
-            Repeater {
-                model: page.doc && page.doc.links ? page.doc.links : []
-                delegate: Rectangle {
-                    x: 8
-                    width: col.width - 16
-                    height: 44
-                    radius: 6
-                    color: linkMouse.pressed ? "#1E3A54" : app.cardColor
-                    border.color: app.borderColor
-                    border.width: 1
-                    Text {
-                        x: 10
-                        width: parent.width - 20
-                        anchors.verticalCenter: parent.verticalCenter
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: modelData.text ? modelData.text : modelData.url
-                        color: app.accentLight
-                        font.pixelSize: 13
-                    }
-                    MouseArea {
-                        id: linkMouse
-                        anchors.fill: parent
-                        onClicked: app.openLink(modelData.url)
-                    }
-                }
-            }
-
-            Text {
-                x: 12
-                visible: !!page.doc && page.doc.attachments && page.doc.attachments.length > 0
-                textFormat: Text.PlainText
-                text: Strings.attachments
-                color: app.textColor
-                font.pixelSize: 14
-                font.bold: true
-            }
-            Repeater {
-                model: page.doc && page.doc.attachments ? page.doc.attachments : []
-                delegate: Rectangle {
-                    x: 8
-                    width: col.width - 16
-                    height: 58
-                    radius: 6
-                    color: app.cardColor
-                    border.color: app.borderColor
-                    border.width: 1
-                    Text {
-                        x: 10
-                        y: 8
-                        width: parent.width - 128
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: modelData.name || ""
-                        color: app.textColor
-                        font.pixelSize: 13
-                        font.bold: true
-                    }
-                    Text {
-                        x: 10
-                        y: 29
-                        width: parent.width - 128
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: Format.formatSize(modelData.size) + (modelData.mime ? " · " + modelData.mime : "")
-                        color: app.subColor
-                        font.pixelSize: 10
-                    }
-                    Chip {
-                        x: parent.width - 116
-                        y: 7
-                        preferredWidth: 108
-                        text: Strings.download
-                        onClicked: page.save(modelData)
-                    }
-                }
+            MarkupBlock {
+                doc: page.doc
+                onSave: page.save(attachment)
             }
         }
     }

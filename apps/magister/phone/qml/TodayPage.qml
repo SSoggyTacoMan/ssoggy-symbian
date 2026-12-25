@@ -3,6 +3,7 @@ import com.nokia.symbian 1.1
 import "js/api.js" as Api
 import "js/cache.js" as Store
 import "js/format.js" as Format
+import "js/lists.js" as Lists
 import "js/strings.js" as Strings
 
 // Vandaag: now / next lesson, today's timetable, latest grades and unread messages.
@@ -15,6 +16,8 @@ Item {
     property variant scheduleData: null
     property variant gradesData: null
     property variant messagesData: null
+    property variant absenceData: null
+    property string absenceText: Lists.absenceLine(absenceData, day ? day.date : "")
     property bool stale: false
     property string updatedAt: ""
     property string scheduleError: ""
@@ -56,6 +59,12 @@ Item {
         if (!app.configured) return;
         refreshed = true;
         loading = true;
+        absenceData = null;
+        if (app.hasCapability("absences")) {
+            app.getJson(Api.absencesUrl(app.baseUrl, "", "", app.childId), function (status, data) {
+                if (status === 200 && data) absenceData = data;       // a line that is missing is not an error here
+            });
+        }
         var pending = 3;
         var failed = false;
 
@@ -240,6 +249,21 @@ Item {
                         color: app.subColor
                         font.pixelSize: 13
                     }
+                }
+            }
+
+            Text {
+                x: 10
+                width: parent.width - 20
+                visible: page.absenceText !== ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: page.absenceText
+                color: app.warnColor
+                font.pixelSize: 13
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: app.openPage("InfoListPage.qml", { kind: "absences" })
                 }
             }
 

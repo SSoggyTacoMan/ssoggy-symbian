@@ -80,6 +80,48 @@ function attachmentUrl(base, messageId, attachmentId) {
                    + "/attachments/" + encodeURIComponent(attachmentId));
 }
 
+// The school lists take the same `child` as the timetable.
+function withChild(url, child) {
+    return child ? url + (url.indexOf("?") < 0 ? "?" : "&") + "child=" + encodeURIComponent(child) : url;
+}
+
+function assignmentsUrl(base, child) { return withChild(joinUrl(base, "/api/v1/assignments"), child); }
+function studiesUrl(base, child) { return withChild(joinUrl(base, "/api/v1/studiewijzers"), child); }
+
+function studyUrl(base, id, child) {
+    return withChild(joinUrl(base, "/api/v1/studiewijzers/" + encodeURIComponent(id)), child);
+}
+
+function sectionUrl(base, guideId, sectionId, child) {
+    return withChild(joinUrl(base, "/api/v1/studiewijzers/" + encodeURIComponent(guideId)
+                             + "/sections/" + encodeURIComponent(sectionId)), child);
+}
+
+function sectionFileUrl(base, guideId, sectionId, fileId, child) {
+    return withChild(joinUrl(base, "/api/v1/studiewijzers/" + encodeURIComponent(guideId) + "/sections/"
+                             + encodeURIComponent(sectionId) + "/attachments/" + encodeURIComponent(fileId)), child);
+}
+
+function activitiesUrl(base, child) { return withChild(joinUrl(base, "/api/v1/activities"), child); }
+
+function activityUrl(base, id, child) {
+    return withChild(joinUrl(base, "/api/v1/activities/" + encodeURIComponent(id)), child);
+}
+
+function signupUrl(base, activityId, elementId, subscribe, child) {
+    return withChild(joinUrl(base, "/api/v1/activities/" + encodeURIComponent(activityId) + "/elements/"
+                             + encodeURIComponent(elementId) + (subscribe ? "/subscribe" : "/unsubscribe")), child);
+}
+
+function absencesUrl(base, from, to, child) {
+    var q = [];
+    if (from) q.push("from=" + encodeURIComponent(from));
+    if (to) q.push("to=" + encodeURIComponent(to));
+    return withChild(joinUrl(base, "/api/v1/absences" + (q.length ? "?" + q.join("&") : "")), child);
+}
+
+function contactsUrl(base, query) { return joinUrl(base, "/api/v1/contacts?q=" + encodeURIComponent(query)); }
+
 function eventsUrl(base, since, timeout) {
     var q = [];
     if (since !== null && since !== undefined && since !== "")

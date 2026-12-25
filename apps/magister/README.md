@@ -28,7 +28,7 @@ Three different things, never one word: *compile-checked in CI*, *rendered in th
 |---|---|
 | Relay: sign-in, token refresh, pairing, timetable, grades, messages, attachments, news, demo school | Built; `pytest` green against the demo and the fake Magister. **Not tried with a real account** ([docs/VERIFY-LIVE.md](docs/VERIFY-LIVE.md)) |
 | Phone app: pairing, Vandaag, Rooster, Cijfers with calculator, Berichten with attachments, Meer | Rendered in the harness. **Not compile-checked in CI, not verified on an N8** ([docs/HARDWARE.md](docs/HARDWARE.md)) |
-| Study guides, activities, assignments, absences, writing messages | Relay built and tested; no phone screens yet ([docs/ROADMAP.md](docs/ROADMAP.md)) |
+| Study guides, activities with sign-up, assignments, absences, week view, writing messages | Built; `pytest` green, screens rendered in the harness. Handing in work and forwarding aren't there ([docs/ROADMAP.md](docs/ROADMAP.md)) |
 
 ## Try it without an account
 

@@ -15,7 +15,16 @@
     <file>qml/Chip.qml</file>
     <file>qml/StaleBar.qml</file>
     <file>qml/ScheduleRow.qml</file>
+    <file>qml/BackHeader.qml</file>
+    <file>qml/BackTools.qml</file>
+    <file>qml/MarkupBlock.qml</file>
+    <file>qml/InfoListPage.qml</file>
+    <file>qml/DetailPage.qml</file>
+    <file>qml/ActivityPage.qml</file>
+    <file>qml/ComposePage.qml</file>
+    <file>qml/ImagePage.qml</file>
     <file>qml/js/api.js</file>
+    <file>qml/js/lists.js</file>
     <file>qml/js/cache.js</file>
     <file>qml/js/format.js</file>
     <file>qml/js/strings.js</file>

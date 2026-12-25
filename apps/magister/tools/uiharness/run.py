@@ -9,7 +9,7 @@ It is not the phone: fonts, the Belle theme and Qt 4.7 quirks differ. It catches
 layout mistakes early, and shows what every screen looks like.
 
   cd relay && uv sync --extra dev --extra ui
-  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|main|offline|auth|all] [--out DIR]
+  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|main|school|write|parent|offline|auth|all] [--out DIR]
 """
 
 from __future__ import annotations
@@ -33,25 +33,31 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 sys.path.insert(0, str(ROOT.parents[1] / "tools" / "uiharness"))
 sys.path.insert(0, str(ROOT / "relay"))
 
-SCENARIOS = ["setup", "main", "offline", "auth"]
+SCENARIOS = ["setup", "main", "school", "write", "parent", "offline", "auth"]
 # QML that is broken, as opposed to Qt 6 grumbling about Qt 4.7's syntax (Connections' old handler form).
 BROKEN = re.compile(r"TypeError|ReferenceError|SyntaxError|is not defined|Cannot assign|Unable to assign|is not a function|"
                     r"Cannot read|is not a type|Type error|Unable to determine|non-existent property|Binding loop|"
                     r"Cannot anchor|is unavailable|HARNESS-ERROR|^FATAL|^CRITICAL")
 
 
-def serve(port: int) -> None:
+def serve(port: int, parent: bool = False) -> None:
     """The demo relay, with a clock that starts on Tuesday 15 December 2026 at 10:00 and then runs."""
     from aiohttp import web
 
+    from symmagister_relay import demo
     from symmagister_relay.__main__ import build
     from symmagister_relay.config import Config
     from symmagister_relay.normalize import AMSTERDAM
+    from symmagister_relay.web import RELAY
 
     offset = datetime(2026, 12, 15, 10, 0, tzinfo=AMSTERDAM).timestamp() - time.time()
 
     async def main():
         app, _ = await build(Config(demo=True, relay_key="harness-relay-key-0123"), lambda: time.time() + offset)
+        if parent:          # the demo's account becomes a parent with two children
+            relay = app[RELAY]
+            relay.upstream.school.children = [(31001, "Sam"), (31002, "Noor")]
+            await demo.sign_in(relay.store, relay.upstream)
         runner = web.AppRunner(app, handler_cancellation=True, access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", port).start()
@@ -60,8 +66,8 @@ def serve(port: int) -> None:
     asyncio.run(main())
 
 
-def start_relay(port: int, tmp: Path) -> subprocess.Popen:
-    proc = subprocess.Popen([sys.executable, __file__, "--serve", str(port)],  # NOSONAR dev tool, fixed args
+def start_relay(port: int, tmp: Path, parent: bool) -> subprocess.Popen:
+    proc = subprocess.Popen([sys.executable, __file__, "--serve", str(port), *(["--parent"] if parent else [])],  # NOSONAR
                             stdout=open(tmp / "relay.log", "w"), stderr=subprocess.STDOUT)
     for _ in range(100):
         try:
@@ -81,7 +87,7 @@ def pair(base: str) -> str:
 
 
 def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
-    from PySide6.QtCore import QEventLoop, QObject, QTimer, QUrl, qInstallMessageHandler
+    from PySide6.QtCore import QEventLoop, QObject, QTimer, QUrl, Signal, Slot, qInstallMessageHandler
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression
     from PySide6.QtQuick import QQuickView
@@ -98,6 +104,26 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             text = text.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
         return text
 
+    class Downloader(QObject):
+        """Stands in for src/attachmentsaver.cpp: fetches with the token and saves under a temporary folder."""
+        saved = Signal(str, arguments=["path"])
+        failed = Signal(str, arguments=["message"])
+
+        def __init__(self, folder: Path):
+            super().__init__()
+            self.folder = folder
+
+        @Slot(str, str, str)
+        def save(self, url: str, token: str, name: str):
+            try:
+                request = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
+                with urllib.request.urlopen(request, timeout=10) as response:  # NOSONAR the harness's own relay
+                    path = self.folder / Path(name).name
+                    path.write_bytes(response.read())
+                self.saved.emit(str(path))
+            except OSError as e:
+                self.failed.emit(str(e))
+
     class Harness(HarnessBase):
         def __init__(self, base: str, settings: dict):
             self.base, self.log, self.shots = base, log, []
@@ -110,6 +136,8 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             engine.addImportPath(str(Path(__file__).parent / "mock"))
             engine.setOfflineStoragePath(str(tmp / "storage"))
             self.seed(engine, settings)
+            self.downloader = Downloader(tmp)
+            engine.rootContext().setContextProperty("downloader", self.downloader)
             self.view.setResizeMode(QQuickView.SizeRootObjectToView)
             self.view.resize(*size)
             self.view.setSource(QUrl.fromLocalFile(str(main)))
@@ -191,6 +219,18 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
         def back(self):
             self.js("app.pageStack.pop()")
             self.wait(200)
+
+        def current(self, objectname: str):
+            self.until(f"app.pageStack.currentPage && app.pageStack.currentPage.objectName === '{objectname}'",
+                       label=objectname + " page")
+
+        def dialog(self):
+            """Press the accept button of the confirm dialog that is open."""
+            found = [o for o in self.view.contentItem().findChildren(QObject)
+                     if "QueryDialog" in o.metaObject().className() and o.property("visible")]
+            self.check(len(found) == 1, f"one open dialog, got {len(found)}")
+            if found:
+                self.js("accept()", found[0])
 
         # ------------------------------------------------------------- scenarios
         def setup(self):
@@ -299,17 +339,125 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.check(self.on("page", "app.account") is None, "nothing is left to show")
             self.shot("02-removed")
 
+        def school(self):
+            self.until("app.sessionLoaded && app.account !== null", label="session")
+            self.until("absenceText !== ''", "todayPage", "today's absence line")
+            self.shot("00-today-absence")
+            self.js("app.openTab('schedule')")
+            self.until("days.length === 7", "schedulePage", "a week of days")
+            self.on("schedulePage", "week = true")
+            self.shot("01-week")
+            self.on("schedulePage", "week = false")
+            self.js("app.openTab('more')")
+            self.check(self.on("morePage", "schoolLists().length") == 4, "four school lists")
+            self.shot("02-more")
+
+            for kind, count, label in (("assignments", 4, "03-assignments"), ("absences", 3, "08-absences"),
+                                       ("studies", 2, "05-studies"), ("activities", 2, "09-activities")):
+                self.push(f"app.openPage('InfoListPage.qml', {{ kind: '{kind}' }})", "list")
+                self.until(f"rows.length === {count} && !loading", "page", kind)
+                self.shot(label)
+                if kind == "assignments":
+                    self.on("page", "open('7103')")
+                    self.current("detail")
+                    self.check("spelling" in str(self.on("page", "plain")), "the feedback is shown")
+                    self.shot("04-assignment")
+                    self.back()
+                if kind == "studies":
+                    self.on("page", "open('8201')")
+                    self.until("app.pageStack.currentPage.kind === 'guide' && app.pageStack.currentPage.rows.length === 2",
+                               label="the guide's parts")
+                    self.shot("06-guide")
+                    self.on("page", "open('82011')")
+                    self.current("detail")
+                    self.until("doc && doc.attachments.length === 1 && !loading", "page", "the part in full")
+                    self.shot("07-section")
+                    self.js("app.saveAttachment(app.baseUrl + '/api/v1/studiewijzers/8201/sections/82011/attachments/8801', 'a.txt')")
+                    self.until("banner.text.indexOf('Opgeslagen') === 0", where="", label="study file saved")
+                    self.back()
+                    self.back()
+                if kind == "activities":
+                    self.on("page", "open('8401')")
+                    self.current("activity")
+                    self.until("doc && doc.elements.length === 2 && !loading", "page", "the activity")
+                    self.shot("10-activity")
+                    self.on("page", "ask('8501', true)")
+                    self.shot("11-confirm")
+                    self.dialog()
+                    self.until("!busy && !loading && doc.elements[0].subscribed", "page", "signed up")
+                    self.shot("12-signed-up")
+                    self.on("page", "ask('8501', false)")
+                    self.dialog()
+                    self.until("!busy && !loading && !doc.elements[0].subscribed", "page", "signed off")
+                    self.back()
+                self.back()
+
+        def write(self):
+            self.until("app.sessionLoaded && app.account !== null", label="session")
+            self.js("app.openTab('messages')")
+            self.until("items.length === 12", "messagesPage", "the inbox")
+            self.shot("01-inbox")
+            # a picture is downloaded, then shown in the app
+            self.push("app.openPage('MessagePage.qml', { messageId: '9012' })", "message")
+            self.until("doc && doc.attachments.length === 2", "page", "the message")
+            self.on("page", "save(doc.attachments[1])")
+            self.current("image")
+            picture = self.find("picture")
+            for _ in range(50):                 # asynchronous: 1 is Image.Ready
+                if self.js("status === 1", picture):
+                    break
+                self.wait()
+            self.check(self.js("status === 1 && height === 240", picture), "the picture is drawn")
+            self.shot("02-image")
+            self.back()
+            self.on("page", "app.openPage('ComposePage.qml', { replyTo: '9012', replyName: doc.from })")
+            self.current("compose")
+            self.on("page", "bodyField.text = 'Ik neem mijn pas mee.'")
+            self.shot("03-reply")
+            self.on("page", "ask()")
+            self.dialog()
+            self.current("message")
+            self.back()
+
+            self.push("app.openPage('ComposePage.qml', {})", "compose")
+            self.on("page", "ask()")
+            self.check("ontvanger" in str(self.on("page", "error")), "a recipient is needed")
+            self.on("page", "searchField.text = 'kui'; search()")
+            self.until("contacts.length === 1", "page", "a contact")
+            self.shot("04-contacts")
+            self.on("page", "choose(contacts[0].id, contacts[0].name)")
+            self.on("page", "subjectField.text = 'Vraag over 27'; bodyField.text = 'Moet 27c ook?'")
+            self.shot("05-compose")
+            self.on("page", "ask()")
+            self.dialog()
+            self.current("home")
+            self.js("app.openTab('messages')")
+            self.on("messagesPage", "selectFolder('2')")
+            self.until("!loading && items.length > 0 && items[0].subject === 'Vraag over 27'", "messagesPage", "in Sent")
+            self.shot("06-sent")
+
+        def parent(self):
+            self.until("app.sessionLoaded && app.kids.length === 2", label="two children")
+            self.until("rows.length > 0", "todayPage", "today of the first child")
+            self.js("app.openTab('more')")
+            self.shot("01-more")
+            self.js("app.setChild('31002')")
+            self.js("app.openTab('today')")
+            self.until("!loading && rows.length > 0", "todayPage", "today of the second child")
+            self.check(self.js("app.childId") == "31002", "second child selected")
+            self.push("app.openPage('InfoListPage.qml', { kind: 'absences' })", "list")
+            self.until("rows.length === 3 && !loading", "page", "the second child's absences")
+
     tmp = Path(tempfile.mkdtemp(prefix="symmagister-relay-"))
     port = free_port()
-    relay = start_relay(port, tmp)
+    relay = start_relay(port, tmp, name == "parent")
     base = f"http://127.0.0.1:{port}"
     try:
         settings = {} if name == "setup" else {"baseUrl": base, "deviceToken": pair(base)}
         harness = Harness(base, settings)
         harness.relay = relay
         try:
-            {"setup": harness.setup, "main": harness.main_screens, "offline": harness.offline,
-             "auth": harness.auth}[name]()
+            {"main": harness.main_screens}.get(name, getattr(harness, name, None))()
         except Exception as e:  # noqa: BLE001 - report and keep what there is
             log.append(f"HARNESS-ERROR {type(e).__name__}: {e}")
         running = len(log)          # taking the scene apart makes its own noise about missing parents
@@ -329,9 +477,10 @@ def main() -> None:
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
     ap.add_argument("--size", default="360x640")
     ap.add_argument("--serve", type=int, help=argparse.SUPPRESS)
+    ap.add_argument("--parent", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.serve:
-        serve(args.serve)
+        serve(args.serve, args.parent)
         return
     out = Path(args.out).resolve()
     if ROOT not in out.parents:

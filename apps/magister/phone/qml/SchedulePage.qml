@@ -3,6 +3,7 @@ import com.nokia.symbian 1.1
 import "js/api.js" as Api
 import "js/cache.js" as Store
 import "js/format.js" as Format
+import "js/lists.js" as Lists
 import "js/strings.js" as Strings
 
 // Rooster: a week strip (today + the next 6 days), time gutter, breaks and the next
@@ -19,6 +20,7 @@ Item {
     property string error: ""
     property string selectedDate: ""
     property int selectedIndex: 0
+    property bool week: false
 
     property variant days: doc && doc.days ? doc.days : []
     property variant selectedDay: days.length > 0 && selectedIndex >= 0 && selectedIndex < days.length ? days[selectedIndex] : null
@@ -121,20 +123,33 @@ Item {
                 text: Format.staleLabel(page.updatedAt)
             }
 
-            Text {
-                x: 10
-                width: parent.width - 20
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.selectedDay ? Format.formatDateLong(page.selectedDay.date) : Strings.scheduleSubtitle
-                color: app.textColor
-                font.pixelSize: 16
-                font.bold: true
+            Item {
+                width: parent.width
+                height: 44
+                Text {
+                    x: 10
+                    width: parent.width - 110
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    text: page.week ? Strings.weekView
+                          : (page.selectedDay ? Format.formatDateLong(page.selectedDay.date) : Strings.scheduleSubtitle)
+                    color: app.textColor
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+                Chip {
+                    x: parent.width - 94
+                    preferredWidth: 88
+                    text: page.week ? Strings.dayView : Strings.weekView
+                    onClicked: page.week = !page.week
+                }
             }
 
             Item {
                 width: parent.width
-                height: 58
+                visible: !page.week
+                height: visible ? 58 : 0
                 Row {
                     id: dayRow
                     width: parent.width
@@ -199,8 +214,71 @@ Item {
         anchors { top: topArea.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
 
         ListView {
+            id: weekList
+            anchors.fill: parent
+            visible: page.week
+            clip: true
+            model: page.week ? Lists.weekRows(page.days) : []
+            delegate: Item {
+                width: weekList.width
+                height: modelData.header ? 34 : 28
+                Text {
+                    visible: modelData.header
+                    x: 10
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 4
+                    textFormat: Text.PlainText
+                    text: modelData.header ? modelData.text : ""
+                    color: app.accentLight
+                    font.pixelSize: 14
+                    font.bold: true
+                }
+                Text {
+                    x: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: modelData.time
+                    color: app.subColor
+                    font.pixelSize: 12
+                }
+                Text {
+                    x: 62
+                    width: parent.width - 142
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !modelData.header
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    text: modelData.header ? "" : modelData.text
+                    color: modelData.tone === "bad" ? app.testColor
+                           : (modelData.tone === "warn" ? app.warnColor : (modelData.tone === "off" ? app.subColor : app.textColor))
+                    font.pixelSize: 13
+                    font.strikeout: modelData.tone === "off"
+                }
+                Text {
+                    x: parent.width - 74
+                    width: 64
+                    anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignRight
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    text: modelData.sub
+                    color: app.subColor
+                    font.pixelSize: 11
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        page.selectDay(modelData.index);
+                        page.week = false;
+                    }
+                }
+            }
+        }
+
+        ListView {
             id: dayList
             anchors.fill: parent
+            visible: !page.week
             clip: true
             model: page.rows
             delegate: ScheduleRow {
@@ -214,7 +292,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            visible: !!page.selectedDay && !page.selectedDay.known
+            visible: !page.week && !!page.selectedDay && !page.selectedDay.known
             text: Strings.unknownDay
             color: app.warnColor
             font.pixelSize: 14
@@ -224,7 +302,7 @@ Item {
             anchors.centerIn: parent
             width: parent.width - 40
             spacing: 10
-            visible: !!page.selectedDay && page.selectedDay.known && page.rows.length === 0
+            visible: !page.week && !!page.selectedDay && page.selectedDay.known && page.rows.length === 0
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter

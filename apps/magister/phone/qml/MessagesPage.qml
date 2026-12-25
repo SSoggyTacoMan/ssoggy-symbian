@@ -251,6 +251,15 @@ Item {
                 }
             }
 
+            Chip {
+                x: 8
+                visible: app.hasCapability("compose")
+                preferredWidth: parent.width - 16
+                strong: true
+                text: Strings.newMessage
+                onClicked: app.openPage("ComposePage.qml", {})
+            }
+
             Flickable {
                 visible: page.folders.length > 0
                 width: parent.width
