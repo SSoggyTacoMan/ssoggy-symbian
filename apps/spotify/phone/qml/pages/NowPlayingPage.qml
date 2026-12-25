@@ -144,6 +144,9 @@ Page {
         store: page.store
         showSleep: true
         onSleepRequested: sleepPicker.open()
+        showLyrics: lyricsModel.status === "ready"
+        onLyricsRequested: pageStack.push(Qt.resolvedUrl("LyricsCardPage.qml"),
+                                          {store: page.store, trackId: lyricsModel.trackId, lines: lyricsModel.lines})
     }
 
     SleepPicker {

@@ -121,6 +121,13 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | M24 | Duets and background vocals (E3) | Relay with `SYMSPOT_WORD_LYRICS=1`; a duet with lyrics open | Second singer on the right, backing line smaller; scrolling still smooth | | | |
 | M25 | Lyrics sources (E4) | Settings → Where lyrics come from; switch one off, move one up, reopen lyrics | Remembered; lyrics come from the first one that is on | | | |
 | M26 | Scrobbling (C4) | Connect ListenBrainz or Last.fm on the setup page; play a song past half; open Settings | The song is in that account's history once; Settings names the account | | | |
+| M27 | Lyrics card (F3) | Now Playing → menu → Share lyrics…; pick 3 lines; scan the code with another phone | The other phone shows the picture | | | |
+| M28 | Top picks and placeholders (G3, G5) | Open Home on a slow connection; swipe the tall cards | Cards snap and read well; empty covers show the note | | | |
+| M29 | Welcome on the mesh (G6) | Unpair, look at both screens | Text readable in daylight; pills easy to hit | | | |
+| M30 | Reorder a playlist (U3) | Your own playlist → lines in the toolbar; drag a song down past one screen, then up | Row follows the finger; same order in Spotify afterwards | | | |
+| M31 | Volume on Devices (U5) | Devices; drag the volume of the playing device | That device changes; the row is lit | | | |
+| M32 | Song menu tiles (U7) | Hold a song; try all three tiles | Menu closes, each does its job; the tiles fill the menu's width | | | |
+| M33 | Replay cards (U8) | Replay → play button; tap right and left | Cards change at once; past the last one goes back | | | |
 | M23 | Light/high contrast and font size (S9) | Settings → Theme, Text size (blocked: those settings do not exist yet — S9) | Readable in sunlight; nothing clipped | | | |
 
 ## 6. Local files and offline

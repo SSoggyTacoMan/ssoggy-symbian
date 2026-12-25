@@ -139,6 +139,11 @@ Item {
         return base + "/v1/mesh?w=" + w + "&h=" + h + "&u=" + encodeURIComponent(imageUrl);
     }
 
+    // A Home "Top picks" card's picture (relay art.py, from BitChord's TopPicksShelf).
+    function pick(imageUrl, w, h) {
+        return base && imageUrl ? base + "/v1/pick?w=" + w + "&h=" + h + "&u=" + encodeURIComponent(imageUrl) : "";
+    }
+
     // A page header: the cover at w x h, its foot dissolving into the
     // palette's page colour (relay art.py, from BitChord's DetailScreen).
     function header(imageUrl, w, h) {

@@ -14,3 +14,6 @@ WelcomePage WelcomePage.qml
 LocalPage LocalPage.qml
 ReplayPage ReplayPage.qml
 LyricsSourcesPage LyricsSourcesPage.qml
+ReorderPage ReorderPage.qml
+ReplayStoriesPage ReplayStoriesPage.qml
+LyricsCardPage LyricsCardPage.qml

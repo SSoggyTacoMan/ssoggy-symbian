@@ -10,6 +10,7 @@ Item {
     id: tab
     property Item store
     property variant sections: []
+    property variant picks: []   // the tall cards; [] from an older relay
     property bool loading: false
     property string error: ""
     property bool loadedOnce: false
@@ -40,6 +41,7 @@ Item {
             }
             loadedOnce = true;
             sections = body.sections || [];
+            picks = body.picks || [];
         }));
     }
 
@@ -110,6 +112,37 @@ Item {
                         entry: modelData
                         onClicked: tab.store.open(modelData)
                     }
+                }
+            }
+
+            Text {
+                x: platformStyle.paddingLarge
+                visible: tab.picks.length > 0
+                color: platformStyle.colorNormalLight
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeLarge
+                font.bold: true
+                text: "Top picks for you"
+            }
+
+            ListView {
+                width: parent.width
+                height: 268
+                visible: tab.picks.length > 0
+                orientation: ListView.Horizontal
+                spacing: platformStyle.paddingLarge
+                boundsBehavior: Flickable.StopAtBounds
+                snapMode: ListView.SnapToItem
+                preferredHighlightBegin: platformStyle.paddingLarge
+                preferredHighlightEnd: platformStyle.paddingLarge + 1
+                header: Item { width: platformStyle.paddingLarge; height: 1 }
+                footer: Item { width: platformStyle.paddingLarge; height: 1 }
+                model: tab.picks
+
+                delegate: PickCard {
+                    store: tab.store
+                    entry: modelData
+                    onClicked: tab.store.open(modelData)
                 }
             }
 

@@ -283,8 +283,10 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [ ] Holding a row lifts it (scale 1.03, shadow), dims the page, and opens the menu under it
 
 ### F3. Lyrics share card (`LyricsShareCard.kt`)
-- [ ] Pick lines; the relay renders a 9:16 card on the cover's colours; shown as a QR code to grab it
-      with another phone, or saved to the relay's setup page
+- [x] The relay renders a 9:16 card on the cover's colours and keeps it for an hour under an address
+      nobody can guess (`relay/symspot_relay/card.py`, `POST /v1/lyrics-card`)
+- [~] Phone: Now Playing's menu → Share lyrics…: pick up to 8 lines, scan the QR code with another phone
+      (the setup page half was dropped: the QR code does the same with fewer steps)
 
 
 ## Phase G roadmap: the second look at BitChord (looks and feel)
@@ -326,14 +328,14 @@ Same markers: `[x]` done and tested, `[~]` built but not yet tried on the N8, `[
       (`Util.matchesWords`, tested by `phone/tools/test_util.js`)
 
 ### Later
-- [ ] **G3** "Top picks" portrait cards on Home: cover on top, its foot blurred behind the caption (relay blurs once) (`TopPicksShelf.kt`)
-- [ ] **G5** Empty-cover placeholder: soft diagonal gradient plus a glyph (`CoverPlaceholder.kt`)
-- [ ] **G6** Welcome / pairing screens on the colour mesh with white capsule buttons (`OnboardingScreen.kt`)
-- [ ] **U3** Reorder your own playlists: drag handles, saved once (`ReorderPlaylistPage.kt`)
-- [ ] **U5** Volume slider on the Devices page, the playing device lit (`AudioOutputSheet.kt`)
+- [~] **G3** "Top picks" portrait cards on Home: cover on top, its foot blurred behind the caption (relay blurs once, `/v1/pick`) (`TopPicksShelf.kt`)
+- [~] **G5** Empty-cover placeholder: soft diagonal gradient plus a glyph (`CoverPlaceholder.kt`)
+- [~] **G6** Welcome / pairing screens on the colour mesh with white capsule buttons (`OnboardingScreen.kt`)
+- [~] **U3** Reorder your own playlists: drag handles, saved at each drop (`ReorderPlaylistPage.kt`); relay op `playlist_move` tested
+- [~] **U5** Volume slider on the Devices page, the playing device lit (`AudioOutputSheet.kt`)
 - [ ] **U6** Swipe up on Now Playing for the queue, down to close (goes with D2's spike)
-- [ ] **U7** Quick tiles (Like, Queue, Playlist) across the top of the song menu (goes with F2)
-- [ ] **U8** Replay as tap-through story cards (goes with F1) (`ReplayStories.kt`)
+- [~] **U7** Quick tiles (Like, Queue, Playlist) across the top of the song menu. The lift itself (F2) is motion and waits
+- [~] **U8** Replay as tap-through story cards, without a clock or motion (`ReplayStories.kt`)
 
 ### Not possible
 - Frosted menus and bars, motion covers, fading text edges: the N8 can't draw them.

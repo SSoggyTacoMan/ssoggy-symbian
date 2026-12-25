@@ -186,6 +186,46 @@ def icon(size, draw, name, colors) -> None:
         finish(mask, size, color, name + suffix)
 
 
+def grip(d, u):
+    """Three lines: hold here to move this row."""
+    for y in (28, 50, 72):
+        line(d, u, [16, y, 84, y], 8)
+
+
+def cover_empty(size: int = 128) -> None:
+    """What a cover looks like before it arrives, or when there is none: a soft diagonal
+    gradient with a note (BitChord's CoverPlaceholder.kt). One flat picture for the N8."""
+    base, tint = (40, 40, 40), (179, 179, 179)
+    lit = tuple(round(b + (t - b) * 0.16) for b, t in zip(base, tint))
+    ramp = Image.linear_gradient("L").resize((size, size))
+    diagonal = Image.blend(ramp, ramp.transpose(Image.ROTATE_90), 0.5)
+    img = Image.composite(Image.new("RGB", (size, size), base), Image.new("RGB", (size, size), lit), diagonal)
+    mask, d, u = canvas(size)
+    note(d, u)
+    glyph = mask.resize((round(size * 0.42),) * 2, Image.LANCZOS).point(lambda v: round(v * 0.6))
+    img.paste(tint, ((size - glyph.width) // 2,) * 2, glyph)
+    img.save(OUT / "cover_empty.png", optimize=True)
+
+
+def welcome_mesh(width: int = 360, height: int = 640) -> None:
+    """The colour mesh behind the welcome and pairing screens, which show before there is
+    a relay to ask for one: the relay's own mesh (art.py), of a picture made up here."""
+    import io
+    import sys
+
+    sys.path.insert(0, str(OUT.parents[2] / "relay"))
+    from symspot_relay import art
+
+    picture = Image.new("RGB", (120, 120), (12, 26, 20))
+    d = ImageDraw.Draw(picture)
+    d.rectangle((0, 70, 120, 120), fill=(18, 92, 50))
+    d.ellipse((50, 40, 120, 110), fill=(24, 60, 92))
+    d.ellipse((-20, 80, 50, 140), fill=(29, 140, 70))
+    png = io.BytesIO()
+    picture.save(png, "PNG")
+    (OUT / "welcome_mesh.jpg").write_bytes(art.mesh_jpeg(png.getvalue(), 7, width, height))
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     plain = {"": WHITE}
@@ -216,6 +256,9 @@ def main() -> None:
     icon(48, note, "note", {"": (110, 110, 110)})
     icon(24, speaker, "volume_low", {"": GREY})
     icon(24, lambda d, u: speaker(d, u, 2), "volume_high", {"": GREY})
+    icon(24, grip, "grip", {"": GREY})
+    cover_empty()
+    welcome_mesh()
     circled(72, play, "big_play")
     circled(72, pause, "big_pause")
     print("icons written to", OUT)

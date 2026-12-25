@@ -144,6 +144,16 @@ Page {
             iconSource: "toolbar-refresh"
             onClicked: feed.refresh()
         }
+        ToolButton {
+            iconSource: Qt.resolvedUrl("../images/grip.png")
+            visible: page.kind === "playlist" && !!page.head && !!page.head.mine && page.listable && feed.model.count > 1
+            onClicked: {
+                var next = pageStack.push(Qt.resolvedUrl("ReorderPage.qml"),
+                                          {store: page.store, playlistId: Util.idFromUri(page.uri), name: page.name});
+                if (next)
+                    next.reordered.connect(feed.refresh);
+            }
+        }
     }
 
     // The page in the cover's own colour: the header image's dissolve ends

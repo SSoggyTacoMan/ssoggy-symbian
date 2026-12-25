@@ -122,11 +122,43 @@ Page {
 
         delegate: ListItem {
             id: item
-            height: 72
+            // The playing device is lit and carries its volume (BitChord's AudioOutputSheet.kt).
+            property bool loud: model.active && page.store.shownVolume >= 0
+            height: loud ? 124 : 72
             onClicked: page.pick(index)
 
+            Rectangle {
+                anchors.fill: parent
+                visible: model.active
+                color: "#241db954"
+            }
+
+            Slider {
+                id: volume
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: platformStyle.paddingMedium
+                visible: item.loud
+                minimumValue: 0
+                maximumValue: 100
+                stepSize: 1
+                valueIndicatorVisible: true
+                valueIndicatorText: Math.round(value) + "%"
+                onPressedChanged: if (!pressed && item.loud) page.store.setVolume(value)
+                Component.onCompleted: value = Math.max(0, page.store.shownVolume)
+
+                Connections {
+                    target: page.store
+                    onShownVolumeChanged: if (!volume.pressed) volume.value = Math.max(0, page.store.shownVolume)
+                }
+            }
+
             Item {
-                anchors.fill: item.paddingItem
+                anchors.left: item.paddingItem.left
+                anchors.right: item.paddingItem.right
+                anchors.top: item.paddingItem.top
+                height: 72 - 2 * platformStyle.paddingLarge
 
                 Image {
                     id: icon

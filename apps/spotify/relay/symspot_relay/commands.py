@@ -38,7 +38,7 @@ class CommandError(Exception):
 OPS = frozenset({
     "play", "resume", "pause", "toggle", "next", "skip_to", "prev", "seek",
     "volume", "volume_step", "shuffle", "repeat", "transfer", "queue", "save",
-    "sleep", "playlist_add", "playlist_remove", "playlist_create",
+    "sleep", "playlist_add", "playlist_remove", "playlist_create", "playlist_move",
 })
 
 
@@ -260,6 +260,14 @@ class Commands:
         uris = _song_uris(args)
         await self._editing(self.api.playlist_remove(playlist, uris))
         return {"playlist": playlist, "removed": len(uris)}
+
+    async def op_playlist_move(self, args: dict[str, Any]) -> dict[str, Any]:
+        """`{"playlist", "from", "to"}`: places in Spotify's list (a song's `pos`), from 0."""
+        playlist = _playlist_id(args.get("playlist"))
+        start, to = _int(args.get("from"), 0, 10_000), _int(args.get("to"), 0, 10_000)
+        if start != to:
+            await self._editing(self.api.playlist_move(playlist, start, to))
+        return {"playlist": playlist}
 
     async def op_playlist_create(self, args: dict[str, Any]) -> dict[str, Any]:
         """A new (private) playlist, with a first song if `uri` is given."""

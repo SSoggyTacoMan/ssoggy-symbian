@@ -34,7 +34,7 @@ need TLS 1.2 or today's certificate authorities.
 ## Install (Ubuntu 24.04, user `ubuntu`)
 
 ```sh
-sudo apt-get install -y rustup build-essential pkg-config ffmpeg git python3-venv
+sudo apt-get install -y rustup build-essential pkg-config ffmpeg git python3-venv fonts-noto-core fonts-noto-cjk   # fonts: lyrics cards
 rustup default stable
 # librespot, with only what a headless relay needs (its audio goes to a pipe)
 cargo install librespot --version 0.8.0 --locked \

@@ -69,6 +69,72 @@ function scrobbleLine(services) {
     return out.join("\n");
 }
 
+function contains(list, value) {
+    for (var i = 0; i < list.length; ++i)
+        if (list[i] === value)
+            return true;
+    return false;
+}
+
+// `list` with `value` added, or taken out if it was there.
+function toggled(list, value) {
+    var out = [], had = false;
+    for (var i = 0; i < list.length; ++i) {
+        if (list[i] === value)
+            had = true;
+        else
+            out.push(list[i]);
+    }
+    if (!had)
+        out.push(value);
+    return out;
+}
+
+// A row went from `from` to `to` in a list whose rows have `places` (their numbers in a
+// longer list, some of which isn't shown), already in the new order. What to ask for in
+// that longer list, and every row's new place in it.
+function placesAfterMove(places, from, to) {
+    var before = [], i;
+    for (i = 0; i < places.length; ++i)
+        before.push(places[i]);
+    before.splice(from, 0, before.splice(to, 1)[0]);
+    var start = before[from], end = before[to], out = [];
+    for (i = 0; i < places.length; ++i) {
+        var p = places[i];
+        if (i === to)
+            p = end;
+        else if (from < to && p > start && p <= end)
+            p -= 1;
+        else if (from > to && p >= end && p < start)
+            p += 1;
+        out.push(p);
+    }
+    return {from: start, to: end, places: out};
+}
+
+// The cards of ReplayStoriesPage from the relay's summary; none for what it doesn't have.
+function storyCards(s) {
+    var cards = [], song = (s.top_songs || [])[0], artist = (s.top_artists || [])[0], album = (s.top_albums || [])[0];
+    var cover = song ? song.img : "";
+    cards.push({kicker: s.label + ", you listened for", title: groupThousands(s.minutes) + " min",
+                sub: plural(s.songs, "song", "songs") + " by " + plural(s.artists, "artist", "artists"), img: cover, rows: []});
+    if (song)
+        cards.push({kicker: "Your top song", title: song.name, sub: song.artists + "\n" + replayLine(song.plays, song.listened_ms),
+                    img: song.img, rows: []});
+    if (artist)
+        cards.push({kicker: "Your top artist", title: artist.name, sub: replayLine(artist.plays, artist.listened_ms),
+                    img: artist.img || cover, rows: []});
+    if (album)
+        cards.push({kicker: "Your top album", title: album.name, sub: album.artists, img: album.img || cover, rows: []});
+    if ((s.top_songs || []).length > 1) {
+        var rows = [];
+        for (var i = 0; i < s.top_songs.length; ++i)
+            rows.push(s.top_songs[i].name);
+        cards.push({kicker: "On repeat", title: "", sub: "", img: cover, rows: rows});
+    }
+    return cards;
+}
+
 // `list` with item `i` moved one place up; a copy, since QML hands out copies anyway.
 function movedUp(list, i) {
     var out = [];

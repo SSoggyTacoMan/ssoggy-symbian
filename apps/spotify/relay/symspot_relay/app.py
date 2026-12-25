@@ -27,11 +27,13 @@ from .api import (
     PhoneApi,
     TtlCache,
     UpstreamError,
+    card_response,
     require_pairing,
     token_of,
 )
 from .audio import AudioHub
 from .auth import SpotifyAuth
+from .card import CardShelf
 from .commands import Commands
 from .config import Config
 from .discovery import start_discovery
@@ -115,6 +117,7 @@ class Services:
     accounts: Accounts = field(init=False)
     images: ImageCache = field(init=False)
     lyrics: Lyrics = field(init=False)
+    cards: CardShelf = field(init=False, default_factory=CardShelf)
     live: dict[str, Account] = field(init=False, default_factory=dict)
     # The HTTPS certificate's files and SHA-1 fingerprint (empty without TLS).
     tls_files: tuple[Path, Path] | None = field(init=False, default=None)
@@ -336,9 +339,14 @@ def create_public_app(services: Services) -> web.Application:
 
     Served on 127.0.0.1:`public_port` behind nginx, which adds the real
     certificate. It has none of the phone API, so nothing else is exposed
-    there. It shares the relay's services (and its lifecycle).
+    there but lyrics cards, by an address that can't be guessed. It shares the relay's services (and its lifecycle).
     """
     app = web.Application(client_max_size=64 * 1024)  # the site is public: bound every body
     app[SERVICES_KEY] = services
+
+    async def card_image(request: web.Request) -> web.Response:
+        return card_response(services.cards, request)
+
+    app.router.add_get("/card/{id}", card_image)
     SetupRoutes(services, public=True).add_to(app)
     return app

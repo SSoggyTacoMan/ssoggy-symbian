@@ -38,6 +38,39 @@ check("scrobble line", U.scrobbleLine([]) === "" && U.scrobbleLine(undefined) ==
       && U.scrobbleLine([{name: "listenbrainz", user: "alice", waiting: 0}, {name: "lastfm", user: "bob", waiting: 1}])
          === "Songs are added to ListenBrainz as alice.\nSongs are added to Last.fm as bob (1 song waiting)."
       && /Connect it again/.test(U.scrobbleLine([{name: "lastfm", user: "bob", rejected: true}])));
+check("contains and toggled", U.contains([1, 2], 2) && !U.contains([], 0) && U.toggled([1, 2], 2).join() === "1"
+      && U.toggled([1], 0).join() === "1,0");
+
+// Every move of every row, checked against doing the same to the whole list at Spotify:
+// range_start = from, insert_before = to (+ 1 when moving down). Places 2 and 5 are holes.
+(function () {
+    var ok = true;
+    for (var from = 0; from < 5; ++from)
+        for (var to = 0; to < 5; ++to) {
+            if (from === to)
+                continue;
+            var whole = ["a", "b", null, "c", "d", null, "e"], shown = ["a", "b", "c", "d", "e"], places = [0, 1, 3, 4, 6];
+            shown.splice(to, 0, shown.splice(from, 1)[0]);
+            places.splice(to, 0, places.splice(from, 1)[0]);
+            var m = U.placesAfterMove(places, from, to);
+            whole.splice(m.to, 0, whole.splice(m.from, 1)[0]);
+            for (var i = 0; i < shown.length; ++i)
+                ok = ok && whole[m.places[i]] === shown[i];
+            ok = ok && whole.filter(function (x) { return x; }).join("") === shown.join("");
+        }
+    check("places after a move", ok);
+})();
+
+(function () {
+    var s = {label: "This week", minutes: 1234, songs: 1, artists: 2, top_songs: [{name: "S", artists: "A", img: "s", plays: 3, listened_ms: 60000}],
+             top_artists: [{name: "A", img: "", plays: 3, listened_ms: 60000}], top_albums: []};
+    var c = U.storyCards(s);
+    check("story cards", c.length === 3 && c[0].title === "1,234 min" && c[0].sub === "1 song by 2 artists"
+          && c[1].title === "S" && c[2].img === "s");
+    s.top_songs.push({name: "T"});
+    check("story of the top songs", U.storyCards(s)[3].rows.join() === "S,T");
+    check("story of nothing", U.storyCards({label: "This week", minutes: 0, songs: 0, artists: 0}).length === 1);
+})();
 check("moved up", U.movedUp(["a", "b", "c"], 2).join("") === "acb" && U.movedUp(["a", "b"], 0).join("") === "ab"
       && U.movedUp(["a", "b"], 5).join("") === "ab" && U.movedUp([], 0).length === 0);
 

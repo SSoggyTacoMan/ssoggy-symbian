@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__, art, diag, qr, quality, shapes
+from . import API_VERSION, __version__, art, card, diag, qr, quality, shapes
 from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClosed
 from .commands import CommandError
@@ -44,6 +44,16 @@ def _with_bitrate(codec: list[str], bitrate: list[str]) -> list[str]:
         return codec
     i = codec.index("-b:a")
     return [*codec[:i], *bitrate, *codec[i + 2:]]
+
+
+def card_response(cards: card.CardShelf, request: web.Request) -> web.Response:
+    """A lyrics card for whoever has its address: another phone can't pair just to see it."""
+    jpeg = cards.get(request.match_info["id"])
+    if jpeg is None:
+        raise web.HTTPNotFound(text="This card is gone. Make it again on the phone.")
+    return web.Response(body=jpeg, content_type="image/jpeg", headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": 'inline; filename="lyrics.jpg"', "Referrer-Policy": "no-referrer"})
 
 
 def _is_remote(request: web.Request) -> bool:
@@ -195,12 +205,16 @@ class PhoneApi:
         r.add_get("/v1/lyrics-sources", self.lyrics_sources)
         r.add_post("/v1/lyrics-sources", self.lyrics_sources_set)
         r.add_get("/v1/mesh", self.mesh)
+        r.add_get("/v1/pick", self.pick)
         r.add_get("/v1/palette", self.palette)
         r.add_get("/v1/header", self.header)
         r.add_get("/v1/history", self.browse("history", lambda q, a: a.api.history()))
         r.add_get("/v1/replay", self.replay)
         r.add_get("/v1/stream", self.stream)
         r.add_post("/v1/diag", self.diag_report)
+        r.add_post("/v1/lyrics-card", self.lyrics_card)
+        r.add_get("/v1/lyrics-card/{id}/qr", self.lyrics_card_qr)
+        r.add_get("/card/{id}", self.card_image)
         r.add_get("/v1/scrobble/status", self.scrobble_status)
         r.add_get("/v1/quality", self.quality_get)
         r.add_post("/v1/quality", self.quality_set)
@@ -429,24 +443,27 @@ class PhoneApi:
         return web.json_response(body, headers={"Cache-Control": "no-store"})
 
     # --- lyrics ------------------------------------------------------------
-    async def lyrics(self, request: web.Request) -> web.Response:
-        track_id = _spotify_id(request)
-        a = request[ACCOUNT_KEY]
+    async def _track(self, a, track_id: str) -> dict[str, Any]:
+        """The song playing now is already known; anything else is one Web API call."""
+        track = a.hub.state.get("track") or {}
+        if track.get("id") != track_id:
+            track = shapes.track(await a.api.get(f"/tracks/{track_id}")) or {}
+        return track
 
+    async def _lyrics_of(self, a, track_id: str) -> dict[str, Any]:
         async def query() -> Query | None:
-            # The song playing now is already known; anything else is one
-            # Web API call (only made when the lyrics aren't cached).
-            track = a.hub.state.get("track") or {}
-            if track.get("id") != track_id:
-                track = shapes.track(await a.api.get(f"/tracks/{track_id}")) or {}
+            track = await self._track(a, track_id)   # only when the lyrics aren't cached
             if not track.get("name"):
                 return None
             return Query(track["name"], track.get("artists", ""), track.get("album", ""),
                          int(track.get("ms") or 0), track.get("artist", ""))
 
+        chosen = [s for s, on in a.lyrics_choice.ordered(self.s.lyrics.sources) if on]
+        return await self.s.lyrics.get(track_id, query, chosen)
+
+    async def lyrics(self, request: web.Request) -> web.Response:
         try:
-            chosen = [s for s, on in a.lyrics_choice.ordered(self.s.lyrics.sources) if on]
-            body = await self.s.lyrics.get(track_id, query, chosen)
+            body = await self._lyrics_of(request[ACCOUNT_KEY], _spotify_id(request))
         except ApiError as exc:
             return _error(exc)
         except LyricsUnavailable:
@@ -458,6 +475,54 @@ class PhoneApi:
         # phone may keep them a day, unless there is a choice to change its mind about.
         keep = "no-store" if len(self.s.lyrics.sources) > 1 else "private, max-age=86400"
         return web.json_response(body, headers={"Cache-Control": keep})
+
+    async def lyrics_card(self, request: web.Request) -> web.Response:
+        """`{"id": track, "lines": [index, ...]}` -> a picture of those lines, kept an hour."""
+        a = request[ACCOUNT_KEY]
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        body = body if isinstance(body, dict) else {}
+        track_id, picked = body.get("id"), body.get("lines")
+        if not isinstance(track_id, str) or not SPOTIFY_ID.match(track_id) or not isinstance(picked, list) \
+                or not 1 <= len(picked) <= card.MAX_LINES or not all(type(i) is int for i in picked):
+            raise web.HTTPBadRequest(text=f"id, and 1 to {card.MAX_LINES} line numbers")
+        try:
+            track = await self._track(a, track_id)
+            lines = (await self._lyrics_of(a, track_id))["lines"]
+            words = [lines[i]["x"] for i in sorted(set(picked)) if 0 <= i < len(lines) and lines[i].get("x")]
+            if not words or not track.get("img"):
+                raise web.HTTPBadRequest(text="no words there")
+            jpeg = await asyncio.to_thread(card.draw_card, await self._cover(track["img"], 640), track["img"],
+                                           track["name"], track["artists"], words)
+        except ApiError as exc:
+            return _error(exc)
+        except LyricsUnavailable:
+            return web.json_response(
+                {"error": "lyrics_unavailable", "message": "The lyrics service didn't answer."}, status=502)
+        except card.NoFont:
+            return web.json_response(
+                {"error": "no_font", "message": "The relay has no font for these letters."}, status=422)
+        card_id = self.s.cards.put(jpeg)
+        return web.json_response({"id": card_id, "url": self._card_url(request, card_id), "expires_s": card.KEEP_S})
+
+    def _card_url(self, request: web.Request, card_id: str) -> str:
+        """Where another phone opens the card: the public site, or this relay's plain HTTP
+        port (its HTTPS certificate is one only the N8 trusts)."""
+        c = self.s.config
+        base = c.public_url or f"http://{request.url.host}:{c.port}"
+        return f"{base}/card/{card_id}"
+
+    async def lyrics_card_qr(self, request: web.Request) -> web.Response:
+        card_id = request.match_info["id"]
+        if self.s.cards.get(card_id) is None:
+            raise web.HTTPNotFound()
+        body = await asyncio.to_thread(qr.png, self._card_url(request, card_id), 240)
+        return web.Response(body=body, content_type="image/png", headers={"Cache-Control": "no-store"})
+
+    async def card_image(self, request: web.Request) -> web.Response:
+        return card_response(self.s.cards, request)
 
     async def lyrics_sources(self, request: web.Request) -> web.Response:
         rows = request[ACCOUNT_KEY].lyrics_choice.ordered(self.s.lyrics.sources)
@@ -526,6 +591,26 @@ class PhoneApi:
             cover = await self._cover(url, art.MESH_PX)
             try:
                 body = await asyncio.to_thread(art.mesh_jpeg, cover, art.seed_of(url), width, height)
+            except Exception:  # noqa: BLE001 - Pillow raises many types for a bad image
+                raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
+            self.art.put(key, body)
+        return web.Response(
+            body=body, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"}
+        )
+
+    async def pick(self, request: web.Request) -> web.Response:
+        """A Home "Top picks" card's picture (art.pick_jpeg)."""
+        url = request.query.get("u", "")
+        try:
+            width, height = int(request.query.get("w", "200")), int(request.query.get("h", "268"))
+        except ValueError:
+            raise web.HTTPBadRequest(text="w and h must be numbers") from None
+        key = f"pick:{width}x{height}:{url}"
+        body = self.art.get(key)
+        if body is None:
+            cover = await self._cover(url, 300)
+            try:
+                body = await asyncio.to_thread(art.pick_jpeg, cover, width, height)
             except Exception:  # noqa: BLE001 - Pillow raises many types for a bad image
                 raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
             self.art.put(key, body)

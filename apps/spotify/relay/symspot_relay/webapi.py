@@ -165,7 +165,7 @@ class WebApi:
         for result in (recent, playlists, top, albums):
             if isinstance(result, ApiError) and result.status == 401:
                 raise result
-        return {"sections": sections}
+        return {"sections": sections, "picks": _top_picks(sections)}
 
     async def _fill_names(self, items: list[dict[str, Any]]) -> None:
         """Recently-played only names the context; look up playlist/artist names."""
@@ -212,11 +212,12 @@ class WebApi:
                 return out
             raise
         rows = []
-        for entry in (body or {}).get("items") or []:
+        for i, entry in enumerate((body or {}).get("items") or []):
             item = entry.get("item") or entry.get("track")
             shaped = shapes.playable(item)
             if shaped:
-                rows.append(shaped)
+                # Its place in Spotify's list, which has holes the phone never sees.
+                rows.append({**shaped, "pos": offset + i})
         out.update(shapes.paging(rows, (body or {}).get("total"), offset, limit))
         out["listable"] = True
         return out
@@ -336,6 +337,11 @@ class WebApi:
             "DELETE", f"/playlists/{playlist_id}/items", body={"items": [{"uri": u} for u in uris[:100]]}
         )
 
+    async def playlist_move(self, playlist_id: str, start: int, to: int) -> None:
+        """One song from place `start` to place `to`, both counted before the move."""
+        await self.request("PUT", f"/playlists/{playlist_id}/items", retry_ambiguous=False, body={
+            "range_start": start, "range_length": 1, "insert_before": to if to < start else to + 1})
+
     async def create_playlist(self, name: str, public: bool = False) -> dict[str, Any]:
         # Feb 2026: POST /me/playlists replaced /users/{id}/playlists.
         me_id = await self.my_id()
@@ -343,6 +349,20 @@ class WebApi:
             "POST", "/me/playlists", body={"name": name, "public": public}, retry_ambiguous=False
         ) or {}
         return shapes.playlist(body, me_id) or {}
+
+
+def _top_picks(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Home's lead cards: the first thing of each kind, with why it is there. Made from what
+    Home has already asked for, so they cost no Spotify call."""
+    first = {s["id"]: s["items"] for s in sections}
+    out: list[dict[str, Any]] = []
+    for kind, why in (("recent", "Jump back in"), ("artists", "Your top artist"), ("albums", "Saved lately"),
+                      ("playlists", "Your playlist"), ("artists", "You play them a lot")):
+        for item in first.get(kind, []):
+            if item.get("img") and item["uri"] not in {p["uri"] for p in out}:
+                out.append({**item, "why": why})
+                break
+    return out if len(out) > 1 else []
 
 
 def _recent_contexts(items: list[dict[str, Any]]) -> list[dict[str, Any]]:

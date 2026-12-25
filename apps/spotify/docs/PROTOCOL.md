@@ -37,6 +37,10 @@ only, **not verified on N8**).
 | `GET /v1/lyrics/<id>` | `{id, source, synced, instrumental, lines:[{t,x,w?,right?,bg?}|{t,gap}]}` | 404 unknown track, 502 `lyrics_unavailable`. `w`: `[[startMs, endMs, "word"], …]`; `right: 1`: the other singer of a duet; `bg`: the background vocal under the line. Only word-timed sources send them |
 | `GET /v1/lyrics-sources` | `{sources:[{name, label, detail, words, on}]}` in the order they are asked | only LRCLIB unless the relay runs with `SYMSPOT_WORD_LYRICS=1` |
 | `POST /v1/lyrics-sources {sources:[{name, on}]}` | the same list, reordered or switched; answers like the GET | 400 unless every source is named once |
+| `POST /v1/lyrics-card {id, lines:[index, …]}` | a 9:16 picture of up to 8 lines → `{id, url, expires_s}` | `url` opens on any phone for an hour; 422 `no_font` if the relay can't draw the letters |
+| `GET /v1/lyrics-card/<id>/qr` | `url` as a QR code (PNG) | 404 once it has expired |
+| `GET /card/<id>` | the picture itself | not paired: the id is the key. On the public site too |
+| `GET /v1/pick?u=&w=&h=` | a "Top picks" card's picture: the cover, its colours blurred at the foot | `GET /v1/home` lists them in `picks:[{…, why}]` |
 | `GET /v1/replay?period=&tz=` | listening stats | |
 | `GET /v1/scrobble/status` | `{services:[{name, user, rejected, approving, waiting}]}` for ListenBrainz and Last.fm | no keys or tokens; accounts are connected on the setup page |
 | `GET /v1/stream?fmt=pcm|mp3|aac&epoch=&test=tone&minutes=` | live audio of the "N8" Connect device; header `X-Symspot-Epoch` | MP3/AAC need ffmpeg (503 otherwise) |
@@ -90,7 +94,7 @@ demo runs with no network: `POST /api/token` (Spotify accounts),
 playback — a lone `uri` is ignored and also resumes), `resume`, `pause`, `toggle`, `next`, `prev`, `skip_to {uri}`,
 `seek {ms}`, `volume {pct}`, `volume_step {delta}`, `shuffle {on}`, `repeat {mode}`, `transfer {device_id, play?}`,
 `queue {uri}`, `save {uri|uris, on}`, `sleep {minutes|end_of_track|off}`, `playlist_add {playlist, uris}`,
-`playlist_remove {playlist, uris}`, `playlist_create {name, uris?}`.
+`playlist_remove {playlist, uris}`, `playlist_create {name, uris?}`, `playlist_move {playlist, from, to}` (places from 0: a playlist row's `pos`).
 Answer: `{ok: true, …}` or `{ok: false, error: "<code>", message: "<one plain sentence>"}` with an HTTP status that matches.
 
 ## Additions from the quality plan
