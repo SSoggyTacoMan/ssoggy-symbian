@@ -35,7 +35,7 @@ Page {
         var before = sources;
         var rows = [];
         for (var i = 0; i < list.length; ++i)
-            rows.push({name: list[i].name, on: list[i].on});
+            rows.push({"name": list[i].name, "on": list[i].on});
         saving = true;
         sources = list;
         Relay.post("/v1/lyrics-sources", {sources: rows}, function (err, body) {
@@ -52,7 +52,7 @@ Page {
         var list = [];
         for (var k = 0; k < sources.length; ++k) {
             var s = sources[k];
-            list.push({name: s.name, label: s.label, detail: s.detail, words: s.words, on: k === i ? !s.on : s.on});
+            list.push({name: s.name, label: s.label, detail: s.detail, words: s.words, "on": k === i ? !s.on : s.on});
         }
         Haptic.play(list[i].on ? "toggleOn" : "toggleOff");
         save(list);

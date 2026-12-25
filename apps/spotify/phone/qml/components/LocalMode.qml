@@ -259,8 +259,8 @@ Item {
         host.syncAudio();
     }
 
-    onLocalTrackChanged: host.publishNowPlaying()
-    onLocalPlayingChanged: host.publishNowPlaying()
+    onLocalTrackChanged: if (host) host.publishNowPlaying()
+    onLocalPlayingChanged: if (host) host.publishNowPlaying()
 
     onLocalVolumeChanged: if (localLoader.item) localLoader.item.volume = localVolume
 

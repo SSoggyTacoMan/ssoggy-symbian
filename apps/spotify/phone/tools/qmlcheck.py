@@ -382,11 +382,19 @@ ES3_BAD = re.compile(
 )
 
 
+# Qt 4's QML parser reads `on` as a keyword (`Behavior on x`), so an unquoted `on:` object key in
+# a .qml file is a load error there; Qt 6 and node accept it.
+ON_KEY = re.compile(r"[{,]\s*on\s*:")
+
+
 def es3_violations(rel: str, src: str) -> list[str]:
     bad = []
     code = strip_comments(src)
     for m in ES3_BAD.finditer(code):
         bad.append(f"{rel}:{code[: m.start()].count(chr(10)) + 1}: ES5+/ES6 syntax Qt 4.7 cannot parse: {m.group(0)!r}")
+    if rel.endswith(".qml"):
+        for m in ON_KEY.finditer(code):
+            bad.append(f"{rel}:{code[: m.start()].count(chr(10)) + 1}: unquoted 'on:' key: Qt 4.7 needs \"on\":")
     return bad
 
 
