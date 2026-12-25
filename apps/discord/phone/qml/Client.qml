@@ -999,6 +999,33 @@ Item {
 
     function channelName(cid) { var c = S.channels[cid]; return c ? c.name : ""; }
     function forumChannelGuild(fid) { var c = S.channels[fid]; return c ? c.guild : ""; }
+    // Threads start on messages in a server's text channels only.
+    function canStartThread() {
+        var c = S.channels[currentChannel];
+        return !!c && c.kind === "text" && c.guild !== dmGuild;
+    }
+    // A thread on message `mid`, or (mid "") a new post in forum `cid`. cb(threadId), "" if refused.
+    // The caller keeps one nonce per form, so trying again after "No answer" can't post twice.
+    function newThread(cid, name, content, mid, tag, nonce, cb) {
+        var conn = connectionId;
+        var body = { channel: cid, name: name, nonce: nonce };
+        if (mid !== "") body.message = mid;
+        else { body.content = content; if (tag !== "") body.tag = tag; }
+        request("POST", "/thread/new", body, function (status, d) {
+            if (conn !== client.connectionId) return;
+            if (status !== 200 || !d || !d.thread) {
+                client.notice(status === 0 ? "No answer: check before trying again."
+                              : "Not created: " + (status === 429 ? "Too fast: wait a moment"
+                                : d && d.detail ? d.detail : (d && d.error ? d.error : "error " + status)) + ".");
+                cb("");
+                return;
+            }
+            var t = d.thread;
+            S.channels[t.id] = { id: t.id, name: t.name, guild: forumChannelGuild(cid), category: "",
+                                topic: "", kind: t.kind, icon: "", parent: cid };
+            cb(t.id);
+        }, 20000);
+    }
     function prefixFor(kind) {
         if (kind === "dm") return "@";
         if (kind === "group") return "";

@@ -557,3 +557,13 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   `symbiscord.qrc`, and every png on disk / qrc entry is in `BUNDLED` (no orphans, nothing
   unpackaged). Evidence: phone 133 node tests (same count, stronger test), `node --test
   phone/tests/` green, check_qml.sh ok. README count unchanged.
+
+## 2026-12-25 — Start threads and write forum posts
+
+- "Start thread…" on a message in a server text channel, and a + button on a forum for a new
+  post (`POST /thread/new`, both modes). Counted against the send limit; one nonce per form, so
+  trying again after "No answer" can't post twice.
+- The relay uses discord.py-self's own calls (`start_thread_with_message`,
+  `ForumChannel.create_thread`), which send what the official client sends.
+- Evidence: relay 150 passed, node 134 passed, harness 19 scenarios 0 errors, qml4check clean.
+  Not tried against real Discord (docs/VERIFY-LIVE.md) or on an N8.

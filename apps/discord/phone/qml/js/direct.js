@@ -2214,6 +2214,58 @@ function forward(cid, mid, to, nonce, cb) {
     });
 }
 
+// A new forum post (name, first message, at most one tag), or a thread on a message of a
+// text channel (core.Relay.new_thread). Counted against the send limit like any message.
+function newThread(cid, name, content, mid, tag, nonce, cb) {
+    name = clip(String(name || "").replace(/\s+/g, " ").replace(/^ | $/g, ""), 100);
+    if (!name) return cb(new BackendError(400, "missing_param", "name"));
+    var info = channelInfo(cid);
+    if (!info) return cb(new BackendError(404, "unknown_channel"));
+    var forum = info.kind === "forum", path, body;
+    if (forum) {
+        content = emojize(String(content || "").replace(/^\s+/, "").replace(/\s+$/, ""));
+        if (!content) return cb(new BackendError(400, "empty_message"));
+        if (content.length > MAX_CONTENT) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
+        path = "/channels/" + cid + "/threads?use_nested_fields=true";
+        body = { name: name, applied_tags: tag ? [String(tag)] : [],
+                 message: { content: expandMentions(cid, content), allowed_mentions: { parse: ["users"] } } };
+    } else {
+        if (info.kind !== "text") return cb(new BackendError(400, "bad_channel", "threads start in server text channels"));
+        if (mid === null) return cb(new BackendError(400, "missing_param", "message"));
+        if (!store.get(cid, mid)) return cb(new BackendError(404, "unknown_message"));
+        path = messagePath(cid, mid) + "/threads";
+        body = { name: name, type: 11, auto_archive_duration: 1440, location: "Message" };
+    }
+    var t = now(), k;
+    for (k in sends) if (own(sends, k) && t - sends[k].t > NONCE_TTL) delete sends[k];
+    if (nonce && own(sends, nonce)) {
+        var s = sends[nonce];
+        if (s.done) return cb(null, s.msg);
+        s.waiters.push(cb);
+        return;
+    }
+    if (sendBucketOr429(cb)) return;
+    var entry = { t: t, done: false, msg: null, waiters: [cb] };
+    if (nonce) sends[nonce] = entry;
+    api("POST", path, body, function (err, raw) {
+        var w = entry.waiters;
+        entry.waiters = [];
+        if (err) {
+            if (nonce && sends[nonce] === entry) delete sends[nonce];
+            if (err.status === 403) err = new BackendError(403, "forbidden",
+                                                           forum ? "you can't post here" : "you can't start threads here");
+            for (var i = 0; i < w.length; i++) w[i](err);
+            return;
+        }
+        if (!raw.parent_id) raw.parent_id = cid;
+        if (!raw.guild_id) raw.guild_id = info.guild;
+        rememberThread(raw);
+        entry.done = true;
+        entry.msg = threadRow(raw, null, forum);
+        for (var j = 0; j < w.length; j++) w[j](null, entry.msg);
+    });
+}
+
 // ---- status (Client.change_presence): saved in the account's settings proto, like the
 // official clients, so it sticks across sessions and devices.
 
@@ -3496,6 +3548,15 @@ function route(method, p, body, done) {
         if (ft === null) throw new BackendError(400, "missing_param", "to");
         forward(fc, fm, ft, body.nonce ? clip(String(body.nonce), 25) : null, function (err, msg) {
             done(err, err ? null : { message: msg });
+        });
+        return null;
+    case "POST /thread/new":
+        needSignIn();
+        var nc = intParam(body.channel);
+        if (nc === null) throw new BackendError(400, "missing_param", "channel");
+        newThread(nc, body.name, body.content, intParam(body.message), body.tag ? String(body.tag) : null,
+                  body.nonce ? clip(String(body.nonce), 25) : null, function (err, row) {
+            done(err, err ? null : { thread: row });
         });
         return null;
     case "POST /react":

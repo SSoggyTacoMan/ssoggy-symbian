@@ -2188,3 +2188,39 @@ test("renderMsg highlight policy end-to-end: reply-to-mine and role ping highlig
     assert.deepEqual(msgs.map((m) => m.highlight), [false, true, true, false],
                      "own msg never, reply-to-mine yes, role ping on my role yes, @everyone no");
 });
+
+test("/thread/new: a forum post and a thread on a message, send-limited and de-duplicated", () => {
+    const FORUM = "300000000000000099";
+    const posted = [];
+    const d = boot({ routes: [(r) => {
+        if (r.method !== "POST" || !/\/threads(\?use_nested_fields=true)?$/.test(r.url)) return undefined;
+        posted.push(r);
+        return [201, JSON.stringify({ id: "93500000000000002" + posted.length, type: 11, name: r.body.name,
+            parent_id: r.url.indexOf(FORUM) >= 0 ? FORUM : GENERAL, guild_id: GUILD,
+            applied_tags: r.body.applied_tags || [], thread_metadata: { archived: false, locked: false } })];
+    }] });
+    d.dispatch("CHANNEL_CREATE", { id: FORUM, type: 15, name: "releases", guild_id: GUILD, position: 9 });
+    const post = { channel: FORUM, name: "  A   new post ", content: "hello", tag: "960000000000000002", nonce: "p1" };
+    let r = d.run("POST", "/thread/new", post);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.thread.kind, "forum_post");
+    assert.equal(r.data.thread.name, "A new post");
+    assert.deepEqual(posted[0].body.applied_tags, ["960000000000000002"]);
+    assert.equal(posted[0].body.message.content, "hello");
+    assert.equal(d.run("POST", "/thread/new", post).data.thread.id, r.data.thread.id);
+    assert.equal(posted.length, 1, "a resent request does not post twice");
+    assert.equal(d.run("POST", "/thread/new", { channel: FORUM, name: "x", content: " " }).data.error, "empty_message");
+    assert.equal(d.run("POST", "/thread/new", { channel: FORUM, content: "x" }).data.error, "missing_param");
+    assert.equal(d.run("POST", "/thread/new", { channel: GENERAL, name: "x" }).data.error, "missing_param");
+    assert.equal(d.run("POST", "/thread/new", { channel: GENERAL, name: "x", message: "1" }).data.error, "unknown_message");
+    assert.equal(d.run("POST", "/thread/new", { channel: DM, name: "x", message: "1" }).data.error, "bad_channel");
+    const mid = snow(Date.UTC(2026, 11, 3, 12), 1);
+    d.dispatch("MESSAGE_CREATE", msg(mid, GENERAL, BOB, "about pentaband", { guild_id: GUILD }));
+    d.ctx.bucket.tokens = 1;
+    r = d.run("POST", "/thread/new", { channel: GENERAL, message: mid, name: "Side talk" });
+    assert.equal(r.data.thread.kind, "thread");
+    assert.ok(posted[1].url.endsWith("/channels/" + GENERAL + "/messages/" + mid + "/threads"));
+    d.ctx.bucket.tokens = 0;
+    d.ctx.bucket.updated = d.env.now();
+    assert.equal(d.run("POST", "/thread/new", { channel: GENERAL, message: mid, name: "More" }).status, 429);
+});

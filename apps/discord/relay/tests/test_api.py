@@ -1012,3 +1012,44 @@ async def test_every_response_carries_nosniff(env):
     assert r.status == 401 and r.headers["X-Content-Type-Options"] == "nosniff"
     r = await client.get("/no-such-route", headers=H)  # 404 raised as HTTPException inside
     assert r.status == 404 and r.headers["X-Content-Type-Options"] == "nosniff"
+
+
+FORUM = "930000000000000015"
+
+
+async def test_new_forum_post_and_thread_on_a_message(env):
+    client, relay, backend = env
+    r = await client.post("/thread/new", headers=H, json={
+        "channel": FORUM, "name": "  A   new post ", "content": "hello", "tag": "960000000000000002", "nonce": "n1"})
+    assert r.status == 200
+    row = (await r.json())["thread"]
+    assert row["kind"] == "forum_post" and row["name"] == "A new post" and row["parent"] == FORUM
+    assert [t["id"] for t in row["tags"]] == ["960000000000000002"]
+    page = await (await client.get(f"/messages?channel={row['id']}", headers=H)).json()
+    assert [m["text"] for m in page["messages"]] == ["hello"]
+    # A resent request answers with the same post instead of making a second one.
+    again = await client.post("/thread/new", headers=H, json={
+        "channel": FORUM, "name": "A new post", "content": "hello", "nonce": "n1"})
+    assert (await again.json())["thread"]["id"] == row["id"]
+    mid = (await (await client.get(f"/messages?channel={GENERAL}", headers=H)).json())["messages"][-1]["id"]
+    r = await client.post("/thread/new", headers=H, json={"channel": GENERAL, "message": mid, "name": "Side talk"})
+    assert r.status == 200
+    row = (await r.json())["thread"]
+    assert row["kind"] == "thread" and row["parent"] == GENERAL
+    # The send budget (burst 2 here) covers new posts and threads.
+    r = await client.post("/thread/new", headers=H, json={"channel": GENERAL, "message": mid, "name": "More"})
+    assert r.status == 429
+
+
+@pytest.mark.parametrize(("body", "status", "error"), [
+    ({"channel": FORUM, "content": "x"}, 400, "missing_param"),
+    ({"channel": FORUM, "name": "x", "content": "  "}, 400, "empty_message"),
+    ({"channel": FORUM, "name": "x", "content": "y" * 2001}, 400, "too_long"),
+    ({"channel": GENERAL, "name": "x"}, 400, "missing_param"),
+    ({"channel": GENERAL, "name": "x", "message": "1"}, 404, "unknown_message"),
+    ({"channel": "1", "name": "x", "content": "y"}, 404, "unknown_channel"),
+])
+async def test_new_thread_refusals(env, body, status, error):
+    client, _, _ = env
+    r = await client.post("/thread/new", headers=H, json=body)
+    assert (r.status, (await r.json())["error"]) == (status, error)

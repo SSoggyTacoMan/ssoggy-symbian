@@ -661,7 +661,28 @@ class Harness:
             self.at(8600, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat", "post chat did not open"))
             self.at(8800, lambda: self.check(self.js("client.messageModel.count") == 8, "post messages not loaded: " + str(self.js("client.messageModel.count"))))
             self.at(9000, lambda: self.shot("02-post-chat"))
-            end = 9400
+            # a new post from the phone opens as its own chat
+            self.at(9200, lambda: self.js("app.openNewThread('930000000000000015', '', '', '')"))
+            self.at(10200, lambda: self.pjs("(function(){name.text='Harness post'; body.text='made in the harness'})()"))
+            self.at(10600, lambda: self.shot("03-new-post"))
+            self.at(10800, lambda: self.pjs("create()"))
+            self.at(12600, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat"
+                                              and self.js("client.messageModel.count") == 1, "new post did not open"))
+            self.at(12800, lambda: self.shot("04-new-post-chat"))
+            # and a thread started on a message in #general
+            self.at(13000, lambda: self.js(f"app.openChat('{GENERAL}')"))
+            self.at(15000, lambda: self.pjs("openMenu(client.messageModel.count - 1)"))
+            self.at(15600, lambda: self.check(self.pjs("msgMenu.canThread") is True, "no Start thread on a message"))
+            self.at(15800, lambda: self.shot("05-message-menu"))
+            self.at(16000, lambda: self.pjs("(function(){msgMenu.close(); page.app.openNewThread("
+                                            "page.client.currentChannel, msgMenu.mid, '', msgMenu.body)})()"))
+            self.at(16800, lambda: self.pjs("(function(){if(name.text==='') name.text='Side talk'})()"))
+            self.at(17000, lambda: self.shot("06-new-thread"))
+            self.at(17200, lambda: self.pjs("create()"))
+            self.at(19000, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat"
+                                              and self.js("client.currentChannelPrefix") == "\u2514", "new thread did not open"))
+            self.at(19200, lambda: self.shot("07-new-thread-chat"))
+            end = 19600
         elif s == "media":
             # D5: tap the PDF attachment -> saveAttachment to Downloads; tap a photo -> viewer
             self.at(2600, lambda: (self.shot("01-chat"),

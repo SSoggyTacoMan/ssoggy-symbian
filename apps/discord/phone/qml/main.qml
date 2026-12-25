@@ -367,6 +367,10 @@ PageStackWindow {
         pageStack.push(Qt.resolvedUrl("ForumPage.qml"),
                        pages({ forumId: cid, forumName: name }));
     }
+    function openNewThread(cid, mid, tag, suggested) {
+        pageStack.push(Qt.resolvedUrl("NewThreadPage.qml"),
+                       pages({ channelId: cid, messageId: mid, tagId: tag, suggested: suggested }));
+    }
     function openPins() {
         if (client.currentChannel === "") return;
         client.loadPins(client.currentChannel);

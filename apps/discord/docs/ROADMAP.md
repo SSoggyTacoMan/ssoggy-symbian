@@ -34,8 +34,9 @@ fails CI on any QML error — that is "rendered", not hardware.
 - **Several people on one relay**, safely: invites, a session secret per phone, tokens encrypted
   with a key only the phone holds. Plan, not built: [MULTI-USER.md](MULTI-USER.md).
 
-- **Threads and forum channels**: read + reply landed 2026-12-11 (quality plan D4); creating a
-  thread/post from the phone is not built.
+- **Threads and forum channels**: read + reply landed 2026-12-11 (quality plan D4). Starting a
+  thread on a message and writing a forum post (with the tag you're filtering on) landed 2026-12-25;
+  unverified on a real account and on the N8.
 - **Files other than photos and recordings**: landed 2026-12-11 (quality plan D5) — any attachment shows as a name+size row, and tapping it downloads it through the relay (direct mode: from the CDN URL itself), ≤ 25 MiB, Discord CDN only, into
   `E:\Downloads\Symbiscord`.
 - **Custom server emoji as small images** in messages landed 2026-12-11 (quality plan D5, static PNG via the `/media` proxy, max 8 per message). Reacting with a server's emoji works since 2026-12-06, picked by name; message stickers render as images since the quality plan's D3.

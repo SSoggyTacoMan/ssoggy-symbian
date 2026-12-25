@@ -122,3 +122,27 @@ async def test_emojis_bridge_reads_guild_cache(bridge, monkeypatch):
         {"name": "retired", "id": 456, "animated": False, "available": False},
     ]
     assert await bridge.emojis(2) == []
+
+
+async def test_new_thread_and_post_use_discords_own_calls(bridge, monkeypatch):
+    start = AsyncMock(return_value={"id": "5", "name": "t"})
+    monkeypatch.setattr(bridge.client.http, "start_thread_with_message", start)
+    monkeypatch.setattr(bridge, "_channel", Mock(return_value=SimpleNamespace(id=1)))
+    assert await bridge.create_thread(1, 2, "t") == {"id": "5", "name": "t"}
+    assert start.await_args.args == (1, 2)
+    assert start.await_args.kwargs == {"name": "t", "auto_archive_duration": 1440, "location": "Message"}
+
+    tag = SimpleNamespace(id=7)
+    forum = Mock(spec=discord.ForumChannel, id=3, available_tags=[tag, SimpleNamespace(id=8)],
+                 guild=SimpleNamespace(id=4))
+    forum.create_thread = AsyncMock(return_value=SimpleNamespace(
+        thread=SimpleNamespace(id=9, name="post"), message=SimpleNamespace(id=9)))
+    monkeypatch.setattr(bridge, "_channel", Mock(return_value=forum))
+    raw = await bridge.create_post(3, "post", "hi", "7")
+    assert raw["id"] == "9" and raw["parent_id"] == 3 and raw["applied_tags"] == ["7"]
+    sent = forum.create_thread.await_args.kwargs
+    assert sent["applied_tags"] == [tag] and not sent["allowed_mentions"].everyone
+    forum.create_thread.side_effect = discord.Forbidden(SimpleNamespace(status=403, reason="no"), "no")
+    with pytest.raises(BackendError) as refused:
+        await bridge.create_post(3, "post", "hi", None)
+    assert refused.value.status == 403

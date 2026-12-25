@@ -76,6 +76,7 @@ Page {
         property string raw: ""
         property string reactions: ""
         property string cid: ""
+        property bool canThread: false
         MenuLayout {
             // One-tap reactions, like Discord's Wear OS app: your five most used (rankEmoji).
             // A plain MenuItem so the menu lays it out; the cells take the taps themselves.
@@ -130,6 +131,11 @@ Page {
                 text: "More reactions…"
                 visible: msgMenu.sendState === ""
                 onClicked: page.openReactions()
+            }
+            MenuItem {
+                text: "Start thread\u2026"
+                visible: msgMenu.canThread
+                onClicked: page.app.openNewThread(page.client.currentChannel, msgMenu.mid, "", msgMenu.body)
             }
             MenuItem {
                 text: "Forward\u2026"
@@ -198,6 +204,7 @@ Page {
         msgMenu.mine = m.mine;
         msgMenu.raw = m.raw;
         msgMenu.reactions = m.reactions;
+        msgMenu.canThread = m.sendState === "" && !m.isSystem && client.canStartThread();
         msgMenu.cid = client.currentChannel;
         fillReactBar(m.sendState === "" ? m.reactions : null);
         msgMenu.when = m.sendState === "" ? "Sent " + U.fullTime(m.ts) : "Not sent yet";

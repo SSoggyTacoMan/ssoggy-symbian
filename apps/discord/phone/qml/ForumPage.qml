@@ -17,6 +17,10 @@ Page {
     tools: ToolBarLayout {
         ToolButton { iconSource: "toolbar-back"; onClicked: pageStack.pop() }
         ToolButton {
+            iconSource: "toolbar-add"   // a new post, with the tag being filtered on
+            onClicked: page.app.openNewThread(page.forumId, "", page.tagFilter, "")
+        }
+        ToolButton {
             iconSource: "toolbar-refresh"
             enabled: page.client && !page.client.forumLoading
             onClicked: page.client.loadForum(page.forumId, 0, page.tagFilter)
