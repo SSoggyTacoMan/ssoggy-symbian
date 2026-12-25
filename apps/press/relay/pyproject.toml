@@ -1,0 +1,35 @@
+[project]
+name = "sympress-relay"
+version = "0.1.0"
+description = "Sympress relay: RSS/Atom feeds, article text and small images for a Symbian phone"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "aiohttp>=3.13,<4",
+    "feedparser>=6.0.11,<7",
+    "trafilatura>=2.0,<3",
+    "readability-lxml>=0.8.4,<1",
+    "lxml>=5.3",
+    "pillow>=11.3",
+    "defusedxml>=0.7",
+    "sentry-sdk>=3.1,<4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-aiohttp>=1.1", "ruff>=0.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E501"]
+
+[tool.setuptools]
+packages = ["sympress_relay"]

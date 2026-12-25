@@ -1,0 +1,26 @@
+# Runs the Sympress relay. Install: see README.md next to this file.
+[Unit]
+Description=Sympress relay (RSS reader for the Nokia N8)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sympress
+WorkingDirectory=/srv/sympress/src/apps/press/relay
+EnvironmentFile=-/srv/sympress/relay.env
+Environment=SYMPRESS_DATA_DIR=/srv/sympress/data
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/srv/sympress/src/apps/press/relay/.venv/bin/python -m sympress_relay
+Restart=on-failure
+RestartSec=5
+# What you read is private: files are for this user only.
+UMask=0077
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/sympress
+
+[Install]
+WantedBy=multi-user.target
