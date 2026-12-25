@@ -29,7 +29,7 @@ Three words, never mixed: **compile-checked** (CI builds the `.sis`, `tools/qml4
 | Lyrics cards, top picks, playlist reorder, song menu tiles, Replay cards, welcome screens (F3, G3, G5, G6, U3, U7, U8) | relay tested; rendered (UI harness); not verified on N8 | `relay/tests/test_card.py`, `test_commands.py`, harness |
 | Relay key pinned by SHA-256, old SHA-1 pins moved over, Forget relay key (S9) | shell SHA-256 checked against FIPS vectors (clang locally; Qt test not run); relay tested; not verified on N8 | `tst_phone_shell.cpp`, `relay/tests/test_tls.py`, HARDWARE F11–F12 |
 | Large lyrics (S9) | rendered (UI harness `main-08b2`); not verified on N8 | qmlcheck |
-| Splits: `MeshBackdrop`, `TransportRow`, `LocalMode`, `id3tags.cpp`, `libraryscanner.cpp` (S9) | QML rendered; C++ **not compiled** since the port (no Qt on the Mac) | qmlcheck, harness; CI build |
+| Splits: `MeshBackdrop`, `TransportRow`, `LocalMode`, `id3tags.cpp`, `libraryscanner.cpp` (S9) | QML rendered and compiled on Qt 4.8; C++ compiled on Qt 4.8 and shell tests 21/21 on Qt 5 (arm64 Linux, with a larger scanner stack: 64 kB is under that platform's minimum); no Symbian build yet | qmlcheck, qml4check, harness, `tst_phone_shell.cpp` |
 | Podcasts with resume, autoplay, per-device volume (S6) | tested against fakes; podcast page and device sliders rendered (UI harness); not verified on N8 | `relay/tests/test_podcasts.py`, `test_util.js`, harness `main-05b-podcast` |
 | Spotify errors, old copies, `/v1/status`, librespot canary (S5) | tested against fakes; offline screens rendered (UI harness); not verified on N8 | `relay/tests/test_resilience.py`, `test_snapshot.js`, `test_util.js`, harness `--scenario offline` |
 
@@ -104,7 +104,7 @@ cd relay && uv run --python 3.13 --extra dev pytest    # relay tests
 python3 phone/tools/qmlcheck.py phone/qml              # QML/JS syntax check + remote-text PlainText guard (needs node)
 ```
 
-Test counts (local run, 2026-12-25): relay **507 passed**, `qmlcheck.py` **54 QML files OK** (syntax + PlainText + ES3 + sourceSize + import + lite-mode guards), **39 `node --test`** cases plus the `phone/tools/test_*.js` scripts, 27 phone tool pytest, UI harness `--scenario all` clean. The C++ shell was not compiled here.
+Test counts (local run, 2026-12-25): relay **507 passed**, `qmlcheck.py` **54 QML files OK** (syntax + PlainText + ES3 + sourceSize + import + lite-mode guards), **39 `node --test`** cases plus the `phone/tools/test_*.js` scripts, 27 phone tool pytest, UI harness `--scenario all` clean. qml4check (Qt 4.8) 0 compile errors; shell tests 21/21 (see the S9 row).
 
 **Lite mode:** Settings → Appearance → "Reduce animation" (default **on** until the owner's N8 frame numbers say otherwise) makes every store-bound animation instant and stops the skeleton pulse and title marquee; only short press feedback stays. The budget, the kill list for < 20 fps and the frame meter are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md). The phone ↔ relay HTTP API is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 

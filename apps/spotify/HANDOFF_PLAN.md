@@ -179,7 +179,8 @@ Everything in this plan that can be built without the phone is built, E1, E3, E4
 (F3, G3, G5, G6, U3, U5, U7, U8) included. The quality plan's S5–S9 work, which sat unmerged on
 `stack/spotify-7` … `-13`, is ported onto this branch (not the light theme). What is left:
 - **The phone:** every `[~]` box, `docs/HARDWARE.md`, and D2, D4, E2 and F2, which wait for frame numbers
-  (`docs/PERFORMANCE.md`). The C++ shell changes need a CI build before anyone installs them.
+  (`docs/PERFORMANCE.md`). The C++ shell changes compile on desktop Qt 4.8 and 5,
+  but need a CI (Symbian) build before anyone installs them.
 - **Owner decisions:** the light theme, a second playback backend (`docs/go-librespot-spike.md`), Pigler
   (`docs/pigler-spike.md`).
 
