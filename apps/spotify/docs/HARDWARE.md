@@ -128,7 +128,7 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | M31 | Volume on Devices (U5) | Devices; drag the volume of the playing device | That device changes; the row is lit | | | |
 | M32 | Song menu tiles (U7) | Hold a song; try all three tiles | Menu closes, each does its job; the tiles fill the menu's width | | | |
 | M33 | Replay cards (U8) | Replay → play button; tap right and left | Cards change at once; past the last one goes back | | | |
-| M23 | Light/high contrast and font size (S9) | Settings → Theme, Text size (blocked: those settings do not exist yet — S9) | Readable in sunlight; nothing clipped | | | |
+| M23 | Large lyrics (S9) | Settings → Large lyrics; read the lyrics outdoors | Readable in sunlight; nothing clipped (there is no light theme) | | | |
 
 ## 6. Local files and offline
 
