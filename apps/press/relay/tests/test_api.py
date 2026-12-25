@@ -65,7 +65,7 @@ async def test_feeds(phone, sites, settle):
     renamed = await phone("PATCH", f"/feeds/{feed_id}", {"custom_title": "Mijn krant"})
     assert renamed["title"] == "Mijn krant"
     assert (await phone.client.get(renamed["icon_url"])).content_type == "image/png"
-    assert (await phone("PATCH", f"/feeds/{feed_id}", {"custom_title": ""}))["title"] == "Testkrant"
+    assert (await phone("POST", f"/feeds/{feed_id}", {"custom_title": ""}))["title"] == "Testkrant"
     assert not (await phone("PATCH", f"/feeds/{feed_id}", {"enabled": False}))["enabled"]
     await phone("DELETE", f"/feeds/{feed_id}")
     assert await phone.get("/feeds") == []
@@ -278,6 +278,15 @@ async def test_long_poll_timeout_and_cleanup(phone):
     phone.client.relay.events.add("x")
     await asyncio.sleep(0.05)
     assert hub.waiting == 0
+
+
+async def test_stopping_the_relay_ends_the_long_polls(phone):
+    hub = phone.client.relay.events
+    waiting = asyncio.create_task(phone.raw("GET", "/events?timeout=20"))
+    while not hub.waiting:
+        await asyncio.sleep(0.01)
+    hub.close()
+    assert (await asyncio.wait_for(waiting, 5)).status == 204
 
 
 async def test_own_changes_are_not_echoed(client, phone, sites):

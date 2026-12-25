@@ -41,7 +41,7 @@ page with the relay's routes, so every route must be listed here.
 |---|---|
 | `GET /feeds` | a list of feeds (below) |
 | `POST /feeds` `{url}` | `{added, feed}`. Fetches it first, so allow 45 s. `https://` may be left out. A web page that names a feed gives that feed. `added` is false when it was there already. |
-| `PATCH /feeds/{id}` `{custom_title?, enabled?}` | the feed. An empty `custom_title` brings the feed's own title back. |
+| `PATCH /feeds/{id}` or `POST /feeds/{id}` `{custom_title?, enabled?}` | the feed. The phone uses POST: Qt 4.7's `XMLHttpRequest` has no PATCH. An empty `custom_title` brings the feed's own title back. |
 | `DELETE /feeds/{id}` | `{ok, counts}`. Starred entries are kept, under the name of the old feed. |
 | `POST /feeds/refresh` `{ids?}` | `{started}`: how many feeds are being fetched. Results come in through `/events`. A feed is fetched at most once a minute, and without `ids` feeds that keep failing wait for their pause (15 min, 1 h, 6 h, 24 h). |
 | `POST /presets/{name}/install` `{}` | `{added, skipped, ids}`; fetching starts by itself |

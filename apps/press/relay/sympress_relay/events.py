@@ -12,6 +12,7 @@ class Events:
     def __init__(self, store: Store):
         self.store = store
         self._waiters: set[asyncio.Future] = set()
+        self._closed = False
 
     @property
     def waiting(self) -> int:
@@ -19,10 +20,18 @@ class Events:
 
     def add(self, kind: str, **payload) -> int:
         event_id = self.store.add_event(kind, payload)
+        self._wake()
+        return event_id
+
+    def _wake(self) -> None:
         for waiter in self._waiters:
             if not waiter.done():
                 waiter.set_result(None)
-        return event_id
+
+    def close(self) -> None:
+        """Answer every waiting phone, so stopping the relay doesn't take as long as a long-poll."""
+        self._closed = True
+        self._wake()
 
     def after(self, since: int, device_id: int) -> list[dict]:
         """Events newer than `since`, without the changes this phone made itself."""
@@ -36,7 +45,7 @@ class Events:
         while True:
             found = self.after(since, device_id)
             left = deadline - loop.time()
-            if found or left <= 0:
+            if found or left <= 0 or self._closed:
                 return found
             waiter = loop.create_future()
             self._waiters.add(waiter)

@@ -44,7 +44,7 @@ def main() -> None:
         # Printed for whoever sits at this computer. It is not logged.
         print(f"Koppelcode voor de telefoon: {app[PAIRING].new_code()}" + ("" if config.demo else "  (5 minuten geldig)"), flush=True)
     # No access log: the addresses hold entry numbers and picture signatures.
-    web.run_app(app, host=config.host, port=config.port, access_log=None, print=None)
+    web.run_app(app, host=config.host, port=config.port, access_log=None, print=None, shutdown_timeout=5)
 
 
 if __name__ == "__main__":

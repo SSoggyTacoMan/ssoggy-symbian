@@ -410,7 +410,11 @@ def make_app(config: Config, store: Store | None = None, fetcher: Fetcher | None
         if own_store:
             store.close()
 
+    async def shutdown(_: web.Application):
+        relay.events.close()
+
     app.cleanup_ctx.append(life)
+    app.on_shutdown.append(shutdown)
     r = app.router
     r.add_get(API + "/health", health)
     r.add_post(API + "/pair", pair)
@@ -420,6 +424,7 @@ def make_app(config: Config, store: Store | None = None, fetcher: Fetcher | None
     r.add_post(API + "/feeds", add_feed)
     r.add_post(API + "/feeds/refresh", refresh)
     r.add_patch(API + r"/feeds/{id:\d{1,15}}", change_feed)
+    r.add_post(API + r"/feeds/{id:\d{1,15}}", change_feed)  # Qt 4.7's XMLHttpRequest has no PATCH
     r.add_delete(API + r"/feeds/{id:\d{1,15}}", delete_feed)
     r.add_post(API + "/presets/{name}/install", install_preset)
     r.add_get(API + "/entries", list_entries)
