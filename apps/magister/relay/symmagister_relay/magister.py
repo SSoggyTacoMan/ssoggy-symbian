@@ -210,6 +210,12 @@ class Magister:
     async def patch(self, lane: str, path: str, body: dict) -> None:
         await self._call("PATCH", lane, path, json=body)
 
+    async def post(self, lane: str, path: str, body: dict) -> None:
+        await self._call("POST", lane, path, json=body)
+
+    async def delete(self, lane: str, path: str) -> None:
+        await self._call("DELETE", lane, path)
+
     async def spare(self) -> None:
         """Wait for room for background work."""
         await self.governor.spare()
@@ -229,9 +235,14 @@ class Magister:
                 except RelayError as e:
                     if e.code == "upstream_unavailable":
                         self.governor.failed()
+                    e.maybe_done = method != "GET"
                     raise
                 if last or not (status == 401 or (status >= 400 and EXPIRED in data[:200])):
-                    return self._judge(status, data, path)
+                    try:            # a write's answer isn't needed, so it can't fail on what it says
+                        return self._judge(status, data if method == "GET" else b"", path)
+                    except RelayError as e:
+                        e.maybe_done = method != "GET" and status >= 500
+                        raise
                 token = await self.auth.refresh(token)      # expired early: once, then give up
 
     def _judge(self, status: int, data: bytes, path: str):

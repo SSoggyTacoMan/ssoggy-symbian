@@ -11,7 +11,7 @@ from symmagister_relay.auth import CODE, authorize_url, challenge, parse_paste, 
 from symmagister_relay.config import Config
 from symmagister_relay.errors import RelayError
 
-from .conftest import OPERATOR
+from .conftest import ALL, OPERATOR
 
 CODE_VALUE = "9A1BC2D3E4F5061728394A5B6C7D8E9F-1"
 REDIRECT = f"m6loapp://oauth2redirect/#code={CODE_VALUE}&id_token=aaa.bbb.ccc&scope=openid%20profile&state=S0&session_state=x"
@@ -91,7 +91,7 @@ async def test_login_happy_path(fresh):
     assert "acr_values=tenant%3Amijnschool.magister.net" in start["url"] and start["expires_in"] == 900
     done = await fresh.complete(start["login_id"], fresh.fake.browser(start["url"]))
     assert done["account"]["name"] == "Sam de Vries" and done["account"]["state"] == "ok"
-    assert done["capabilities"] == ["schedule", "grades", "messages"]
+    assert done["capabilities"] == ALL
     form = fresh.fake.token_calls[0]
     assert set(form) == {"code", "redirect_uri", "client_id", "grant_type", "code_verifier"}
     assert len(form["code_verifier"]) == 50 and form["code_verifier"].isalnum()

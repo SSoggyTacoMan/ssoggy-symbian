@@ -15,7 +15,7 @@ import zlib
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 
-from .errors import not_found
+from .errors import not_found, upstream_changed
 from .magister import load_profile, relative
 from .normalize import AMSTERDAM, number
 from .store import Store
@@ -24,8 +24,13 @@ PAIR_CODE = "246810"        # the demo's pairing code never changes and never ru
 PERSON = 31001
 TENANT = "demo.magister.net"
 API_BASE = f"https://{TENANT}/api/"
-RIGHTS = {"Afspraken": ["Read"], "Aanmeldingen": ["Read"], "Cijfers": ["Read"], "Berichten": ["Read", "Update"],
-          "Studiewijzers": ["Read"], "Activiteiten": ["Read"], "EloOpdracht": ["Read"]}
+RIGHTS = {"Afspraken": ["Read"], "Aanmeldingen": ["Read"], "Cijfers": ["Read"],
+          "Berichten": ["Read", "Update", "Create"], "Studiewijzers": ["Read"], "Activiteiten": ["Read"],
+          "EloOpdracht": ["Read"], "Absenties": ["Read"]}
+# who can be written to: id, roepnaam, achternaam, code
+CONTACTS = [(601, "Marieke", "van Dijk", "VDK"), (602, "Sunil", "Patel", "PAT"), (603, "Joris", "Kuipers", "KUI"),
+            (604, "Ruben", "Bakker", "BAK"), (605, "Feyza", "Yilmaz", "YIL"), (606, "Tim", "de Boer", "BOE")]
+SENDER_ID = 600          # anybody who isn't in CONTACTS
 
 PERIODS = {1: ("08:30", "09:20"), 2: ("09:20", "10:10"), 3: ("10:30", "11:20"), 4: ("11:20", "12:10"),
            5: ("12:40", "13:30"), 6: ("13:30", "14:20"), 7: ("14:35", "15:25")}
@@ -79,7 +84,8 @@ OLD_GRADES = {1: "6,7", 2: "7,9", 3: "6,4", 4: "6,0", 5: "7,1", 6: "8,3"}
 
 INBOX, SENT = 1, 2
 FOLDERS = {INBOX: "Postvak IN", SENT: "Verzonden items", 3: "Verwijderde items"}
-FILES = {8101: "inpaklijst.txt", 8102: "plattegrond.png"}
+FILES = {8101: "inpaklijst.txt", 8102: "plattegrond.png", 8801: "samenvatting.txt"}
+SUMMARY = "Samenvatting hoofdstuk 4\r\n\r\n- de Gouden Eeuw\r\n- de VOC\r\n"
 PACKING = "Inpaklijst museumdag\r\n\r\n- lunchpakket\r\n- schoolpas\r\n- pen en papier\r\n"
 # (id, folder, from, subject, hours ago, unread, attachments, body)
 MESSAGES = [
@@ -110,6 +116,63 @@ MESSAGES = [
      "<p>Je vindt hier je rooster, cijfers en berichten.</p>"),
     (9102, SENT, "Sam de Vries", "Vraag over opgave 27", 30, False, [], "<p>Moet 27c ook?</p>"),
     (9101, SENT, "Sam de Vries", "Afspraak mentor", 300, False, [], "<p>Dinsdag kan ik na het zesde uur.</p>"),
+]
+
+
+# Phase D demo data: assignments, study guides, activities and absences. Offsets are in days
+# around the demo's clock; every field is synthetic.
+ASSIGNMENT_SPECS = [
+    {"id": 7101, "title": "Werkstuk VOC", "subject": "Geschiedenis", "due": 5, "submitted": None, "graded": None,
+     "description": "<p>Schrijf een werkstuk van 1000 woorden over de VOC.</p>",
+     "feedback": "", "teachers": ["F. Yilmaz"], "status": 2, "version": 1, "can_submit": True,
+     "resubmit": False, "closed": False},
+    {"id": 7102, "title": "Practicum veerconstante", "subject": "Natuurkunde", "due": 2, "submitted": 1, "graded": None,
+     "description": "<p>Lever je verslag van het practicum in.</p>", "feedback": "",
+     "teachers": ["R. Bakker"], "status": 1, "version": 1, "can_submit": False, "resubmit": False, "closed": False},
+    {"id": 7103, "title": "Leesverslag De ontdekking", "subject": "Nederlands", "due": -2, "submitted": -4, "graded": -1,
+     "description": "<p>Leesverslag over het boek.</p>", "feedback": "<p>Goed geschreven, let op je spelling.</p>",
+     "teachers": ["M. van Dijk"], "status": 3, "version": 2, "can_submit": False, "resubmit": False, "closed": False},
+    {"id": 7104, "title": "Project webpagina", "subject": "Informatica", "due": -12, "submitted": -13, "graded": -10,
+     "description": "<p>Bouw een webpagina met HTML en CSS.</p>", "feedback": "<p>Netjes gedaan.</p>",
+     "teachers": ["T. de Boer"], "status": 5, "version": 1, "can_submit": False, "resubmit": False, "closed": True},
+]
+STUDY_SPECS = [
+    {"id": 8201, "kind": "studiewijzer", "title": "Geschiedenis H4", "from": -10, "to": 30, "visible": True,
+     "archived": False,
+     "sections": [
+         {"id": 82011, "title": "Paragraaf 4.1", "from": -10, "to": 5, "description": "<p>Lees paragraaf 4.1 en maak de opdrachten.</p>", "order": 2, "color": 3},
+         {"id": 82012, "title": "Paragraaf 4.2", "from": 5, "to": 20, "description": "<p>Lees paragraaf 4.2 over de Gouden Eeuw.</p>", "order": 1, "color": 0},
+     ]},
+    {"id": 8301, "kind": "project", "title": "Project webpagina", "from": -14, "to": 21, "visible": True,
+     "archived": False,
+     "sections": [
+         {"id": 83011, "title": "Ontwerp", "from": -14, "to": 0, "description": "<p>Maak een ontwerp voor je webpagina.</p>", "order": 1, "color": 2},
+         {"id": 83012, "title": "Inleveren", "from": 0, "to": 21, "description": "<p>Lever je map in als zip.</p>", "order": 2, "color": 1},
+     ]},
+]
+ACTIVITY_SPECS = [
+    {"id": 8401, "title": "Schoolreis Berlijn", "details": "<h1>Culturele excursie</h1><p>Schrijf je in voor de reis.</p>",
+     "visible": (-30, 60), "signup": (-5, 10), "min": 0, "max": 60,
+     "elements": [
+         {"id": 8501, "title": "Bus 1", "details": "Vertrek om 7 uur.", "start": -5, "end": 10, "min": 1, "max": 40,
+          "places": 40, "subscribed": False, "required": False, "open": True, "order": 1},
+         {"id": 8502, "title": "Bus 2", "details": "Vertrek om 7.15 uur.", "start": -5, "end": 10, "min": 1, "max": 40,
+          "places": 40, "subscribed": True, "required": False, "open": True, "order": 2},
+     ]},
+    {"id": 8402, "title": "Herkansingen periode 1", "details": "<p>Schrijf je in voor een herkansing.</p>",
+     "visible": (-30, 20), "signup": (-20, -10), "min": 0, "max": 30,
+     "elements": [
+         {"id": 8503, "title": "Wiskunde B", "details": "Herkansing proefwerk H1.", "start": -20, "end": -10,
+          "min": 1, "max": 30, "places": 30, "subscribed": False, "required": False, "open": True, "order": 1},
+     ]},
+]
+ABSENCE_SPECS = [
+    {"id": 8601, "day": 0, "start": (8, 25), "end": (8, 30), "lesson": 1, "allowed": True,
+     "description": "Te laat", "kind": 2, "code": "T2"},
+    {"id": 8602, "day": -3, "start": (8, 30), "end": (14, 20), "lesson": 0, "allowed": True,
+     "description": "Ziek", "kind": 3, "code": "Z"},
+    {"id": 8603, "day": -5, "start": (9, 20), "end": (10, 10), "lesson": 2, "allowed": False,
+     "description": "Afwezig", "kind": 1, "code": "A"},
 ]
 
 
@@ -144,7 +207,10 @@ class DemoSchool:
         self.grades = {subject: list(rows) for subject, rows in GRADES.items()}
         self.messages = [list(m) for m in MESSAGES]
         self.started = datetime.fromtimestamp(clock(), AMSTERDAM)
-        self.files = {8101: ("text/plain", PACKING.encode()), 8102: ("image/png", _png())}
+        self.files = {8101: ("text/plain", PACKING.encode()), 8102: ("image/png", _png()),
+                      8801: ("text/plain", SUMMARY.encode())}
+        self.activity_state = {(a["id"], e["id"]): bool(e["subscribed"])
+                               for a in ACTIVITY_SPECS for e in a["elements"]}
 
     def _today(self) -> date:
         return datetime.fromtimestamp(self.clock(), AMSTERDAM).date()
@@ -177,6 +243,36 @@ class DemoSchool:
                 return self._files(int(message))
             case "PATCH", "berichten", "berichten":
                 return self._patch(body or {})
+            case "GET", "personen", person, "opdrachten" if self._knows(person):
+                return 200, self._assignments(params)
+            case "GET", "leerlingen", person, "studiewijzers" if self._knows(person):
+                return 200, self._studies("studiewijzer")
+            case "GET", "leerlingen", person, "projecten" if self._knows(person):
+                return 200, self._studies("project")
+            case "GET", "leerlingen", person, "studiewijzers", guide if self._knows(person):
+                return self._study_detail(int(guide), "studiewijzer")
+            case "GET", "leerlingen", person, "projecten", project if self._knows(person):
+                return self._study_detail(int(project), "project")
+            case "GET", "personen", person, "activiteiten" if self._knows(person):
+                return 200, {"Items": [self._activity(a) for a in ACTIVITY_SPECS]}
+            case "GET", "personen", person, "activiteiten", activity, "onderdelen" if self._knows(person):
+                return self._activity_elements(int(activity))
+            case "POST", "inschrijvingen", activity, element, "aanmelden":
+                return self._activity_signup(int(activity), int(element), True)
+            case "DELETE", "inschrijvingen", activity, element, "aanmelden":
+                return self._activity_signup(int(activity), int(element), False)
+            case "GET", "personen", person, "absenties" if self._knows(person):
+                return 200, self._absences(params)
+            case "GET", "leerlingen", person, "studiewijzers" | "projecten" as route, guide, section \
+                    if self._knows(person):
+                return self._section_detail(int(guide), int(section),
+                                            "studiewijzer" if route == "studiewijzers" else "project")
+            case "GET", "contacten", "personen":
+                return 200, {"items": [
+                    {"id": i, "roepnaam": first, "achternaam": last, "code": code, "klas": None, "type": "persoon"}
+                    for i, first, last, code in CONTACTS if params["q"].lower() in f"{first} {last} {code}".lower()]}
+            case "POST", "berichten", "berichten":
+                return self._send(body or {})
         return 404, {"Message": "Niet gevonden"}
 
     def _knows(self, person: str) -> bool:
@@ -283,7 +379,8 @@ class DemoSchool:
                  "map": {"href": f"/api/berichten/mappen/{folder}"}}
         if files:
             links["bijlagen"] = {"href": f"/api/berichten/berichten/{number_}/bijlagen"}
-        return {"id": number_, "onderwerp": subject, "mapId": folder, "afzender": {"id": 1, "naam": sender},
+        sender_id = next((i for i, _, last, _ in CONTACTS if sender.endswith(last)), SENDER_ID)
+        return {"id": number_, "onderwerp": subject, "mapId": folder, "afzender": {"id": sender_id, "naam": sender},
                 "heeftPrioriteit": False, "heeftBijlagen": bool(files), "isGelezen": not unread,
                 "verzondenOp": _utc(self.started - timedelta(hours=hours)), "links": links}
 
@@ -314,6 +411,15 @@ class DemoSchool:
                                 "links": {"download": {"href": f"/api/berichten/bijlagen/{i}/download"}}}
                                for i in message[6]]}
 
+    def _send(self, body: dict) -> tuple[int, object]:
+        known = {i for i, *_ in CONTACTS} | {SENDER_ID}
+        if not body.get("ontvangers") or any(r.get("id") not in known for r in body["ontvangers"]):
+            return 400, {"Message": "Onbekende ontvanger"}
+        number_ = 1 + max(m[0] for m in self.messages)
+        hours = (self.started.timestamp() - self.clock()) / 3600          # listed newest first
+        self.messages.append([number_, SENT, "Sam de Vries", body["onderwerp"], hours, False, [], body["inhoud"]])
+        return 201, None
+
     def _patch(self, body: dict) -> tuple[int, object]:
         for change in body.get("berichten", []):
             message = self._find(change["berichtId"])
@@ -323,6 +429,129 @@ class DemoSchool:
                 if step["path"] == "/IsGelezen":
                     message[5] = not step["value"]
         return 204, None
+
+
+    # ---------------------------------------------------------------- phase D demo data
+    def _assignments(self, params: dict) -> dict:
+        start = date.fromisoformat(params["startdatum"]) if params.get("startdatum") else self._today()
+        end = date.fromisoformat(params["einddatum"]) if params.get("einddatum") else start + timedelta(days=13)
+        rows = []
+        for spec in ASSIGNMENT_SPECS:
+            due = self.started + timedelta(days=spec["due"])
+            if not start <= due.date() <= end:
+                continue
+            rows.append({
+                "Id": spec["id"], "Links": [{"Rel": "Self", "Href": f"/api/personen/{PERSON}/opdrachten/{spec['id']}"}],
+                "Titel": spec["title"], "Vak": spec["subject"], "InleverenVoor": _utc(due),
+                "IngeleverdOp": _utc(self.started + timedelta(days=spec["submitted"])) if spec["submitted"] is not None else None,
+                "BeoordeeldOp": _utc(self.started + timedelta(days=spec["graded"])) if spec["graded"] is not None else None,
+                "StatusLaatsteOpdrachtVersie": spec["status"], "LaatsteOpdrachtVersienummer": spec["version"],
+                "Docenten": [{"Naam": t} for t in spec["teachers"]],
+                "Omschrijving": spec["description"], "Beoordeling": spec["feedback"],
+                "OpnieuwInleveren": spec["resubmit"], "Afgesloten": spec["closed"], "MagInleveren": spec["can_submit"],
+            })
+        return {"Items": rows, "TotalCount": len(rows)}
+
+    def _studies(self, kind: str) -> dict:
+        route = "studiewijzers" if kind == "studiewijzer" else "projecten"
+        rows = []
+        for spec in STUDY_SPECS:
+            if spec["kind"] != kind:
+                continue
+            rows.append({
+                "Id": spec["id"], "Van": _utc(self.started + timedelta(days=spec["from"])),
+                "TotEnMet": _utc(self.started + timedelta(days=spec["to"])), "Titel": spec["title"],
+                "IsZichtbaar": spec["visible"], "InLeerlingArchief": spec["archived"],
+                "Links": [{"Rel": "Self", "Href": f"/api/leerlingen/{PERSON}/{route}/{spec['id']}"}],
+            })
+        return {"Items": rows, "TotalCount": len(rows)}
+
+    def _study_detail(self, guide_id: int, kind: str) -> tuple[int, object]:
+        spec = next((g for g in STUDY_SPECS if g["id"] == guide_id and g["kind"] == kind), None)
+        if spec is None:
+            return 404, {"Message": "Niet gevonden"}
+        route = "studiewijzers" if kind == "studiewijzer" else "projecten"
+        rows = [{**sec,
+                 "Id": sec["id"], "Van": _utc(self.started + timedelta(days=sec["from"])),
+                 "TotEnMet": _utc(self.started + timedelta(days=sec["to"])), "Titel": sec["title"],
+                 "Omschrijving": sec["description"], "IsZichtbaar": True, "Kleur": sec["color"],
+                 "Volgnummer": sec["order"],
+                 "Links": [{"Rel": "Self", "Href": f"/api/leerlingen/{PERSON}/{route}/{spec['id']}/{sec['id']}"}]}
+                for sec in spec["sections"]]
+        return 200, {"Id": spec["id"], "IsZichtbaar": spec["visible"], "Onderdelen": {"Items": rows, "TotalCount": len(rows)}}
+
+    def _section_detail(self, guide_id: int, section_id: int, kind: str) -> tuple[int, object]:
+        spec = next((g for g in STUDY_SPECS if g["id"] == guide_id and g["kind"] == kind), None)
+        section = next((s for s in spec["sections"] if s["id"] == section_id), None) if spec else None
+        if section is None:
+            return 404, {"Message": "Niet gevonden"}
+        files = []
+        if section_id == 82011:
+            files = [{"Id": 8801, "Naam": FILES[8801], "ContentType": "text/plain", "BronSoort": 1,
+                      "Grootte": len(self.files[8801][1]),
+                      "Links": [{"Rel": "Contents", "Href": f"/api/leerlingen/{PERSON}/bronnen/8801/download"}]},
+                     {"Id": 8802, "Naam": "Filmpje over de VOC", "BronSoort": 3,
+                      "Links": [{"Rel": "Contents", "Href": "https://example.org/voc"}]}]
+        return 200, {"Omschrijving": section["description"] + "<p>Vragen? Kom naar het steunuur.</p>",
+                     "Bronnen": files}
+
+    def _activity(self, spec: dict) -> dict:
+        subscribed = sum(1 for el in spec["elements"] if self.activity_state.get((spec["id"], el["id"])))
+        return {"Id": spec["id"], "Titel": spec["title"], "Details": spec["details"],
+                "ZichtbaarVanaf": _utc(self.started + timedelta(days=spec["visible"][0])),
+                "ZichtbaarTotEnMet": _utc(self.started + timedelta(days=spec["visible"][1])),
+                "Status": 0, "StartInschrijfdatum": _utc(self.started + timedelta(days=spec["signup"][0])),
+                "EindeInschrijfdatum": _utc(self.started + timedelta(days=spec["signup"][1])),
+                "MinimumAantalInschrijvingenPerActiviteit": spec["min"],
+                "MaximumAantalInschrijvingenPerActiviteit": spec["max"], "Toegangstype": 1,
+                "AantalInschrijvingen": subscribed,
+                "Links": [{"Rel": "Self", "Href": f"/api/personen/{PERSON}/activiteiten/{spec['id']}"}]}
+
+    def _activity_elements(self, activity_id: int) -> tuple[int, object]:
+        spec = next((a for a in ACTIVITY_SPECS if a["id"] == activity_id), None)
+        if spec is None:
+            return 404, {"Message": "Niet gevonden"}
+        rows = []
+        for el in spec["elements"]:
+            subscribed = self.activity_state.get((spec["id"], el["id"]), False)
+            rows.append({
+                "Id": el["id"], "StartInschrijfdatum": _utc(self.started + timedelta(days=el["start"])),
+                "EindeInschrijfdatum": _utc(self.started + timedelta(days=el["end"])), "Titel": el["title"],
+                "Volgnummer": el["order"], "Details": el["details"], "ActiviteitId": spec["id"],
+                "MaxAantalDeelnemers": el["max"], "MinAantalDeelnemers": el["min"], "Kleurstelling": 0,
+                "IsIngeschreven": subscribed, "IsVerplichtIngeschreven": el["required"],
+                "AantalPlaatsenBeschikbaar": max(0, el["places"] - (1 if subscribed else 0)),
+                "IsOpInTeSchrijven": el["open"],
+                "Links": [{"Rel": "Subscriptions",
+                           "Href": f"/api/inschrijvingen/{spec['id']}/{el['id']}/aanmelden"},
+                          {"Rel": "Self", "Href": f"/api/inschrijvingen/{spec['id']}/{el['id']}"}],
+            })
+        return 200, {"Items": rows, "TotalCount": len(rows)}
+
+    def _activity_signup(self, activity_id: int, element_id: int, subscribe: bool) -> tuple[int, object]:
+        spec = next((a for a in ACTIVITY_SPECS if a["id"] == activity_id), None)
+        element = next((e for e in spec["elements"] if e["id"] == element_id), None) if spec else None
+        if spec is None or element is None:
+            return 404, {"Message": "Niet gevonden"}
+        self.activity_state[(activity_id, element_id)] = subscribe
+        return 204, None
+
+    def _absences(self, params: dict) -> dict:
+        start = date.fromisoformat(params["van"]) if params.get("van") else self._today() - timedelta(days=14)
+        end = date.fromisoformat(params["tot"]) if params.get("tot") else self._today()
+        rows = []
+        for spec in ABSENCE_SPECS:
+            day = (self.started + timedelta(days=spec["day"])).date()
+            if not start <= day <= end:
+                continue
+            s0 = self.started.replace(hour=spec["start"][0], minute=spec["start"][1], second=0, microsecond=0) + timedelta(days=spec["day"])
+            s1 = self.started.replace(hour=spec["end"][0], minute=spec["end"][1], second=0, microsecond=0) + timedelta(days=spec["day"])
+            rows.append({
+                "Id": spec["id"], "Start": _utc(s0), "Eind": _utc(s1), "Lesuur": spec["lesson"],
+                "Geoorloofd": spec["allowed"], "AfspraakId": 0, "Omschrijving": spec["description"],
+                "Verantwoordingtype": spec["kind"], "Code": spec["code"],
+            })
+        return {"Items": rows, "TotalCount": len(rows)}
 
 
 class DemoUpstream:
@@ -350,9 +579,22 @@ class DemoUpstream:
         if self.school.respond("PATCH", path, {}, body)[0] == 404:
             raise not_found("Dit staat niet (meer) in Magister.")
 
+    async def post(self, lane: str, path: str, body: dict) -> None:
+        self._write("POST", path, body)
+
+    async def delete(self, lane: str, path: str) -> None:
+        self._write("DELETE", path, None)
+
+    def _write(self, method: str, path: str, body: dict | None) -> None:
+        status = self.school.respond(method, path, {}, body)[0]
+        if status == 404:
+            raise not_found("Dit staat niet (meer) in Magister.")
+        if status >= 400:
+            raise upstream_changed()
+
     @asynccontextmanager
     async def download(self, lane: str, link: str | None):
-        data = self.school.files[int(relative(link, API_BASE).split("/")[2])][1]
+        data = self.school.files[int(relative(link, API_BASE).split("/")[-2])][1]       # …/<id>/download
 
         async def chunks():
             yield data

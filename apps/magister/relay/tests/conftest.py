@@ -19,6 +19,9 @@ SECRET = "secret-key-for-the-tests"
 OPERATOR = {"X-Relay-Key": KEY}
 
 
+ALL = ["schedule", "grades", "messages", "assignments", "studies", "activities", "absences", "compose"]
+
+
 class Clock:
     """Wall time for the store, tokens and demo school: Tuesday 15 December 2026, 10:00 in Amsterdam."""
 

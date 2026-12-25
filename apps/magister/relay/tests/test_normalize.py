@@ -262,3 +262,92 @@ def test_attachments_are_counted_and_named_safely():
     (None, "bijlage"), ("caf\u00e9.pdf", "caf\u00e9.pdf"), ("a" * 300 + ".pdf", "a" * 96 + ".pdf")])
 def test_file_names(raw, name):
     assert n.file_name(raw) == name
+
+
+# ---------------------------------------------------------------- assignments, studiewijzers, activities, absences
+def test_assignments_statuses_text_and_order():
+    raw = {"Items": [
+        {"Id": 3, "Titel": "Verslag", "Vak": "Natuurkunde", "InleverenVoor": "2026-12-17T22:59:00Z",
+         "IngeleverdOp": "2026-12-16T09:00:00Z", "StatusLaatsteOpdrachtVersie": 1, "LaatsteOpdrachtVersienummer": 2,
+         "Docenten": [{"Naam": "R. Bakker"}], "Omschrijving": "<p>Lever <b>in</b>.</p>", "MagInleveren": False},
+        {"Id": 1, "Titel": "Open opdracht", "Vak": "Geschiedenis", "InleverenVoor": "2026-12-20T22:59:00Z",
+         "StatusLaatsteOpdrachtVersie": 2, "MagInleveren": True, "Omschrijving": "Tekst"},
+        {"Id": 2, "Titel": "Beoordeeld", "InleverenVoor": "2026-12-10T22:59:00Z", "BeoordeeldOp": "2026-12-12T10:00:00Z",
+         "Beoordeling": "<p>Goed</p>"},
+        {"Id": 4, "Titel": "Dicht", "InleverenVoor": "2026-12-01T22:59:00Z", "Afgesloten": True},
+        {"Id": 5, "Titel": "Te laat", "InleverenVoor": "2026-12-02T22:59:00Z",
+         "StatusLaatsteOpdrachtVersie": 4, "MagInleveren": False},
+        {"Id": 0, "Titel": "zonder id"},
+    ]}
+    rows = n.assignments(raw)
+    assert [r["id"] for r in rows] == ["4", "5", "2", "3", "1"]
+    by_id = {r["id"]: r for r in rows}
+    assert by_id["1"]["status"] == "open" and by_id["1"]["can_submit"] is True
+    assert by_id["2"]["status"] == "graded" and by_id["2"]["feedback"] == "Goed"
+    assert by_id["3"]["status"] == "submitted" and by_id["3"]["description"] == "Lever in."
+    assert by_id["3"]["due"] == "2026-12-17T23:59:00+01:00"
+    assert by_id["3"]["submitted_at"] == "2026-12-16T10:00:00+01:00"
+    assert by_id["3"]["teachers"] == ["R. Bakker"] and by_id["3"]["version"] == 2
+    assert by_id["4"]["status"] == "closed" and by_id["4"]["closed"] is True
+    assert by_id["5"]["status"] == "open"
+    with pytest.raises(RelayError) as exc:
+        n.assignments({"geen": "Items"})
+    assert exc.value.code == "upstream_changed"
+
+
+def test_study_guides_use_links_list_and_sanitize_sections():
+    raw = {"Items": [{"Id": 12, "Titel": "Wiskunde <b>H4</b>", "Van": "2026-12-01T00:00:00Z",
+                      "TotEnMet": "2027-01-01T00:00:00Z", "IsZichtbaar": True, "InLeerlingArchief": False,
+                      "Links": [{"Rel": "Self", "Href": "/api/leerlingen/1/studiewijzers/12"}]}]}
+    item = n.study_items(raw, "studiewijzer")[0]
+    assert item["_href"] == "/api/leerlingen/1/studiewijzers/12"
+    assert n.public(item) == {"id": "12", "kind": "studiewijzer", "title": "Wiskunde <b>H4</b>",
+                              "from": "2026-12-01T01:00:00+01:00", "to": "2027-01-01T01:00:00+01:00",
+                              "visible": True, "archived": False}
+    detail = n.study_detail({"IsZichtbaar": True, "Onderdelen": {"Items": [
+        {"Id": 2, "Titel": "Twee", "Volgnummer": 2, "Omschrijving": '<p>Lees <a href="https://x.test/">dit</a></p>'},
+        {"Id": 1, "Titel": "Een", "Volgnummer": 1, "Kleur": 3,
+         "Omschrijving": "<p>Maak opdracht 1</p><script>alert(1)</script>"}]}}, item)
+    assert [s["title"] for s in detail["sections"]] == ["Een", "Twee"]
+    assert detail["sections"][0]["body_markup"] == "Maak opdracht 1" and detail["sections"][0]["color"] == 3
+    assert detail["sections"][1]["links"] == [{"text": "dit", "url": "https://x.test/"}]
+
+
+def test_activities_and_elements():
+    raw = {"Items": [
+        {"Id": 20, "Titel": "Reis", "Details": "<p>Doe mee</p>", "ZichtbaarVanaf": "2026-11-01T00:00:00Z",
+         "ZichtbaarTotEnMet": "2027-01-01T00:00:00Z", "MinimumAantalInschrijvingenPerActiviteit": 0,
+         "MaximumAantalInschrijvingenPerActiviteit": 50, "Status": 0, "StartInschrijfdatum": "2026-12-01T00:00:00Z",
+         "EindeInschrijfdatum": "2026-12-31T00:00:00Z", "Toegangstype": 1, "AantalInschrijvingen": 1,
+         "Links": [{"Rel": "Self", "Href": "/api/personen/1/activiteiten/20"}]}]}
+    now = n.when("2026-12-15T10:00:00+01:00")
+    item = n.activities(raw, now)[0]
+    assert item["open"] is True and item["max_signups"] == 50 and item["signups"] == 1
+    assert item["_self"] == "/api/personen/1/activiteiten/20"
+    assert n.activities(raw, n.when("2027-01-15T10:00:00+01:00"))[0]["open"] is False
+    elements = n.activity_elements({"Items": [
+        {"Id": 51, "Titel": "Bus 2", "Volgnummer": 2, "Details": "Tweede bus", "StartInschrijfdatum": "2026-12-01T00:00:00Z",
+         "EindeInschrijfdatum": "2026-12-31T00:00:00Z", "MinAantalDeelnemers": 1, "MaxAantalDeelnemers": 40,
+         "AantalPlaatsenBeschikbaar": 39, "IsIngeschreven": True, "IsVerplichtIngeschreven": False,
+         "IsOpInTeSchrijven": True, "Links": [{"Rel": "Subscriptions", "Href": "/api/inschrijvingen/20/51/aanmelden"}]},
+        {"Id": 50, "Titel": "Bus 1", "Volgnummer": 1, "IsOpInTeSchrijven": False}]})
+    assert [e["id"] for e in elements] == ["50", "51"]
+    assert elements[1]["subscribed"] is True and elements[1]["places"] == 39
+    assert elements[1]["_subscribe"] == "/api/inschrijvingen/20/51/aanmelden"
+    assert elements[0]["can_subscribe"] is False and elements[0]["subscribed"] is False
+
+
+def test_absences_types_and_order():
+    raw = {"Items": [
+        {"Id": 1, "Start": "2026-12-15T07:25:00Z", "Eind": "2026-12-15T07:30:00Z", "Lesuur": 1, "Geoorloofd": True,
+         "AfspraakId": 99, "Omschrijving": "Te laat", "Verantwoordingtype": 2, "Code": "T2"},
+        {"Id": 2, "Start": "2026-12-10T07:30:00Z", "Eind": "2026-12-10T13:20:00Z", "Lesuur": 0, "Geoorloofd": False,
+         "Omschrijving": "Afwezig", "Verantwoordingtype": 1, "Code": "A"},
+        {"Id": 3, "Start": "2026-12-12T07:30:00Z", "Verantwoordingtype": 99}]}
+    rows = n.absences(raw)
+    assert [r["id"] for r in rows] == ["1", "3", "2"]
+    assert rows[0] == {"id": "1", "type": "late", "start": "2026-12-15T08:25:00+01:00",
+                       "end": "2026-12-15T08:30:00+01:00", "allowed": True, "description": "Te laat", "code": "T2",
+                       "lesson": 1, "appointment_id": "99"}
+    assert rows[1]["type"] == "unknown" and rows[1]["allowed"] is True and rows[1]["lesson"] is None
+    assert rows[2]["type"] == "absent" and rows[2]["allowed"] is False

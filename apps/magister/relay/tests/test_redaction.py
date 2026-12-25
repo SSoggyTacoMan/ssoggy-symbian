@@ -81,6 +81,16 @@ async def test_nothing_private_is_logged(fresh, caplog, clock):
     await settle(fresh)
     await fresh.client.get("/api/v1/messages/9012/attachments/8101", headers=fresh.phone)
     await fresh.post("/messages/9012/read")
+    for path in ("/assignments", "/studiewijzers", "/studiewijzers/8201/sections/82011", "/activities", "/activities/8401",
+                 "/absences", "/contacts?q=Kuipers"):
+        await fresh.get(path)
+    await fresh.post("/activities/8401/elements/8501/subscribe")
+    await fresh.post("/messages", {"nonce": "redaction-nonce-1", "to": ["603"], "subject": "Onderwerp-geheim",
+                                   "body": "Inhoud-geheim"})
+    await fresh.get("/messages/9010")
+    fresh.fake.fail = {"berichten/berichten": [(500, "")]}
+    await fresh.post("/messages", {"nonce": "redaction-nonce-2", "body": "Inhoud-geheim", "reply_to": "9010"}, 409)
+    fresh.governor.blocked_until = 0
     clock.forward(hours=2)
     await fresh.get("/messages")
     secrets += [fresh.fake.access, fresh.fake.refresh]
@@ -96,7 +106,8 @@ async def test_nothing_private_is_logged(fresh, caplog, clock):
     text = "\n".join(lines)
     assert "Magister answered 500 on personen/{n}/afspraken" in text and "a new login is needed" in text
     school = ["Sam", "Vries", "31001", "Wiskunde", "wisb", "Proefwerk", "stadsmuseum", "museum", "Yilmaz", "7,5", "7.5", "9012",
-              "inpaklijst", "leerling77", "mijnschool", "Telefoon van"]
+              "inpaklijst", "leerling77", "mijnschool", "Telefoon van",
+              "Kuipers", "geheim", "Uitleguur", "samenvatting", "Berlijn", "veerconstante", "Gouden"]
     for private in secrets + school:
         assert private not in text, private
 

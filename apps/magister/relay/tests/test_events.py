@@ -7,7 +7,7 @@ import pytest
 
 from symmagister_relay.events import MAX_WAITERS, grade_changes, new_messages, schedule_changes
 
-from .conftest import OPERATOR
+from .conftest import ALL, OPERATOR
 from .test_api import settle
 
 
@@ -63,7 +63,7 @@ async def test_background_polling_stops_when_signed_out(live):
 async def test_background_polling_notices_new_rights(live):
     del live.fake.school.rights["Cijfers"]
     await live.relay.poll_once()
-    assert (await live.get("/session"))["capabilities"] == ["schedule", "messages"]
+    assert (await live.get("/session"))["capabilities"] == [c for c in ALL if c != "grades"]
 
 
 async def test_background_polling_survives_errors(live):

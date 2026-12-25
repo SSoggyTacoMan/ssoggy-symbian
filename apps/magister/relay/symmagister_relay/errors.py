@@ -14,6 +14,7 @@ class RelayError(Exception):
         self.message = message
         self.retry_after = retry_after
         self.stale_ok = stale_ok
+        self.maybe_done = False         # a write that may have reached Magister all the same
 
     def as_dict(self) -> dict:
         error = {"code": self.code, "message": self.message}

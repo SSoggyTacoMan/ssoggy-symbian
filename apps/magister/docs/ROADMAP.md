@@ -32,12 +32,12 @@
 
 C1-C8 need neither a real account nor a phone: the demo school serves every screen.
 
-## Phase D: later
+## Phase D
 
-- [ ] Study guides, activities, assignments, absences, week view
-- [ ] Child switcher on the phone (the relay already takes `child=`)
-- [ ] Writing messages
-- [ ] Images in messages
+- [~] Relay: study guides (with their parts and files), assignments, activities with sign-up, absences, contacts,
+  sending and answering messages. Tested against the demo school and the fake Magister only
+- [ ] Phone screens for those, absence line on Vandaag, week view, child switcher, news banner, images in messages
+- [ ] On-device tuning. Needs the owner's N8
 
 ## Open decisions for the owner
 

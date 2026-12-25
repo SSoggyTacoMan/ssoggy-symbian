@@ -14,7 +14,7 @@ from symmagister_relay.errors import RelayError
 from symmagister_relay.magister import Governor, Http, relative
 from symmagister_relay.service import MAX_FILE
 
-from .conftest import OPERATOR
+from .conftest import ALL, OPERATOR
 from .test_sanitize import check
 
 
@@ -37,7 +37,7 @@ async def test_health_is_open(demo):
 async def test_session(demo):
     assert await demo.get("/session") == {
         "account": {"name": "Sam de Vries", "school": "demo", "state": "ok", "children": []},
-        "capabilities": ["schedule", "grades", "messages"], "demo": True, "last_event_id": 0,
+        "capabilities": ALL, "demo": True, "last_event_id": 0,
         "now": "2026-12-15T10:00:00+01:00"}
 
 
@@ -111,7 +111,8 @@ async def test_every_message_in_the_demo_is_clean(demo):
 
 
 async def test_no_private_keys_reach_the_phone(demo):
-    for path in ("/session", "/schedule", "/grades", "/messages", "/messages/9012"):
+    for path in ("/session", "/schedule", "/grades", "/messages", "/messages/9012", "/assignments",
+                 "/studiewijzers", "/studiewijzers/8201", "/activities", "/activities/8401", "/absences"):
         assert not re.search(r'"_', json.dumps(await demo.get(path)))
 
 
@@ -126,10 +127,66 @@ async def test_payloads_fit_the_phone(demo):
 @pytest.mark.parametrize("path", [
     "/schedule?from=gisteren", "/schedule?from=2026-02-30", "/schedule?from=2026-12-20&to=2026-12-19",
     "/schedule?from=2026-01-01&to=2026-12-31", "/schedule?child=x", "/grades?year=../1", "/messages?folder=a", "/messages?q=a",
-    "/messages?q=" + "a" * 101, "/messages?skip=-1", "/events?since=x", "/events?timeout=nu", "/schedule?from=\u0662026-12-15"])
+    "/messages?q=" + "a" * 101, "/messages?skip=-1", "/events?since=x", "/events?timeout=nu", "/schedule?from=\u0662026-12-15",
+    "/assignments?from=gisteren", "/assignments?from=2026-12-20&to=2026-12-19", "/assignments?child=x",
+    "/studiewijzers?child=x", "/activities?child=x", "/contacts", "/contacts?q=a",
+    "/absences?from=2026-02-30", "/absences?from=2026-12-20&to=2026-12-19", "/absences?child=x"])
 async def test_bad_parameters(demo, path):
     error = (await demo.get(path, 400))["error"]
     assert error["code"] == "bad_request" and error["message"]
+
+
+async def test_demo_assignments(demo):
+    body = await demo.get("/assignments")       # by default two weeks back and two ahead, by due date
+    assert [(a["id"], a["status"]) for a in body["items"]] == [
+        ("7104", "closed"), ("7103", "graded"), ("7102", "submitted"), ("7101", "open")]
+    assert body["items"][3]["title"] == "Werkstuk VOC" and body["items"][3]["can_submit"] is True
+    assert body["items"][0]["due"] == "2026-12-03T10:00:00+01:00"
+    assert body["stale"] is False and body["updated_at"]
+    soon = await demo.get("/assignments?from=2026-12-15&to=2026-12-31")
+    assert [a["id"] for a in soon["items"]] == ["7102", "7101"]
+
+
+async def test_demo_study_guides(demo):
+    body = await demo.get("/studiewijzers")
+    assert [(g["id"], g["kind"]) for g in body["items"]] == [("8301", "project"), ("8201", "studiewijzer")]
+    guide = await demo.get("/studiewijzers/8201")
+    assert guide["title"] == "Geschiedenis H4" and guide["kind"] == "studiewijzer"
+    assert [(s["id"], s["title"]) for s in guide["sections"]] == [
+        ("82012", "Paragraaf 4.2"), ("82011", "Paragraaf 4.1")]
+    assert "Gouden Eeuw" in guide["sections"][0]["body_markup"]
+    project = await demo.get("/studiewijzers/8301")
+    assert project["kind"] == "project" and len(project["sections"]) == 2
+    assert (await demo.get("/studiewijzers/9999", 404))["error"]["code"] == "not_found"
+
+
+async def test_demo_activities_and_signup(demo):
+    body = await demo.get("/activities")
+    assert [(a["id"], a["open"]) for a in body["items"]] == [("8402", False), ("8401", True)]
+    activity = await demo.get("/activities/8401")
+    assert activity["title"] == "Schoolreis Berlijn" and activity["signups"] == 1
+    assert [(e["id"], e["subscribed"], e["places"]) for e in activity["elements"]] == [
+        ("8501", False, 40), ("8502", True, 39)]
+    assert activity["elements"][0]["can_subscribe"] is True
+    assert await demo.post("/activities/8401/elements/8501/subscribe") == {"subscribed": True}
+    changed = await demo.get("/activities/8401")
+    assert changed["signups"] == 2
+    assert [(e["id"], e["subscribed"], e["places"]) for e in changed["elements"]] == [
+        ("8501", True, 39), ("8502", True, 39)]
+    assert await demo.post("/activities/8401/elements/8501/unsubscribe") == {"subscribed": False}
+    assert (await demo.get("/activities/8401"))["signups"] == 1
+    assert (await demo.get("/activities/9999", 404))["error"]["code"] == "not_found"
+    assert (await demo.post("/activities/8401/elements/9999/subscribe", {}, 404))["error"]["code"] == "not_found"
+
+
+async def test_demo_absences(demo):
+    body = await demo.get("/absences")
+    assert [(a["id"], a["type"]) for a in body["items"]] == [("8601", "late"), ("8602", "sick"), ("8603", "absent")]
+    assert body["items"][0]["start"] == "2026-12-15T08:25:00+01:00" and body["items"][0]["allowed"] is True
+    assert body["items"][2]["allowed"] is False and body["items"][2]["lesson"] == 2
+    one = await demo.get("/absences?from=2026-12-12&to=2026-12-12")
+    assert [a["id"] for a in one["items"]] == ["8602"]
+    assert (await demo.get("/absences?from=2026-12-15&to=2026-12-15"))["items"][0]["description"] == "Te laat"
 
 
 async def test_unknown_routes_and_bodies(demo):
@@ -167,6 +224,29 @@ async def test_what_the_relay_asks_magister(live):
     assert (call.method, call.path) == ("PATCH", "berichten/berichten")
     assert call.body == {"berichten": [{"berichtId": 9012, "operations": [
         {"op": "replace", "path": "/IsGelezen", "value": True}]}]}
+    await live.get("/assignments?from=2026-12-15&to=2026-12-16")
+    call = live.fake.of("opdrachten")[0]
+    assert (call.path, call.query) == ("personen/31001/opdrachten",
+                                       {"startdatum": "2026-12-15", "einddatum": "2026-12-16"})
+    await live.get("/studiewijzers")
+    assert live.fake.of("studiewijzers")[0].query == {"peildatum": "2026-12-15"}
+    assert live.fake.of("projecten")[0].query == {"peildatum": "2026-12-15"}
+    await live.get("/studiewijzers/8201")
+    assert live.fake.of("studiewijzers/8201")[0].path == "leerlingen/31001/studiewijzers/8201"
+    await live.get("/activities")
+    assert live.fake.of("activiteiten")[0].path == "personen/31001/activiteiten"
+    await live.get("/activities/8401")
+    assert live.fake.of("activiteiten/8401/onderdelen")[0].path == "personen/31001/activiteiten/8401/onderdelen"
+    assert await live.post("/activities/8401/elements/8501/subscribe") == {"subscribed": True}
+    call = live.fake.calls[-1]
+    assert (call.method, call.path) == ("POST", "inschrijvingen/8401/8501/aanmelden")
+    assert call.body == {"persoonId": 31001, "activiteitId": 8401, "onderdeelId": 8501}
+    assert await live.post("/activities/8401/elements/8501/unsubscribe") == {"subscribed": False}
+    call = live.fake.calls[-1]
+    assert (call.method, call.path) == ("DELETE", "inschrijvingen/8401/8501/aanmelden")
+    await live.get("/absences?from=2026-12-12&to=2026-12-15")
+    call = live.fake.of("absenties")[0]
+    assert (call.path, call.query) == ("personen/31001/absenties", {"van": "2026-12-12", "tot": "2026-12-15"})
 
 
 async def test_attachment_download_leaves_the_token_at_home(live):
@@ -358,17 +438,33 @@ async def test_rights_hide_what_the_school_switched_off(fresh):
     fresh.fake.school.rights["Berichten"] = ["Read"]
     await fresh.sign_in()
     fresh.phone = await fresh.pair()
-    assert (await fresh.get("/session"))["capabilities"] == ["schedule", "messages"]
+    assert (await fresh.get("/session"))["capabilities"] == [c for c in ALL if c not in ("grades", "compose")]
     calls = len(fresh.fake.calls)
     assert (await fresh.get("/grades", 403))["error"]["code"] == "not_allowed"
     assert (await fresh.post("/messages/9012/read", {}, 403))["error"]["code"] == "not_allowed"
     assert len(fresh.fake.calls) == calls
 
 
+async def test_phase_d_rights_hide_tabs(fresh):
+    del fresh.fake.school.rights["EloOpdracht"]
+    del fresh.fake.school.rights["Studiewijzers"]
+    del fresh.fake.school.rights["Activiteiten"]
+    await fresh.sign_in()
+    fresh.phone = await fresh.pair()
+    assert (await fresh.get("/session"))["capabilities"] == ["schedule", "grades", "messages", "absences", "compose"]
+    calls = len(fresh.fake.calls)
+    for path in ("/assignments", "/studiewijzers", "/activities"):
+        assert (await fresh.get(path, 403))["error"]["code"] == "not_allowed"
+    assert (await fresh.post("/activities/8401/elements/8501/subscribe", {}, 403))["error"]["code"] == "not_allowed"
+    assert len(fresh.fake.calls) == calls
+    assert (await fresh.get("/absences"))["items"]
+
+
 async def test_nobody_signed_in(fresh):
     fresh.phone = await fresh.pair()
     assert (await fresh.get("/session"))["account"] is None
-    for path in ("/schedule", "/grades", "/messages", "/messages/1"):
+    for path in ("/schedule", "/grades", "/messages", "/messages/1", "/assignments", "/studiewijzers",
+                 "/studiewijzers/8201", "/activities", "/activities/8401", "/absences"):
         assert (await fresh.get(path, 409))["error"]["code"] == "no_account"
 
 

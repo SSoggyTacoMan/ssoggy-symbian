@@ -23,7 +23,7 @@ from . import __version__, pages
 from .auth import Auth
 from .errors import RelayError, bad_request
 from .pairing import CODE_TTL, SESSION_TTL, Operator, Pairing
-from .service import MAX_FILE, MAX_PAGE, PAGE, RESOURCES, Relay, too_big
+from .service import HOT, MAX_FILE, MAX_PAGE, PAGE, RESOURCES, Relay, too_big
 
 log = logging.getLogger("symmagister.web")
 
@@ -184,6 +184,10 @@ async def message_read(request: web.Request) -> web.Response:
 
 async def attachment(request: web.Request) -> web.StreamResponse:
     found, download = await request.app[RELAY].attachment(request.match_info["id"], request.match_info["file"])
+    return await _stream(request, found, download)
+
+
+async def _stream(request: web.Request, found: dict, download) -> web.StreamResponse:
     async with download as (length, chunks):
         if length is not None and length > MAX_FILE:
             raise too_big()
@@ -210,6 +214,73 @@ async def attachment(request: web.Request) -> web.StreamResponse:
     return response
 
 
+async def assignments(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].assignments(_date(request, "from"), _date(request, "to"),
+                                                      _match(request, "child", ID)))
+
+
+async def studiewijzers(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].study_guides(_match(request, "child", ID)))
+
+
+async def studiewijzer(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].study_guide(request.match_info["id"], _match(request, "child", ID)))
+
+
+async def studiewijzer_onderdeel(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].study_section(
+        request.match_info["id"], request.match_info["section"], _match(request, "child", ID)))
+
+
+async def studiewijzer_bijlage(request: web.Request) -> web.StreamResponse:
+    found, download = await request.app[RELAY].study_attachment(
+        request.match_info["id"], request.match_info["section"], request.match_info["file"],
+        _match(request, "child", ID))
+    return await _stream(request, found, download)
+
+
+async def contacts(request: web.Request) -> web.Response:
+    query = request.query.get("q", "").strip()
+    if not 2 <= len(query) <= 50:
+        raise bad_request("Zoek op 2 tot 50 tekens.")
+    return jresp(await request.app[RELAY].contacts(query))
+
+
+async def message_send(request: web.Request) -> web.Response:
+    body = await _body(request)
+    nonce, to, reply_to = body.get("nonce"), body.get("to", []), body.get("reply_to")
+    ids = [*(to if isinstance(to, list) else [None]), *([] if reply_to is None else [reply_to])]
+    if (not all(isinstance(i, str) and re.fullmatch(ID, i, re.ASCII) for i in ids)
+            or not (isinstance(nonce, str) and re.fullmatch(r"[A-Za-z0-9-]{8,64}", nonce))
+            or not all(isinstance(body.get(k, ""), str) for k in ("subject", "body"))):
+        raise bad_request("Het bericht klopt niet.")
+    return jresp(await request.app[RELAY].send_message(
+        request[DEVICE]["id"], nonce, body.get("body", ""), to, body.get("subject", ""), reply_to))
+
+
+async def activiteiten(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].activities(_match(request, "child", ID)))
+
+
+async def activiteit(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].activity(request.match_info["id"], _match(request, "child", ID)))
+
+
+async def activiteit_inschrijven(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].activity_signup(
+        request.match_info["id"], request.match_info["element"], True, _match(request, "child", ID)))
+
+
+async def activiteit_uitschrijven(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].activity_signup(
+        request.match_info["id"], request.match_info["element"], False, _match(request, "child", ID)))
+
+
+async def absences(request: web.Request) -> web.Response:
+    return jresp(await request.app[RELAY].absences(_date(request, "from"), _date(request, "to"),
+                                                   _match(request, "child", ID)))
+
+
 async def events(request: web.Request) -> web.Response:
     relay, device = request.app[RELAY], request[DEVICE]
     since = _match(request, "since", ID)
@@ -224,7 +295,7 @@ async def events(request: web.Request) -> web.Response:
 
 
 async def refresh(request: web.Request) -> web.Response:
-    wanted = (await _body(request)).get("resources", list(RESOURCES))
+    wanted = (await _body(request)).get("resources", list(HOT))
     if not isinstance(wanted, list) or any(r not in RESOURCES for r in wanted):
         raise bad_request("Kies uit: " + ", ".join(RESOURCES) + ".")
     return jresp(await request.app[RELAY].refresh(request[DEVICE]["id"], list(dict.fromkeys(wanted))))
@@ -340,9 +411,22 @@ def make_app(relay: Relay, pairing: Pairing, operator: Operator, auth: Auth | No
     r.add_get("/api/v1/schedule", schedule)
     r.add_get("/api/v1/grades", grades)
     r.add_get("/api/v1/messages", messages)
+    r.add_post("/api/v1/messages", message_send)
+    r.add_get("/api/v1/contacts", contacts)
     r.add_get(r"/api/v1/messages/{id:\d{1,18}}", message)
     r.add_post(r"/api/v1/messages/{id:\d{1,18}}/read", message_read)
     r.add_get(r"/api/v1/messages/{id:\d{1,18}}/attachments/{file:\d{1,18}}", attachment)
+    r.add_get("/api/v1/assignments", assignments)
+    r.add_get("/api/v1/studiewijzers", studiewijzers)
+    r.add_get(r"/api/v1/studiewijzers/{id:\d{1,18}}", studiewijzer)
+    r.add_get(r"/api/v1/studiewijzers/{id:\d{1,18}}/sections/{section:\d{1,18}}", studiewijzer_onderdeel)
+    r.add_get(r"/api/v1/studiewijzers/{id:\d{1,18}}/sections/{section:\d{1,18}}/attachments/{file:\d{1,18}}",
+              studiewijzer_bijlage)
+    r.add_get("/api/v1/activities", activiteiten)
+    r.add_get(r"/api/v1/activities/{id:\d{1,18}}", activiteit)
+    r.add_post(r"/api/v1/activities/{id:\d{1,18}}/elements/{element:\d{1,18}}/subscribe", activiteit_inschrijven)
+    r.add_post(r"/api/v1/activities/{id:\d{1,18}}/elements/{element:\d{1,18}}/unsubscribe", activiteit_uitschrijven)
+    r.add_get("/api/v1/absences", absences)
     r.add_get("/api/v1/events", events)
     r.add_post("/api/v1/refresh", refresh)
     r.add_get("/", home)

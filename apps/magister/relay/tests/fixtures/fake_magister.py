@@ -130,9 +130,9 @@ class FakeMagister:
         if refused:
             return refused
         parts = path.split("/")
-        if parts[:2] == ["berichten", "bijlagen"] and parts[3:] == ["download"]:
+        if parts[-1] == "download":
             assert request.query["redirect_type"] == "body"
-            return web.json_response({"location": f"{self.base}/files/{parts[2]}?sig=fake"})
+            return web.json_response({"location": f"{self.base}/files/{parts[-2]}?sig=fake"})
         status, answer = self.school.respond(request.method, path, dict(request.query), body)
         return web.Response(status=status) if answer is None else web.json_response(answer, status=status)
 

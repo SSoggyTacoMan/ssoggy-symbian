@@ -21,7 +21,7 @@ def _norm(path: str) -> str:
 def test_every_route_is_documented_and_exists():
     routes = {(m.upper(), _norm(p)) for m, p in re.findall(r'r\.add_(get|post)\(r?"([^"]+)"', SOURCES)}
     rows = {(m, _norm(p)) for m, p in re.findall(r"^\| (GET|POST) \| `([^`]+)`", DOC, re.M)}
-    assert len(routes) == 20
+    assert len(routes) == 32
     assert routes == rows
 
 
@@ -32,8 +32,8 @@ def test_every_error_code_is_documented():
     assert issubclass(RelayError, Exception)
 
 
-def _example(heading: str) -> dict:
-    return json.loads(re.search(rf"### `/api/v1/{re.escape(heading)}`.*?```json\n(.*?)```", DOC, re.S).group(1))
+def _example(heading: str, kind: str = "") -> dict:
+    return json.loads(re.search(rf"### `/api/v1/{re.escape(heading)}`{re.escape(kind)}\n.*?```json\n(.*?)```", DOC, re.S).group(1))
 
 
 def _shape(value):
@@ -61,7 +61,12 @@ async def test_examples_match_the_demo(demo):
     await demo.get("/grades")
     await settle(demo)
     for heading, path in (("session", "/session"), ("schedule", "/schedule"), ("grades", "/grades"),
-                          ("messages", "/messages"), ("messages/{id}", "/messages/9012")):
+                          ("messages", "/messages"), ("messages/{id}", "/messages/9012"), ("contacts", "/contacts?q=kui"),
+                          ("assignments", "/assignments"), ("studiewijzers", "/studiewijzers"),
+                          ("studiewijzers/{id}", "/studiewijzers/8201"),
+                          ("studiewijzers/{id}/sections/{section}", "/studiewijzers/8201/sections/82011"),
+                          ("activities", "/activities"), ("activities/{id}", "/activities/8401"), ("absences", "/absences")):
         _same(_shape(_example(heading)), _shape(await demo.get(path)), heading)
+    assert await demo.post("/messages", _example("messages", " (POST)")) == {"sent": True}
     demo.client.app[RELAY].events.publish("message.new", id="1", subject="x", **{"from": "y"})
     _same(_shape(_example("events")), _shape(await demo.get("/events?since=1")), "events")

@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .errors import upstream_changed
-from .sanitize import one_line, to_markup, to_text
+from .sanitize import MAX_LINKS, one_line, safe_url, to_markup, to_text
 
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 BREAK = timedelta(minutes=15)       # a gap this long is a break; anything shorter is walking time
@@ -81,6 +81,21 @@ def href(raw: object, name: str) -> str | None:
     link = _get(_get(raw, "Links"), name)
     value = link.get("href") if isinstance(link, dict) else None
     return value if isinstance(value, str) else None
+
+
+def link_href(raw: object, rel: str) -> str | None:
+    """Href of a {Rel, Href} link in the older Links list, or the newer links.<rel>.href."""
+    links = _get(raw, "Links")
+    if isinstance(links, list):
+        for link in links:
+            if not isinstance(link, dict):
+                continue
+            name = link.get("Rel", link.get("rel"))
+            if isinstance(name, str) and name.lower() == rel.lower():
+                value = link.get("Href", link.get("href"))
+                if isinstance(value, str):
+                    return value
+    return href(raw, rel)
 
 
 def when(value: object) -> datetime | None:
@@ -403,6 +418,7 @@ def folders(raw: object) -> list[dict]:
 
 def _summary(raw: dict) -> dict:
     return {
+        "_from_id": _int(_get(_get(raw, "Afzender"), "Id")),
         "id": str(_int(_get(raw, "Id")) or 0),
         "subject": one_line(_get(raw, "Onderwerp"), 200) or "(geen onderwerp)",
         "from": one_line(_get(_get(raw, "Afzender"), "Naam"), 80),
@@ -436,15 +452,29 @@ def message(raw: object) -> dict:
             "attachments": [], "_files": href(raw, "Bijlagen")}
 
 
+def _file(row: dict, link: str | None) -> dict:
+    mime = str(_get(row, "ContentType") or "").split(";")[0].strip().lower()
+    return {"id": str(_int(_get(row, "Id")) or 0),
+            "name": file_name(_get(row, "Naam")),
+            "size": max(0, _int(_get(row, "Grootte")) or 0),
+            "mime": mime if re.fullmatch(r"[a-z0-9.+-]{1,60}/[a-z0-9.+-]{1,100}", mime) else "application/octet-stream",
+            "_href": link}
+
+
 def attachments(raw: object) -> list[dict]:
+    return [_file(row, href(row, "Download")) for row in items(raw)[:MAX_FILES]]
+
+
+# -------------------------------------------------------------------- contacts
+def contacts(raw: object) -> list[dict]:
     out = []
-    for row in items(raw)[:MAX_FILES]:
-        mime = str(_get(row, "ContentType") or "").split(";")[0].strip().lower()
-        out.append({"id": str(_int(_get(row, "Id")) or 0),
-                    "name": file_name(_get(row, "Naam")),
-                    "size": max(0, _int(_get(row, "Grootte")) or 0),
-                    "mime": mime if re.fullmatch(r"[a-z0-9.+-]{1,60}/[a-z0-9.+-]{1,100}", mime) else "application/octet-stream",
-                    "_href": href(row, "Download")})
+    for row in items(raw)[:MAX_RECIPIENTS]:
+        contact_id = _int(_get(row, "Id"))
+        parts = (one_line(_get(row, "Roepnaam") or _get(row, "Voorletters"), 60),
+                 one_line(_get(row, "Tussenvoegsel"), 30), one_line(_get(row, "Achternaam"), 60))
+        name = " ".join(p for p in parts if p)
+        if contact_id and name:
+            out.append({"id": str(contact_id), "name": name, "info": one_line(_get(row, "Klas") or _get(row, "Code"), 20)})
     return out
 
 
@@ -456,3 +486,206 @@ def file_name(value: object) -> str:
         stem, dot, ext = name.rpartition(".")
         name = f"{stem[:100 - len(ext) - 1]}.{ext}" if dot and len(ext) <= 10 else name[:100]
     return name or "bijlage"
+
+
+# -------------------------------------------------------------------- assignments (opdrachten)
+def assignment(row: dict) -> dict | None:
+    assignment_id = _int(_get(row, "Id"))
+    if not assignment_id:
+        return None
+    due = when(_get(row, "InleverenVoor"))
+    submitted = when(_get(row, "IngeleverdOp"))
+    graded = when(_get(row, "BeoordeeldOp"))
+    if _get(row, "Afgesloten") is True:
+        status = "closed"
+    elif graded is not None:
+        status = "graded"
+    elif submitted is not None:
+        status = "submitted"
+    else:                   # late or not depends on the clock, so the phone compares `due`
+        status = "open"
+    return {
+        "id": str(assignment_id),
+        "title": one_line(_get(row, "Titel"), 200) or "(geen titel)",
+        "subject": one_line(_get(row, "Vak"), 60),
+        "due": iso(due),
+        "submitted_at": iso(submitted),
+        "graded_at": iso(graded),
+        "description": to_text(_get(row, "Omschrijving"), 4000),
+        "feedback": to_text(_get(row, "Beoordeling"), 2000),
+        "teachers": [n for n in (one_line(_get(t, "Naam", "Docentcode"), 60) for t in _rows(row, "Docenten")) if n],
+        "status": status,
+        "can_submit": _get(row, "MagInleveren") is True,
+        "resubmit": _get(row, "OpnieuwInleveren") is True,
+        "closed": _get(row, "Afgesloten") is True,
+        "version": max(0, _int(_get(row, "LaatsteOpdrachtVersienummer")) or 0),
+    }
+
+
+def assignments(raw: object) -> list[dict]:
+    rows = [a for a in (assignment(row) for row in items(raw)) if a is not None]
+    return sorted(rows, key=lambda a: (a["due"] is None, a["due"] or "", a["id"]))
+
+
+# -------------------------------------------------------------------- study guides and projects
+def study_item(row: dict, kind: str) -> dict | None:
+    guide_id = _int(_get(row, "Id"))
+    if guide_id is None:
+        return None
+    return {
+        "id": str(guide_id),
+        "kind": kind,
+        "title": one_line(_get(row, "Titel", "titel"), 200) or "Studiewijzer",
+        "from": iso(when(_get(row, "Van"))),
+        "to": iso(when(_get(row, "TotEnMet"))),
+        "visible": _get(row, "IsZichtbaar") is not False,
+        "archived": bool(_get(row, "InLeerlingArchief")),
+        "_href": link_href(row, "Self"),
+    }
+
+
+def study_items(raw: object, kind: str) -> list[dict]:
+    return [s for s in (study_item(row, kind) for row in items(raw)) if s is not None]
+
+
+def study_detail(raw: object, item: dict) -> dict:
+    if not isinstance(raw, dict):
+        raise upstream_changed()
+    sections = []
+    for row in _rows(_get(raw, "Onderdelen"), "Items"):
+        body = to_markup(_get(row, "Omschrijving"), limit=6000)
+        section_id = _int(_get(row, "Id"))
+        sections.append({
+            "id": str(section_id or 0),
+            "title": one_line(_get(row, "Titel", "titel"), 200) or "Onderdeel",
+            "from": iso(when(_get(row, "Van"))),
+            "to": iso(when(_get(row, "TotEnMet"))),
+            "visible": _get(row, "IsZichtbaar") is not False,
+            "color": max(0, _int(_get(row, "Kleur")) or 0),
+            "order": _int(_get(row, "Volgnummer")) or 0,
+            "body_markup": body["markup"],
+            "links": body["links"],
+            "truncated": body["truncated"],
+            "_href": link_href(row, "Self"),
+        })
+    sections.sort(key=lambda s: (s["order"], s["id"]))
+    return {
+        "id": item["id"],
+        "kind": item["kind"],
+        "title": item["title"],
+        "from": item["from"],
+        "to": item["to"],
+        "visible": _get(raw, "IsZichtbaar") is not False and item["visible"],
+        "archived": item["archived"],
+        "sections": sections,
+    }
+
+
+def section_detail(raw: object, section: dict) -> dict:
+    """One part of a study guide in full: its whole text, the files to download and the links to open."""
+    if not isinstance(raw, dict):
+        raise upstream_changed()
+    body = to_markup(_get(raw, "Omschrijving"))
+    files, links = [], list(body["links"])
+    for row in _rows(raw, "Bronnen")[:MAX_FILES]:
+        kind = _int(_get(row, "BronSoort"))
+        if kind == 3:                                   # a web link
+            url = safe_url(link_href(row, "Contents"))
+            if url:
+                links.append({"text": one_line(_get(row, "Naam"), 200) or url, "url": url})
+        elif kind != 0:                                 # 0 is a folder, which would need a listing of its own
+            found = [link_href(row, rel) for rel in ("download", "Contents", "Self")]
+            files.append(_file(row, max(filter(None, found), key=len, default=None)))
+    return {**section, "body_markup": body["markup"], "links": links[:MAX_LINKS], "truncated": body["truncated"],
+            "attachments": files}
+
+
+# -------------------------------------------------------------------- activities
+def activity(row: dict, now: datetime | None = None) -> dict | None:
+    activity_id = _int(_get(row, "Id"))
+    if not activity_id:
+        return None
+    body = to_markup(_get(row, "Details"), limit=6000)
+    start = when(_get(row, "StartInschrijfdatum"))
+    end = when(_get(row, "EindeInschrijfdatum"))
+    open_now = bool(now is not None and start is not None and end is not None and start <= now <= end)
+    return {
+        "id": str(activity_id),
+        "title": one_line(_get(row, "Titel"), 200) or "Activiteit",
+        "description_markup": body["markup"],
+        "links": body["links"],
+        "truncated": body["truncated"],
+        "visible_from": iso(when(_get(row, "ZichtbaarVanaf"))),
+        "visible_to": iso(when(_get(row, "ZichtbaarTotEnMet"))),
+        "sign_up_from": iso(start),
+        "sign_up_to": iso(end),
+        "min_signups": max(0, _int(_get(row, "MinimumAantalInschrijvingenPerActiviteit")) or 0),
+        "max_signups": max(0, _int(_get(row, "MaximumAantalInschrijvingenPerActiviteit")) or 0),
+        "signups": max(0, _int(_get(row, "AantalInschrijvingen")) or 0),
+        "open": open_now,
+        "_self": link_href(row, "Self"),
+    }
+
+
+def activities(raw: object, now: datetime | None = None) -> list[dict]:
+    out = [a for a in (activity(row, now) for row in items(raw)) if a is not None]
+    return sorted(out, key=lambda a: (a["sign_up_from"] or "", a["id"]))
+
+
+def activity_elements(raw: object) -> list[dict]:
+    out = []
+    for row in items(raw):
+        element_id = _int(_get(row, "Id"))
+        if not element_id:
+            continue
+        body = to_markup(_get(row, "Details"), limit=4000)
+        out.append({
+            "id": str(element_id),
+            "title": one_line(_get(row, "Titel"), 200) or "Onderdeel",
+            "description_markup": body["markup"],
+            "links": body["links"],
+            "truncated": body["truncated"],
+            "start": iso(when(_get(row, "StartInschrijfdatum"))),
+            "end": iso(when(_get(row, "EindeInschrijfdatum"))),
+            "min_participants": max(0, _int(_get(row, "MinAantalDeelnemers")) or 0),
+            "max_participants": max(0, _int(_get(row, "MaxAantalDeelnemers")) or 0),
+            "places": max(0, _int(_get(row, "AantalPlaatsenBeschikbaar")) or 0),
+            "subscribed": _get(row, "IsIngeschreven") is True,
+            "required": _get(row, "IsVerplichtIngeschreven") is True,
+            "can_subscribe": _get(row, "IsOpInTeSchrijven") is True,
+            "order": _int(_get(row, "Volgnummer")) or 0,
+            "_subscribe": link_href(row, "Subscriptions"),
+        })
+    return sorted(out, key=lambda e: (e["order"], e["id"]))
+
+
+# -------------------------------------------------------------------- absences
+ABSENCE_TYPES = {0: "unknown", 1: "absent", 2: "late", 3: "sick", 4: "removed",
+                 6: "exempt", 7: "books", 8: "homework"}
+
+
+def absence(row: dict) -> dict | None:
+    absence_id = _int(_get(row, "Id"))
+    if not absence_id:
+        return None
+    kind = _int(_get(row, "Verantwoordingtype"))
+    start = when(_get(row, "Start"))
+    end = when(_get(row, "Eind"))
+    lesson = _int(_get(row, "Lesuur"))
+    appointment_id = _int(_get(row, "AfspraakId"))
+    return {
+        "id": str(absence_id),
+        "type": ABSENCE_TYPES.get(kind, "unknown") if kind is not None else "unknown",
+        "start": iso(start),
+        "end": iso(end),
+        "allowed": _get(row, "Geoorloofd") is not False,
+        "description": one_line(_get(row, "Omschrijving"), 200),
+        "code": one_line(_get(row, "Code"), 20),
+        "lesson": lesson if lesson and lesson > 0 else None,
+        "appointment_id": str(appointment_id) if appointment_id else None,
+    }
+
+
+def absences(raw: object) -> list[dict]:
+    rows = [a for a in (absence(row) for row in items(raw)) if a is not None]
+    return sorted(rows, key=lambda a: (a["start"] or "", a["id"]), reverse=True)

@@ -21,6 +21,12 @@ TTL = {
     "grades": 10 * 60,
     "messages": 2 * 60,
     "message": 30 * 60,
+    "assignments": 10 * 60,
+    "studies": 60 * 60,
+    "study": 60 * 60,
+    "activities": 10 * 60,
+    "activity": 10 * 60,
+    "absences": 10 * 60,
 }
 
 

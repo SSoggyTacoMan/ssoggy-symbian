@@ -34,6 +34,8 @@ is missing here, and checks the examples below against the demo's real output.
 | 405 | `bad_method` | |
 | 409 | `no_account` | Nobody is signed in on the relay yet |
 | 409 | `needs_login` | The login ran out and nothing is cached. With a cached answer you get that, `stale` |
+| 409 | `send_unsure` | The message may or may not have been sent. Send it again only after looking in "Verzonden items", with a new `nonce` |
+| 409 | `signup_closed`, `signup_required` | Signing up isn't possible now / you have to stay signed up |
 | 413 | `too_big` | Attachment over 15 MB |
 | 429 | `too_many_tries`, `slow_down`, `busy` | Wait `retry_after` seconds |
 | 500 | `internal` | A bug in the relay; its log has it |
@@ -55,15 +57,27 @@ is missing here, and checks the examples below against the demo's real output.
 | GET | `/api/v1/messages/{id}` | One message with its body. Does **not** mark it read |
 | POST | `/api/v1/messages/{id}/read` | Mark it read in Magister → `{read: true}` |
 | GET | `/api/v1/messages/{id}/attachments/{file}` | The file itself, with a safe name in `Content-Disposition` |
+| POST | `/api/v1/messages` | Send or answer a message → `{sent: true}` |
+| GET | `/api/v1/contacts?q=` | Who can be written to (2 to 50 characters) |
+| GET | `/api/v1/assignments?from=&to=&child=` | Hand-in assignments by due date. Default: two weeks back and two ahead |
+| GET | `/api/v1/studiewijzers?child=` | Study guides and projects |
+| GET | `/api/v1/studiewijzers/{id}` | One guide with its parts |
+| GET | `/api/v1/studiewijzers/{id}/sections/{section}` | One part in full: text, links, files |
+| GET | `/api/v1/studiewijzers/{id}/sections/{section}/attachments/{file}` | That file |
+| GET | `/api/v1/activities?child=` | Activities to sign up for |
+| GET | `/api/v1/activities/{id}` | One activity with its parts |
+| POST | `/api/v1/activities/{id}/elements/{element}/subscribe` | Sign up → `{subscribed: true}` |
+| POST | `/api/v1/activities/{id}/elements/{element}/unsubscribe` | Sign off → `{subscribed: false}` |
+| GET | `/api/v1/absences?from=&to=&child=` | Absences and late arrivals, newest first. Default: the last two weeks |
 | GET | `/api/v1/events?since=&timeout=` | Long-poll for news; `204` when there is none |
-| POST | `/api/v1/refresh` | `{resources?: ["schedule","grades","messages"]}`: ask Magister now. Once per 30 s per phone |
+| POST | `/api/v1/refresh` | `{resources?}`: ask Magister now. Default `["schedule","grades","messages"]`; also `assignments`, `studies`, `activities`, `absences`. Once per 30 s per phone |
 
 ### `/api/v1/session`
 
 ```json
 {
   "account": {"name": "Sam de Vries", "school": "demo", "state": "ok", "children": []},
-  "capabilities": ["schedule", "grades", "messages"],
+  "capabilities": ["schedule", "grades", "messages", "assignments", "studies", "activities", "absences", "compose"],
   "demo": true,
   "last_event_id": 0,
   "now": "2026-12-15T10:00:00+01:00"
@@ -72,7 +86,8 @@ is missing here, and checks the examples below against the demo's real output.
 
 - `account` is `null` until someone signs in on the relay page. `state` is `ok` or `needs_login`: show the banner
   "Opnieuw inloggen nodig op de relay" and keep working from what is cached.
-- `capabilities` is what the school allows **and** this relay serves. Hide the other tabs.
+- `capabilities` is what the school allows **and** this relay serves. Hide the other tabs. `compose` is not a tab: it
+  says whether writing messages is allowed.
 - `children` (`[{id, name}]`) is filled for a parent's account. Pass one as `child=`; without it the first one is used.
   Show a switcher only when there is more than one. Messages belong to the parent, so they take no `child`.
 
@@ -198,6 +213,134 @@ than 500 events): fetch everything again and go on from `last_id`. `401` = this 
 The relay finds news when it fetches: every 10 minutes while a phone was seen in the last 30, and on any request that goes
 to Magister. The first fetch of anything is never news.
 
+### `/api/v1/messages` (POST)
+
+```json
+{"nonce": "3f9c2a1b7d5e4c60", "to": ["603"], "subject": "Vraag over opgave 27", "body": "Moet 27c ook?"}
+```
+
+- `nonce` (8 to 64 letters, digits or `-`) names this one message. Make it when the user opens the form, and keep it
+  until the message is sent or the form is closed: asking again with it never sends a second one.
+- `to` are ids from `/contacts`, 20 at most. `body` is plain text, 4000 characters at most; `subject` 200.
+- To answer, send `reply_to: "<message id>"`. Then `to` and `subject` may be left out: the answer goes to the sender,
+  as "RE: …".
+- Ask the user before sending ("Versturen?"). On `send_unsure` tell them to look in "Verzonden items" first.
+- At most 5 messages per 10 minutes per phone (`429 slow_down`).
+
+### `/api/v1/contacts`
+
+```json
+{"items": [{"id": "603", "name": "Joris Kuipers", "info": "KUI"}]}
+```
+
+### `/api/v1/assignments`
+
+```json
+{
+  "items": [
+    {"id": "7104", "title": "Project webpagina", "subject": "Informatica", "due": "2026-12-03T10:00:00+01:00",
+     "submitted_at": "2026-12-02T10:00:00+01:00", "graded_at": "2026-12-05T10:00:00+01:00",
+     "description": "Bouw een webpagina met HTML en CSS.", "feedback": "Netjes gedaan.", "teachers": ["T. de Boer"],
+     "status": "closed", "can_submit": false, "resubmit": false, "closed": true, "version": 1}
+  ],
+  "updated_at": "2026-12-15T10:00:00+01:00", "stale": false
+}
+```
+
+`status`: `open` (not handed in; late when `due` is past), `submitted`, `graded` or `closed`. Handing in is not possible
+from the phone.
+
+### `/api/v1/studiewijzers`
+
+```json
+{
+  "items": [
+    {"id": "8301", "kind": "project", "title": "Project webpagina", "from": "2026-12-01T10:00:00+01:00",
+     "to": "2027-01-05T10:00:00+01:00", "visible": true, "archived": false}
+  ],
+  "updated_at": "2026-12-15T10:00:00+01:00", "stale": false
+}
+```
+
+`kind`: `studiewijzer` or `project`. Don't list what has `visible: false`.
+
+### `/api/v1/studiewijzers/{id}`
+
+```json
+{
+  "id": "8201", "kind": "studiewijzer", "title": "Geschiedenis H4", "from": "2026-12-05T10:00:00+01:00",
+  "to": "2027-01-14T10:00:00+01:00", "visible": true, "archived": false,
+  "sections": [
+    {"id": "82012", "title": "Paragraaf 4.2", "from": "2026-12-20T10:00:00+01:00", "to": "2027-01-04T10:00:00+01:00",
+     "visible": true, "color": 0, "order": 1, "body_markup": "Lees paragraaf 4.2 over de Gouden Eeuw.", "links": [],
+     "truncated": false}
+  ],
+  "updated_at": "2026-12-15T10:00:00+01:00", "stale": false
+}
+```
+
+The text here can be a short version; the part itself has all of it.
+
+### `/api/v1/studiewijzers/{id}/sections/{section}`
+
+```json
+{
+  "id": "82011", "title": "Paragraaf 4.1", "from": "2026-12-05T10:00:00+01:00", "to": "2026-12-20T10:00:00+01:00",
+  "visible": true, "color": 3, "order": 2, "body_markup": "Lees paragraaf 4.1 en maak de opdrachten.",
+  "links": [{"text": "Filmpje over de VOC", "url": "https://example.org/voc"}], "truncated": false,
+  "attachments": [{"id": "8801", "name": "samenvatting.txt", "size": 56, "mime": "text/plain"}],
+  "updated_at": "2026-12-15T10:00:00+01:00", "stale": false
+}
+```
+
+### `/api/v1/activities`
+
+```json
+{
+  "items": [
+    {"id": "8402", "title": "Herkansingen periode 1", "description_markup": "Schrijf je in voor een herkansing.",
+     "links": [], "truncated": false, "visible_from": "2026-11-15T10:00:00+01:00",
+     "visible_to": "2027-01-04T10:00:00+01:00", "sign_up_from": "2026-11-25T10:00:00+01:00",
+     "sign_up_to": "2026-12-05T10:00:00+01:00", "min_signups": 0, "max_signups": 30, "signups": 0, "open": false}
+  ],
+  "updated_at": "2026-12-15T10:00:00+01:00", "stale": false
+}
+```
+
+### `/api/v1/activities/{id}`
+
+```json
+{
+  "id": "8401", "title": "Schoolreis Berlijn", "description_markup": "Schrijf je in voor de reis.", "links": [],
+  "truncated": false, "visible_from": "2026-11-15T10:00:00+01:00", "visible_to": "2027-02-13T10:00:00+01:00",
+  "sign_up_from": "2026-12-10T10:00:00+01:00", "sign_up_to": "2026-12-25T10:00:00+01:00", "min_signups": 0,
+  "max_signups": 60, "signups": 1, "open": true,
+  "elements": [
+    {"id": "8501", "title": "Bus 1", "description_markup": "Vertrek om 7 uur.", "links": [], "truncated": false,
+     "start": "2026-12-10T10:00:00+01:00", "end": "2026-12-25T10:00:00+01:00", "min_participants": 1,
+     "max_participants": 40, "places": 40, "subscribed": false, "required": false, "can_subscribe": true, "order": 1}
+  ],
+  "updated_at": "2026-12-15T10:00:00+01:00", "stale": false
+}
+```
+
+Offer "Inschrijven" on a part with `can_subscribe` and not `subscribed`, "Uitschrijven" when `subscribed` and not
+`required`, both behind a confirm dialog. The relay looks again at Magister before it changes anything.
+
+### `/api/v1/absences`
+
+```json
+{
+  "items": [
+    {"id": "8601", "type": "late", "start": "2026-12-15T08:25:00+01:00", "end": "2026-12-15T08:30:00+01:00",
+     "allowed": true, "description": "Te laat", "code": "T2", "lesson": 1, "appointment_id": null}
+  ],
+  "updated_at": "2026-12-15T10:00:00+01:00", "stale": false
+}
+```
+
+`type`: `absent`, `late`, `sick`, `removed`, `exempt`, `books`, `homework` or `unknown`.
+
 ## Operator pages and calls
 
 For the person who runs the relay, in a computer's browser. The page needs the relay key (`SYMMAGISTER_RELAY_KEY`, or the
@@ -217,6 +360,7 @@ one printed at the start). Forms carry a CSRF token. The same routes answer JSON
 Login errors (400): `bad_school`, `bad_paste`, `bad_state`, `login_expired`, `login_refused`, `code_used`. Also
 `403 bad_key` and `403 bad_csrf`; `409 demo` in demo mode.
 
-## Not in v1
+## Not there
 
-`/assignments`, `/studiewijzers`, `/activities`, sending messages (plan phase D) and `/grades/needed` (the phone computes it).
+Handing in assignments, forwarding messages, drafts, attaching files to a message, and `/grades/needed` (the phone
+computes it).

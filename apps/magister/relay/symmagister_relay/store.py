@@ -237,11 +237,18 @@ class Store:
         return [r[0] for r in self.db.execute("SELECT key FROM cache WHERE substr(key, 1, ?)=?",
                                               (len(prefix), prefix))]
 
+    def cache_drop(self, prefix: str) -> None:
+        """Forget every cached answer whose key starts with `prefix`."""
+        with self.db:
+            self.db.execute("DELETE FROM cache WHERE substr(key, 1, ?)=?", (len(prefix), prefix))
+
     def sweep(self) -> None:
         """Drop old cached answers and all but the newest events."""
         with self.db:
             self.db.execute("DELETE FROM cache WHERE fetched_at<?", (self.now() - CACHE_DAYS * 86400,))
             self.db.execute("DELETE FROM events WHERE id<=(SELECT MAX(id) FROM events)-?", (KEEP_EVENTS,))
+            self.db.execute("DELETE FROM kv WHERE k LIKE 'sent:%' AND CAST(substr(v, instr(v, ' ') + 1) AS INTEGER)<?",
+                            (self.now() - 86400,))
 
     # ---------------------------------------------------------------- events
     def add_event(self, etype: str, payload: dict) -> int:

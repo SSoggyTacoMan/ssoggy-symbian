@@ -91,6 +91,23 @@ export SYMMAGISTER_DATA_DIR=$(mktemp -d)          # thrown away afterwards
 | G2 | The real limit, and whether it is per user or per address. The relay uses 20 at once, 10 a minute after that | `magister.Governor` | guess | Set `burst` / `per_minute` |
 | G3 | 403 with `Fouttype: OngeldigeSessieStatus` = the school closed Magister for the holidays | `errors.not_allowed` | from source | The message is a bit off |
 
-## Later (phase D)
+## Phase D: assignments, study guides, activities, absences, writing
 
-Assignments, study guides, activities, absences and sending messages have not been looked at beyond the plan's endpoint table.
+Lines marked **writes** change something real at school: try them only with something harmless (a message to yourself or
+a mentor who knows, an activity you can sign off again).
+
+| # | What | Where | Status | If it's wrong |
+|---|---|---|---|---|
+| P1 | `personen/{id}/opdrachten?startdatum&einddatum`: `Items[]` with `Titel, Vak, InleverenVoor, IngeleverdOp, BeoordeeldOp, Omschrijving, Beoordeling, Docenten, Afgesloten, MagInleveren` | `normalize.assignment` | from source | |
+| P2 | Which date do `startdatum`/`einddatum` filter on? The relay takes it to be the due date | `service.assignments` | guess | Assignments are missing: widen the window |
+| P3 | `leerlingen/{id}/studiewijzers` and `/projecten?peildatum`: `Items[]` with `Titel, Van, TotEnMet, IsZichtbaar, Links[Self]`; the guide has `Onderdelen.Items[]` | `normalize.study_item` | from source | |
+| P4 | A part's `Self` link + `?gebruikMappenStructuur=true`: `Omschrijving, Bronnen[]` | `normalize.section_detail` | from source | |
+| P5 | `Bronnen[]`: `BronSoort` 0 folder, 1 file, 3 link; `Links[]` with `download`/`Contents`/`Self`; the file comes via `?redirect_type=body` as for messages. Folders are left out | `normalize.section_detail` | from source | Files missing or downloads fail |
+| P6 | `personen/{id}/activiteiten`, then `{Self}/onderdelen`: the fields in `normalize.activities` | `normalize.activities` | from source | |
+| P7 | **writes** Sign up: `POST` the `Subscriptions` link with `{persoonId, activiteitId, onderdeelId}`; sign off: `DELETE` it | `service.activity_signup` | from source | The answer is an error and nothing changes |
+| P8 | `personen/{id}/absenties?van&tot`: `Items[]` with `Start, Eind, Lesuur, Geoorloofd, Verantwoordingtype` (1 absent, 2 late, 3 sick, 4 sent out, 6 exempt, 7 books, 8 homework) | `normalize.absence` | from source | |
+| P9 | The absences tab needs the `Absenties` right | `service.CAPABILITIES` | guess | No tab, or a 403 |
+| P10 | Writing needs `Berichten` with `Create` | `service._require_compose` | guess | No "Nieuw bericht" button although Magister allows it |
+| P11 | `contacten/personen?q&top&type=alle`: `items[]` with `id, roepnaam, voorletters, tussenvoegsel, achternaam, code, klas` | `normalize.contacts` | from source | |
+| P12 | **writes** Send: `POST berichten/berichten` with `ontvangers[{id, type:"persoon"}], onderwerp, inhoud (HTML), verzendOptie, bijlagen[]`. Discipulus also sends the names along; the relay sends only id and type | `service.send_message` | from source, shortened | 400: add the names from the contact |
+| P13 | **writes** Answer: the same with `verzendOptie:"beantwoord"`, `gerelateerdBerichtId`, and the sender's `afzender.id` as the recipient | `service.send_message` | from source | The answer goes to the wrong person: check in "Verzonden items" before trusting it |
