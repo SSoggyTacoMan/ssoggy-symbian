@@ -10,7 +10,6 @@ Rectangle {
     property string placeholder: ""
     property string okText: S.save
     property bool allowEmpty: false
-    property alias text: input.text
     signal accepted(string text)
 
     function ask(heading, hint, value, ok) {
