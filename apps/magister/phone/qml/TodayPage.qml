@@ -255,6 +255,8 @@ Item {
             Text {
                 x: 10
                 width: parent.width - 20
+                height: Math.max(44, paintedHeight)
+                verticalAlignment: Text.AlignVCenter
                 visible: page.absenceText !== ""
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap

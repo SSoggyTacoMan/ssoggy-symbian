@@ -317,7 +317,7 @@ PageStackWindow {
             } else {
                 sessionError = Strings.error(err);
                 relayOffline = true;
-                if (!hadCache && !sessionLoaded) sessionLoaded = false;
+                if (sessionLoaded) startEvents();       // the long-poll notices when the relay is back
                 if (done) done(false);
             }
         });
@@ -342,20 +342,20 @@ PageStackWindow {
     function pollEvents() {
         if (!eventsRunning || !configured || eventInFlight) return;
         eventInFlight = true;
-        var url = Api.eventsUrl(baseUrl, lastEventId, Api.LONGPOLL_SERVER_SECONDS);
+        var url = Api.eventsUrl(baseUrl, lastEventId, relayOffline ? 0 : Api.LONGPOLL_SERVER_SECONDS);
         send({ method: "GET", url: url, token: deviceToken,
                timeout: Api.LONGPOLL_TIMEOUT_MS, longpoll: true }, function (status, data, err) {
             eventInFlight = false;
             if (!eventsRunning) return;
             if (status === 204) {
                 eventFails = 0;
-                relayOffline = false;
+                relayAnswered();
                 scheduleEventPoll(100);
                 return;
             }
             if (status === 200 && data) {
                 eventFails = 0;
-                relayOffline = false;
+                relayAnswered();
                 if (data.last_id !== undefined && data.last_id !== null)
                     lastEventId = data.last_id;
                 if (data.reset) dataRev++;
@@ -376,6 +376,14 @@ PageStackWindow {
                 scheduleEventPoll(2000);
             }
         });
+    }
+
+    // After an outage everything on screen may be old: ask again.
+    function relayAnswered() {
+        if (!relayOffline) return;
+        relayOffline = false;
+        loadSession(function () {});
+        dataRev++;
     }
 
     function scheduleEventPoll(ms) {

@@ -34,7 +34,7 @@ Build: `________`  Firmware: `________`  Date: `________`
 | H19 | Memory | Use for 10 minutes, check free RAM | No crash, heap within 32 MB | untested |
 | H20 | Battery | 30 minutes in the foreground on the long-poll | Note the percentage used | untested |
 | H21 | School lists | Meer → Opdrachten, Studiewijzers, Activiteiten, Verzuim | Each loads; back returns to Meer | untested |
-| H22 | Week view | Rooster → Week, tap a lesson | Seven days; tapping opens that day | untested |
+| H22 | Week view | Rooster → Week, tap a day's heading | Seven days; tapping a heading opens that day | untested |
 | H23 | Sign up | A harmless activity: sign up, then off | Confirm dialog each time; Magister shows the change | untested |
 | H24 | Write | Answer a message to yourself | Confirm dialog; arrives once; shows in Verzonden | untested |
 | H25 | Keyboard in a message | Type a long message | The text field stays visible above the keyboard | untested |

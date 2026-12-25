@@ -100,7 +100,7 @@ Page {
         anchors.top: header.bottom
         width: parent.width
         height: visible ? bannerText.height + 12 : 0
-        visible: home.needsLogin || (app.sessionLoaded && app.sessionError !== "")
+        visible: home.needsLogin || (app.sessionLoaded && app.relayOffline)
         color: "#3A2B10"
 
         Text {

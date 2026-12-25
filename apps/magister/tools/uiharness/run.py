@@ -19,6 +19,7 @@ import asyncio
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -306,8 +307,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until("rows.length > 0 && messagesData", "todayPage", "today loaded")
             self.js("app.openTab('schedule')")
             self.until("days.length === 7", "schedulePage", "schedule cached")
-            self.relay.terminate()
-            self.relay.wait(10)
+            self.relay.send_signal(signal.SIGSTOP)      # frozen: requests are accepted and never answered
             self.js("app.dataRev = app.dataRev + 1")
             start = time.time()
             self.until("stale && !loading", "schedulePage", "stale banner on the schedule", timeout=20000)
@@ -316,7 +316,13 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.shot("01-schedule-offline")
             self.js("app.openTab('today')")
             self.until("stale && !loading", "todayPage", "stale banner on today", timeout=20000)
+            self.js("app.loadSession(function () {})")
+            self.until("app.relayOffline", label="the relay counts as away", timeout=20000)
             self.shot("02-today-offline")
+            self.relay.send_signal(signal.SIGCONT)
+            self.until("!app.relayOffline", label="back without a tap", timeout=45000)
+            self.until("!stale && !loading", "todayPage", "fresh again")
+            self.shot("03-today-back")
 
         def auth(self):
             self.until("app.sessionLoaded && app.account !== null", label="session")
@@ -463,6 +469,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
         running = len(log)          # taking the scene apart makes its own noise about missing parents
         harness.view.setSource(QUrl())
     finally:
+        relay.send_signal(signal.SIGCONT)       # a frozen relay can't be terminated
         relay.terminate()
     errors = [line for line in log[:running] if BROKEN.search(line)]
     print(f"\n== {name}: {len(harness.shots)} screenshots, {len(errors)} errors")

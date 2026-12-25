@@ -221,7 +221,7 @@ Item {
             model: page.week ? Lists.weekRows(page.days) : []
             delegate: Item {
                 width: weekList.width
-                height: modelData.header ? 34 : 28
+                height: modelData.header ? 44 : 28
                 Text {
                     visible: modelData.header
                     x: 10
@@ -267,6 +267,7 @@ Item {
                 }
                 MouseArea {
                     anchors.fill: parent
+                    enabled: modelData.header          // only the day lines are tall enough to tap
                     onClicked: {
                         page.selectDay(modelData.index);
                         page.week = false;
