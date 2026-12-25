@@ -1,0 +1,66 @@
+name: press / ui-tests
+
+# Sympress's real QML on Qt 6 (PySide6) against sympress_relay --demo: loopback only, nothing
+# leaves the runner. Fails on any QML warning or error; screenshots are kept as an artifact
+# ("rendered in the UI harness", not the phone). Builds nothing, deploys nothing.
+on:
+  push:
+    paths:
+      - "apps/press/phone/qml/**"
+      - "apps/press/tools/uiharness/**"
+      - "tools/uiharness/**"
+      - "apps/press/relay/sympress_relay/**"
+      - "apps/press/relay/uv.lock"
+      - ".github/workflows/press-ui-tests.yml"
+  pull_request:
+    paths:
+      - "apps/press/phone/qml/**"
+      - "apps/press/tools/uiharness/**"
+      - "tools/uiharness/**"
+      - "apps/press/relay/sympress_relay/**"
+      - "apps/press/relay/uv.lock"
+      - ".github/workflows/press-ui-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  harness:
+    name: UI harness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/press/relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install fonts and Qt's runtime libraries
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          fonts-dejavu-core libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      - name: Install relay and PySide6
+        run: |
+          pip install -q --only-binary=:all: uv==0.13.8
+          uv sync --frozen --no-build --no-install-project --extra dev
+          uv pip install --python .venv/bin/python --only-binary=:all: PySide6-Essentials==6.12.1
+      - name: Every screen renders without QML errors
+        run: .venv/bin/python ../tools/uiharness/run.py --scenario all --out ../dist/ui
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: press-ui-screenshots
+          path: apps/press/dist/ui
+          if-no-files-found: ignore
+          retention-days: 14
