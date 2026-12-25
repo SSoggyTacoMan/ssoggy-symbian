@@ -3,6 +3,19 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-25 — Sentry reports carry no private data (branch `sentry-privacy`)
+
+- **Privacy bug fixed.** The Sentry reporting added on 2026-12-18 used the SDK's defaults. With a DSN set, an error
+  sent the request body (message text), local variables, signed links from log lines and info lines to Sentry.
+  Reproduced on sentry-sdk 3.1.0 with a recording transport. `observability.py` now switches that collection off
+  and redacts what is left; `tests/test_observability.py` failed on the old code.
+- **Ban risk fixed.** The SDK also added `sentry-trace` and `baggage` headers, which no real client sends, to every
+  aiohttp request: sign-in, the token check, media downloads and uploads. discord.py-self's own API and gateway calls
+  go through curl_cffi and never had them. Switched off and tested.
+- `SENTRY_DSN` in `.env` was ignored, because Sentry started before the file was read. It works now.
+- Known gap: an unhandled handler error is a Sentry log entry, not an issue (`api.py` middleware catches it first).
+- Tests: relay 142 pytest, ruff clean. No phone or protocol change. Never tried against a real Sentry project.
+
 ## 2026-12-12 — Hygiene pass (branch `quality/continuous-all-apps`)
 
 - **Packaging bug fixed:** 8 files were missing from `phone/symbiscord.qrc` —

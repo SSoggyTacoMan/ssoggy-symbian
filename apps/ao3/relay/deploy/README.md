@@ -132,6 +132,20 @@ Compare the host key fingerprints before trusting it (`ssh-keyscan -t ed25519 84
 then `ssh a1 tail -3 ao3relay/deploy.log`. To turn it off, set `AO3_DEPLOY_ENABLED` to anything else, or remove the
 `ao3relay-deploy` line from `~/.ssh/authorized_keys`.
 
+## Error reports to Sentry (optional)
+
+Off unless `SENTRY_DSN` is set in `~/ao3relay/relay.env` (then restart `ao3relay`). Optional:
+`SENTRY_ENVIRONMENT` (default `production`), `SENTRY_RELEASE`, `SENTRY_TRACES_SAMPLE_RATE` (0 to 1;
+default `0.1`, or `1.0` when the environment is `development`).
+
+Sent: the error and its stack trace, the route's pattern (`/v1/book/{id}`), warnings and errors from
+the log, and the timing of one request in ten. Not sent: bodies, headers, cookies, query strings,
+local variables, request addresses, client addresses, info lines and the command lines of programs
+the relay starts. Text that is left goes through a filter for the relay key, which doesn't know
+prose: an exception that quotes a book would carry it. `tests/test_observability.py` checks the real
+payload; run it after every `sentry-sdk` update, because a new SDK version can collect something new
+by default.
+
 ## Security notes
 
 - TLS 1.0 is allowed on port 9448 only. The link carries book text and the relay key, so use a key made for
