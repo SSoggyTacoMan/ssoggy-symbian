@@ -167,6 +167,11 @@ class Relay(QObject):
     def pinMismatch(self):
         return False
 
+    @Slot(result=str)
+    def upgradedPin(self):
+        # Stand-in for relaynet's SHA-1 to SHA-256 pin upgrade (S9): nothing to move.
+        return ""
+
     @Slot(str)
     def setPairingTarget(self, base):
         # Stand-in for the phone's native part; the harness has nothing to do here.
@@ -481,7 +486,7 @@ class Harness(HarnessBase):
             step(1800, lambda: self.shot("04-playlist"))
             step(100, lambda: self.js("window.pageStack.push(Qt.resolvedUrl('pages/ReorderPage.qml'), "
                                       f"{{store: appStore, playlistId: {json.dumps(mine['id'])}, name: {json.dumps(mine['name'])}}})"))
-            step(2000, lambda: self.pjs("(dragFrom = dragAt = 0, dragTo(2 * rowHeight + 5))"))
+            step(2000, lambda: self.pjs("(grab.at = 2 * rowHeight + 5, dragFrom = dragAt = 0, dragTo(grab.at))"))
             step(200, lambda: self.shot("04b-reorder-dragging"))
             step(100, lambda: self.pjs("drop()"))
             step(1500, lambda: self.check(self.pjs("changed && saving === 0 && feed.model.get(2).pos === 2 && feed.model.get(0).pos === 0"),
