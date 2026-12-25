@@ -174,6 +174,11 @@ before the artist line (not the title) so the marquee title stays one piece, and
 remembered when you pick one of its results (not when results arrive) so half-typed words don't
 fill the list. Next is the owner's N8 test of A, B and step 6, then steps 7 to 9.
 
+### Update, 2026-12-25: what is left
+D6 (as Lite mode) and E5 (landscape) turned out to be built already; their boxes are `[~]` now. Of steps 7 to 9, an
+agent can do **E1** (relay part, behind `SYMSPOT_WORD_LYRICS`), then **E3** and **E4**, and **C4** without the phone. D2, D4, E2
+and F2 wait for the owner's N8 frame numbers (`docs/PERFORMANCE.md`). The owner still chooses when steps 7 to 9 start (section 7).
+
 ### Roadmap status (`BITCHORD_PLAN.md`)
 - Phase A (lyrics): relay parts `[x]`; phone parts `[~]`; **A8 N8 check `[ ]`** (owner).
 - Phase B (design polish): relay parts `[x]`; phone parts `[~]`; **B9 N8 check `[ ]`** (owner).

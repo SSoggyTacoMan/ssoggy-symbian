@@ -228,8 +228,9 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [~] Library filter as a sliding pill (Playlists / Albums / Artists)
 
 ### D6. Settings and tints
-- [ ] "Reduce animation" switch: springs become short fades, backdrop crossfade becomes a cut
-- [ ] Artist page header tinted from the artist photo via `/v1/palette`
+- [~] "Reduce animation" switch: built as **Lite mode** (Settings, on by default): springs, backdrop crossfade,
+      marquee and breathing cover off (`Store.liteMode`, `js/motion.js`)
+- [~] Artist page header tinted from the artist photo via `/v1/palette` (`ArtistPage.qml`)
 
 ## Phase E roadmap: lyrics, round two
 
@@ -253,7 +254,8 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [ ] Source list with on/off and order, like BitChord's `LyricsSourcesDialog`
 
 ### E5. Landscape Now Playing (`LandscapePlayer.kt`)
-- [ ] Turn the phone: cover and controls on the left, lyrics on the right
+- [~] Turn the phone: cover on the left, title and controls on the right; full-screen lyrics grow over the cover
+      (`js/nowplayinglayout.js`, row M22 in `docs/HARDWARE.md`)
 
 ## Phase F roadmap: bigger extras
 
