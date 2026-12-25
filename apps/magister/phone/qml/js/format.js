@@ -1,0 +1,199 @@
+// Dates, times, grades and sizes in Dutch, with no Intl and no Qt: node-tested in
+// tests/format.test.js. Times arrive as ISO 8601 with Amsterdam's offset and are
+// displayed using their own date/time fields (the phone never has to know the offset).
+.pragma library
+
+var weekdays = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
+var weekdaysShort = ["zo", "ma", "di", "wo", "do", "vr", "za"];
+var months = ["januari", "februari", "maart", "april", "mei", "juni", "juli",
+              "augustus", "september", "oktober", "november", "december"];
+var monthsShort = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+
+function pad2(n) {
+    return n < 10 ? "0" + n : "" + n;
+}
+
+function dateParts(dateStr) {
+    if (!dateStr || dateStr.length < 10) return null;
+    var y = parseInt(dateStr.substring(0, 4), 10);
+    var m = parseInt(dateStr.substring(5, 7), 10);
+    var d = parseInt(dateStr.substring(8, 10), 10);
+    if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+    return { y: y, m: m, d: d };
+}
+
+function weekdayIndex(dateStr) {
+    var p = dateParts(dateStr);
+    if (!p) return 0;
+    return new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
+}
+
+function dateToEpoch(dateStr) {
+    var p = dateParts(dateStr);
+    if (!p) return NaN;
+    return Date.UTC(p.y, p.m - 1, p.d);
+}
+
+// 2026-12-15 -> "dinsdag 15 december"
+function formatDateLong(dateStr) {
+    var p = dateParts(dateStr);
+    if (!p) return "";
+    return weekdays[weekdayIndex(dateStr)] + " " + p.d + " " + months[p.m - 1];
+}
+
+// 2026-12-15 -> "15 dec"
+function formatDateShort(dateStr) {
+    var p = dateParts(dateStr);
+    if (!p) return "";
+    return p.d + " " + monthsShort[p.m - 1];
+}
+
+// 2026-12-15 -> "ma 15 dec"
+function formatDayAbbr(dateStr) {
+    var p = dateParts(dateStr);
+    if (!p) return "";
+    return weekdaysShort[weekdayIndex(dateStr)] + " " + p.d + " " + monthsShort[p.m - 1];
+}
+
+// 2026-12-15 -> "ma"
+function weekdayShort(dateStr) {
+    return weekdaysShort[weekdayIndex(dateStr)];
+}
+
+// 2026-12-15 -> "15"
+function dayNumber(dateStr) {
+    var p = dateParts(dateStr);
+    return p ? "" + p.d : "";
+}
+
+function isoDate(iso) {
+    return iso && iso.length >= 10 ? iso.substring(0, 10) : "";
+}
+
+// 2026-12-15T10:00:00+01:00 -> "10:00"
+function formatTime(iso) {
+    return iso && iso.length >= 16 ? iso.substring(11, 16) : "";
+}
+
+// 2026-12-15T08:30:00+01:00, ...09:20... -> "08:30–09:20"
+function formatTimeRange(start, end) {
+    var a = formatTime(start), b = formatTime(end);
+    if (!a) return "";
+    return b && b !== a ? a + "–" + b : a;
+}
+
+// timezone-aware epoch milliseconds for a relay ISO timestamp (for "3 uur geleden")
+function isoEpoch(iso) {
+    if (!iso) return NaN;
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})([+-])(\d{2}):(\d{2})$/.exec(iso);
+    if (!m) {
+        var t = Date.parse(iso);
+        return isNaN(t) ? NaN : t;
+    }
+    var ms = Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10),
+                      parseInt(m[4], 10), parseInt(m[5], 10), parseInt(m[6], 10));
+    var off = (parseInt(m[8], 10) * 60 + parseInt(m[9], 10)) * 60000;
+    return m[7] === "+" ? ms - off : ms + off;
+}
+
+// "3 uur geleden", "12 min geleden", "gisteren", "15 dec"
+function formatRelative(iso, nowIso) {
+    var a = isoEpoch(iso), b = isoEpoch(nowIso);
+    if (isNaN(a) || isNaN(b)) return formatDateShort(isoDate(iso));
+    var diff = b - a;
+    if (diff < 0) diff = 0;
+    var mins = Math.floor(diff / 60000);
+    if (mins < 1) return "zojuist";
+    if (mins < 60) return mins + " min geleden";
+    var hours = Math.floor(mins / 60);
+    if (hours < 24) return hours + (hours === 1 ? " uur geleden" : " uur geleden");
+    var days = Math.floor(hours / 24);
+    if (days === 1) return "gisteren";
+    if (days < 7) return days + " dagen geleden";
+    return formatDateShort(isoDate(iso));
+}
+
+// "vandaag 07:00", "gisteren 14:02", "15 dec"
+function formatMessageDate(iso, nowIso) {
+    var day = isoDate(iso), today = isoDate(nowIso);
+    if (!day) return "";
+    if (day === today) return "vandaag " + formatTime(iso);
+    if (!isNaN(isoEpoch(day + "T00:00:00+00:00")) && !isNaN(isoEpoch(today + "T00:00:00+00:00"))) {
+        var diff = Math.round((isoEpoch(today + "T00:00:00+00:00") - isoEpoch(day + "T00:00:00+00:00")) / 86400000);
+        if (diff === 1) return "gisteren " + formatTime(iso);
+    }
+    return formatDateShort(day);
+}
+
+// "bijgewerkt om 10:00" / "bijgewerkt"
+function updatedLabel(updatedAt) {
+    var t = formatTime(updatedAt);
+    return t ? "bijgewerkt om " + t : "bijgewerkt";
+}
+
+// "offline — bijgewerkt om 10:00" or "offline — oude gegevens"
+function staleLabel(updatedAt) {
+    var t = formatTime(updatedAt);
+    return t ? "offline — bijgewerkt om " + t : "offline — oude gegevens";
+}
+
+// "7,5" (server sends "7.5" or a letter like "V")
+function gradeValue(value) {
+    if (value === null || value === undefined || value === "") return "—";
+    var s = "" + value;
+    return s.replace(".", ",");
+}
+
+// round to one decimal and use a comma
+function formatAverage(n) {
+    if (n === null || n === undefined || isNaN(n)) return "—";
+    return (Math.round(n * 10) / 10).toFixed(1).replace(".", ",");
+}
+
+function formatWeight(w) {
+    if (w === null || w === undefined || isNaN(w)) return "?";
+    var v = (Math.round(w * 10) / 10);
+    var s = "" + v;
+    return s.replace(".", ",");
+}
+
+// "7,5" / "7.5" -> 7.5; NaN when empty/invalid
+function parseNumber(text) {
+    var s = ("" + (text === undefined || text === null ? "" : text)).replace(/\s+/g, "");
+    if (s === "") return NaN;
+    s = s.replace(",", ".");
+    if (!/^[0-9]+(\.[0-9]+)?$/.test(s)) return NaN;
+    return parseFloat(s);
+}
+
+// 69 -> "69 B", 1536 -> "1,5 kB", 1572864 -> "1,5 MB"
+function formatSize(bytes) {
+    var n = parseInt(bytes, 10);
+    if (isNaN(n) || n < 0) return "";
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1).replace(".", ",") + " kB";
+    return (n / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB";
+}
+
+// The relay's markup for Qt 4.7's StyledText, which only knows <b>, <i>, <br> and <font>: an unknown
+// tag there also upsets the tags around it. Links become coloured text; they're tapped in the list below.
+function styled(markup, linkColor) {
+    return ("" + (markup || "")).replace(/<\/?u>/g, "")
+        .replace(/<a href="[^"]*">/g, "<font color=\"" + linkColor + "\">")
+        .replace(/<\/a>/g, "</font>");
+}
+
+// trim long plain text for previews (ES3: no String.trim)
+function trimText(text, max) {
+    var s = ("" + (text === undefined || text === null ? "" : text)).replace(/^\s+|\s+$/g, "");
+    s = s.replace(/\s+/g, " ");
+    if (!max || s.length <= max) return s;
+    return s.substring(0, max - 1) + "…";
+}
+
+// "ma 15 dec" for a date chip; kept separate so tests can pin it
+function dayChipLabel(dateStr) {
+    var p = dateParts(dateStr);
+    if (!p) return "";
+    return weekdaysShort[weekdayIndex(dateStr)] + " " + p.d;
+}

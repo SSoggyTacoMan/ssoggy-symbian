@@ -1,0 +1,46 @@
+# The phone's real QML on Qt 6 with Symbian stand-ins, against the demo relay. Fails on any QML error;
+# the screenshots of every screen are the artifact. It is not the phone: see apps/magister/docs/HARDWARE.md.
+name: magister / UI tests
+
+on:
+  push:
+    paths:
+      - "apps/magister/**"
+      - "tools/uiharness/**"
+      - ".github/workflows/magister-ui-tests.yml"
+  pull_request:
+    paths:
+      - "apps/magister/**"
+      - "tools/uiharness/**"
+      - ".github/workflows/magister-ui-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/magister
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: System libraries for Qt
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-dejavu-core
+      - run: "pip install -q --only-binary=:all: uv==0.13.8"
+      - run: uv sync --frozen --no-build --no-install-project --extra ui
+        working-directory: apps/magister/relay
+      - name: UI harness
+        run: relay/.venv/bin/python tools/uiharness/run.py --scenario all
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: magister-ui-screenshots
+          path: apps/magister/dist/ui/
+          if-no-files-found: warn

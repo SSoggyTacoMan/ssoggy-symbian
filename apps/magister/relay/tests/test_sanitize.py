@@ -62,6 +62,7 @@ def markup(html):
     ("<ul><li>een</li><li>twee</li></ul>na", "\u2022 een<br>\u2022 twee<br>na"),
     ("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>", "a | b<br>c | d"),
     ("1 &lt; 2 &amp; 3 &gt; 2 &eacute;", "1 &lt; 2 &amp; 3 &gt; 2 \u00e9"),
+    ("'s morgens, \"foto&#39;s\" &quot;x&quot;", "'s morgens, \"foto's\" \"x\""),
     ("plat\nte tekst", "plat te tekst"),
     ("<b>open", "<b>open</b>"),
     ("<b></b><a href='https://a.example'></a><i> </i>x", "x"),

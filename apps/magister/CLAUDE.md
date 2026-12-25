@@ -14,4 +14,8 @@ Magister (Dutch school portal) for a Nokia N8 through a small Python relay. Read
 - A new route needs a row and an example in `docs/PROTOCOL.md`; `tests/test_protocol_doc.py` compares both with the code and the demo's answers.
 - Error `message`s are Dutch and shown on the phone as they are.
 - The relay is for the home network. Never tell anyone to forward its port.
-- Phone rules for when it exists: Qt Quick 1.1 and ES3 JavaScript, no `Loader` or animation in list delegates, 360x640, 15 s request timeout, 32 s long-poll watchdog, Lite mode on by default, all texts Dutch, heap cap `EPOCHEAPSIZE 0x40000 0x2000000`. Say "compile-checked", "rendered in the harness" or "verified on an N8", never just "works".
+- Phone: Qt Quick 1.1 and ES3 JavaScript, no animations or `Loader`, 360x640, Lite mode on by default, all texts Dutch, heap cap `EPOCHEAPSIZE 0x40000 0x2000000`. Say "compile-checked", "rendered in the harness" or "verified on an N8", never just "works".
+- Phone requests go through `app.send`/`getJson`/`postJson`: Qt 4.7's `XMLHttpRequest` has no timeout, the app's timer is the only one (15 s, long-poll 32 s).
+- Qt 4.7's `StyledText` knows only `<b> <i> <br> <font>`: relay markup goes through `Format.styled`.
+- Don't declare `data`, `children`, `state`, `status`, `resources` or `visible` as properties (they exist already; `Page.status` belongs to the page stack). `tools/check_qml.sh` guards this.
+- Every `.qml` and `.js` file goes into `app.qrc`. Check UI changes with `relay/.venv/bin/python tools/uiharness/run.py --scenario all`.

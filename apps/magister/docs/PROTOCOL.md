@@ -14,7 +14,7 @@ is missing here, and checks the examples below against the demo's real output.
 - **Ids are strings.** A `qreal` is 32 bits on the N8's ARM and can't hold them.
 - **Times** are ISO 8601 with Amsterdam's offset (`2026-12-17T08:30:00+01:00`); dates are `YYYY-MM-DD`.
 - **JSON is ASCII-only** (`\uXXXX`). Characters above U+FFFF never occur: emoji arrive as `:four leaf clover:`.
-- **HTML never leaves the relay raw.** `body_markup` can only contain `<b> <i> <u> <br> <a href>`, balanced, with
+- **HTML never leaves the relay raw.** `body_markup` can only contain `<b> <i> <u> <br> <a href>` (the N8 draws only a subset: see `Format.styled`), balanced, with
   `http(s)`/`mailto` links. Every other string is plain text: show it as `Text.PlainText`.
 - **Old answers:** lists carry `updated_at` and `stale`. `stale: true` means Magister could not be asked just now (busy,
   down, or a new login is needed) and this is the last good answer: show "offline — bijgewerkt om HH:MM".

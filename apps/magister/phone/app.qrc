@@ -1,0 +1,23 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<qresource prefix="/">
+    <file>icons/symmagister.svg</file>
+    <file>qml/main.qml</file>
+    <file>qml/SetupPage.qml</file>
+    <file>qml/HomePage.qml</file>
+    <file>qml/TodayPage.qml</file>
+    <file>qml/SchedulePage.qml</file>
+    <file>qml/GradesPage.qml</file>
+    <file>qml/SubjectPage.qml</file>
+    <file>qml/MessagesPage.qml</file>
+    <file>qml/MessagePage.qml</file>
+    <file>qml/MorePage.qml</file>
+    <file>qml/NavTab.qml</file>
+    <file>qml/Chip.qml</file>
+    <file>qml/StaleBar.qml</file>
+    <file>qml/ScheduleRow.qml</file>
+    <file>qml/js/api.js</file>
+    <file>qml/js/cache.js</file>
+    <file>qml/js/format.js</file>
+    <file>qml/js/strings.js</file>
+</qresource>
+</RCC>

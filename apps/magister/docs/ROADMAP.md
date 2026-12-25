@@ -18,19 +18,17 @@
 - [x] B5 Redaction, sanitiser corpus, caps, file modes, systemd unit
 - [ ] Gate B: `/grades` returns real grades after a browser-only login. Needs the owner
 
-## Phase C: phone app (next)
+## Phase C: phone app
 
-- [ ] C1 Skeleton from `apps/ao3/phone`, QML guard, node tests, `magister-build-sis.yml`
-- [ ] C2 `api.js`, `cache.js`, `format.js`, `strings.js`
-- [ ] C3 Setup page against `--demo`
-- [ ] C4 Vandaag and Rooster
-- [ ] C5 Cijfers and the calculator
-- [ ] C6 Berichten and attachments
-- [ ] C7 Offline, errors, unpairing
-- [ ] C8 Desktop harness screenshots, HARDWARE.md, UI-CHECKLIST.md, PERFORMANCE.md
+- [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: written; the `.sis` has never been built
+- [x] C2 `api.js`, `cache.js`, `format.js`, `strings.js`
+- [~] C3 Setup page against `--demo`: rendered in the harness
+- [~] C4 Vandaag and Rooster: rendered in the harness
+- [~] C5 Cijfers and the calculator: rendered in the harness
+- [~] C6 Berichten: rendered in the harness; saving attachments (C++) has never been compiled or run
+- [~] C7 Offline, errors, unpairing: rendered in the harness
+- [x] C8 Harness screenshots, HARDWARE.md, UI-CHECKLIST.md, PERFORMANCE.md
 - [ ] C9 On the N8. Needs the owner
-
-C1-C8 need neither a real account nor a phone: the demo school serves every screen.
 
 ## Phase D
 
@@ -47,4 +45,5 @@ C1-C8 need neither a real account nor a phone: the demo school serves every scre
 - The operator page always asks for the relay key (the plan made it optional). Without one, anybody on the Wi-Fi could pair
   a phone and read the grades.
 - Where the relay will run (a Pi at home, a1), and with that a deploy workflow and HTTPS.
-- Symstore entry, once there is a phone app.
+- Running `magister-build-sis.yml` (a Windows runner costs minutes; it also runs on a push to `main`).
+- Symstore entry, once the app has been verified on an N8.

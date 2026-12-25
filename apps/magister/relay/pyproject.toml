@@ -13,6 +13,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-aiohttp>=1.0", "ruff>=0.6"]
+# the desktop UI harness (tools/uiharness), which renders the phone's QML on Qt 6
+ui = ["PySide6-Essentials==6.9.3"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

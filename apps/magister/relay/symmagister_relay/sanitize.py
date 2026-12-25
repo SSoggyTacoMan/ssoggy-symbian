@@ -190,7 +190,8 @@ class _Phone:
             text = text[:room if self.size <= MAX_MARKUP else 0].rstrip() + "\u2026"
             self.truncated = True
         self.length += len(text)
-        self._emit(escape(text) if self.markup else text)
+        # Only < > & are escaped: Qt 4.7's StyledText knows no other entity, and quotes are harmless between tags.
+        self._emit(escape(text, quote=False) if self.markup else text)
         if self.link is not None:
             link = self.links[self.link]
             link["text"] = (link["text"] + (gap if link["text"] else "") + text)[:200]

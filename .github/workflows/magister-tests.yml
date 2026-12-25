@@ -1,5 +1,5 @@
-# Relay checks for Symmagister. The relay runs against a made-up school and a fake Magister; nothing
-# here talks to Magister. Phone tests, the UI harness and the .sis build come with the phone app.
+# Relay and phone checks for Symmagister. The relay runs against a made-up school and a fake Magister;
+# nothing here talks to Magister. The UI harness is magister-ui-tests.yml, the .sis build magister-build-sis.yml.
 name: magister / tests
 
 on:
@@ -17,6 +17,22 @@ permissions:
   contents: read
 
 jobs:
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/magister/phone
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node --test tests/*.test.js
+      - name: QML structure (Qt Quick 1.1 imports, ES3 only, nothing missing from the .sis)
+        run: |
+          sh tools/check_qml.sh
+          python3 ../../spotify/phone/tools/qmlcheck.py qml
   relay:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

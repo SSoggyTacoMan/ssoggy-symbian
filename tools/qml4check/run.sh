@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run inside ubuntu:18.04 (the last Ubuntu with Qt 4.8) from the repository root:
 #   docker run --rm -v "$PWD:/src" -w /src ubuntu:18.04 sh tools/qml4check/run.sh [app...]
-# Apps: discord slack spotify whatsapp store (default: all). Reports go to dist/qml4check/.
+# Apps: discord slack spotify whatsapp store ao3 magister (default: all). Reports go to dist/qml4check/.
 set -eu
 if ! command -v qmake-qt4 >/dev/null 2>&1; then
     export DEBIAN_FRONTEND=noninteractive
@@ -12,7 +12,7 @@ build=/tmp/qml4check-build
 mkdir -p "$build" dist/qml4check
 (cd "$build" && qmake-qt4 "$OLDPWD/tools/qml4check/qml4check.pro" >/dev/null && make -s >/dev/null)
 
-apps=${*:-discord slack spotify whatsapp store ao3}
+apps=${*:-discord slack spotify whatsapp store ao3 magister}
 status=0
 for app in $apps; do
     case $app in
@@ -22,6 +22,7 @@ for app in $apps; do
         whatsapp) qml=apps/whatsapp/client/app/qml ;;
         store)    qml=apps/store/phone/qml ;;
         ao3)      qml=apps/ao3/phone/qml ;;
+        magister) qml=apps/magister/phone/qml ;;
         *) echo "unknown app $app"; exit 2 ;;
     esac
     stubs=dist/qml4check/stubs-$app
