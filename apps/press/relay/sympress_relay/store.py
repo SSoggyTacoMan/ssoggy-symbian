@@ -61,6 +61,12 @@ ENTRY_COLUMNS = """e.id, e.feed_id, COALESCE(e.origin_title, f.custom_title, f.t
  e.enclosure_url, e.enclosure_type, e.enclosure_len"""
 
 
+def day_start(now: float) -> int:
+    """Midnight in Amsterdam, where "today" is read."""
+    day = datetime.fromtimestamp(now, AMSTERDAM)
+    return int(day.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+
+
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -202,13 +208,8 @@ class Store:
                 FROM entries e JOIN feeds f ON f.id = e.feed_id LEFT JOIN contents c ON c.entry_id = e.id WHERE e.id = ?""",
             entry_id)
 
-    def day_start(self) -> int:
-        """Midnight in Amsterdam, where "today" is read."""
-        day = datetime.fromtimestamp(self.now(), AMSTERDAM)
-        return int(day.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
-
     def _view(self, view: str, feed_id: int | None) -> tuple[str, list]:
-        where, args = {"today": ("e.published_at >= ?", [self.day_start()]), "unread": ("e.read = 0", []),
+        where, args = {"today": ("e.published_at >= ?", [day_start(self.now())]), "unread": ("e.read = 0", []),
                        "starred": ("e.starred = 1", []), "feed": ("1", [])}[view]
         if feed_id is not None:
             where, args = where + " AND e.feed_id = ?", [*args, feed_id]

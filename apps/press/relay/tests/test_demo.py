@@ -4,9 +4,10 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from conftest import Phone
 
-from sympress_relay import demo
+from sympress_relay import demo, feeds
 from sympress_relay.__main__ import build
 from sympress_relay.config import Config
+from sympress_relay.store import day_start
 from sympress_relay.web import API, RELAY
 
 
@@ -53,3 +54,11 @@ async def test_presets_and_adding(phone):
     assert (await phone("POST", "/presets/nl-news/install", {}))["added"] == 7
     assert (await phone("POST", "/feeds", {"url": "voorbeeld.example/feed"}))["feed"]["title"] == "voorbeeld.example"
     assert (await phone("POST", "/feeds", {"url": "https://geen-feed.example"}, status=400))["error"]["code"] == "not_a_feed"
+
+
+def test_demo_has_news_today_just_after_midnight():
+    now = 1798239660  # Saturday 26 December 2026, 00:01 in Amsterdam
+    fetcher = demo.DemoFetcher(clock=lambda: now)
+    for url in demo.ITEMS:
+        newest = feeds.parse(fetcher.rss(url), url, now=now).entries[0]
+        assert day_start(now) <= newest.published_at <= now, url

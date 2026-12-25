@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw
 
 from .fetcher import FetchError, Fetcher, Response
 from .service import Relay
+from .store import day_start
 
 NOS, NU, TWEAKERS, RTL, BLOG = (
     "https://feeds.nos.nl/nosnieuwsalgemeen", "https://www.nu.nl/rss/Algemeen", "https://tweakers.net/feeds/nieuws.xml",
@@ -124,8 +125,10 @@ class DemoFetcher(Fetcher):
                 title, first = MORE[n % len(MORE)]
                 out.append(self._item(site, f"extra-{n}", title, first, n, full, at))
         for n, (title, first) in enumerate(items):
-            # Spread over about two days, so the list shows today, yesterday and an older date.
-            out.append(self._item(site, str(n), title, first, n, full, self.start - 600 - n * 5.5 * 3600 - len(name) * 60))
+            # Spread over about two days, so the list shows today, yesterday and an older date. The first one of
+            # each feed stays in today, also just after midnight.
+            at = self.start - 600 - n * 5.5 * 3600 - len(name) * 60
+            out.append(self._item(site, str(n), title, first, n, full, max(at, day_start(self.start)) if n == 0 else at))
         return (f'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>{escape(name)}</title>'
                 f"<link>{site}</link>{''.join(out)}</channel></rss>").encode()
 
