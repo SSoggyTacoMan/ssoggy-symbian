@@ -112,20 +112,20 @@ function unreadCount(n) {
 // ---- grades
 var noSubjects = "Nog geen vakken";
 var noGradesForSubject = "Nog geen cijfers voor dit vak";
-var weightedAverage = "Gewogen gemiddelde";
-var unweightedAverage = "Ongewogen gemiddelde";
+var weightedAverage = "gewogen gemiddelde";
+var unweightedAverage = "gemiddelde, zonder weging";
 var magisterAverage = "Magister-gemiddelde";
 var weightsPending = "Gewichten worden nog opgehaald…";
 var weightsNeeded = "Gewichten laden nog; rekenen kan zodra ze er zijn.";
-var calcTitle = "Wat heb ik nodig?";
-var calcTarget = "Doelgemiddelde";
-var calcWeight = "Weging volgende cijfer";
-var calcNeeded = "Nodig";
+var calcTitle = "Wat doet het volgende cijfer?";
+var calcTarget = "Ik wil gemiddeld";
+var calcWeight = "Weging";
+var calcNeeded = "Dan heb je nodig";
 var calcImpossibleHigh = "Niet mogelijk met één cijfer";
 var calcImpossibleLow = "Al gehaald";
 var whatIfTitle = "Wat als ik een cijfer haal?";
-var whatIfGrade = "Cijfer";
-var projected = "Nieuw gemiddelde";
+var whatIfGrade = "Als ik dit haal";
+var projected = "Dan sta je";
 var badInput = "Vul geldige getallen in (1–10 en weging > 0).";
 var weightUnknown = "weging ?";
 var weightLabel = "weegt ";
@@ -218,3 +218,25 @@ var sendAgain = "Toch opnieuw sturen";
 var needRecipient = "Kies minstens één ontvanger.";
 var needSubject = "Vul een onderwerp in.";
 var needBody = "Schrijf eerst een bericht.";
+
+// ---- short texts around the lists
+var all = "Alles";
+var then = "Daarna ";
+var lessonsTitle = "Lessen";
+var wholeWeek = "Rooster";
+var noLessonsToday = "Geen lessen vandaag";
+var notLoaded = "Ophalen is niet gelukt";
+var goTo = "Naar ";
+var lastGrade = "laatst ";
+var byLast = " laatste cijfer";
+var noDescription = "Zonder omschrijving";
+var searchedFor = "Gezocht: ";
+var nothingFound = "Geen berichten gevonden";
+var toWord = "aan ";
+var oneMoreRecipient = "Nog een ontvanger";
+var lightTheme = "Licht thema";
+var motion = "Animaties";
+var phoneTitle = "Deze telefoon";
+var unpairLong = "Telefoon ontkoppelen";
+function overallOf(n) { return n === 1 ? "gemiddeld over 1 vak" : "gemiddeld over " + n + " vakken"; }
+function overallLow(n) { return n === 0 ? "Alles voldoende" : (n === 1 ? "1 onvoldoende" : n + " onvoldoendes"); }

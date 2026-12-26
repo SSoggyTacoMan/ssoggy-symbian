@@ -4,8 +4,8 @@
 (`~/Symbian/SYMMAGISTER-PLAN.md`, §10).
 
 CI (first run 2026-12-26, branch `symmagister/devin`): `magister / tests` and `magister / UI tests` pass, including the
-Qt 4.8 run of the app. `magister / Build .sis` passed on `main` (`78cc97f3`, package 0.1.1); that package has not been
-installed on a phone, and it lacks the fixes below.
+Qt 4.8 run of the app. `magister / Build .sis` passed on `main` (`85a08ffa`, package 0.1.2, which has the fixes
+under C7; 0.1.1 doesn't). No package has been installed on a phone.
 
 ## Phase A: live facts and fixtures
 
@@ -24,13 +24,13 @@ installed on a phone, and it lacks the fixes below.
 
 ## Phase C: phone app
 
-- [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: compile-checked in CI (0.1.1); never installed
+- [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: compile-checked in CI (0.1.2); never installed
 - [x] C2 `api.js`, `cache.js`, `format.js`, `strings.js`, their node tests green in CI
 - [~] C3 Setup page against `--demo`: rendered in the harness
 - [~] C4 Vandaag and Rooster: rendered in the harness
 - [~] C5 Cijfers and the calculator: rendered in the harness
 - [~] C6 Berichten: rendered in the harness; the attachment saver (C++) is tested with desktop Qt 4.8
-- [~] C7 Offline, errors, unpairing: rendered in the harness. Fixed after 0.1.1, so not in a `.sis` yet:
+- [~] C7 Offline, errors, unpairing: rendered in the harness. Fixed in 0.1.2:
   - Qt 4 hid the relay's error texts, every error looked like a relay that is away ([PROTOCOL.md](PROTOCOL.md), "Errors on Qt 4")
   - a late answer could land on another child, folder or year, and in its cache
   - a school that switches grades or messages off gave a permanent "offline" banner on Vandaag
@@ -39,6 +39,10 @@ installed on a phone, and it lacks the fixes below.
   - "Nu" and "Vandaag" stayed at the moment of the last answer, also with saved data from yesterday
   - no way to close the app or to leave the setup page; the long-poll went on in the background
   - pictures too large for the heap were opened in the app
+- [~] New look (after 0.1.2, not in a `.sis` yet): one set of colours and sizes in `Theme.qml`, text large enough for the N8's
+  screen, a card for the lesson that is going on, the day as one block, a chart per subject, icons, a light theme, and
+  a page per lesson with all of its homework. Rendered in the harness and in Qt 4.8. Found on the way: in Qt 4 a line
+  with `maximumLineCount` is never cut off, so long texts ran out of their card
 - [x] C8 Harness screenshots, HARDWARE.md, UI-CHECKLIST.md, PERFORMANCE.md
 - [ ] C9 On the N8. Needs the owner
 
@@ -51,6 +55,12 @@ installed on a phone, and it lacks the fixes below.
 - [ ] Home-screen widget (a separate native Symbian task; needs the SDK and the N8)
 - [ ] On-device tuning. Needs the owner's N8
 
+## Decided by the owner (2026-12-26), not built yet
+
+- The relay runs on a1 like the other apps', open to everyone: no address or code to type. That needs a relay with an
+  account per phone; today it holds one.
+- The app goes into Symstore.
+
 ## Open decisions for the owner
 
 - License: GPL-3.0-only is in place; nothing copied so far forces it.
@@ -58,6 +68,4 @@ installed on a phone, and it lacks the fixes below.
   `SYMMAGISTER_ALLOW_PLAINTEXT=1`. Fine as a default?
 - The operator page always asks for the relay key (the plan made it optional). Without one, anybody on the Wi-Fi could pair
   a phone and read the grades.
-- Where the relay will run (a Pi at home, a1), and with that a deploy workflow and HTTPS.
-- Merging branch `symmagister/finish` (that builds the next `.sis`; a Windows runner costs minutes).
-- Symstore entry, once the app has been verified on an N8.
+- Handing the app to others before anybody has signed in to the real Magister with it.

@@ -7,6 +7,7 @@ import com.nokia.extras 1.1
 import "js/api.js" as Api
 import "js/cache.js" as Store
 import "js/format.js" as Format
+import "js/lists.js" as Lists
 import "js/poll.js" as Poll
 import "js/strings.js" as Strings
 
@@ -15,13 +16,13 @@ PageStackWindow {
 
     showStatusBar: true
     showToolBar: true
-    platformInverted: false
+    platformInverted: ui.light
 
     // ---- persisted settings and live account state
     property string baseUrl: Store.get("baseUrl", "")
     property string deviceToken: Store.get("deviceToken", "")
     property bool configured: baseUrl !== "" && deviceToken !== ""
-    property bool liteMode: Store.boolPref("liteMode", true)
+    property bool liteMode: Store.boolPref("liteMode", false)
     property string childId: Store.get("childId", "")
 
     property variant account: null
@@ -45,19 +46,13 @@ PageStackWindow {
     property bool hasDownloader: typeof downloader !== "undefined" && downloader !== null
     property string appVersionText: typeof appVersion !== "undefined" ? appVersion : "0.1.0"
 
-    // ---- palette: calm Magister blue/navy, readable on the N8's AMOLED
-    property color pageColor: "#0B1622"
-    property color headerColor: "#102A43"
-    property color cardColor: "#14293E"
-    property color borderColor: "#254563"
-    property color textColor: "#F3F8FC"
-    property color subColor: "#9DB8D0"
-    property color accent: "#2F80D1"
-    property color accentLight: "#7CB6F0"
-    property color warnColor: "#F2C14E"
-    property color testColor: "#FF8A8A"
-    property color successColor: "#69CF97"
-    property color dangerColor: "#FF9A9A"
+    // ---- colours and sizes: every page uses these as `ui`
+    Theme { id: ui; light: Store.boolPref("lightTheme", false) }
+
+    function setLight(value) {
+        ui.light = value;
+        Store.setBoolPref("lightTheme", value);
+    }
 
     signal messageMarkedRead(string id)
 
@@ -65,7 +60,7 @@ PageStackWindow {
         baseUrl = Store.get("baseUrl", "");
         deviceToken = Store.get("deviceToken", "");
         configured = baseUrl !== "" && deviceToken !== "";
-        liteMode = Store.boolPref("liteMode", true);
+        liteMode = Store.boolPref("liteMode", false);
         childId = Store.get("childId", "");
     }
 
@@ -105,6 +100,12 @@ PageStackWindow {
     // Lite mode skips the page slide.
     function openPage(file, props) { pageStack.push(Qt.resolvedUrl(file), props, liteMode); }
     function goBack() { pageStack.pop(undefined, liteMode); }
+
+    // All of one lesson: the lists have room for the first line of its homework only.
+    function openLesson(item) {
+        openPage("DetailPage.qml", { heading: item.title || "", facts: Lists.lessonFacts(item), tags: Lists.lessonTags(item),
+                                     plain: item.homework ? item.homework : (item.note ? item.note : "") });
+    }
 
     function openTab(name) {
         var p = pageStack.currentPage;
@@ -456,6 +457,7 @@ PageStackWindow {
 
     InfoBanner {
         id: banner
+        platformInverted: ui.light
         z: 20
     }
 

@@ -118,7 +118,8 @@ async def middleware(request: web.Request, handler) -> web.StreamResponse:
         log.exception("unhandled error on %s", request.match_info.route.resource.canonical
                       if request.match_info.route.resource else "an unknown path")
         response = jresp({"error": {"code": "internal", "message": "Er ging iets mis op de relay."}}, 500)
-    if response.status >= 400 and not response.prepared and request.headers.get(IN_BODY) == "1":
+    if (response.status >= 400 and not response.prepared and request.headers.get(IN_BODY) == "1"
+            and response.content_type == "application/json"):       # the operator's pages are HTML
         response = _in_body(response)
     if not response.prepared:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")

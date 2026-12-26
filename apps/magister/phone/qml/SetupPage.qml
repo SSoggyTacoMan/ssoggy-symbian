@@ -16,12 +16,13 @@ Page {
     // Back to the app when this phone is still paired, else out of it.
     tools: ToolBarLayout {
         ToolButton {
+            platformInverted: ui.light
             iconSource: "toolbar-back"
             onClicked: app.leaveSetup()
         }
     }
 
-    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }
+    Rectangle { anchors.fill: parent; color: ui.page; z: -1 }
 
     function doPair() {
         error = "";
@@ -70,144 +71,63 @@ Page {
     Flickable {
         anchors.fill: parent
         contentWidth: width
-        contentHeight: col.height + 36
+        contentHeight: col.height + 40
         clip: true
 
         Column {
             id: col
-            x: 16
-            y: 16
-            width: parent.width - 32
-            spacing: 10
+            x: 24
+            y: 20
+            width: parent.width - 48
+            spacing: 12
 
-            Text {
+            Image { source: "icons/logo.png"; width: 64; height: 64 }
+            Txt { width: parent.width; text: Strings.setupTitle; font.pixelSize: 30; font.bold: true }
+            Par { width: parent.width; text: Strings.setupIntro; color: ui.sub }
+            Box {
                 width: parent.width
-                textFormat: Text.PlainText
-                text: Strings.setupTitle
-                color: app.textColor
-                font.pixelSize: 26
-                font.bold: true
-            }
-            Text {
-                width: parent.width
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: Strings.setupIntro
-                color: app.subColor
-                font.pixelSize: 13
-            }
-
-            Rectangle {
-                width: parent.width
-                height: visible ? noticeText.height + 16 : 0
-                visible: setupPage.notice !== ""
-                radius: 6
-                color: "#3A2B10"
-                border.color: app.warnColor
-                border.width: 1
-                Text {
-                    id: noticeText
-                    x: 8; y: 8
-                    width: parent.width - 16
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    text: setupPage.notice
-                    color: app.warnColor
-                    font.pixelSize: 13
+                height: note.height + 20
+                visible: note.text !== ""
+                radius: ui.radius
+                color: setupPage.error !== "" ? ui.badFill : ui.warnFill
+                Par {
+                    id: note
+                    x: 12
+                    y: 10
+                    width: parent.width - 24
+                    text: setupPage.error !== "" ? setupPage.error : setupPage.notice
+                    color: setupPage.error !== "" ? ui.bad : ui.warn
+                    font.pixelSize: ui.small
                 }
             }
 
-            Text {
-                textFormat: Text.PlainText
-                text: Strings.setupAddress
-                color: app.textColor
-                font.pixelSize: 13
-                font.bold: true
-            }
+            Txt { text: Strings.setupAddress; color: ui.sub; font.pixelSize: ui.small }
             TextField {
                 id: urlField
                 width: parent.width
+                platformInverted: ui.light
                 text: app.baseUrl
                 placeholderText: Strings.setupAddressHint
                 inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
             }
-
-            Text {
-                textFormat: Text.PlainText
-                text: Strings.setupCode
-                color: app.textColor
-                font.pixelSize: 13
-                font.bold: true
-            }
+            Txt { text: Strings.setupCode; color: ui.sub; font.pixelSize: ui.small }
             TextField {
                 id: codeField
                 width: parent.width
+                platformInverted: ui.light
                 text: ""
                 placeholderText: Strings.setupCodeHint
                 maximumLength: 6
                 inputMethodHints: Qt.ImhDigitsOnly
             }
-
-            Row {
-                spacing: 8
-                height: 44
-                Switch {
-                    id: demoSwitch
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: false
-                    onClicked: {
-                        if (demoSwitch.checked) codeField.text = "246810";
-                    }
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    textFormat: Text.PlainText
-                    text: Strings.setupDemo
-                    color: app.textColor
-                    font.pixelSize: 13
-                }
-            }
-
-            Button {
-                width: parent.width
-                height: 48
+            Item { width: 1; height: 2 }
+            Btn {
+                primary: true
                 enabled: !setupPage.busy && urlField.text !== "" && codeField.text !== ""
                 text: setupPage.busy ? Strings.setupPairing : Strings.setupPair
                 onClicked: setupPage.doPair()
             }
-
-            BusyIndicator {
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: setupPage.busy
-                running: setupPage.busy
-            }
-
-            Text {
-                width: parent.width
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                visible: setupPage.error !== ""
-                text: setupPage.error
-                color: app.testColor
-                font.pixelSize: 13
-            }
-            Text {
-                width: parent.width
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                visible: setupPage.progress !== "" && setupPage.error === ""
-                text: setupPage.progress
-                color: app.accentLight
-                font.pixelSize: 13
-            }
-            Text {
-                width: parent.width
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: Strings.setupHelp
-                color: app.subColor
-                font.pixelSize: 12
-            }
+            Par { width: parent.width; text: Strings.setupHelp; color: ui.faint; font.pixelSize: ui.small }
         }
     }
 }

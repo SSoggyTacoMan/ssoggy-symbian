@@ -34,7 +34,7 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 sys.path.insert(0, str(ROOT.parents[1] / "tools" / "uiharness"))
 sys.path.insert(0, str(ROOT / "relay"))
 
-SCENARIOS = ["setup", "main", "school", "write", "unsure", "parent", "paging", "rights", "background", "offline", "auth"]
+SCENARIOS = ["setup", "main", "look", "school", "write", "unsure", "parent", "paging", "rights", "background", "offline", "auth"]
 # QML that is broken, as opposed to Qt 6 grumbling about Qt 4.7's syntax (Connections' old handler form).
 BROKEN = re.compile(r"TypeError|ReferenceError|SyntaxError|is not defined|Cannot assign|Unable to assign|is not a function|"
                     r"Cannot read|is not a type|Type error|Unable to determine|non-existent property|Binding loop|"
@@ -291,7 +291,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until("app.sessionLoaded && app.account !== null", label="session")
             self.until("rows.length > 0 && latest.length > 0 && messagesData", "todayPage", "today loaded")
             self.check(self.on("todayPage", "nowNextObj.item !== null"), "a current or next lesson")
-            self.check(self.on("page", "tools.children[1].width >= 44 && tools.children[4].width >= 44"), "tabs wide enough to tap")
+            self.check(self.on("page", "tools.children[0].width === 360 && tools.children[0].each >= 44"), "tabs wide enough to tap")
             self.shot("01-today")
 
             self.js("app.openTab('schedule')")
@@ -342,6 +342,48 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.on("morePage", "app.setLiteMode(false)")
             self.check(self.js("app.liteMode") is False, "lite mode off")
             self.on("morePage", "app.setLiteMode(true)")
+
+        def bottom(self, where: str):
+            """Scroll the page's first scrolling area to its end."""
+            self.wait(300)          # until it is laid out
+            self.check(self.on(where, "(function () { for (var i = 0; i < children.length; i++) { var c = children[i];"
+                                      " if (c.contentY !== undefined && c.visible && c.contentHeight > c.height && c.height > 200) {"
+                                      " c.contentY = c.contentHeight - c.height; return true; } } return false; })()") is True,
+                       f"{where} has something to scroll")
+
+        def look(self):
+            """What the other scenarios don't show: the lower halves, a lesson, and the light theme."""
+            self.until("app.sessionLoaded && app.account !== null", label="session")
+            self.until("rows.length > 0 && latest.length > 0 && messagesData && !loading", "todayPage", "today loaded")
+            self.bottom("todayPage")
+            self.shot("01-today-end")
+            self.on("todayPage", "app.openLesson(rows[rows.length - 1].item)")
+            self.current("detail")
+            self.check(self.on("page", "facts.length") >= 3, "time, room and teacher of a lesson")
+            self.shot("02-lesson")
+            self.back()
+            self.js("app.openTab('grades')")
+            self.until("subjects.length === 6 && !weightsPending && !loading", "gradesPage", "grades", timeout=20000)
+            self.on("gradesPage", "app.openPage('SubjectPage.qml', { subjectId: subjects[3].id, year: '' })")
+            self.current("subject")
+            self.until("gradeRows.length === 3 && neededState !== ''", "page", "a subject")
+            self.on("page", "targetField.bump(0.1)")
+            self.check(self.on("page", "targetField.text") == "7,1", "a step up")
+            self.bottom("page")
+            self.shot("03-calculator")
+            self.back()
+            self.js("app.openTab('more')")
+            self.bottom("morePage")
+            self.shot("04-more-end")
+            self.js("app.setLight(true)")
+            for number, tab in enumerate(("today", "schedule", "grades", "messages", "more"), 5):
+                self.js(f"app.openTab('{tab}')")
+                self.wait(500)
+                self.shot(f"{number:02}-light-{tab}")
+            self.push("app.openPage('MessagePage.qml', { messageId: '9012' })", "message")
+            self.until("doc && !loading", "page", "a message")
+            self.shot("10-light-message")
+            self.js("app.setLight(false)")
 
         def offline(self):
             self.until("app.sessionLoaded && app.account !== null", label="session")
@@ -544,7 +586,9 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.js("app.openTab('grades')")
             self.check(self.on("page", "currentTab") == "today", "no way to a page that isn't there")
             self.shot("01-today")
+            self.on("todayPage", "scheduleError = 'x'; gradesError = 'x'; messagesError = 'x'")
             self.js("app.capabilities = []")
+            self.check(self.on("todayPage", "scheduleError + gradesError + messagesError") == "", "nor an error about it")
             self.check(self.on("todayPage", "!canSchedule && !canGrades && !canMessages"), "a school that allows nothing")
             self.check(self.on("todayPage", "rows.length === 0 && absenceText === '' && scheduleData === null"),
                        "and nothing of it stays on screen")

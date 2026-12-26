@@ -108,6 +108,61 @@ function clockAt(schedule, ms) {
            pad2(t.getUTCHours()) + ":" + pad2(t.getUTCMinutes()) + ":" + pad2(t.getUTCSeconds());
 }
 
+// "F. Yilmaz" -> "FY", "Roostermaker" -> "R"
+function initials(name) {
+    var parts = String(name || "").replace(/[^A-Za-z\u00c0-\u017f0-9]+/g, " ").split(" "), words = [];
+    for (var i = 0; i < parts.length; i++) {
+        if (parts[i] !== "") words.push(parts[i]);
+    }
+    if (words.length === 0) return "?";
+    var first = words[0].charAt(0).toUpperCase();
+    return words.length === 1 ? first : first + words[words.length - 1].charAt(0).toUpperCase();
+}
+
+// Whole minutes from one moment to another on the same clock, rounded up; both start with "2026-12-15T10:05:00".
+function minutesBetween(from, to) {
+    var a = isoEpoch(from.substring(0, 19) + "+00:00"), b = isoEpoch(to.substring(0, 19) + "+00:00");
+    return Math.ceil((b - a) / 60000);
+}
+
+// 50 -> "50 min", 95 -> "1 u 35"
+function duration(minutes) {
+    if (minutes < 60) return minutes + " min";
+    var rest = minutes % 60;
+    return Math.floor(minutes / 60) + " u" + (rest ? " " + pad2(rest) : "");
+}
+
+// When a lesson that is still to come starts: "over 25 min", "om 13:30", "morgen om 08:30", "maandag om 08:30".
+function startsIn(clock, start) {
+    if (!start) return "";
+    var today = isoDate(clock), day = isoDate(start), at = "om " + formatTime(start);
+    if (!today) return at;
+    if (day === today) {
+        var minutes = minutesBetween(clock, start);
+        return minutes > 0 && minutes < 60 ? "over " + minutes + " min" : at;
+    }
+    var days = Math.round((dateToEpoch(day) - dateToEpoch(today)) / 86400000);
+    if (days === 1) return "morgen " + at;
+    return (days > 1 && days < 7 ? weekdays[weekdayIndex(day)] : formatDateShort(day)) + " " + at;
+}
+
+// "Vandaag", "Morgen", else "Donderdag"
+function dayName(dateStr, today) {
+    var days = today ? Math.round((dateToEpoch(dateStr) - dateToEpoch(today)) / 86400000) : NaN;
+    if (days === 0) return "Vandaag";
+    if (days === 1) return "Morgen";
+    var name = weekdays[weekdayIndex(dateStr)];
+    return name.charAt(0).toUpperCase() + name.substring(1);
+}
+
+// ISO week: the one with the year's first Thursday is week 1
+function weekNumber(dateStr) {
+    var t = dateToEpoch(dateStr);
+    if (isNaN(t)) return 0;
+    var thursday = new Date(t + (4 - (weekdayIndex(dateStr) || 7)) * 86400000);
+    return Math.floor((thursday.getTime() - Date.UTC(thursday.getUTCFullYear(), 0, 1)) / 86400000 / 7) + 1;
+}
+
 // "3 uur geleden", "12 min geleden", "gisteren", "15 dec"
 function formatRelative(iso, nowIso) {
     var a = isoEpoch(iso), b = isoEpoch(nowIso);
