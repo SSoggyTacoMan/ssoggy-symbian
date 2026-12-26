@@ -12,7 +12,7 @@
 #include <QUrl>
 
 AttachmentSaver::AttachmentSaver(QObject *parent)
-    : QObject(parent), idleMs(30000)
+    : QObject(parent), m_idleMs(30000)
 {
 }
 
@@ -53,8 +53,11 @@ static QString freePath(const QString &name)
     const QFileInfo info(name);
     const QString suffix = info.suffix().isEmpty() ? QString() : QString::fromLatin1(".") + info.suffix();
     QString path = dir.filePath(name);
-    for (int n = 1; QFile::exists(path); ++n)
+    int n = 0;
+    while (QFile::exists(path)) {
+        ++n;
         path = dir.filePath(info.completeBaseName() + QString::fromLatin1("-") + QString::number(n) + suffix);
+    }
     return path;
 }
 
@@ -77,7 +80,7 @@ void AttachmentSaver::save(const QString &url, const QString &token, const QStri
     download.idle = new QTimer(reply);
     download.idle->setSingleShot(true);
     connect(download.idle, SIGNAL(timeout()), this, SLOT(idle()));       // abort() is no slot in Qt 4
-    download.idle->start(idleMs);
+    download.idle->start(m_idleMs);
     m_downloads.insert(reply, download);
     connect(reply, SIGNAL(readyRead()), this, SLOT(readyRead()));
     connect(reply, SIGNAL(finished()), this, SLOT(finished()));
@@ -112,7 +115,7 @@ void AttachmentSaver::readyRead()
     if (!reply || !m_downloads.contains(reply))
         return;
     Download &download = m_downloads[reply];
-    download.idle->start(idleMs);
+    download.idle->start(m_idleMs);
     if (!download.broken && !store(reply, download)) {
         download.broken = true;
         reply->abort();             // finished() follows and reports it

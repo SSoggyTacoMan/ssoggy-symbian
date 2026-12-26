@@ -147,7 +147,7 @@ class Relay:
         hit = self.store.cache_get(key)
         if hit and not force:
             age = self.store.now() - hit[1]
-            same_day = not today_only or normalize.stamp(hit[1])[:10] == self.today().isoformat()
+            same_day = not today_only or normalize.stamp(hit[1]).startswith(self.today().isoformat())
             if 0 <= age < self.config.ttl[ttl] and same_day:
                 return Answer(*hit)
         task = self._flights.get(key)
@@ -330,12 +330,7 @@ class Relay:
 
         known = await self._cached(f"folders:{person}", "messages", fetch_folders, deadline, force=force)
         folders = known.payload["folders"]
-        if folder is None:
-            chosen = next((f for f in folders if f["id"] == INBOX), folders[0] if folders else None)
-        else:
-            chosen = next((f for f in folders if f["id"] == folder), None)
-        if chosen is None:
-            raise not_found("Deze map staat niet in Magister.")
+        chosen = self._folder(folders, folder)
 
         async def fetch() -> dict:
             params = {"top": str(count), "skip": str(skip)}
@@ -355,12 +350,26 @@ class Relay:
         if since is not None:
             newer = next((n for n, m in enumerate(rows) if m["id"] == since), None)
             rows, more = (rows, more) if newer is None else (rows[:newer], False)
-        for row in rows:
-            if not row["preview"]:      # the list may come without bodies; an opened message has one
-                opened = self.store.cache_get(f"message:{person}:{row['id']}")
-                row["preview"] = normalize.preview(opened[0]["body_markup"]) if opened else ""
+        self._add_previews(person, rows)
         return normalize.public({"folders": folders, "folder": chosen["id"], "items": rows, "more": more,
                                  **self._envelope([known, listed])})
+
+    @staticmethod
+    def _folder(folders: list[dict], wanted: str | None) -> dict:
+        """The folder that was asked for; the inbox, or else the first one, when none was."""
+        chosen = next((f for f in folders if f["id"] == (wanted or INBOX)), None)
+        if chosen is None and wanted is None and folders:
+            chosen = folders[0]
+        if chosen is None:
+            raise not_found("Deze map staat niet in Magister.")
+        return chosen
+
+    def _add_previews(self, person: int, rows: list[dict]) -> None:
+        """The list may come without bodies; a message that was opened has one."""
+        for row in rows:
+            if not row["preview"]:
+                opened = self.store.cache_get(f"message:{person}:{row['id']}")
+                row["preview"] = normalize.preview(opened[0]["body_markup"]) if opened else ""
 
     async def _message(self, message_id: str) -> Answer:
         person = self._require("messages")["person_id"]
@@ -431,12 +440,19 @@ class Relay:
         """Send once. The phone's `nonce` names this message: asking again with it never sends a second one."""
         self._require_compose()
         key = f"sent:{device_id}:{nonce}"
-        if key not in self._writes:
-            state = (self.store.kv_get(key) or "").split(" ")[0]
-            if state == "sent":
-                return {"sent": True}
-            if state == "unsure":
-                raise send_unsure()
+        if key not in self._writes and self._was_sent(key):
+            return {"sent": True}
+        body = await self._letter(text, to, subject, reply_to)
+        return await self._write(key, lambda: self._deliver(device_id, key, body))
+
+    def _was_sent(self, key: str) -> bool:
+        state = (self.store.kv_get(key) or "").split(" ")[0]
+        if state == "unsure":
+            raise send_unsure()
+        return state == "sent"
+
+    async def _letter(self, text: str, to: list[str], subject: str, reply_to: str | None) -> dict:
+        """What Magister wants to get, checked."""
         text, subject = text.replace("\r", "").strip(), " ".join(subject.split())
         if not text or len(text) > MAX_TEXT or len(subject) > MAX_SUBJECT:
             raise bad_request(f"Een bericht heeft 1 tot {MAX_TEXT} tekens en een onderwerp tot {MAX_SUBJECT}.")
@@ -453,28 +469,30 @@ class Relay:
         if not subject or not 0 < len(to) <= MAX_TO:
             raise bad_request(f"Kies 1 tot {MAX_TO} ontvangers en vul een onderwerp in.")
         body.update(onderwerp=subject, ontvangers=[{"id": int(i), "type": "persoon"} for i in to])
+        return body
 
-        async def write() -> dict:
-            now = time.monotonic()
-            recent = [t for t in self._sent_at.get(device_id, []) if now - t < SEND_WINDOW]
-            if len(recent) >= SENDS:
-                raise RelayError(429, "slow_down", "Je hebt net veel berichten gestuurd. Wacht even.",
-                                 retry_after=int(SEND_WINDOW - (now - recent[0])) + 1)
-            self._sent_at[device_id] = recent + [now]
-            self.store.kv_set(key, f"unsure {self.store.now()}")        # written first, in case we die halfway
-            try:
-                await self.upstream.post("messages", "berichten/berichten", body)
-            except RelayError as e:
-                if e.maybe_done:
-                    raise send_unsure()
-                self.store.kv_delete(key)
-                raise
-            self.store.kv_set(key, f"sent {self.store.now()}")
-            account = self.store.account()
-            if account:                                                 # "Verzonden" has something new
-                self.store.cache_drop(f"messages:{account['person_id']}:")
+    async def _deliver(self, device_id: int, key: str, body: dict) -> dict:
+        if self._was_sent(key):         # by the same request asked twice, while this one was still being checked
             return {"sent": True}
-        return await self._write(key, write)
+        now = time.monotonic()
+        recent = [t for t in self._sent_at.get(device_id, []) if now - t < SEND_WINDOW]
+        if len(recent) >= SENDS:
+            raise RelayError(429, "slow_down", "Je hebt net veel berichten gestuurd. Wacht even.",
+                             retry_after=int(SEND_WINDOW - (now - recent[0])) + 1)
+        self._sent_at[device_id] = recent + [now]
+        self.store.kv_set(key, f"unsure {self.store.now()}")        # written first, in case we die halfway
+        try:
+            await self.upstream.post("messages", "berichten/berichten", body)
+        except RelayError as e:
+            if e.maybe_done:
+                raise send_unsure()
+            self.store.kv_delete(key)
+            raise
+        self.store.kv_set(key, f"sent {self.store.now()}")
+        account = self.store.account()
+        if account:                                                 # "Verzonden" has something new
+            self.store.cache_drop(f"messages:{account['person_id']}:")
+        return {"sent": True}
 
     def _mark_cached(self, person: int, message_id: str) -> None:
         """Keep the cached lists right without asking Magister for them again."""

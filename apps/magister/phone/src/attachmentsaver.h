@@ -19,7 +19,8 @@ class AttachmentSaver : public QObject
 public:
     explicit AttachmentSaver(QObject *parent = 0);
 
-    int idleMs;         // give up after this long without a byte; Qt 4 has no request timeout of its own
+    // Give up after this long without a byte; Qt 4 has no request timeout of its own.
+    void setIdleTimeout(int ms) { m_idleMs = ms; }
 
 public slots:
     void save(const QString &url, const QString &token, const QString &fileName);
@@ -43,6 +44,7 @@ private:
     };
     bool store(QNetworkReply *reply, Download &download);
 
+    int m_idleMs;
     QNetworkAccessManager m_manager;
     QHash<QNetworkReply *, Download> m_downloads;
 };

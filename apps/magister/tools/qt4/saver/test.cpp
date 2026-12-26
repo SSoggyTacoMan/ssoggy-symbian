@@ -41,7 +41,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     AttachmentSaver saver;
-    saver.idleMs = 3000;
+    saver.setIdleTimeout(3000);
     const QString base = QString::fromLatin1("http://127.0.0.1:8099/");
     const QString folder = QDir::homePath() + QString::fromLatin1("/Symmagister");
 

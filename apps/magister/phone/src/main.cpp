@@ -29,15 +29,15 @@ static QUrl qmlSource()
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
-    app.setOrganizationName(QLatin1String("Symmagister"));
-    app.setApplicationName(QLatin1String("Symmagister"));
-    app.setApplicationVersion(QLatin1String("0.1.0"));
+    QApplication::setOrganizationName(QLatin1String("Symmagister"));
+    QApplication::setApplicationName(QLatin1String("Symmagister"));
+    QApplication::setApplicationVersion(QLatin1String("0.1.0"));
 
     AttachmentSaver saver;
     QDeclarativeView view;
     QObject::connect(view.engine(), SIGNAL(quit()), &app, SLOT(quit()));
     view.rootContext()->setContextProperty(QLatin1String("downloader"), &saver);
-    view.rootContext()->setContextProperty(QLatin1String("appVersion"), app.applicationVersion());
+    view.rootContext()->setContextProperty(QLatin1String("appVersion"), QApplication::applicationVersion());
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);
     view.setSource(qmlSource());
 #ifdef Q_OS_SYMBIAN
@@ -46,5 +46,5 @@ int main(int argc, char *argv[])
     view.resize(360, 640);
     view.show();
 #endif
-    return app.exec();
+    return QApplication::exec();
 }

@@ -152,7 +152,7 @@ ID = r"\d{1,18}"
 
 
 # -------------------------------------------------------------------- the phone
-# aiohttp handlers and the operator's actions are awaited, so they are coroutines even without an await (hence NOSONAR).
+# aiohttp handlers and the operator's actions are awaited, so they are coroutines even without an await; Sonar is told so.
 async def health(request: web.Request) -> web.Response:  # NOSONAR
     return jresp({"ok": True, "app": "symmagister-relay", "version": __version__,
                   "demo": request.app[RELAY].config.demo})
