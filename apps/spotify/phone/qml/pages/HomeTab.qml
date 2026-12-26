@@ -5,14 +5,19 @@ import "../components"
 import "../js/util.js" as Util
 import "../js/relay.js" as Relay
 import "../js/pending.js" as Pending
+import "../js/snapshot.js" as Snapshot
 
 Item {
     id: tab
     property Item store
     property variant sections: []
+    property variant picks: []   // the tall cards; [] from an older relay
     property bool loading: false
     property string error: ""
     property bool loadedOnce: false
+    // "Can't reach relay: showing what was saved at 14:02" (S5), or "".
+    property string note: ""
+    property variant loadedAt: 0
     // Shortcuts at the top: Liked Songs and the first few recent items.
     property variant quick
     quick: {
@@ -35,12 +40,41 @@ Item {
             Pending.clear();
             loading = false;
             if (err) {
-                error = Util.errorText(err.code, err.message);
+                if (Snapshot.worthFallback(err.code) && showOlder(err.code))
+                    return;
+                error = Util.errorWithWait(err.code, err.message, err.retry);
                 return;
             }
             loadedOnce = true;
+            loadedAt = new Date().getTime();
             sections = body.sections || [];
+            picks = body.picks || [];
+            if (body.stale) {
+                note = "Spotify is busy: showing what was saved at " + Util.savedAt(body.saved_ms);
+            } else {
+                note = "";
+                Snapshot.save("/v1/home", body);
+            }
         }));
+    }
+
+    // Offline or Spotify busy: keep what is on screen, else the copy saved
+    // on the phone, and say how old it is. False when there is nothing.
+    function showOlder(code) {
+        var why = code === "network" ? "Can't reach relay" : "Spotify is busy";
+        if (loadedOnce && sections.length > 0 && loadedAt > 0) {
+            note = why + ": showing what was loaded at " + Util.savedAt(loadedAt);
+            return true;
+        }
+        var saved = Snapshot.load("/v1/home");
+        if (!saved)
+            return false;
+        loadedOnce = true;
+        loadedAt = 0;
+        sections = saved.body.sections || [];
+        picks = saved.body.picks || [];
+        note = why + ": showing what was saved at " + Util.savedAt(saved.at);
+        return true;
     }
 
     Flickable {
@@ -90,6 +124,11 @@ Item {
                 }
             }
 
+            SavedNote {
+                width: parent.width
+                text: tab.note
+            }
+
             SetupNotice {
                 anchors.horizontalCenter: parent.horizontalCenter
                 store: tab.store
@@ -110,6 +149,37 @@ Item {
                         entry: modelData
                         onClicked: tab.store.open(modelData)
                     }
+                }
+            }
+
+            Text {
+                x: platformStyle.paddingLarge
+                visible: tab.picks.length > 0
+                color: platformStyle.colorNormalLight
+                font.family: platformStyle.fontFamilyRegular
+                font.pixelSize: platformStyle.fontSizeLarge
+                font.bold: true
+                text: "Top picks for you"
+            }
+
+            ListView {
+                width: parent.width
+                height: 268
+                visible: tab.picks.length > 0
+                orientation: ListView.Horizontal
+                spacing: platformStyle.paddingLarge
+                boundsBehavior: Flickable.StopAtBounds
+                snapMode: ListView.SnapToItem
+                preferredHighlightBegin: platformStyle.paddingLarge
+                preferredHighlightEnd: platformStyle.paddingLarge + 1
+                header: Item { width: platformStyle.paddingLarge; height: 1 }
+                footer: Item { width: platformStyle.paddingLarge; height: 1 }
+                model: tab.picks
+
+                delegate: PickCard {
+                    store: tab.store
+                    entry: modelData
+                    onClicked: tab.store.open(modelData)
                 }
             }
 
@@ -179,6 +249,6 @@ Item {
     Connections {
         target: tab.store
         onSignedInChanged: if (tab.store.signedIn) tab.load(true)
-        onConnectedChanged: if (tab.store.connected && (tab.error !== "" || !tab.loadedOnce)) tab.load(false)
+        onConnectedChanged: if (tab.store.connected && (tab.error !== "" || tab.note !== "" || !tab.loadedOnce)) tab.load(false)
     }
 }

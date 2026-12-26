@@ -1,5 +1,6 @@
 // Album/playlist/artist art, fetched through the relay at the size shown,
-// with a grey note placeholder until it arrives.
+// with a note on a soft gradient until it arrives (make_icons.py cover_empty,
+// after BitChord's CoverPlaceholder.kt).
 import QtQuick 1.1
 
 Item {
@@ -11,18 +12,13 @@ Item {
     width: 64
     height: 64
 
-    Rectangle {
+    Image {
         anchors.fill: parent
-        color: "#282828"
+        smooth: true
+        sourceSize.width: 128
+        sourceSize.height: 128
+        source: "../images/cover_empty.png"
         visible: img.status !== Image.Ready
-
-        Image {
-            anchors.centerIn: parent
-            width: Math.min(48, Math.round(parent.width * 0.45))
-            height: width
-            smooth: true
-            source: "../images/note.png"
-        }
     }
 
     Image {

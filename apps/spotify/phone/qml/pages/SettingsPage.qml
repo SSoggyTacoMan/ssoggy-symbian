@@ -12,6 +12,7 @@ Page {
     property bool showMiniPlayer: true
     property string siteLink: page.store.setup.link ? page.store.setup.link : ""
     property bool codeBusy: false
+    property string scrobbling: ""
     signal unpairRequested()
     signal exitRequested()
 
@@ -58,6 +59,14 @@ Page {
         settings.setValue("relay/base", base);
         address.text = base;
         store.toast("Saved. Connecting to " + base);
+    }
+
+    Component.onCompleted: {
+        // Older relays don't know the question: then there is nothing to say.
+        Relay.get("/v1/scrobble/status", function (err, body) {
+            if (!err && body)
+                page.scrobbling = Util.scrobbleLine(body.services);
+        });
     }
 
     Connections {
@@ -125,10 +134,18 @@ Page {
                 color: page.store.certChanged ? "#e57373" : platformStyle.colorNormalMid
                 font.pixelSize: platformStyle.fontSizeSmall
                 text: page.store.certChanged
-                      ? "The relay showed a different certificate than when you paired, so Symspot won't talk to it. If you reinstalled the relay, unpair and pair again."
+                      ? "The relay's key changed since you paired, so Symspot won't talk to it: someone may be between this phone and the relay. If you reinstalled the relay yourself, forget its key below and pair again."
                       : page.store.secure
                         ? (relay.pin !== "" ? "Encrypted (HTTPS). Relay key " + Util.shortFp(relay.pin) + "." : "Encrypted (HTTPS).")
                         : "Not encrypted (HTTP). Fine on your own WLAN only."
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                visible: page.store.certChanged || (page.store.secure && relay.pin !== "")
+                text: "Forget relay key and pair again"
+                onClicked: unpairDialog.open()
             }
 
             TextField {
@@ -141,14 +158,20 @@ Page {
             }
 
             Row {
+                id: addressButtons
                 x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
                 spacing: platformStyle.paddingMedium
 
+                // Two equal halves: Belle's buttons size to their text and
+                // ran off the 360 px screen.
                 Button {
+                    width: (addressButtons.width - addressButtons.spacing) / 2
                     text: "Save address"
                     onClicked: page.saveAddress()
                 }
                 Button {
+                    width: (addressButtons.width - addressButtons.spacing) / 2
                     text: relay.discovering ? "Searching…" : "Find it"
                     enabled: !relay.discovering
                     onClicked: relay.discover()
@@ -186,6 +209,15 @@ Page {
                 wrapMode: Text.WordWrap
                 color: platformStyle.colorNormalMid
                 text: "Phone player: " + page.phoneText(page.store.phone.status)
+            }
+
+            Label { textFormat: Text.PlainText;  // remote string: never auto-detect rich text
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                wrapMode: Text.WordWrap
+                visible: text !== ""
+                color: platformStyle.colorNormalMid
+                text: page.scrobbling
             }
 
             ListHeading {
@@ -298,6 +330,26 @@ Page {
                 }
             }
 
+            Item {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                height: Math.max(lyricsLabel.height, lyricsSwitch.height)
+
+                Label {
+                    id: lyricsLabel
+                    anchors { left: parent.left; right: lyricsSwitch.left; rightMargin: platformStyle.paddingMedium
+                              verticalCenter: parent.verticalCenter }
+                    wrapMode: Text.WordWrap
+                    text: "Large lyrics: easier to read in daylight"
+                }
+                Switch {
+                    id: lyricsSwitch
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    checked: page.store.lyricsScale > 1
+                    onCheckedChanged: if (checked !== (page.store.lyricsScale > 1)) page.store.setLyricsLarge(checked)
+                }
+            }
+
             Label {
                 x: platformStyle.paddingLarge
                 width: parent.width - 2 * x
@@ -342,6 +394,19 @@ Page {
                         + (nowPlaying.bluetoothInfo
                            ? "\nCar stereos and Bluetooth headsets with a display show the song."
                            : "")
+            }
+
+            ListHeading {
+                width: parent.width
+                ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Lyrics" }
+            }
+
+            Button {
+                x: platformStyle.paddingLarge
+                width: parent.width - 2 * x
+                text: "Where lyrics come from"
+                enabled: page.store.connected
+                onClicked: pageStack.push(Qt.resolvedUrl("LyricsSourcesPage.qml"), {store: page.store})
             }
 
             ListHeading {

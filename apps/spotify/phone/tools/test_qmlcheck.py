@@ -57,3 +57,10 @@ def test_ms_in_property_real_is_flagged_but_variant_is_not():
     # pixel offsets are fine: no ms-scale RHS
     pixels = "Item {\n    property real now: 0\n    onXChanged: now = Math.max(0, start - contentY)\n}\n"
     assert qmlcheck.ms_real_violations("x.qml", pixels) == []
+
+
+def test_unquoted_on_key_is_refused_in_qml():
+    src = 'function f() { return {name: "a", on: true}; }\n'
+    assert qmlcheck.es3_violations("Page.qml", src)
+    assert qmlcheck.es3_violations("Page.qml", src.replace("on:", '"on":')) == []
+    assert qmlcheck.es3_violations("lib.js", src) == []

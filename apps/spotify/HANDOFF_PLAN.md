@@ -174,10 +174,16 @@ before the artist line (not the title) so the marquee title stays one piece, and
 remembered when you pick one of its results (not when results arrive) so half-typed words don't
 fill the list. Next is the owner's N8 test of A, B and step 6, then steps 7 to 9.
 
-### Roadmap status (`BITCHORD_PLAN.md`)
-- Phase A (lyrics): relay parts `[x]`; phone parts `[~]`; **A8 N8 check `[ ]`** (owner).
-- Phase B (design polish): relay parts `[x]`; phone parts `[~]`; **B9 N8 check `[ ]`** (owner).
-- Phases C–F: all `[ ]`, except C1's relay draft (not yet ticked).
+### Update, 2026-12-25: what is left
+Everything in this plan that can be built without the phone is built, E1, E3, E4, C4 and the static items
+(F3, G3, G5, G6, U3, U5, U7, U8) included. The quality plan's S5–S9 work, which sat unmerged on
+`stack/spotify-7` … `-13`, is ported onto this branch (not the light theme). What is left:
+- **The phone:** every `[~]` box, `docs/HARDWARE.md`, and D2, D4, E2 and F2, which wait for frame numbers
+  (`docs/PERFORMANCE.md`). The C++ shell changes build for Symbian in CI (2026-12-26).
+- **Owner decisions:** the light theme, a second playback backend (`docs/go-librespot-spike.md`), Pigler
+  (`docs/pigler-spike.md`).
+
+The roadmap list below is from the handoff and out of date; `BITCHORD_PLAN.md` has the boxes.
 
 ---
 
