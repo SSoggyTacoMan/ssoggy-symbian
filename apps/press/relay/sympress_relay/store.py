@@ -281,12 +281,12 @@ class Store:
         oldest = self.all("""SELECT hash, SUM(LENGTH(bytes)) AS size FROM images WHERE w != ? AND hash != ?
                              GROUP BY hash ORDER BY MIN(fetched_at)""", ICON, keep)
         with self.db:
-            for row in oldest:
+            for digest, size in oldest:
                 if total <= self.max_picture_bytes:
                     break
-                total -= row["size"]
-                self.db.execute("DELETE FROM images WHERE hash = ? AND w != ?", (row["hash"], ICON))
-                self.db.execute("DELETE FROM image_urls WHERE hash = ?", (row["hash"],))
+                total -= size
+                self.db.execute("DELETE FROM images WHERE hash = ? AND w != ?", (digest, ICON))
+                self.db.execute("DELETE FROM image_urls WHERE hash = ?", (digest,))
 
     # ---- devices
     def add_device(self, name: str, token: str) -> int:

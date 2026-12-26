@@ -481,7 +481,7 @@ def make_app(config: Config, store: Store | None = None, fetcher: Fetcher | None
     if config.open:
         preset = relay.presets.get(config.default_preset)
 
-        async def start_with_preset(new: Relay) -> None:
+        async def start_with_preset(new: Relay) -> None:  # NOSONAR: `welcome` is awaited
             if preset:
                 added, _ = new.add_known_feeds(preset.feeds)
                 new.start_refresh(added)
