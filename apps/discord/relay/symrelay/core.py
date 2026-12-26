@@ -485,7 +485,9 @@ class Relay:
                 raise BackendError(400, "empty_message")
             if len(content) > MAX_CONTENT:
                 raise BackendError(400, "too_long", "max " + str(MAX_CONTENT) + " characters")
-            post = lambda: self.backend.create_post(channel_id, name, self._expand_mentions(channel_id, content), tag)
+
+            def post():
+                return self.backend.create_post(channel_id, name, self._expand_mentions(channel_id, content), tag)
         else:
             if info.get("kind") != "text":
                 raise BackendError(400, "bad_channel", "threads start in server text channels")
@@ -494,7 +496,9 @@ class Relay:
             msg = self.store.get(message_id)
             if msg is None or msg.get("channel") != str(channel_id):
                 raise BackendError(404, "unknown_message")
-            post = lambda: self.backend.create_thread(channel_id, message_id, name)
+
+            def post():
+                return self.backend.create_thread(channel_id, message_id, name)
         return {"thread": self._thread_row(await self._once(nonce, post), post=forum)}
 
     async def _once(self, nonce: str | None, post) -> dict:
