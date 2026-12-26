@@ -26,7 +26,7 @@ Item {
     // A vertical ListView only sets y, so x is free for the swipe.
     x: -slide
     width: ListView.view ? ListView.view.width : 360
-    height: content.y + content.height + 6
+    height: content.y + content.height + (T.compact ? 2 : 6)
 
     // A message that just arrived at the bottom slides in once; history never animates.
     Component.onCompleted: {
@@ -67,26 +67,23 @@ Item {
 
     Image {
         id: avatarImg
-        visible: !grouped
+        objectName: "avatarTap"
+        visible: !grouped && !T.compact
         x: T.pad
         y: content.y + 2
         width: T.avatar; height: T.avatar
         sourceSize.width: T.avatar; sourceSize.height: T.avatar
-        source: grouped || !client ? "" : client.mediaUrl(avatar)
+        source: grouped || T.compact || !client ? "" : client.mediaUrl(avatar)
         asynchronous: true
         smooth: false
-        MouseArea {
-            anchors.fill: parent
-            onClicked: row.userTapped(authorId)   // D6: open the author's profile
-        }
         // Placeholder disc while the JPEG streams in.
         Rectangle { anchors.fill: parent; radius: width / 2; color: T.skeleton; visible: avatarImg.status !== Image.Ready }
     }
 
     Column {
         id: content
-        x: T.pad + T.avatar + 12
-        y: dayHeader.height + (grouped ? 1 : 8)
+        x: T.compact ? T.pad : T.pad + T.avatar + 12
+        y: dayHeader.height + (grouped ? 1 : T.compact ? 3 : 8)
         width: row.width - x - T.pad
         spacing: 3
 
@@ -97,6 +94,7 @@ Item {
             Text {
                 textFormat: Text.PlainText  // remote strings: never auto-detect rich text
                 id: nameText
+                objectName: "nameTap"
                 width: Math.min(implicitWidth, parent.width - timeText.width - botTag.width - 16)
                 text: author
                 elide: Text.ElideRight
@@ -167,6 +165,7 @@ Item {
 
         Image {
             id: thumbImg
+            objectName: "photoTap"
             visible: thumb !== ""
             width: visible ? Math.min(240, parent.width) : 0
             height: visible ? (thumbW > 0 && thumbH > 0 ? Math.round(width * Math.min(thumbH / thumbW, 1.4)) : 160) : 0
@@ -176,11 +175,6 @@ Item {
             asynchronous: true
             smooth: false
             Rectangle { anchors.fill: parent; color: T.skeleton; visible: thumbImg.status !== Image.Ready }
-            MouseArea {
-                anchors.fill: parent
-                onClicked: row.imageTapped(thumb.replace(/([?&])s=\d+/, "$1s=360"))
-            }
-
             Loader {
                 id: anim
                 anchors.fill: parent
@@ -270,6 +264,7 @@ Item {
 
         Text {
             id: attachText
+            objectName: "attachTap"
             textFormat: Text.PlainText  // remote strings: never auto-detect rich text
             visible: attachLabel !== ""
             width: parent.width
@@ -278,10 +273,6 @@ Item {
             elide: Text.ElideMiddle
             color: T.link
             font.pixelSize: T.fontSmall
-            MouseArea {
-                anchors.fill: parent
-                onClicked: row.attachTapped(mid)
-            }
         }
 
         Item {
@@ -310,7 +301,7 @@ Item {
         }
 
         // Sticker: a still image when the format has one (Lottie shows its name only).
-        // Taps are handled by the full-row MouseArea below (it sits on top), via stickerBox hit test.
+        // Taps are handled by the full-row MouseArea below (it sits on top), via hit tests.
         Item {
             id: stickerBox
             visible: stickerName !== ""
@@ -398,6 +389,11 @@ Item {
         }
     }
 
+    function hit(item, mouse) {
+        var p = row.mapToItem(item, mouse.x, mouse.y);
+        return p.x >= 0 && p.x <= item.width && p.y >= 0 && p.y <= item.height;
+    }
+
     MouseArea {
         id: mouse
         anchors.fill: parent
@@ -416,6 +412,14 @@ Item {
                     row.imageTapped(stickerThumb); return;   // open the sticker in the viewer
                 }
             }
+            // This area covers the whole row, so the things in it are hit-tested here.
+            if (attachLabel !== "" && hit(attachText, mouse)) { row.attachTapped(mid); return; }
+            if (thumb !== "" && gif === "" && hit(thumbImg, mouse)) {   // a GIF plays instead
+                row.imageTapped(thumb.replace(/([?&])s=\d+/, "$1s=360"));
+                return;
+            }
+            // D6: their profile, from the avatar, or the name when compact rows have none.
+            if (!grouped && hit(T.compact ? nameText : avatarImg, mouse)) { row.userTapped(authorId); return; }
             if (sendState === "failed" && client) client.retry(nonce);
             else if (voice !== "" && client) client.playVoice(mid, voice, voiceOpus);
             else if (gif !== "" && client) client.playingGif = client.playingGif === mid ? "" : mid;

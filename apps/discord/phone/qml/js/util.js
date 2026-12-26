@@ -35,9 +35,15 @@ function gifSrc(src, low) {
     return src.replace(/([?&])s=\d+/, "$1s=120");
 }
 
+// Settings > Clock, set once at start-up (main.qml). Times inside message text stay as the relay
+// writes them.
+var clock12 = false;
+function setClock12(on) { clock12 = !!on; }
+
 function clock(ts) {
-    var d = new Date(ts * 1000);
-    return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    var d = new Date(ts * 1000), h = d.getHours(), m = pad2(d.getMinutes());
+    if (!clock12) return pad2(h) + ":" + m;
+    return ((h + 11) % 12 + 1) + ":" + m + (h < 12 ? " am" : " pm");
 }
 
 function fullTime(ts) {
@@ -104,10 +110,10 @@ function toItem(m) {
     var stk = (m.stickers && m.stickers.length) ? m.stickers[0] : null;
     var label = "";
     if (att && !att.thumb && !voice) label = att.name + " (" + humanSize(att.size) + ")";
-    var fileAtt = null;
+    var fileAtt = null, fileIdx = 0;
     if (m.attachments) {
         for (var fi = 0; fi < m.attachments.length; fi++)
-            if (m.attachments[fi] && !m.attachments[fi].thumb) { fileAtt = m.attachments[fi]; break; }
+            if (m.attachments[fi] && !m.attachments[fi].thumb) { fileAtt = m.attachments[fi]; fileIdx = fi; break; }
     }
     if (m.attachments && m.attachments.length > 1) {
         label = (label ? label + " " : "") + "+" + (m.attachments.length - (att.thumb ? 1 : 0)) + " more";
@@ -143,6 +149,7 @@ function toItem(m) {
         attachLabel: label,
         attachName: fileAtt ? (fileAtt.name || "file") : "",
         attachUrl: fileAtt && fileAtt.url ? String(fileAtt.url) : "",
+        attachIdx: fileIdx,
         embedTitle: emb && emb.title ? emb.title : "",
         embedText: emb && emb.text ? emb.text : "",
         embedColor: emb && emb.color ? emb.color : "",
