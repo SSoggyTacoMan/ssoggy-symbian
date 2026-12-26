@@ -69,7 +69,8 @@ fills in its N8 column.
    `press / Build .sis` workflow artifact (self-signed, test UID `0xE59E5501`). Open Sympress,
    enter the relay's address and the 6-digit code (or switch on "Dit is een demo-relay" with code
    `123456`). After pairing, the Feeds tab offers the Dutch media bundle when no feeds are
-   installed. The store does not ship a relay: run your own (step 1).
+   installed. The store does not ship a relay: run your own (step 1), or use the one on a1
+   ([relay/deploy/README.md](relay/deploy/README.md)).
 
 ## Relay and phone in short
 
@@ -99,10 +100,9 @@ fills in its N8 column.
   need the owner's hardware pass; [docs/HARDWARE.md](docs/HARDWARE.md) has the protocol/table.
 - **In the store before a phone test**: Symstore lists Sympress, and `store-release.yml`
   publishes each `press-build-sis.yml` build from `main`.
-- **No deploy workflow**; `relay/deploy/` has the systemd unit and an optional nginx TLS block,
-  neither applied anywhere.
-- **TLS to a relay**: whether the N8/Qt 4.7 accepts a self-signed certificate is untested; see
-  [relay/deploy/README.md](relay/deploy/README.md) and the H5 row in HARDWARE.md.
+- **Relay**: one runs at `https://sympress.ssoggy.com` (also port 9443 for TLS 1.0), updated by hand; there is no
+  deploy workflow. See [relay/deploy/README.md](relay/deploy/README.md).
+- **TLS to a relay**: whether the N8 trusts that certificate is untested (H5 in HARDWARE.md).
 - Folder/tag support, swipe actions, custom smart folders and push notifications are not built
   (the plan puts them in v1.2 or marks them unnecessary on the N8).
 

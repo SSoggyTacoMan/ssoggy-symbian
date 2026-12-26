@@ -31,8 +31,8 @@ readability fallback, feed summary fallback with reason).
 - Live Gate B recorded in [VERIFY-LIVE.md](VERIFY-LIVE.md): the 11-feed bundle installed in one
   go (480 entries, no errors), two articles per feed opened with pictures, a podcast fetched
   through the relay, search answered.
-- Ops docs: [relay/README.md](../relay/README.md), systemd unit, nginx TLS block (not applied
-  anywhere; no deploy workflow).
+- Ops docs: [relay/README.md](../relay/README.md), systemd unit, nginx TLS block (running
+  on a1 since 2026-12-26; no deploy workflow).
 
 ## Done — Phase C: phone MVP + v1.1 features
 
@@ -94,13 +94,11 @@ readability fallback, feed summary fallback with reason).
    Dutch feeds online/offline, image toggle, stars, long-poll banner, memory + start time; fill in
    [HARDWARE.md](HARDWARE.md) rows H1–H24 including the stock-Reborn TLS question (H5).
 2. **Update over an installed copy** — check that a second store build installs over the first.
-3. **Deploy** — no deploy workflow; `relay/deploy/` is ready for a manual install on a home
-   machine or server if the owner wants one.
+3. **Relay updates** — by hand on a1; a deploy workflow only if the owner wants one.
 
 ## Open decisions for the owner (current default in brackets)
 
-- Relay address/TLS setup: plain HTTP on the home LAN [default], or nginx TLS port 9449 with a
-  self-signed certificate [only if the N8 accepts it, H5].
+- Relay address: `https://sympress.ssoggy.com` on a1 [default]; which port the N8 can use is H5.
 - Retention: 60 days / 300 unstarred items per feed [default from plan].
 - Background refresh cadence while a phone is in use: 15 min [default], configurable via
   `SYMPRESS_REFRESH_MINUTES`.
