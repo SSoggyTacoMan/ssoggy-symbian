@@ -143,6 +143,13 @@ STUDY_SPECS = [
          {"id": 82011, "title": "Paragraaf 4.1", "from": -10, "to": 5, "description": "<p>Lees paragraaf 4.1 en maak de opdrachten.</p>", "order": 2, "color": 3},
          {"id": 82012, "title": "Paragraaf 4.2", "from": 5, "to": 20, "description": "<p>Lees paragraaf 4.2 over de Gouden Eeuw.</p>", "order": 1, "color": 0},
      ]},
+    {"id": 8202, "kind": "studiewijzer", "title": "Wiskunde B periode 2", "from": -20, "to": 44, "visible": True,
+     "archived": False,
+     "sections": [
+         {"id": 82021, "title": "Week 51: afgeleiden", "from": -1, "to": 4, "order": 1, "color": 1,
+          "description": "<p>Planning:</p><table><tr><td>di</td><td>27a-c</td></tr><tr><td>vr</td><td>28, 29</td></tr></table>"
+                         '<p>Uitleg: <a href="https://example.org/afgeleide">kettingregel</a></p>'},
+     ]},
     {"id": 8301, "kind": "project", "title": "Project webpagina", "from": -14, "to": 21, "visible": True,
      "archived": False,
      "sections": [

@@ -52,12 +52,29 @@ def _error(e: RelayError) -> web.Response:
     return response
 
 
+def _in_body(response: web.Response) -> web.Response:
+    """The same error as a 200 with its status in the JSON.
+
+    Qt 4's XMLHttpRequest says status 0 and gives no text for 400, 409, 413, 429 and every 5xx, and no text for the
+    others: to the phone each of those would look like a relay that isn't there."""
+    wrapped = jresp({"status": response.status, **json.loads(response.text)})
+    if "Retry-After" in response.headers:
+        wrapped.headers["Retry-After"] = response.headers["Retry-After"]
+    return wrapped
+
+
 def _source(request: web.Request) -> str:
     """The caller's address. A proxy on this machine is believed when it names the real one."""
     remote = request.remote or ""
     if remote in ("127.0.0.1", "::1"):
         return request.headers.get("X-Real-IP") or remote
     return remote
+
+
+def _secure(request: web.Request) -> bool:
+    """HTTPS as the browser sees it, also through a proxy on this machine."""
+    local = request.remote in ("127.0.0.1", "::1")
+    return request.secure or (local and request.headers.get("X-Forwarded-Proto") == "https")
 
 
 async def _body(request: web.Request) -> dict:
@@ -73,6 +90,7 @@ async def _body(request: web.Request) -> dict:
     return data
 
 
+IN_BODY = "X-Status-In-Body"
 HTTP_ERRORS = {404: ("not_found", "Dit adres bestaat niet op de relay."),
                405: ("bad_method", "Dit kan niet op dit adres."),
                413: ("too_big", "De aanvraag is te groot.")}
@@ -100,6 +118,8 @@ async def middleware(request: web.Request, handler) -> web.StreamResponse:
         log.exception("unhandled error on %s", request.match_info.route.resource.canonical
                       if request.match_info.route.resource else "an unknown path")
         response = jresp({"error": {"code": "internal", "message": "Er ging iets mis op de relay."}}, 500)
+    if response.status >= 400 and not response.prepared and request.headers.get(IN_BODY) == "1":
+        response = _in_body(response)
     if not response.prepared:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
     return response
@@ -340,7 +360,7 @@ async def unlock(request: web.Request) -> web.Response:
         return _html(pages.unlock(e.message), e.status)
     response = _back()
     response.set_cookie(COOKIE, operator.unlock(), max_age=SESSION_TTL, httponly=True, samesite="Strict",
-                        secure=request.secure)
+                        secure=_secure(request))
     return response
 
 

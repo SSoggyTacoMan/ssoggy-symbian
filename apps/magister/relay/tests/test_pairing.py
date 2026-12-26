@@ -179,3 +179,9 @@ def test_operator_sessions_end(monkeypatch):
     assert op.session(tokens[0]) is None and op.session(tokens[-1])
     op.lock(tokens[-1])
     assert op.session(tokens[-1]) is None and op.session(None) is None
+
+
+@pytest.mark.parametrize("headers, secure", [({}, False), ({"X-Forwarded-Proto": "https"}, True), ({"X-Forwarded-Proto": "http"}, False)])
+async def test_the_page_cookie_is_secure_behind_https(fresh, headers, secure):
+    r = await fresh.client.post("/unlock", data={"key": KEY}, headers=headers, allow_redirects=False)
+    assert ("Secure" in r.headers["Set-Cookie"]) is secure

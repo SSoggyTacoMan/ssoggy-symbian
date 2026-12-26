@@ -24,6 +24,11 @@ is missing here, and checks the examples below against the demo's real output.
 
 ### Error codes
 
+**Errors on Qt 4.** Its `XMLHttpRequest` reports status 0 and no text for 400, 409, 413, 429 and every 5xx, and no text for
+401, 403, 404 and 405 (measured on 4.8). So the phone sends `X-Status-In-Body: 1` with every request, and gets each error as
+HTTP 200 with the status added: `{"status": 409, "error": {"code": "no_account", "message": "…"}}`. Without that header the
+status is the HTTP one.
+
 | Status | `code` | Meaning for the phone |
 |---|---|---|
 | 400 | `bad_request`, `bad_json` | A bug in the caller |
