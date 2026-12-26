@@ -98,7 +98,7 @@ class Relay:
             if old:
                 return old["id"], False
             async with self._slots:
-                resp = await self.fetcher.get(url, self.config.max_feed_bytes, FEED_ACCEPT)
+                resp = await self.fetch_feed(url, FEED_ACCEPT)
             if resp.status != 200:
                 raise FetchError("http", f"De site gaf een fout ({resp.status}).")
             try:
@@ -117,6 +117,11 @@ class Relay:
         self._fetched(feed_id, resp, parsed)
         self.spawn(self.find_icon(feed_id, parsed.image_url))
         return feed_id, True
+
+    def fetch_feed(self, url: str, headers: dict) -> Awaitable:
+        if self.account:        # other accounts may follow it too
+            return self.fetcher.feed(url, self.config.max_feed_bytes, headers)
+        return self.fetcher.get(url, self.config.max_feed_bytes, headers)
 
     def full(self) -> bool:
         return bool(self.account) and self.store.counts()["feeds"] >= self.config.max_feeds
@@ -167,7 +172,7 @@ class Relay:
             if feed["last_modified"]:
                 headers["If-Modified-Since"] = feed["last_modified"]
             try:
-                resp = await self.fetcher.get(feed["url"], self.config.max_feed_bytes, headers)
+                resp = await self.fetch_feed(feed["url"], headers)
                 if resp.status not in (200, 304):
                     raise FetchError("http", f"De site gaf een fout ({resp.status}).")
                 parsed = None
