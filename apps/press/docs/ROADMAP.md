@@ -85,26 +85,20 @@ readability fallback, feed summary fallback with reason).
   - a relay running as a service printed pairing codes into the journal; error reports and nginx's
     error log could quote addresses.
 
-**Gate C (pending):** the phone's `.sis` build and the N8 pass need the owner: run the
-workflows, then fill in HARDWARE.md (cold start ≤ 3.5 s, heap ≤ 20 MB, battery, TLS question).
+**Gate C (pending):** the `.sis` builds in CI; the N8 pass needs the owner: fill in HARDWARE.md
+(cold start ≤ 3.5 s, heap ≤ 20 MB, battery, TLS question).
 
 ## Pending / blocked on the owner
 
-1. **PR #60** — pushed with the owner's go-ahead on 2026-12-26; merging is the owner's call and
-   builds the `.sis` on `main`. `press-tests.yml` (relay pytest + phone node tests + QML guards), `press-ui-tests.yml`
-   (PySide6 harness + screenshots), `press-build-sis.yml` (Windows Qt SDK, artifact-only,
-   not in `store-release.yml`). Also `press` in the shared `phone-qml4check.yml` matrix.
-2. **First N8 pass** — install `Sympress.sis`, pair with a real relay, read 3 Dutch feeds
-   online/offline, image toggle, stars, long-poll banner, memory + start time; fill in
+1. **First N8 pass** — install Sympress (Symstore or the `.sis`), pair with a real relay, read 3
+   Dutch feeds online/offline, image toggle, stars, long-poll banner, memory + start time; fill in
    [HARDWARE.md](HARDWARE.md) rows H1–H24 including the stock-Reborn TLS question (H5).
-3. **Symstore** — no `sympress` catalog entry or store release until the owner approves a
-   release (plan §6). The build artifact is not wired into `store-release.yml`.
-4. **Deploy** — no deploy workflow; `relay/deploy/` is ready for a manual install on a home
+2. **Update over an installed copy** — check that a second store build installs over the first.
+3. **Deploy** — no deploy workflow; `relay/deploy/` is ready for a manual install on a home
    machine or server if the owner wants one.
 
 ## Open decisions for the owner (current default in brackets)
 
-- Sympress in the store catalog after the hardware pass? [not listed yet].
 - Relay address/TLS setup: plain HTTP on the home LAN [default], or nginx TLS port 9449 with a
   self-signed certificate [only if the N8 accepts it, H5].
 - Retention: 60 days / 300 unstarred items per feed [default from plan].
