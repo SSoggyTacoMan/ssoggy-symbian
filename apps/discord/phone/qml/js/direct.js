@@ -87,6 +87,9 @@ function BackendError(status, code, detail) {
 }
 
 function clip(text, n) { return text.length <= n ? text : text.substring(0, n); }
+// Length and cut in characters, as the relay (Python) counts them: an emoji is one, not two.
+function charsOf(text) { return text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || []; }
+function tooLong(text) { return text.length > MAX_CONTENT && charsOf(text).length > MAX_CONTENT; }
 
 // ---- snowflakes: always decimal strings (64-bit; JS numbers stop at 2^53) ----
 
@@ -1489,9 +1492,11 @@ function renderMsg(m) {
 // The relay core (relay/symrelay/core.py)
 // ==========================================================================
 
+var rewound = {};   // cid -> what Discord had read when you marked the channel unread
+
 function unreadState(cid, lastMessageId, ackedId) {
     var lastRead = store.lastRead(cid);
-    if (ackedId && (lastRead === null || sfCmp(ackedId, lastRead) > 0)) {
+    if (ackedId && ackedId !== rewound[cid] && (lastRead === null || sfCmp(ackedId, lastRead) > 0)) {
         store.setLastRead(cid, ackedId);       // read on another device: follow it
         lastRead = ackedId;
     }
@@ -1701,6 +1706,7 @@ function markUnread(cid, messageId) {
     var target = sfDec(messageId);
     if (sfCmp(target, "0") > 0) {
         store.setLastRead(cid, target, true);  // mark-as-unread moves the marker back
+        rewound[cid] = info.acked_id;          // don't follow the old read state forward again
         api("POST", "/channels/" + cid + "/read-states/ack",
             { message_id: target, manual: true }, function (err) {
             if (err) E.log("direct: mark-unread ack failed: " + err.code);
@@ -1723,7 +1729,7 @@ function expandMentions(cid, content) {
 function send(cid, content, nonce, replyTo, cb) {
     content = emojize(String(content || "").replace(/^\s+/, "").replace(/\s+$/, ""));
     if (!content) return cb(new BackendError(400, "empty_message"));
-    if (content.length > MAX_CONTENT) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
+    if (tooLong(content)) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
     if (!channelInfo(cid)) return cb(new BackendError(404, "unknown_channel"));
 
     var t = now(), k;
@@ -1771,7 +1777,7 @@ function send(cid, content, nonce, replyTo, cb) {
 // Nonces de-duplicate retries exactly like send().
 function sendPhoto(cid, content, nonce, replyTo, path, cb) {
     content = emojize(String(content || "").replace(/^\s+/, "").replace(/\s+$/, ""));
-    if (content.length > MAX_CONTENT) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
+    if (tooLong(content)) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
     if (!/\.(jpe?g|png)$/i.test(path)) return cb(new BackendError(400, "bad_photo", "only JPEG and PNG pictures"));
     if (!E.upload) return cb(new BackendError(501, "not_supported", "this build can't send photos"));
     sendFile(cid, content, nonce, replyTo, path, "photo.jpg", E.upload, "you can't send pictures here", "bad_photo", cb);
@@ -1972,6 +1978,7 @@ function apiAnswer(cb) {
         else err = new BackendError(502, "discord_error",
                                     clip(json && json.message ? json.message : "HTTP " + status, 200));
         if (json && json.captcha_key) err.captcha = true;
+        err.upstream = status;
         cb(err, json);
     };
 }
@@ -2117,7 +2124,7 @@ function messagePath(cid, mid) { return "/channels/" + cid + "/messages/" + mid;
 function editMessage(cid, mid, content, cb) {
     content = emojize(String(content || "").replace(/^\s+/, "").replace(/\s+$/, ""));
     if (!content) return cb(new BackendError(400, "empty_message"));
-    if (content.length > MAX_CONTENT) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
+    if (tooLong(content)) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
     ownMessage(cid, mid);
     var wait = bucket.take();
     if (wait) {
@@ -2217,7 +2224,7 @@ function forward(cid, mid, to, nonce, cb) {
 // A new forum post (name, first message, at most one tag), or a thread on a message of a
 // text channel (core.Relay.new_thread). Counted against the send limit like any message.
 function newThread(cid, name, content, mid, tag, nonce, cb) {
-    name = clip(String(name || "").replace(/\s+/g, " ").replace(/^ | $/g, ""), 100);
+    name = charsOf(String(name || "").replace(/\s+/g, " ").replace(/^ | $/g, "")).slice(0, 100).join("");
     if (!name) return cb(new BackendError(400, "missing_param", "name"));
     var info = channelInfo(cid);
     if (!info) return cb(new BackendError(404, "unknown_channel"));
@@ -2225,7 +2232,10 @@ function newThread(cid, name, content, mid, tag, nonce, cb) {
     if (forum) {
         content = emojize(String(content || "").replace(/^\s+/, "").replace(/\s+$/, ""));
         if (!content) return cb(new BackendError(400, "empty_message"));
-        if (content.length > MAX_CONTENT) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
+        if (tooLong(content)) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
+        var known = (channels[cid] || {}).available_tags || [], ti = 0;
+        while (ti < known.length && String(known[ti].id) !== tag) ti++;
+        if (tag && ti === known.length) return cb(new BackendError(400, "unknown_tag", "that tag is gone: refresh the forum"));
         path = "/channels/" + cid + "/threads?use_nested_fields=true";
         body = { name: name, applied_tags: tag ? [String(tag)] : [],
                  message: { content: expandMentions(cid, content), allowed_mentions: { parse: ["users"] } } };
@@ -2240,7 +2250,7 @@ function newThread(cid, name, content, mid, tag, nonce, cb) {
     for (k in sends) if (own(sends, k) && t - sends[k].t > NONCE_TTL) delete sends[k];
     if (nonce && own(sends, nonce)) {
         var s = sends[nonce];
-        if (s.done) return cb(null, s.msg);
+        if (s.done) return cb(s.err || null, s.msg);
         s.waiters.push(cb);
         return;
     }
@@ -2251,7 +2261,10 @@ function newThread(cid, name, content, mid, tag, nonce, cb) {
         var w = entry.waiters;
         entry.waiters = [];
         if (err) {
-            if (nonce && sends[nonce] === entry) delete sends[nonce];
+            if (err.upstream === 0 || err.upstream >= 500) {   // it may have been made: a retry must not make another
+                err = entry.err = new BackendError(502, "unconfirmed", "it may have been posted: check before trying again");
+                entry.done = true;
+            } else if (nonce && sends[nonce] === entry) delete sends[nonce];
             if (err.status === 403) err = new BackendError(403, "forbidden",
                                                            forum ? "you can't post here" : "you can't start threads here");
             for (var i = 0; i < w.length; i++) w[i](err);
@@ -3555,7 +3568,7 @@ function route(method, p, body, done) {
         var nc = intParam(body.channel);
         if (nc === null) throw new BackendError(400, "missing_param", "channel");
         newThread(nc, body.name, body.content, intParam(body.message), body.tag ? String(body.tag) : null,
-                  body.nonce ? clip(String(body.nonce), 25) : null, function (err, row) {
+                  body.nonce ? clip(String(body.nonce), 64) : null, function (err, row) {
             done(err, err ? null : { thread: row });
         });
         return null;

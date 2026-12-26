@@ -325,6 +325,8 @@ Item {
         S.guilds = [];
         S.channels = {};
         S.order = {};
+        S.threads = {};
+        threadGuilds = ({});
         S.unread = {};
         S.cache = {};
         S.cacheOrder = [];
@@ -464,14 +466,14 @@ Item {
     // direct mode downloads the attachment's own CDN URL). downloadDone() reports back.
     property variant pendingSaves: ({})
     function openAttachment(mid) {
-        var name = "", url = "";
+        var name = "", url = "", idx = 0;
         for (var i = 0; i < messageModel.count; i++) {
             var m = messageModel.get(i);
-            if (m.mid === mid) { name = m.attachName; url = m.attachUrl; break; }
+            if (m.mid === mid) { name = m.attachName; url = m.attachUrl; idx = m.attachIdx; break; }
         }
         if (name === "") return;
         if (direct) {
-            request("GET", "/attachment?channel=" + currentChannel + "&msg=" + mid + "&idx=0", null,
+            request("GET", "/attachment?channel=" + currentChannel + "&msg=" + mid + "&idx=" + idx, null,
                     function (st, d) {
                         if (st === 200 && d && d.url)
                             noteSave(nativeApi.saveAttachment(d.url, {}, d.name), d.name);
@@ -480,7 +482,7 @@ Item {
                     });
         } else {
             noteSave(nativeApi.saveAttachment(
-                relayUrl + "/attachment?channel=" + currentChannel + "&msg=" + mid + "&idx=0",
+                relayUrl + "/attachment?channel=" + currentChannel + "&msg=" + mid + "&idx=" + idx,
                 { "X-Relay-Key": relayKey }, name), name);
         }
     }
@@ -684,6 +686,8 @@ Item {
             S.guilds = [];
             S.channels = {};
             S.order = {};
+            S.threads = {};
+            threadGuilds = ({});
             S.unread = {};
             S.cache = {};
             S.emojis = {};
@@ -745,6 +749,8 @@ Item {
         S.guilds = d.guilds;
         S.channels = {};
         S.order = {};
+        S.threads = {};
+        threadGuilds = ({});
         S.unread = {};
         for (var i = 0; i < d.guilds.length; i++) {
             var g = d.guilds[i];
@@ -825,6 +831,8 @@ Item {
                                   prefix: prefixFor(c.kind), kind: c.kind,
                                   unread: u.unread, mentions: u.mentions, hasUnread: u.has_unread });
         }
+        var listed = S.threads[gid] || [];
+        for (i = 0; i < listed.length; i++) insertThreadRow(listed[i]);
         loadThreads(gid);
     }
 
@@ -838,15 +846,25 @@ Item {
             for (var i = 0; i < d.threads.length; i++) {
                 var t = d.threads[i];
                 if (!t.id || S.channels[t.id]) continue;
-                S.channels[t.id] = { id: t.id, name: t.name, guild: gid, category: "",
-                                    topic: "", kind: "thread", icon: "", parent: t.parent || "" };
+                S.channels[t.id] = { id: t.id, name: t.name, guild: gid, category: "", topic: "", kind: "thread",
+                                    icon: "", parent: t.parent || "", replies: t.replies || 0 };
                 S.unread[t.id] = { unread: t.unread || 0, mentions: t.mentions || 0,
                                    has_unread: !!t.has_unread };
-                if (currentGuild === gid) insertThreadRow(t);
+                listThread(gid, t.id);
             }
         });
     }
-    function insertThreadRow(t) {
+    // Listed threads stay when the channel list is rebuilt.
+    function listThread(gid, tid) {
+        var ids = S.threads[gid] || (S.threads[gid] = []);
+        if (ids.indexOf(tid) >= 0) return;
+        ids.push(tid);
+        if (currentGuild === gid) insertThreadRow(tid);
+    }
+    function insertThreadRow(tid) {
+        var t = S.channels[tid];
+        if (!t) return;
+        var u = S.unread[tid] || { unread: 0, mentions: 0, has_unread: false };
         // right after the parent row (or at the end when the parent isn't listed)
         var at = channelModel.count;
         for (var i = 0; i < channelModel.count; i++) {
@@ -854,8 +872,8 @@ Item {
         }
         channelModel.insert(at, { cid: t.id, name: t.name, category: "", topic: "",
                                    prefix: "└", kind: "thread",
-                                   unread: t.unread || 0, mentions: t.mentions || 0,
-                                   hasUnread: !!t.has_unread, replies: t.replies || 0 });
+                                   unread: u.unread, mentions: u.mentions,
+                                   hasUnread: u.has_unread, replies: t.replies || 0 });
     }
 
     function rebuildDmModel() {
@@ -1018,7 +1036,7 @@ Item {
         request("POST", "/thread/new", body, function (status, d) {
             if (conn !== client.connectionId) return;
             if (status !== 200 || !d || !d.thread) {
-                client.notice(status === 0 ? "No answer: check before trying again."
+                client.notice(status === 0 || (d && d.error === "unconfirmed") ? "No answer: check before trying again."
                               : "Not created: " + (status === 429 ? "Too fast: wait a moment"
                                 : d && d.detail ? d.detail : (d && d.error ? d.error : "error " + status)) + ".");
                 cb("");
@@ -1027,6 +1045,7 @@ Item {
             var t = d.thread;
             S.channels[t.id] = { id: t.id, name: t.name, guild: forumChannelGuild(cid), category: "",
                                 topic: "", kind: t.kind, icon: "", parent: cid };
+            listThread(forumChannelGuild(cid), t.id);
             cb(t.id);
         }, 20000);
     }

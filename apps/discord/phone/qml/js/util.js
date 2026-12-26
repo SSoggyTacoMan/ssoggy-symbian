@@ -110,10 +110,10 @@ function toItem(m) {
     var stk = (m.stickers && m.stickers.length) ? m.stickers[0] : null;
     var label = "";
     if (att && !att.thumb && !voice) label = att.name + " (" + humanSize(att.size) + ")";
-    var fileAtt = null;
+    var fileAtt = null, fileIdx = 0;
     if (m.attachments) {
         for (var fi = 0; fi < m.attachments.length; fi++)
-            if (m.attachments[fi] && !m.attachments[fi].thumb) { fileAtt = m.attachments[fi]; break; }
+            if (m.attachments[fi] && !m.attachments[fi].thumb) { fileAtt = m.attachments[fi]; fileIdx = fi; break; }
     }
     if (m.attachments && m.attachments.length > 1) {
         label = (label ? label + " " : "") + "+" + (m.attachments.length - (att.thumb ? 1 : 0)) + " more";
@@ -149,6 +149,7 @@ function toItem(m) {
         attachLabel: label,
         attachName: fileAtt ? (fileAtt.name || "file") : "",
         attachUrl: fileAtt && fileAtt.url ? String(fileAtt.url) : "",
+        attachIdx: fileIdx,
         embedTitle: emb && emb.title ? emb.title : "",
         embedText: emb && emb.text ? emb.text : "",
         embedColor: emb && emb.color ? emb.color : "",

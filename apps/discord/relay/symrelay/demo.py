@@ -141,6 +141,8 @@ class DemoBackend:
         return self._new_thread(channel_id, name, None, [])
 
     async def create_post(self, channel_id: int, name: str, content: str, tag: str | None) -> dict:
+        if tag and tag not in [t["id"] for t in self._channels[channel_id].get("tags", [])]:
+            raise BackendError(400, "unknown_tag", "that tag is gone: refresh the forum")
         return self._new_thread(channel_id, name, content, [tag] if tag else [])
 
     def _new_thread(self, parent: int, name: str, content: str | None, tags: list[str]) -> dict:

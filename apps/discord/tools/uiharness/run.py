@@ -679,7 +679,10 @@ class Harness:
                                                          " if(m.body==='reply in thread' && m.mine) return true} return false})()") is True,
                                               "thread reply did not land"))
             self.at(8400, lambda: self.shot("03-thread-replied"))
-            end = 8800
+            # the rows survive the channel list being rebuilt
+            self.at(8600, lambda: self.js("client.openGuild('920000000000000001')"))
+            self.at(9000, lambda: self.check(self.pjs(thread_row) >= 0, "thread row gone after a rebuild"))
+            end = 9200
         elif s == "forum":
             # D4: forum channel opens a post list; a post opens like a channel
             self.at(2200, lambda: self.js("app.openGuild('920000000000000001')"))

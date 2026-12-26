@@ -561,8 +561,9 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
 ## 2026-12-25 — Start threads and write forum posts
 
 - "Start thread…" on a message in a server text channel, and a + button on a forum for a new
-  post (`POST /thread/new`, both modes). Counted against the send limit; one nonce per form, so
-  trying again after "No answer" can't post twice.
+  post (`POST /thread/new`, both modes). Counted against the send limit; one nonce per form
+  until its words change, so trying again after "No answer" doesn't post twice within 10 minutes (the
+  nonce is remembered by the backend only, not by Discord).
 - The relay uses discord.py-self's own calls (`start_thread_with_message`,
   `ForumChannel.create_thread`), which send what the official client sends.
 - Evidence: relay 150 passed, node 134 passed, harness 19 scenarios 0 errors, qml4check clean.

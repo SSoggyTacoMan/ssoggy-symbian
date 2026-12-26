@@ -13,7 +13,7 @@ Page {
     property string tagId: ""
     property string suggested: ""   // the message, as a first guess at the name
     property bool busy: false
-    property string nonce: U.nonce()
+    property string nonce: U.nonce()   // one per submission: edited words are a new one
     property bool post: messageId === ""
     objectName: "newThread"
     orientationLock: PageOrientation.LockPortrait
@@ -55,6 +55,7 @@ Page {
             placeholderText: page.post ? "Title" : "Thread name"
             maximumLength: 100
             text: page.suggested.replace(/\s+/g, " ").substring(0, 40)
+            onTextChanged: page.nonce = U.nonce()
         }
         TextArea {
             id: body
@@ -62,6 +63,7 @@ Page {
             height: 180
             visible: page.post
             placeholderText: "Message"
+            onTextChanged: page.nonce = U.nonce()
         }
         Button {
             anchors.horizontalCenter: parent.horizontalCenter
