@@ -325,7 +325,7 @@ class Relay:
         if self._fills.get(key) is task:
             del self._fills[key]
         if not task.cancelled() and task.exception():
-            log.error("fetching grade weights failed", exc_info=task.exception())
+            log.error("fetching grade weights failed: %s", place(task.exception()))
 
     # ---------------------------------------------------------------- messages
     async def messages(self, folder: str | None = None, query: str = "", skip: int = 0, count: int = PAGE,
@@ -765,8 +765,8 @@ class Relay:
             await asyncio.sleep(self.config.poll_seconds)
             try:
                 await self.poll_once()
-            except Exception:
-                log.exception("background refresh failed")
+            except Exception as e:
+                log.error("background refresh failed: %s", place(e))
 
 
 def send_unsure() -> RelayError:

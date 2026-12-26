@@ -108,3 +108,11 @@ async def test_nothing_private_is_logged(fresh, caplog, clock):
               "Kuipers", "geheim", "Uitleguur", "samenvatting", "Berlijn", "veerconstante", "Gouden"]
     for private in secrets + school:
         assert private not in text, private
+
+
+def test_no_exception_is_logged_with_its_text():
+    """It can quote a name or a grade, which no pattern can find: redact.place says where it happened instead."""
+    from pathlib import Path
+    for source in Path(redact.__file__).parent.glob("*.py"):
+        text = source.read_text(encoding="utf-8")
+        assert "log.exception" not in text and "exc_info=" not in text, source.name

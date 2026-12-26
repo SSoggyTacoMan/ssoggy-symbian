@@ -334,8 +334,8 @@ class Accounts:
                 self.tidy()
                 if rounds % 60 == 0:
                     self.expire()
-            except Exception:
-                log.exception("keeping house failed")
+            except Exception as e:
+                log.error("keeping house failed: %s", place(e))
             rounds += 1
             await asyncio.sleep(60)
 
