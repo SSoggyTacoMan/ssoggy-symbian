@@ -125,14 +125,14 @@ def main() -> None:
         format="%(asctime)s %(levelname)-5s %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
-    from .observability import init_sentry
-
-    init_sentry()
     from . import redact
     redact.install()   # every handler: Authorization/Bearer/X-Relay-Key/token= become [REDACTED]
     logging.getLogger("discord").setLevel(logging.WARNING if not args.verbose else logging.INFO)
 
     cfg = Config.from_env(args.env)
+    from .observability import init_sentry
+
+    init_sentry()   # after the env file is read: SENTRY_DSN may be in it
     cfg.demo = args.demo
     if args.set_token or args.sign_out:
         from .account import forget_token, looks_like_token, write_token

@@ -92,6 +92,23 @@ session.
 fix the paths and `User`, then `sudo systemctl enable --now symbslack`. Give the machine a fixed
 LAN address (a DHCP reservation in your router) so the phone's saved address keeps working.
 
+## Error reports to Sentry (optional)
+
+Off unless `SENTRY_DSN` is set (in `.env` or the environment). Optional: `SENTRY_ENVIRONMENT`
+(default `production`), `SENTRY_RELEASE`, `SENTRY_TRACES_SAMPLE_RATE` (0 to 1; default `0.1`, or
+`1.0` when the environment is `development`).
+
+Sent: the error and its stack trace, the route's pattern (`/auth/{code}`), warnings and errors from
+the log, and the timing of one request in ten. Not sent: bodies, headers, cookies, query strings,
+local variables, request addresses, client addresses, info lines and the command lines of programs
+the relay starts. Text that is left goes through `slackrelay/redact.py`, which knows keys and tokens
+but not prose: an exception that quotes a message would carry it, so don't put message text in
+exceptions. `tests/test_observability.py` checks the real payload; run it after every `sentry-sdk`
+update, because a new SDK version can collect something new by default.
+
+An unhandled error in a request handler shows up under Sentry's **Logs**, not **Issues**: the
+relay's own middleware answers `500 internal` and logs it before the SDK sees an exception.
+
 ## Tests
 
 ```bash
@@ -114,7 +131,8 @@ LAN address (a DHCP reservation in your router) so the phone's saved address kee
 - **Keep the relay on your home network.** It speaks plain HTTP; don't make it reachable from
   the internet.
 - If you set a `RELAY_KEY`, make it long: anyone who has it can read and send as you.
-- Logs redact `xoxc-`, `xoxd-`, `d=` and magic-link tokens (`slackrelay/redact.py`, tested).
+- Logs redact `xoxc-`, `xoxd-`, `d=`, magic-link tokens and one-time sign-in codes
+  (`slackrelay/redact.py`, tested).
 - `/media` only proxies Slack file and avatar hosts, so it can't be used as a proxy into your
   network.
 - Messages from the phone can't ping `@here`, `@channel` or `@everyone`.

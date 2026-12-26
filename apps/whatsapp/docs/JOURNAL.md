@@ -444,3 +444,11 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   against the relay's 39 routes, with concatenated prefixes/suffixes matching `{placeholder}`
   segments, so a renamed route cannot 404 on the phone silently.
   Evidence: relay 348 passed + 4 skipped (was 347), ruff clean. README refreshed.
+
+- 2026-12-25 (branch `sentry-privacy`): the Sentry reporting added on 2026-12-18 used the SDK's defaults, so with a DSN
+  set an error would have sent message text, phone numbers (path, exception text, gateway address), local variables and
+  client addresses. Reproduced on sentry-sdk 3.1.0 with a recording transport. `observability.py` now switches that
+  collection off and runs what is left through `mask()`; `tests/test_observability.py` failed on the old code. The compose
+  file passed no `SENTRY_DSN` to the relay then, so nothing was sent from a deploy that used it unchanged. It passes it
+  now (gateway/README.md), and the gateway's answers are kept out of exception messages and so out of reports. `tools/uiharness/requirements-ci.txt` was not regenerated when `sentry-sdk` was added: done now.
+  Evidence: relay 364 passed + 4 skipped (was 354), ruff clean. Not tried against a real Sentry project.

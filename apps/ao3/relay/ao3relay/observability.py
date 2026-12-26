@@ -41,7 +41,11 @@ _VERBATIM = {"event_id", "trace_id", "span_id", "parent_span_id", "release", "se
 
 _RELAY_KEY = re.compile(r"(X-Relay-Key[\"']?\s*[:=]\s*[\"']?)[^\s\"',}]+", re.IGNORECASE)
 _URL_QUERY = re.compile(r"(\b(?:https?|wss?)://[^\s?#\"'<>]+)[?#][^\s\"'<>]*")
-_IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+# IPv6, shortened with "::" or written out. Not a time (12:30:45) or a slice ([::-1]).
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6}::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?"
+                   r"|(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}"
+                   r"|(?<![\w\])]\[)::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})(?![\w:])")
 
 
 def redact(text: str) -> str:
@@ -53,7 +57,7 @@ def scrub(value: Any, key: str = "") -> Any:
     if key in _VERBATIM:
         return value
     if isinstance(value, str):
-        return _IP.sub("[ip]", _URL_QUERY.sub(r"\1?[query]", redact(value)))
+        return _IPV6.sub("[ip]", _IPV4.sub("[ip]", _URL_QUERY.sub(r"\1?[query]", redact(value))))
     if isinstance(value, dict):
         return {k: scrub(v, k) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
