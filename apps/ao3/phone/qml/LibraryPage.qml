@@ -95,7 +95,6 @@ Page {
         deleteDialog.open();
     }
 
-    title: "Symao3"
 
     // "Continue reading" shortcut: the book with the newest progress, when there is one
     Button {
