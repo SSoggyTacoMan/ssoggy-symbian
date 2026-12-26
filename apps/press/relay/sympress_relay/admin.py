@@ -30,7 +30,7 @@ def local_name(host: str) -> bool:
     """An address, or a name only your own network knows. A web page elsewhere can point its own name at
     the relay and then read this page (DNS rebinding), so without a relay key other names are refused."""
     try:
-        name = (URL("http://" + host).host or "").rstrip(".").lower()
+        name = (URL("//" + host).host or "").rstrip(".").lower()
     except ValueError:
         return False
     try:
