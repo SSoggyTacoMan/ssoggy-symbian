@@ -31,3 +31,4 @@ SavedNote SavedNote.qml
 MeshBackdrop MeshBackdrop.qml
 TransportRow TransportRow.qml
 LocalMode LocalMode.qml
+TopKeeper TopKeeper.qml

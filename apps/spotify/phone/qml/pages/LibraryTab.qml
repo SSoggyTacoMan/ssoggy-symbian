@@ -50,8 +50,11 @@ Item {
         onConnectedChanged: if (tab.store.connected && (feed.note !== "" || feed.error !== "")) feed.reload()
     }
 
+    TopKeeper { id: keeper; view: list }
+
     ListView {
         id: list
+        objectName: "libraryList"
         anchors.fill: parent
         clip: true
         model: feed.model
@@ -68,6 +71,7 @@ Item {
 
         header: Column {
             width: list.width
+            onHeightChanged: keeper.settle()
 
             Item {
                 width: parent.width

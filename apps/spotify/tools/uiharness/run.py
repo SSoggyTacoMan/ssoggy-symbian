@@ -400,6 +400,11 @@ class Harness(HarnessBase):
         self.view.setSource(QUrl.fromLocalFile(str(main)))
         self.view.show()
 
+    def at_top(self, name):
+        """Whether the list called `name` shows the top of its header."""
+        v = self.root().findChild(QObject, name)
+        return v is not None and v.property("contentY") <= v.property("originY") + 1
+
     def pjs(self, expr):
         """Evaluate in the current page's scope (its ids and functions)."""
         self._n = getattr(self, "_n", 0) + 1
@@ -479,6 +484,7 @@ class Harness(HarnessBase):
             step(1500, lambda: self.shot("02-search"))
             step(100, lambda: self.pjs("tabs.currentTab = libraryTab"))
             step(1500, lambda: self.shot("03-library"))
+            step(0, lambda: self.check(self.at_top("libraryList"), "Library starts below its first rows"))
             step(0, lambda: self.check(self.pjs("libraryTab.visible && !homeTab.visible"),
                                        f"library tab shown (lib {self.pjs('libraryTab.visible')}, home {self.pjs('homeTab.visible')})"))
             step(100, lambda: self.pjs("tabs.currentTab = homeTab"))
