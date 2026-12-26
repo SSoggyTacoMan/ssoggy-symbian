@@ -1,7 +1,7 @@
 name: store / release
 
 # The GitHub Release IS the store. Each run publishes "store/build-N" (marked Latest) holding:
-#   Symstore.sis (the manager), Symchat.sis, symspot.sis, Symbiscord.sis, catalog.json, catalog.json.sig
+#   Symstore.sis (the manager), a .sis for each app in catalog/apps.json, catalog.json, catalog.json.sig
 # plus Symspot's licence files. The manager on the phone reads
 #   https://github.com/<repo>/releases/latest/download/catalog.json
 # and each .sis from the same place (anonymous: workflow artifacts need a login, release assets don't).
@@ -21,6 +21,7 @@ on:
       - "spotify / build-sis"
       - "discord / Build .sis"
       - "slack / Build .sis"
+      - "press / Build .sis"
       - "store / build-sis"
     types: [completed]
     branches: [main]

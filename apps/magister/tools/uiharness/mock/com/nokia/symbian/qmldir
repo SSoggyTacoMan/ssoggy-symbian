@@ -1,0 +1,12 @@
+module com.nokia.symbian
+BusyIndicator 1.1 BusyIndicator.qml
+Button 1.1 Button.qml
+Page 1.1 Page.qml
+PageStack 1.1 PageStack.qml
+PageStackWindow 1.1 PageStackWindow.qml
+QueryDialog 1.1 QueryDialog.qml
+Switch 1.1 Switch.qml
+TextArea 1.1 TextArea.qml
+TextField 1.1 TextField.qml
+ToolBarLayout 1.1 ToolBarLayout.qml
+ToolButton 1.1 ToolButton.qml

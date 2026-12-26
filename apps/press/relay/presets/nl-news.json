@@ -1,0 +1,17 @@
+{
+  "name": "Nederlandse media",
+  "checked": "2026-12-25",
+  "feeds": [
+    {"name": "NOS Nieuws", "url": "https://feeds.nos.nl/nosnieuwsalgemeen", "site": "https://nos.nl/", "category": "nieuws"},
+    {"name": "NOS Sport", "url": "https://feeds.nos.nl/nossportalgemeen", "site": "https://nos.nl/", "category": "sport"},
+    {"name": "NOS Tech", "url": "https://feeds.nos.nl/nosnieuwstech", "site": "https://nos.nl/", "category": "tech"},
+    {"name": "NOS Economie", "url": "https://feeds.nos.nl/nosnieuwseconomie", "site": "https://nos.nl/", "category": "economie"},
+    {"name": "NU.nl", "url": "https://www.nu.nl/rss/Algemeen", "site": "https://www.nu.nl/", "category": "nieuws"},
+    {"name": "Tweakers", "url": "https://tweakers.net/feeds/nieuws.xml", "site": "https://tweakers.net/", "category": "tech"},
+    {"name": "RTL Nieuws", "url": "https://www.rtl.nl/rss.xml", "site": "https://www.rtl.nl/", "category": "nieuws"},
+    {"name": "AD", "url": "https://www.ad.nl/home/rss.xml", "site": "https://www.ad.nl/", "category": "nieuws"},
+    {"name": "De Telegraaf", "url": "https://www.telegraaf.nl/rss/", "site": "https://www.telegraaf.nl/", "category": "nieuws"},
+    {"name": "NRC", "url": "https://www.nrc.nl/rss/", "site": "https://www.nrc.nl/", "category": "nieuws"},
+    {"name": "Security.NL", "url": "https://www.security.nl/rss/headlines.xml", "site": "https://www.security.nl/", "category": "tech"}
+  ]
+}
