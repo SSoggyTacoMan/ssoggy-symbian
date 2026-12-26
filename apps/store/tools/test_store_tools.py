@@ -267,6 +267,15 @@ class RepoConsistencyTests(unittest.TestCase):
             wf = (self.REPO / ".github/workflows" / app["workflow"]).read_text()
             self.assertIn(f"name: {app['artifact']}", wf, app["id"])
             self.assertIn("make_meta.py", wf, app["id"])
+            self.assertIn(f"--app {app['id']} ", wf, app["id"])
+
+    def test_store_release_runs_after_every_catalog_apps_build(self):
+        import re
+        workflows = self.REPO / ".github/workflows"
+        listened = re.findall(r'^      - "([^"]+)"$', (workflows / "store-release.yml").read_text(), re.MULTILINE)
+        for app in CONFIG["apps"]:
+            name = re.search(r"^name: (.+)$", (workflows / app["workflow"]).read_text(), re.MULTILINE).group(1)
+            self.assertIn(name.strip(), listened, app["id"])
 
     def test_collect_only_trusts_pushes_to_main_of_this_repo(self):
         sh = (self.REPO / "apps/store/tools/collect.sh").read_text()
@@ -319,7 +328,8 @@ class MakeMetaTests(unittest.TestCase):
     def test_real_project_files_have_readable_versions(self):
         repo = Path(__file__).resolve().parents[3]
         for rel in ("apps/whatsapp/client/app/Symchat.pro", "apps/discord/phone/symbiscord.pro",
-                    "apps/spotify/phone/shell/project.json", "apps/store/phone/Symstore.pro", "apps/slack/phone/symbslack.pro"):
+                    "apps/spotify/phone/shell/project.json", "apps/store/phone/Symstore.pro", "apps/slack/phone/symbslack.pro",
+                    "apps/press/phone/Sympress.pro"):
             self.assertRegex(mm.read_version(repo / rel), r"^\d+\.\d+\.\d+$", rel)
 
     def test_make_meta_validates(self):

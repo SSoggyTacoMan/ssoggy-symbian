@@ -11,7 +11,7 @@ Seven hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML
 | **Symbslack** | [`apps/slack`](apps/slack) | Slack client (relay mode, plus an experimental direct mode) | `phone/` | `relay/` | [symbslack](https://github.com/SSoggyTacoMan/symbslack) |
 | **Sympress** | [`apps/press`](apps/press) | RSS and Dutch news reader | `phone/` (Qt Quick 1.1, not yet on a device) | `relay/` | new here |
 | **Symmagister** | [`apps/magister`](apps/magister) | Magister (Dutch school portal): timetable, grades, messages | `phone/` (built in CI, not yet tried on an N8) | `relay/` (not yet tried with a real account) | new here |
-| **Symstore** | [`apps/store`](apps/store) | On-phone app store for the three above | `phone/` | `relay/deploy` (an nginx block, no code) | new here |
+| **Symstore** | [`apps/store`](apps/store) | On-phone app store for the apps above (catalog: `apps/store/catalog/apps.json`) | `phone/` | `relay/deploy` (an nginx block, no code) | new here |
 
 Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the relays are separate Python packages.
 
@@ -44,11 +44,11 @@ Run everything from the repository root with **`sh tools/run-all-checks.sh`**: e
 
 ## CI
 
-Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`, `press-*`, `magister-*`). Each one only runs when files under its own `apps/<name>/` change. The test workflows (relay tests, phone node tests, UI harnesses, `phone-qml4check.yml`, `spotify-phone-tests.yml`) also run on `quality/continuous-all-apps`; build, deploy and release workflows stay `main`-only. The Symchat, Symspot and Symbiscord build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symbslack's build (`slack-build-sis.yml`) is manual-only and is not in the store yet. Symao3's build (`ao3-build-sis.yml`) is artifact-only as well, until the store catalog lists `symao3` (see `apps/ao3/README.md`). Sympress's build (`press-build-sis.yml`) is artifact-only too, until the catalog lists `sympress` (see `apps/press/README.md`). Symmagister's build (`magister-build-sis.yml`) is artifact-only too; its relay has no deploy workflow.
+Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`, `press-*`, `magister-*`). Each one only runs when files under its own `apps/<name>/` change. The test workflows (relay tests, phone node tests, UI harnesses, `phone-qml4check.yml`, `spotify-phone-tests.yml`) also run on `quality/continuous-all-apps`; build, deploy and release workflows stay `main`-only. The Symchat, Symspot, Symbiscord, Symbslack and Sympress build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symao3's build (`ao3-build-sis.yml`) is artifact-only as well, until the store catalog lists `symao3` (see `apps/ao3/README.md`). Sympress is in the store catalog: `store-release.yml` also runs after `press-build-sis.yml`. Symmagister's build (`magister-build-sis.yml`) is artifact-only too; its relay has no deploy workflow.
 
 ## Releases
 
-There is one release stream, **`store/build-N`**, always marked *Latest*. It holds `Symstore.sis` (the on-phone manager), `Symchat.sis`, `symspot.sis`, `Symbiscord.sis` and `catalog.json`. Sideload `Symstore.sis` once; every app installs and updates from inside it. [How it works](apps/store/README.md).
+There is one release stream, **`store/build-N`**, always marked *Latest*. It holds `Symstore.sis` (the on-phone manager), `Symchat.sis`, `symspot.sis`, `Symbiscord.sis`, `Symbslack.sis`, `Sympress.sis` and `catalog.json`. Sideload `Symstore.sis` once; every app installs and updates from inside it. [How it works](apps/store/README.md).
 
 The 18 per-app releases imported with the history (`whatsapp/v1.1.0-build31`, `spotify/v0.3.0-b60`, `discord/build-28`, …) stay as history. Nothing makes new ones: the build workflows leave a workflow artifact, and `store-release.yml` publishes.
 

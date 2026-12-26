@@ -89,6 +89,20 @@
         "apps/slack/phone"
       ],
       "versionFrom": "apps/slack/phone/symbslack.pro"
+    },
+    {
+      "id": "sympress",
+      "name": "Sympress",
+      "uid3": "0xE59E5501",
+      "workflow": "press-build-sis.yml",
+      "artifact": "Sympress-sis",
+      "sisFile": "Sympress.sis",
+      "extras": [],
+      "minFirmware": "Symbian Belle (Nokia N8, E7, ...)",
+      "paths": [
+        "apps/press/phone"
+      ],
+      "versionFrom": "apps/press/phone/Sympress.pro"
     }
   ]
 }
