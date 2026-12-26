@@ -15,7 +15,7 @@ What "verified" means for this app, and what is still open. Written after the
 | Phone QML compiles on Qt 4.8 | `ao3` added to `tools/qml4check` (run.sh, gen_stubs.py) and `phone-qml4check.yml` — runs in CI (needs the ubuntu:18.04 docker image; not runnable on a Mac) |
 | Phone UI rendered | `tools/uiharness/run.py --scenario all` (and `--theme light`, `--theme sepia`): 5 scenarios (library, book incl. re-page flow, reader incl. page scrubber + next-page prefetch, settings, search), 0 QML errors; reader page-turn via edge tap, the "~min left" label and the local page cache checked in-page; progress write-back, "Start over", re-chunk resets and the page-cache clear verified by HTTP calls from outside the app. Screenshots visually inspected |
 | Relay performance | meta sidecar (`<id>.meta.json`) keeps `list`/`book_info`/progress/bookmark/cover off the multi-MB book JSON (0.24–0.40 ms/call on a 9.6 MB fixture); parsed-book LRU makes page turns 0.012 ms/call warm; `plain_text` memoized for search |
-| .sis packaging | `ao3-build-sis.yml` (Windows runner, pinned SDK layer by sha256) produces a `Symao3.sis` artifact — **never run yet**, and deliberately not in `store-release.yml` |
+| .sis packaging | `ao3-build-sis.yml` (Windows runner, pinned SDK layer by sha256) produces a `Symao3.sis` artifact — builds (last checked 2026-12-26, with certificate pinning); never installed on a phone, and deliberately not in `store-release.yml` |
 
 ## Not verified
 

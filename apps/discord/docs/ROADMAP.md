@@ -13,8 +13,9 @@ The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet. 
 (`tools/uiharness/run.py`, scenarios + screenshots in `dist/ui/`) renders every screen on Qt 6 and
 fails CI on any QML error — that is "rendered", not hardware.
 
-1. **Run the CI `.sis` build** on the current branch and fix compile errors. QtMobility
-   multimedia (voice recording and playback) is the most likely gap in the community SDK.
+1. **CI `.sis` build: done 2026-12-26.** It had failed since 14 December (`pinning.h` on Qt 4.7's
+   `subjectInfo`, then `HALData::EMemoryRAMFree` and two missing libraries). `tools/qt47check`
+   now catches the Qt 4.7 kind of error without a Windows runner.
 2. **Install ffmpeg on the relay server**, deploy the relay, and check `/health`.
 3. **Hardware pass, relay mode**, using the checklist in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm) and the results table [HARDWARE.md](HARDWARE.md):
    first-run mode probe, all three sign-in methods, live chat, unread badges, mention tone,

@@ -575,3 +575,12 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
 - The Node loader runs each part as its own program, as Qt does, so a load-time dependency on a
   later part would fail there. Evidence: node 134 passed, harness 19 scenarios 0 errors, qml4check
   clean, and `qmlviewer` on Qt 4.8 sees every part's functions. Not run on an N8.
+
+## 2026-12-26 — the Symbian build works again
+
+- The `.sis` build on `main` had failed since 14 December. Fixed: Qt 4.7's `subjectInfo` gives a
+  `QString` (not a list); the free-RAM constant is `HALData::EMemoryRAMFree`; the `.pro` now links
+  `efsrv` and `hal`.
+- New `tools/qt47check`: type-checks the phone C++ against the Qt 4.7.4 headers on Linux (CI:
+  `phone-qt47check.yml`). Symbian-only code still needs the Windows build.
+- Evidence: the `.sis` builds in CI. Not installed or run on an N8.

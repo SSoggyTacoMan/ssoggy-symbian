@@ -37,7 +37,7 @@ Every phone→relay HTTP request also has a **client-side timeout** (default 15 
 
 ## Local checks
 
-Run everything from the repository root with **`sh tools/run-all-checks.sh`**: each app's relay pytest suite, phone node tests, QML guards (`check_qml.sh` / `qmlcheck.py`), ruff over all relay trees, the UI harnesses where PySide6 is installed, and the store tools. A missing venv or tool is reported and skipped, not fatal; qml4check (Qt 4.8 in docker) is skipped without docker. If one section fails while another session is editing that file mid-scan, re-run the single section before reading it as a regression.
+Run everything from the repository root with **`sh tools/run-all-checks.sh`**: each app's relay pytest suite, phone node tests, QML guards (`check_qml.sh` / `qmlcheck.py`), ruff over all relay trees, the UI harnesses where PySide6 is installed, and the store tools. A missing venv or tool is reported and skipped, not fatal; qml4check (Qt 4.8 in docker) is skipped without docker. After changing phone C++, also run `tools/qt47check/run.sh` in the same way (see its header): desktop Qt accepts code the N8's Qt 4.7 refuses. If one section fails while another session is editing that file mid-scan, re-run the single section before reading it as a regression.
 
 ## CI
 
