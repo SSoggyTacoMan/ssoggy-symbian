@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 from collections.abc import Awaitable, Callable, Iterable
 from urllib.parse import urljoin, urlsplit
 
@@ -33,8 +34,15 @@ FEED_ACCEPT = {"Accept": "application/rss+xml, application/atom+xml, application
 
 
 class Relay:
-    def __init__(self, config: Config, store: Store, fetcher: Fetcher):
+    def __init__(self, config: Config, store: Store, fetcher: Fetcher, account: str = ""):
         self.config, self.store, self.fetcher = config, store, fetcher
+        self.account = account      # on the public relay, whose this is; else ""
+        self.users = 0              # requests being answered from this account
+        self.streams = 0            # podcasts being passed on
+        self.retired = False        # the account is deleted
+        if not store.get("secret"):
+            store.set("secret", secrets.token_hex(32))
+        self.secret = store.get("secret").encode()      # signs picture and audio addresses
         self.events = Events(store)
         self.presets = presets.load()
         self._slots = asyncio.Semaphore(MAX_CONCURRENT)
@@ -45,7 +53,8 @@ class Relay:
         for task in [*self._tasks, *self._running.values()]:
             task.cancel()
         await asyncio.gather(*self._tasks, *self._running.values(), return_exceptions=True)
-        await self.fetcher.close()
+        if not self.account:    # accounts share the relay's fetcher
+            await self.fetcher.close()
 
     def spawn(self, work: Awaitable) -> asyncio.Task:
         task = asyncio.ensure_future(work)
@@ -93,10 +102,15 @@ class Relay:
         old = self.store.feed_by_url(url)  # added by someone else while we were fetching
         if old:
             return old["id"], False
+        if self.full():
+            raise FetchError("too_many", "Je hebt het maximum aantal feeds bereikt.")
         feed_id = self.store.add_feed(url, parsed.title or urlsplit(url).hostname, parsed.site_url)
         self._fetched(feed_id, resp, parsed)
         self.spawn(self.find_icon(feed_id, parsed.image_url))
         return feed_id, True
+
+    def full(self) -> bool:
+        return bool(self.account) and self.store.counts()["feeds"] >= self.config.max_feeds
 
     def add_known_feeds(self, wanted: Iterable[dict]) -> tuple[list[int], int]:
         """Subscribe to feeds from a bundle or OPML file without fetching them first."""
@@ -107,7 +121,7 @@ class Relay:
             except FetchError:
                 skipped += 1
                 continue
-            if self.store.feed_by_url(url):
+            if self.store.feed_by_url(url) or self.full():
                 skipped += 1
             else:
                 added.append(self.store.add_feed(url, None, f.get("site"), f.get("category"), f.get("name") or f.get("title")))

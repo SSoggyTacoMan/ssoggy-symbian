@@ -35,6 +35,13 @@ class Config:
     image_max_bytes: int = 5_000_000
     demo: bool = False
     demo_event_seconds: int = 60
+    # The public relay: phones make their own private account, without a code or password.
+    open: bool = False
+    max_accounts: int = 200
+    max_feeds: int = 40             # per account
+    register_per_day: int = 10      # per address
+    idle_days: int = 90
+    default_preset: str = "nl-news"
 
     @classmethod
     def from_env(cls, env=os.environ) -> Config:
@@ -54,4 +61,9 @@ class Config:
             image_max_bytes=_int(env, "SYMPRESS_IMAGE_MAX_BYTES", d.image_max_bytes, 1),
             demo=_flag(env, "SYMPRESS_DEMO"),
             demo_event_seconds=_int(env, "SYMPRESS_DEMO_EVENT_SECONDS", d.demo_event_seconds),
+            open=_flag(env, "SYMPRESS_OPEN"),
+            max_accounts=_int(env, "SYMPRESS_MAX_ACCOUNTS", d.max_accounts, 1),
+            max_feeds=_int(env, "SYMPRESS_MAX_FEEDS", d.max_feeds, 1),
+            register_per_day=_int(env, "SYMPRESS_REGISTER_PER_DAY", d.register_per_day, 1),
+            idle_days=_int(env, "SYMPRESS_IDLE_DAYS", d.idle_days, 1),
         )

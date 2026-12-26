@@ -63,14 +63,19 @@ Item {
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: T.line }
             }
-            SettingRow { title: S.opmlHint; detail: S.opmlHintText + (tab.ready ? tab.client.base : "") }
+            SettingRow { visible: tab.ready && !tab.client.open; title: S.opmlHint; detail: S.opmlHintText + (tab.ready ? tab.client.base : "") }
             SettingRow { title: S.clearCache; detail: S.clearCacheText; onClicked: tab.client.clearArticles() }
             SettingRow {
                 title: S.settingRelay
                 detail: tab.ready ? tab.client.relayName + (tab.client.demo ? " (" + S.demo + ")" : "") + " · " + tab.client.base : ""
             }
             SettingRow { title: S.settingDevice; detail: tab.ready ? tab.client.deviceName : "" }
-            SettingRow { title: S.unpair; danger: true; onClicked: tab.app.confirm(S.unpair, S.unpairAsk, S.unpair, function () { tab.client.unpair(); }) }
+            SettingRow {
+                property string label: tab.ready && tab.client.open ? S.forgetAll : S.unpair
+                title: label
+                danger: true
+                onClicked: tab.app.confirm(label, tab.client.open ? S.forgetAllAsk : S.unpairAsk, label, function () { tab.client.unpair(); })
+            }
             SettingRow { title: S.about; detail: S.aboutText(S.version) }
         }
         ScrollDecorator { flickableItem: flick }

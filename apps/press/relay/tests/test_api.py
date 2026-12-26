@@ -19,7 +19,7 @@ async def pair_with(client, code):
 
 
 async def test_health_is_open_and_the_rest_is_not(client):
-    assert await (await client.get(API + "/health")).json() == {"ok": True, "version": "0.1.0", "demo": False}
+    assert await (await client.get(API + "/health")).json() == {"ok": True, "version": "0.1.0", "demo": False, "open": False}
     for path in ("/session", "/feeds", "/entries", "/entries/1", "/entries/1/image", "/entries/1/audio?s=0", "/icons/" + "0" * 64, "/events", "/opml", "/search?q=x"):
         resp = await client.get(API + path)
         assert resp.status == 401 and (await resp.json())["error"]["code"] == "unauthorized", path

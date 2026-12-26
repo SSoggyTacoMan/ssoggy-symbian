@@ -1,11 +1,12 @@
 # Sympress: an RSS and Dutch news reader for Symbian Belle, talking to sympress-relay.
-# Pure QML app: no C++ beyond the QDeclarativeView bootstrap in src/main.cpp.
+# QML app: the only C++ is the bootstrap in src/main.cpp and the relay's certificate in src/relaytrust.h.
 TEMPLATE = app
 TARGET = Sympress
-VERSION = 0.1.0
+VERSION = 0.2.0
 QT += declarative network
 
 SOURCES += src/main.cpp
+HEADERS += src/relaytrust.h
 RESOURCES += app.qrc
 OTHER_FILES += $$files(qml/*.qml) $$files(qml/pages/*.qml) $$files(qml/components/*.qml) $$files(qml/js/*.js)
 

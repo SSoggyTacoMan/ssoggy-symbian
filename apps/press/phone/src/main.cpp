@@ -1,10 +1,14 @@
 #include <QApplication>
+#include <QDeclarativeEngine>
 #include <QDeclarativeView>
 #include <QFile>
 #include <QUrl>
 
+#include "relaytrust.h"
+
 // Sympress: RSS reader for Symbian Belle. Pure QML (no context properties): networking is
-// XMLHttpRequest in qml/js/api.js, storage is QML LocalStorage in qml/js/cache.js.
+// XMLHttpRequest in qml/js/api.js, storage is QML LocalStorage in qml/js/cache.js. The one thing
+// QML can't do, trusting the relay's own certificate, is relaytrust.h.
 
 static QUrl qmlSource()
 {
@@ -29,7 +33,10 @@ int main(int argc, char *argv[])
     app.setOrganizationName(QLatin1String("Sympress"));
     app.setApplicationName(QLatin1String("Sympress"));
 
+    // Declared before the view, which uses it until it is gone.
+    RelayNetworkFactory network(QLatin1String("sympress.ssoggy.com"), QLatin1String(":/certs/relay.crt"));
     QDeclarativeView view;
+    view.engine()->setNetworkAccessManagerFactory(&network);
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);
     view.setSource(qmlSource());
 #ifdef Q_OS_SYMBIAN

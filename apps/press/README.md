@@ -65,11 +65,9 @@ fills in its N8 column.
    tests, `check_qml.sh`, shared `qmlcheck`, and the UI harness when PySide6 is installed).
 3. **UI on a computer**: add `PySide6-Essentials` to `relay/.venv`, then
    `relay/.venv/bin/python tools/uiharness/run.py --scenario all` and open `dist/ui/`.
-4. **On the N8**: install Sympress from [Symstore](../store/README.md), or the `.sis` from the
-   `press / Build .sis` workflow artifact (self-signed, test UID `0xE59E5501`). Open Sympress,
-   enter the relay's address and the 6-digit code (or switch on "Dit is een demo-relay" with code
-   `123456`). After pairing, the Feeds tab offers the Dutch media bundle when no feeds are
-   installed. The store does not ship a relay: run your own (step 1).
+4. **On the N8**: install Sympress from [Symstore](../store/README.md) and open it. It signs up on the public relay by
+   itself and shows the Dutch news bundle: nothing to type. For your own relay (step 1), tap "Wis mijn gegevens" under
+   Meer, or "Eigen relay instellen" when the public one can't be reached, and enter your relay's address and code.
 
 ## Relay and phone in short
 
@@ -99,10 +97,12 @@ fills in its N8 column.
   need the owner's hardware pass; [docs/HARDWARE.md](docs/HARDWARE.md) has the protocol/table.
 - **In the store before a phone test**: Symstore lists Sympress, and `store-release.yml`
   publishes each `press-build-sis.yml` build from `main`.
-- **No deploy workflow**; `relay/deploy/` has the systemd unit and an optional nginx TLS block,
-  neither applied anywhere.
-- **TLS to a relay**: whether the N8/Qt 4.7 accepts a self-signed certificate is untested; see
-  [relay/deploy/README.md](relay/deploy/README.md) and the H5 row in HARDWARE.md.
+- **Public relay**: `sympress.ssoggy.com` on a1, deployed from `main` and monitored. Each phone has its own private
+  account on it. See [relay/deploy/README.md](relay/deploy/README.md).
+- **TLS**: the app carries the relay's certificate, so no root certificate is needed. Tested with Qt 4.8 and TLS in CI,
+  not yet with the N8's Qt 4.7 (H5 in HARDWARE.md).
+- **Podcasts from the public relay come over plain HTTP**: the phone's media player is a separate program that can't use
+  the app's certificate. The signed address opens that one public episode and nothing else.
 - Folder/tag support, swipe actions, custom smart folders and push notifications are not built
   (the plan puts them in v1.2 or marks them unnecessary on the N8).
 

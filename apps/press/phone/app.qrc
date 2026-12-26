@@ -1,6 +1,7 @@
 <!DOCTYPE RCC><RCC version="1.0">
 <qresource prefix="/">
     <file>icons/sympress.svg</file>
+    <file>certs/relay.crt</file>
     <file>qml/main.qml</file>
     <file>qml/pages/EntriesPage.qml</file>
     <file>qml/pages/FeedsTab.qml</file>
@@ -26,6 +27,7 @@
     <file>qml/components/TabIcon.qml</file>
     <file>qml/js/api.js</file>
     <file>qml/js/cache.js</file>
+    <file>qml/js/config.js</file>
     <file>qml/js/format.js</file>
     <file>qml/js/pending.js</file>
     <file>qml/js/state.js</file>

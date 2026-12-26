@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import tempfile
+from pathlib import Path
 
 from aiohttp import web
 
@@ -19,7 +21,9 @@ from .web import PAIRING, RELAY, make_app
 def build(config: Config) -> web.Application:
     if not config.demo:
         return make_app(config)
-    app = make_app(config, Store(":memory:"), demo.DemoFetcher())
+    if config.open:     # accounts are files: keep the demo's out of the real data
+        config.data_dir = Path(tempfile.mkdtemp(prefix="sympress-demo-"))
+    app = make_app(config, Store(":memory:"), demo.DemoFetcher(), welcome=demo.fill if config.open else None)
 
     async def life(app: web.Application):
         await demo.fill(app[RELAY])
@@ -51,7 +55,7 @@ def main() -> None:
     init_sentry()
     app = build(config)
     print(f"Sympress-relay op http://{config.host}:{config.port}/ {'(demo)' if config.demo else f'(gegevens in {config.data_dir})'}")
-    if config.demo or not app[RELAY].store.devices():
+    if not config.open and (config.demo or not app[RELAY].store.devices()):
         print(pairing_hint(app[PAIRING], config.demo, sys.stdout.isatty()), flush=True)
     # No access log: the addresses hold entry numbers and picture signatures.
     web.run_app(app, host=config.host, port=config.port, access_log=None, print=None, shutdown_timeout=5)
