@@ -1,9 +1,11 @@
 """Hostile input, full disks and broken files: one bad thing must not take the relay, or the server, with it."""
 
 import asyncio
+import os
 import time
 
 import pytest
+from aiohttp import ClientPayloadError
 from aiohttp.test_utils import TestClient, TestServer
 from conftest import Phone
 
@@ -147,7 +149,7 @@ async def test_an_endless_podcast_is_ended(relay, config, monkeypatch):
     from sympress_relay import web as sympress_web
 
     class Endless:
-        status, headers = 200, {"Content-Type": "audio/mpeg"}
+        status, headers = 200, {"Content-Type": "audio/mpeg", "Content-Length": "1000000"}
         content = None
 
         async def iter_chunked(self, size):
@@ -172,5 +174,40 @@ async def test_an_endless_podcast_is_ended(relay, config, monkeypatch):
     monkeypatch.setattr(sympress_web, "MAX_EPISODE_SECONDS", 0.2)
     url = (await phone.get("/entries"))["entries"][0]["audio"]["url"]
     resp = await asyncio.wait_for(relay.get(url), 5)
-    assert (await asyncio.wait_for(resp.read(), 5)).startswith(b"la")
+    with pytest.raises(ClientPayloadError):     # cut off and closed, not left waiting for the rest
+        await asyncio.wait_for(resp.read(), 5)
     assert one.streams == 0
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+async def test_an_unreadable_file_does_not_stop_the_cleanup(relay, config, clock):
+    locked = config.data_dir / "accounts" / "0000000000000000.db"
+    locked.write_bytes(b"x")
+    locked.chmod(0)
+    phone = await register(relay)
+    clock.now += 2 * 86400
+    try:
+        assert await relay.accounts.expire() == 1
+    finally:
+        locked.chmod(0o600)
+    await phone("GET", "/session", status=401)
+
+
+async def test_the_daily_limit_holds_while_room_is_being_made(relay, config, monkeypatch):
+    config.register_per_day = 1
+    make_room = relay.accounts._make_room
+
+    freed = []
+
+    async def slow():
+        await asyncio.sleep(0.05)
+        await make_room()
+        freed.append(True)
+
+    monkeypatch.setattr(relay.accounts, "_count", lambda: 0 if freed else config.max_accounts)
+    monkeypatch.setattr(relay.accounts, "_make_room", slow)
+    first = asyncio.ensure_future(relay.post(API + "/register", json={"name": "N8"}))
+    await asyncio.sleep(0.01)
+    second = asyncio.ensure_future(relay.post(API + "/register", json={"name": "N8"}))
+    codes = sorted([(await first).status, (await second).status])
+    assert codes != [200, 200], codes

@@ -167,3 +167,9 @@ test("link colour and the article's own text colours are readable on the app's b
     const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
     for (const fg of [T.link, T.text, T.text2, T.text3, T.accent, T.red]) assert.ok(contrast(fg, T.bg) >= 4.5, fg);
 });
+
+test("a feed that is switched off is not waited for", () => {
+    assert.equal(U.stillFetching([{ enabled: false }]), false);
+    assert.equal(U.stillFetching([{ enabled: false }, { enabled: true }]), true);
+    assert.equal(U.stillFetching([{ enabled: false }, { enabled: true, last_ok_at: "2026-12-26T10:00:00Z" }]), false);
+});

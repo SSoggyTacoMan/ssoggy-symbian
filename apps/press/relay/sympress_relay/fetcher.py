@@ -31,6 +31,7 @@ ROBOTS_TTL = 24 * 3600
 MAX_ROBOTS_SITES = 500
 SHARED_SECONDS = 60             # a feed several accounts follow is asked for this often at most
 MAX_SHARED_BYTES = 30_000_000
+MAX_SHARED_FEEDS = 300          # empty answers weigh nothing, but their addresses do
 VALIDATORS = (("ETag", "If-None-Match"), ("Last-Modified", "If-Modified-Since"))
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
@@ -237,8 +238,13 @@ class Fetcher:
                 task = self._sharing[url] = asyncio.ensure_future(self._download_feed(url, max_bytes, headers, kept))
                 task.add_done_callback(lambda done: (self._sharing.pop(url, None), done.cancelled() or done.exception()))
             kept = await asyncio.shield(task)
-        same = any(kept.headers.get(name) and headers.get(asked) == kept.headers[name] for name, asked in VALIDATORS)
-        return Response(304, kept.url, b"", kept.headers) if same and kept.status == 200 else kept
+        if kept.status != 200:
+            return kept
+        # RFC 9110 13.2.2: a caller with an ETag is judged by it alone, whatever the date says.
+        for name, asked in VALIDATORS:
+            if asked in headers:
+                return Response(304, kept.url, b"", kept.headers) if headers[asked] == kept.headers.get(name) else kept
+        return kept
 
     async def _download_feed(self, url: str, max_bytes: int, headers: dict, kept: Response | None) -> Response:
         ask = {k: v for k, v in headers.items() if k not in ("If-None-Match", "If-Modified-Since")}
@@ -248,9 +254,10 @@ class Fetcher:
         if resp.status == 304 and kept is not None:
             resp = kept
         self._shared.pop(url, None)
-        if resp.status == 200:
+        rule = resp.headers.get("Cache-Control", "").lower()
+        if resp.status == 200 and "private" not in rule and "no-store" not in rule:    # else it is not ours to hand on
             self._shared[url] = (time.monotonic(), resp)
-            while sum(len(r.body) for _, r in self._shared.values()) > MAX_SHARED_BYTES:
+            while len(self._shared) > MAX_SHARED_FEEDS or sum(len(r.body) for _, r in self._shared.values()) > MAX_SHARED_BYTES:
                 self._shared.pop(next(iter(self._shared)))
         return resp
 

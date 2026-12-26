@@ -352,6 +352,8 @@ class Harness(HarnessBase):
         # A relay that is gone for good: the phone can still be cleared.
         self.client("unpair()")
         self.until("asked again", lambda: self.sees("Wis hier"))
+        self.client("forgetHere('a-different-account')")
+        self.check("a late yes for another account erases nothing", self.client("token") == token)
         self.tap("Wis hier")
         self.on_page("setup")
         self.check("cleared without the relay", self.client("token") == "")

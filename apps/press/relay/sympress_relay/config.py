@@ -68,6 +68,6 @@ class Config:
             max_feeds=_int(env, "SYMPRESS_MAX_FEEDS", d.max_feeds, 1),
             register_per_day=_int(env, "SYMPRESS_REGISTER_PER_DAY", d.register_per_day, 1),
             idle_days=_int(env, "SYMPRESS_IDLE_DAYS", d.idle_days, 1),
-            account_picture_mb=_int(env, "SYMPRESS_ACCOUNT_PICTURE_MB", d.account_picture_mb, 1),
+            account_picture_mb=_int(env, "SYMPRESS_ACCOUNT_PICTURE_MB", d.account_picture_mb, 5),     # one picture fits
             min_free_mb=_int(env, "SYMPRESS_MIN_FREE_MB", d.min_free_mb),
         )

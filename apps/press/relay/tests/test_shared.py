@@ -3,6 +3,8 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from sympress_relay.fetcher import Fetcher
 
 LIMIT = 100_000
@@ -65,3 +67,47 @@ async def test_errors_are_not_kept_and_memory_is_bounded(monkeypatch):
     for n in range(20):
         await fetcher.feed(f"https://x.example/{n}", LIMIT, {})
     assert sum(len(kept.body) for _, kept in fetcher._shared.values()) <= 30
+
+
+async def test_a_changed_etag_beats_an_unchanged_date(monkeypatch):
+    from sympress_relay.fetcher import Response
+    fetcher = Fetcher(allow_private=True)
+
+    async def get(url, max_bytes, headers=None, robots=False):
+        return Response(200, url, b"<rss/>", {"ETag": '"v2"', "Last-Modified": "Sat, 26 Dec 2026 10:00:00 GMT"})
+
+    monkeypatch.setattr(fetcher, "get", get)
+    stale = {"If-None-Match": '"v1"', "If-Modified-Since": "Sat, 26 Dec 2026 10:00:00 GMT"}
+    assert (await fetcher.feed("https://x.example/f", LIMIT, stale)).status == 200
+    assert (await fetcher.feed("https://x.example/f", LIMIT, {"If-Modified-Since": "Sat, 26 Dec 2026 10:00:00 GMT"})).status == 304
+
+
+@pytest.mark.parametrize("rule", ["private, max-age=60", "no-store"])
+async def test_an_answer_not_meant_for_sharing_is_not_shared(monkeypatch, rule):
+    from sympress_relay.fetcher import Response
+    fetcher = Fetcher(allow_private=True)
+    asked = []
+
+    async def get(url, max_bytes, headers=None, robots=False):
+        asked.append(1)
+        return Response(200, url, b"<rss/>", {"Cache-Control": rule})
+
+    monkeypatch.setattr(fetcher, "get", get)
+    for _ in range(2):
+        await fetcher.feed("https://x.example/f", LIMIT, {})
+    assert len(asked) == 2 and not fetcher._shared
+
+
+async def test_empty_answers_are_bounded_too(monkeypatch):
+    from sympress_relay import fetcher as module
+    from sympress_relay.fetcher import Response
+    fetcher = Fetcher(allow_private=True)
+
+    async def get(url, max_bytes, headers=None, robots=False):
+        return Response(200, url, b"")
+
+    monkeypatch.setattr(fetcher, "get", get)
+    monkeypatch.setattr(module, "MAX_SHARED_FEEDS", 10)
+    for n in range(40):
+        await fetcher.feed(f"https://x.example/{n}", LIMIT, {})
+    assert len(fetcher._shared) == 10

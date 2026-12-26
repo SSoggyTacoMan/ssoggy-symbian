@@ -65,10 +65,11 @@ class Accounts:
         """A new account and its token."""
         now = self.clock()
         self._asked = {a: kept for a, times in self._asked.items() if (kept := [t for t in times if t > now - DAY])}
-        if len(self._asked.get(address, [])) >= self.config.register_per_day:
-            raise Refused(429, "too_many", "Te veel nieuwe accounts vanaf dit adres. Probeer het morgen weer.")
         if self._count() >= self.config.max_accounts:
             await self._make_room()
+        # After the wait above, with no other between here and the append: one address can't slip in twice.
+        if len(self._asked.get(address, [])) >= self.config.register_per_day:
+            raise Refused(429, "too_many", "Te veel nieuwe accounts vanaf dit adres. Probeer het morgen weer.")
         if self._count() >= self.config.max_accounts or shutil.disk_usage(self.folder).free < self.config.min_free_mb * 1_000_000:
             raise Refused(403, "full", "Deze relay zit vol. Probeer het later weer.")
         self._asked.setdefault(address, []).append(now)
@@ -114,7 +115,7 @@ class Accounts:
             devices = store.devices()
             if not relay:
                 store.close()
-        except sqlite3.Error as e:
+        except (sqlite3.Error, OSError) as e:
             log.error("an account can't be read: %s", type(e).__name__)
             return None
         return (max((d["last_seen_at"] or 0 for d in devices), default=0), min((d["created_at"] for d in devices), default=0))

@@ -47,7 +47,8 @@ forward the port on your router**: the connection is plain HTTP. Use a VPN, or t
 - It refuses addresses on private networks, also after a redirect or through DNS.
 - Logs hold feed numbers and counts. No addresses, titles, tokens or codes, and no access log. An unexpected error
   is logged as its type and where it happened, never its message.
-- On the public relay accounts that follow the same feed share one download, asked for at most once a minute. A full
+- On the public relay accounts that follow the same feed share one download: a feed that answers well is asked for at
+  most once a minute, unless it says `private` or `no-store`. A full
   relay first removes accounts nobody ever used (10 minutes old or more), and a podcast stream ends after 4 hours.
 
 ## Tests

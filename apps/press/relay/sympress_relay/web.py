@@ -424,10 +424,14 @@ async def audio(request: web.Request) -> web.StreamResponse:
         if not out.content_type.startswith(("audio/", "video/")):  # never pass a web page on under our address
             out.content_type = entry["enclosure_type"]
         await out.prepare(request)
+        whole = False
         with contextlib.suppress(ConnectionError, ClientError, TimeoutError, FetchError):  # either side may hang up
             async with asyncio.timeout(MAX_EPISODE_SECONDS if relay.account else None):
                 async for chunk in source.content.iter_chunked(32768):
                     await out.write(chunk)
+                whole = True
+        if not whole and request.transport:
+            request.transport.close()   # the length was announced: left open, the player would wait for the rest
         return out
 
 

@@ -20,6 +20,7 @@ var forgetAll = "Wis mijn gegevens";
 var forgetFailed = "Wissen lukt nu niet";
 var forgetHereAsk = "De relay is niet bereikbaar. Alleen op deze telefoon wissen? Op de relay blijft alles staan tot hij het zelf opruimt.";
 var forgetHere = "Wis hier";
+var eraseFailed = "Niet alles op de telefoon kon worden gewist. Verwijder de app om alles te wissen.";
 var forgetAllAsk = "Je feeds en bewaarde artikelen worden gewist, ook op de relay.";
 
 // ---- pairing

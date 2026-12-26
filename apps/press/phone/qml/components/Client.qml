@@ -61,7 +61,7 @@ Item {
 
     signal notice(string text)
     signal unpaired(string text, bool standard)    // standard: it was the built-in relay
-    signal wipeFailed                               // the relay didn't hear "erase my data"
+    signal wipeFailed(string account)             // the relay didn't hear "erase my data" for this token
     signal entryChanged(int entryId, bool isUnread, bool isStarred)
 
     ListModel { id: viewModel }
@@ -73,6 +73,8 @@ Item {
     Timer { id: newsTimer; interval: 1500; onTriggered: client.takeNews() }
     Timer { id: flushTimer; interval: 300; onTriggered: client.flushQueue() }
     Timer { id: refreshGuard; interval: 20000; onTriggered: client.refreshing = false }
+    // A feed that answers with nothing new sends no event: ask while we wait for the first articles.
+    Timer { interval: 3000; repeat: true; running: client.fetching && client.active && !client.offline; onTriggered: client.loadFeeds() }
 
     function now() { return new Date().getTime(); }
 
@@ -206,25 +208,30 @@ Item {
             unpaired("", false);
             return;
         }
+        var account = token;
         send("POST", "/unpair", {}, function (r) {
             if (!r.ok) {
-                wipeFailed();
+                wipeFailed(account);
                 return;
             }
-            forgetHere();
+            forgetHere(account);
         });
     }
 
     // Also the way out when the relay can't be reached any more: asked for after wipeFailed.
-    function forgetHere() {
-        forget();
+    // Only the account that was meant: by the time of the "yes" the phone may have a new one.
+    function forgetHere(account) {
+        if (account !== token)
+            return;
+        if (!forget())
+            notice(S.eraseFailed);
         unpaired("", false);
     }
 
     // Everything of this relay goes; how the app looks stays.
     function forget() {
         stopPoll();
-        Cache.forget();
+        var erased = Cache.forget();
         token = "";
         relayName = deviceName = "";
         open = false;
@@ -245,6 +252,7 @@ Item {
         presetAll = newCount = 0;
         updatedAt = 0;
         setCounts({ unread: 0, starred: 0, feeds: 0 });
+        return erased;
     }
 
     function setSetting(name, on) {

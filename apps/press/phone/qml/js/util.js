@@ -162,10 +162,15 @@ function unescape_(s) {
 
 // A new account on the relay: its feeds are there, their first articles are still on the way.
 function stillFetching(feeds) {
-    for (var i = 0; i < feeds.length; i++)
+    var waiting = false;
+    for (var i = 0; i < feeds.length; i++) {
+        if (feeds[i].enabled === false)
+            continue;
         if (feeds[i].last_ok_at || feeds[i].last_error)
             return false;
-    return feeds.length > 0;
+        waiting = true;
+    }
+    return waiting;
 }
 
 // The note under a title: "Volledig artikel", or "Samenvatting" with the reason.
