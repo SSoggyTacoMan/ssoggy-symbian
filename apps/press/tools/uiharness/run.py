@@ -373,6 +373,13 @@ class Harness(HarnessBase):
         self.client("sync(false)")
         self.until("a new account by itself", lambda: self.client("token") not in ("", second), 20000)
         self.on_page("home")
+        # Refused again right away: something is wrong, so it stops and says so instead of using up sign-ups.
+        self.until("settled", lambda: self.client("viewModel.count") > 20 and not self.client("loading"), 20000)
+        self.ask("/unpair", {})
+        self.client("sync(false)")
+        self.on_page("setup")
+        self.wait(1500)
+        self.check("no third account on its own", self.client("token") == "")
 
     def run_firstrun(self):
         """A relay as it is on the first day: no feeds."""

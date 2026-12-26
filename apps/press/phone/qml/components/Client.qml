@@ -95,7 +95,11 @@ Item {
             if (!client)
                 return;                 // the app is closing
             if (r.status === 401 && used !== "" && used === client.token) {
-                var standard = client.base === Config.relay;
+                // The built-in relay dropped an idle account: sign up again by itself. But not over and over,
+                // when something between us and the relay refuses every token.
+                var standard = client.base === Config.relay && client.now() - State.rejoinedAt > 60000;
+                if (standard)
+                    State.rejoinedAt = client.now();
                 client.forget();
                 client.unpaired(S.unpairedByRelay, standard);
                 return;
