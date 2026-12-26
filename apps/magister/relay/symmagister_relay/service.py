@@ -521,8 +521,10 @@ class Relay:
             self._rewrite(f"message:{person}:{message_id}", {**opened[0], "unread": False})
 
     def _rewrite(self, key: str, payload: dict) -> None:
-        """Correct a cached answer; it stays as old as it was."""
-        self.store.cache_put(key, payload, self.store.cache_get(key)[1])
+        """Correct a cached answer; it stays as old as it was. One that made room for others meanwhile stays away."""
+        kept = self.store.cache_get(key)
+        if kept:
+            self.store.cache_put(key, payload, kept[1])
 
     async def attachment(self, message_id: str, attachment_id: str):
         """(attachment, an open download). The size cap is checked again while streaming."""

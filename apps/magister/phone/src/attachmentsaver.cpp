@@ -48,9 +48,8 @@ static QString downloadFolder()
 }
 
 // "name.pdf", or "name-1.pdf" and so on when that exists already.
-static QString freePath(const QString &name)
+static QString freePath(const QDir &dir, const QString &name)
 {
-    const QDir dir(downloadFolder());
     const QFileInfo info(name);
     const QString suffix = info.suffix().isEmpty() ? QString() : QString::fromLatin1(".") + info.suffix();
     QString path = dir.filePath(name);
@@ -100,9 +99,10 @@ bool AttachmentSaver::store(QNetworkReply *reply, Download &download)
     if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
         return true;
     if (!download.file) {
-        if (!QDir().mkpath(downloadFolder()))
+        const QString folder = downloadFolder();
+        if (!QDir().mkpath(folder))
             return false;
-        download.file = new QFile(freePath(download.name + QString::fromLatin1(".part")), reply);
+        download.file = new QFile(freePath(QDir(folder), download.name + QString::fromLatin1(".part")), reply);
         if (!download.file->open(QIODevice::WriteOnly))
             return false;
     }
@@ -146,7 +146,7 @@ void AttachmentSaver::finished()
         return;
     }
     if (arrived) {
-        const QString path = freePath(download.name);
+        const QString path = freePath(QFileInfo(*download.file).dir(), download.name);
         if (download.file->rename(path)) {
             emit saved(path, canShow(path));
             return;

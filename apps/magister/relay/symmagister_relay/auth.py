@@ -166,7 +166,7 @@ class Auth:
     async def complete_login(self, login_id: str, pasted: str) -> None:
         """Finish a login. Clicking twice makes the browser drop its first request, but the code in the address works
         once: so the login is its own task, and the second click joins it."""
-        if login_id and login_id == self._completed:
+        if login_id and login_id == self._completed and (self.store.account() or {}).get("state") == "ok":
             return
         task = self._completing.get(login_id)
         if task is None:

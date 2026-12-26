@@ -89,6 +89,10 @@ Page {
         return kind === "absences" ? "check" : "book";
     }
 
+    Connections {       // another day: what was open may be late now
+        target: app
+        onNowIsoChanged: app.keepPlace(list, function () { page.at = app.now(); })
+    }
     Component.onCompleted: load()
     tools: BackTools {}
 

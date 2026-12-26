@@ -206,6 +206,7 @@ PageStackWindow {
         sessionLoaded = false;
         sessionError = "";
         relayOffline = false;
+        refreshing = false;         // an answer for the phone as it was never comes back here
         lastEventId = 0;
         eventsPlaced = false;
         goHome();
@@ -225,6 +226,7 @@ PageStackWindow {
         lastEventId = 0;
         eventsPlaced = false;
         relayOffline = false;
+        refreshing = false;
         dataRev++;
     }
 

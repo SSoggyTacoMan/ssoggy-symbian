@@ -343,3 +343,29 @@ async def test_a_full_disk_does_not_break_closing(relay, cfg, monkeypatch, caplo
     monkeypatch.undo()
     assert "couldn't be saved" in caplog.text
     await get(relay, "/session", phone)         # what was saved before is still there
+
+
+async def test_a_lowered_limit_lets_nobody_in(relay, cfg, clock):
+    for n in range(3):
+        await register(relay, f"198.51.100.{n}")
+    cfg.max_accounts = 2
+    for entry in relay.app[ACCOUNTS].loaded.values():
+        entry.touched = time.monotonic() - accounts_module.IDLE - 1
+    relay.app[ACCOUNTS].tidy()
+    await asyncio.wait(set(relay.app[ACCOUNTS]._closing.values()))
+    clock.forward(hours=2)
+    r = await relay.post(API + "/register", json={}, headers={"X-Real-IP": "198.51.100.20"})
+    assert r.status == 403 and len(list(relay.app[ACCOUNTS].folder.glob("*.sym"))) == 3
+
+
+async def test_a_finished_login_is_no_pass_for_later(relay, fake):
+    phone = await register(relay)
+    entry = relay.app[ACCOUNTS].loaded[account(phone)]
+    login = entry.auth.start_login("", "")
+    paste = fake.browser(login["url"])
+    await entry.auth.complete_login(login["login_id"], paste)
+    await entry.auth.complete_login(login["login_id"], paste)          # the second click, a moment late
+    entry.store.set_state("needs_login", "invalid_grant")
+    with pytest.raises(accounts_module.RelayError) as e:
+        await entry.auth.complete_login(login["login_id"], paste)
+    assert e.value.code == "login_expired"

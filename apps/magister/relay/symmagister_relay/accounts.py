@@ -259,7 +259,8 @@ class Accounts:
         self._asked = {a: kept for a, times in self._asked.items() if (kept := [t for t in times if t > now - DAY])}
         if len(self._asked.get(source, [])) >= self.config.register_per_day:
             raise RelayError(429, "too_many_accounts", "Te veel nieuwe telefoons vanaf dit netwerk. Probeer het morgen weer.")
-        if sum(1 for _ in self.folder.glob("*.sym")) >= self.config.max_accounts and not self._make_room():
+        room = self.config.max_accounts - sum(1 for _ in self.folder.glob("*.sym"))
+        if room < 0 or (room == 0 and not self._make_room()):
             raise RelayError(403, "relay_full", "Deze relay zit vol. Probeer het later nog eens.")
         self._asked.setdefault(source, []).append(now)
         account = secrets.token_hex(8)

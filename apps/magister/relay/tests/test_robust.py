@@ -96,6 +96,18 @@ def test_one_odd_value_never_breaks_an_answer(name, raw, read):
                 pass                    # said in a way the phone understands
 
 
+@pytest.mark.parametrize("name, field", [("schedule", "Start"), ("messages", "id"), ("assignments", "Id"), ("absences", "Id"), ("contacts", "id")])
+def test_a_row_that_says_nothing_costs_only_itself(name, field):
+    _, raw, read = next(a for a in _answers() if a[0] == name)
+    key = "Items" if "Items" in raw else "items"
+    raw = {key: [*raw[key], {**raw[key][0], field: "?"}, None, 5]}
+
+    def count(answer):
+        return sum(len(day["items"]) for day in answer[0].values()) if name == "schedule" else len(answer)
+
+    assert count(read(raw)) == count(read({key: raw[key][:-3]})) > 0
+
+
 def test_nets_last_moment_means_never():
     assert n.when("9999-12-31T23:59:59.9999999Z") is None
 
@@ -167,6 +179,14 @@ def test_the_cache_has_an_end(live_store):
     assert len(live_store.cache_keys("messages:")) == MAX_CACHED
     assert live_store.cache_get("messages:1:1:0:25:zoek0") is None
     assert live_store.cache_get(f"messages:1:1:0:25:zoek{MAX_CACHED + 19}") and live_store.cache_get("columns:1:1")
+
+
+async def test_marking_as_read_survives_a_full_cache(live, monkeypatch):
+    from symmagister_relay import store
+    await live.get("/messages")
+    await live.get("/messages/9012")
+    monkeypatch.setattr(store, "MAX_CACHED", 1)
+    assert await live.post("/messages/9012/read") == {"read": True}
 
 
 @pytest.fixture
