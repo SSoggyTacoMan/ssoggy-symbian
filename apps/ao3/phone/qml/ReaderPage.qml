@@ -146,7 +146,6 @@ Page {
         });
     }
 
-    title: current ? current.title : "Reading"
 
     Flickable {
         id: flick
@@ -235,7 +234,8 @@ Page {
                     id: searchField
                     width: parent.width - searchGo.width - parent.spacing
                     placeholderText: "Search in this book"
-                    onAccepted: readerPage.search(text)
+                    Keys.onReturnPressed: readerPage.search(text)
+                    Keys.onEnterPressed: readerPage.search(text)
                 }
                 Button {
                     id: searchGo
@@ -284,20 +284,27 @@ Page {
 
         Row {
             id: navRow
-            anchors { horizontalCenter: parent.horizontalCenter; top: scrubber.visible ? scrubber.bottom : parent.top }
+            // Fixed buttons and a wrapping label: the label is long and Belle's buttons size to taste.
+            anchors { left: parent.left; right: parent.right; top: scrubber.visible ? scrubber.bottom : parent.top }
             spacing: platformStyle.paddingSmall
             Button {
+                width: 72
                 text: "‹ Prev"
                 enabled: readerPage.current && readerPage.current.prev !== null
                 onClicked: readerPage.go(readerPage.current.prev)
             }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
+                width: navRow.width - 144 - 2 * navRow.spacing
+                font.pixelSize: platformStyle.fontSizeSmall
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
                 color: app.subColor
                 textFormat: Text.PlainText
 text: readerPage.navLabel()
             }
             Button {
+                width: 72
                 text: "Next ›"
                 enabled: readerPage.current && readerPage.current.next !== null
                 onClicked: readerPage.go(readerPage.current.next)

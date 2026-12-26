@@ -50,7 +50,15 @@ PageStackWindow {
 
     // One XHR per call; cb(status, text). The key rides in a header, never in the URL.
     // 30 s timeout: a hung relay must not leave the spinner running forever (status 0 on timeout).
+    // The address whose self-signed certificate may be kept (src/pinning.h). The UI harness has
+    // no native part.
+    function trust(url) {
+        if (typeof relayTrust !== "undefined")
+            relayTrust.setRelayUrl(url);
+    }
+
     function request(method, url, body, cb) {
+        trust(baseUrl);
         var x = new XMLHttpRequest();
         x.open(method, url, true);
         x.timeout = 30000;
@@ -68,6 +76,8 @@ PageStackWindow {
 
     // status 0 means the XHR never got an answer (timeout / network down), not an HTTP error
     function errText(status, text, p) {
+        if (status === 0 && typeof relayTrust !== "undefined" && relayTrust.certificateChanged())
+            return "The relay's certificate changed. Forget it in Settings if you expected that.";
         if (status === 0)
             return "No answer from the relay (offline or timed out).";
         if (!p.ok)

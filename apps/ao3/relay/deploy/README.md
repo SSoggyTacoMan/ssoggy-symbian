@@ -76,10 +76,10 @@ curl -sk -H "X-Relay-Key: $KEY" --data-binary @fic.epub https://127.0.0.1:9448/v
 openssl s_client -connect 127.0.0.1:9448 -tls1 </dev/null 2>&1 | grep -E 'Protocol|Cipher'   # old phones' TLS
 ```
 
-**Certificate trust on the phone is an open item** (see [QUALITY-NOTES.md](../../docs/QUALITY-NOTES.md)): the
-current app relies on the system TLS stack (Reborn CFW's patch accepts the self-signed cert on old phones) and
-does not pin yet. If you replace `relay.crt`, note that phones will need the new cert accepted; compare
-fingerprints with `sudo openssl x509 -in /etc/nginx/ao3relay/relay.crt -outform DER | sha256sum`.
+**Certificate trust:** the app keeps the certificate it first sees at the relay's address and accepts only that
+one there (`phone/src/pinning.h`; not yet tried on a phone). Settings shows its SHA-1; compare it with
+`sudo openssl x509 -in /etc/nginx/ao3relay/relay.crt -noout -fingerprint -sha1`. If you replace `relay.crt`,
+each phone needs *Forget relay certificate* in Settings.
 
 ## What lives in the data dir (back it up)
 
@@ -131,6 +131,20 @@ Compare the host key fingerprints before trusting it (`ssh-keyscan -t ed25519 84
 `ssh a1 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`). Try it: Actions > ao3 / Deploy relay > Run workflow on `main`,
 then `ssh a1 tail -3 ao3relay/deploy.log`. To turn it off, set `AO3_DEPLOY_ENABLED` to anything else, or remove the
 `ao3relay-deploy` line from `~/.ssh/authorized_keys`.
+
+## Error reports to Sentry (optional)
+
+Off unless `SENTRY_DSN` is set in `~/ao3relay/relay.env` (then restart `ao3relay`). Optional:
+`SENTRY_ENVIRONMENT` (default `production`), `SENTRY_RELEASE`, `SENTRY_TRACES_SAMPLE_RATE` (0 to 1;
+default `0.1`, or `1.0` when the environment is `development`).
+
+Sent: the error and its stack trace, the route's pattern (`/v1/book/{id}`), warnings and errors from
+the log, and the timing of one request in ten. Not sent: bodies, headers, cookies, query strings,
+local variables, request addresses, client addresses, info lines and the command lines of programs
+the relay starts. Text that is left goes through a filter for the relay key, which doesn't know
+prose: an exception that quotes a book would carry it. `tests/test_observability.py` checks the real
+payload; run it after every `sentry-sdk` update, because a new SDK version can collect something new
+by default.
 
 ## Security notes
 

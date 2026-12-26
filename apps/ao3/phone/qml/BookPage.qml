@@ -81,7 +81,6 @@ Page {
         });
     }
 
-    title: book ? book.title : "Book"
 
     Flickable {
         anchors.fill: parent
