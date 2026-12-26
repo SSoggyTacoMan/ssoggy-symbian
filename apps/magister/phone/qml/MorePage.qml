@@ -7,6 +7,8 @@ import "js/strings.js" as Strings
 Item {
     id: page
     property bool active: false
+    property bool needsLogin: !!app.account && app.account.state === "needs_login"
+    property variant lists: schoolLists()
 
     function childSelected(id, index) {
         if (app.childId !== "") return app.childId === id;
@@ -14,8 +16,8 @@ Item {
     }
 
     function schoolLists() {
-        var all = [{ kind: "assignments", title: Strings.assignmentsTitle }, { kind: "studies", title: Strings.studiesTitle },
-                   { kind: "activities", title: Strings.activitiesTitle }, { kind: "absences", title: Strings.absencesTitle }];
+        var all = [{ kind: "assignments", icon: "task", title: Strings.assignmentsTitle }, { kind: "studies", icon: "book", title: Strings.studiesTitle },
+                   { kind: "activities", icon: "flag", title: Strings.activitiesTitle }, { kind: "absences", icon: "absent", title: Strings.absencesTitle }];
         var out = [];
         for (var i = 0; i < all.length; i++) {
             if (app.hasCapability(all[i].kind)) out.push(all[i]);
@@ -23,256 +25,115 @@ Item {
         return out;
     }
 
+    PageHeader { id: header; title: Strings.tabMore; stale: app.relayOffline }
+
     Flickable {
-        anchors.fill: parent
+        anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         contentWidth: width
-        contentHeight: col.height + 28
+        contentHeight: col.height + 20
         clip: true
 
         Column {
             id: col
             width: parent.width
-            spacing: 8
 
-            Text {
-                x: 12
-                textFormat: Text.PlainText
-                text: Strings.accountTitle
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
-            }
-
-            Rectangle {
-                x: 8
-                width: col.width - 16
-                height: accountCol.height + 24
-                radius: 8
-                color: app.cardColor
-                border.color: app.account && app.account.state === "needs_login" ? app.warnColor : app.borderColor
-                border.width: 1
-
+            // ---- who
+            Box {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                height: 76
+                radius: ui.radius
+                color: ui.card
+                Avatar { x: ui.pad; anchors.verticalCenter: parent.verticalCenter; width: 48; name: app.account ? app.account.name || "" : ""; strong: true }
                 Column {
-                    id: accountCol
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
-                    spacing: 5
-
-                    Text {
+                    x: 76
+                    width: parent.width - x - ui.pad
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Txt { width: parent.width; text: app.account ? app.account.name || "" : ""; font.pixelSize: ui.strong; font.bold: true }
+                    Txt {
                         width: parent.width
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: app.account ? (app.account.name || "—") : "—"
-                        color: app.textColor
-                        font.pixelSize: 18
-                        font.bold: true
-                    }
-                    Text {
-                        width: parent.width
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: Strings.accountSchool + ": " + (app.account ? (app.account.school || "—") : "—")
-                        color: app.subColor
-                        font.pixelSize: 12
-                    }
-                    Text {
-                        width: parent.width
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        text: Strings.accountState + ": "
-                              + (app.account && app.account.state === "needs_login" ? Strings.accountNeedsLogin : Strings.accountOk)
-                              + (app.demo ? " · " + Strings.demoBadge : "")
-                        color: app.account && app.account.state === "needs_login" ? app.warnColor : app.subColor
-                        font.pixelSize: 12
+                        text: page.needsLogin ? Strings.accountNeedsLogin
+                              : (app.demo ? Strings.demoBadge : (app.account ? app.account.school || "" : ""))
+                        color: page.needsLogin ? ui.warn : ui.sub
+                        font.pixelSize: ui.small
                     }
                 }
-            }
-
-            Text {
-                x: 12
-                visible: app.kids.length > 1
-                textFormat: Text.PlainText
-                text: Strings.childLabel
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
             }
             Flickable {
                 visible: app.kids.length > 1
                 width: parent.width
-                height: 52
-                contentWidth: childRow.width + 16
-                contentHeight: 52
-                clip: true
+                height: 60
+                contentWidth: childRow.width + 2 * ui.margin
+                contentHeight: 60
                 Row {
                     id: childRow
-                    x: 8
-                    y: 4
-                    spacing: 6
+                    x: ui.margin
+                    y: 10
+                    spacing: ui.gap
                     Repeater {
                         model: app.kids
                         delegate: Chip {
                             text: modelData.name || modelData.id
-                            preferredWidth: Math.min(200, (modelData.name ? modelData.name.length : 4) * 8 + 28)
                             selected: page.childSelected(modelData.id, index)
                             onClicked: app.setChild(modelData.id)
                         }
                     }
                 }
             }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: app.kids.length === 1
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: Strings.childLabel + ": " + (app.kids.length > 0 ? app.kids[0].name : "")
-                color: app.subColor
-                font.pixelSize: 12
-            }
 
-            Text {
-                x: 12
-                visible: schoolColumn.height > 0
-                textFormat: Text.PlainText
-                text: Strings.schoolTitle
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
-            }
-            Column {
-                id: schoolColumn
-                x: 8
-                spacing: 6
-                Repeater {
-                    model: page.schoolLists()
-                    delegate: Chip {
-                        preferredWidth: col.width - 16
-                        text: modelData.title
-                        onClicked: app.openPage("InfoListPage.qml", { kind: modelData.kind })
-                    }
+            Section { visible: page.lists.length > 0; text: Strings.schoolTitle }
+            Repeater {
+                model: page.lists
+                delegate: ListRow {
+                    icon: modelData.icon
+                    title: modelData.title
+                    chevron: true
+                    first: index === 0
+                    last: index === page.lists.length - 1
+                    onClicked: app.openPage("InfoListPage.qml", { kind: modelData.kind })
                 }
             }
 
-            Text {
-                x: 12
-                textFormat: Text.PlainText
-                text: Strings.relayTitle
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
+            Section { text: Strings.settingsTitle }
+            ListRow {
+                icon: "theme"
+                title: Strings.lightTheme
+                last: false
+                onClicked: app.setLight(!ui.light)
+                Switch { platformInverted: ui.light; checked: ui.light; onClicked: app.setLight(checked) }
             }
-            Rectangle {
-                x: 8
-                width: col.width - 16
-                height: relayCol.height + 24
-                radius: 8
-                color: app.cardColor
-                border.color: app.borderColor
-                border.width: 1
+            ListRow {
+                icon: "motion"
+                title: Strings.motion
+                first: false
+                last: false
+                onClicked: app.setLiteMode(!app.liteMode)
+                Switch { platformInverted: ui.light; checked: !app.liteMode; onClicked: app.setLiteMode(!checked) }
+            }
+            ListRow { icon: "refresh"; title: Strings.refreshAll; first: false; onClicked: app.manualRefresh() }
 
-                Column {
-                    id: relayCol
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
-                    spacing: 5
-                    Text {
-                        width: parent.width
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: Strings.relayAddress + ": " + app.baseUrl
-                        color: app.textColor
-                        font.pixelSize: 13
-                    }
-                    Text {
-                        width: parent.width
-                        textFormat: Text.PlainText
-                        text: Strings.relayDemo + ": " + (app.demo ? Strings.yes : Strings.no)
-                        color: app.subColor
-                        font.pixelSize: 12
-                    }
-                }
-            }
-            Chip {
-                x: 8
-                preferredWidth: col.width - 16
-                text: Strings.pairAgain
+            Section { text: Strings.phoneTitle }
+            ListRow {
+                icon: "relay"
+                title: Strings.pairAgain
+                sub: app.baseUrl.replace(/^https?:\/\//, "")
+                chevron: true
+                last: false
                 onClicked: relayDialog.open()
             }
+            ListRow { icon: "leave"; title: Strings.unpairLong; tone: "bad"; first: false; last: false; onClicked: unpairDialog.open() }
+            ListRow { icon: "power"; title: Strings.quitApp; first: false; onClicked: Qt.quit() }
 
-            Text {
-                x: 12
-                textFormat: Text.PlainText
-                text: Strings.settingsTitle
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
-            }
-            Rectangle {
-                x: 8
-                width: col.width - 16
-                height: 64
-                radius: 8
-                color: app.cardColor
-                border.color: app.borderColor
-                border.width: 1
-                Text {
-                    x: 12
-                    y: 12
-                    width: parent.width - 86
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    text: Strings.liteMode + "\n" + Strings.liteHint
-                    color: app.textColor
-                    font.pixelSize: 13
-                }
-                Switch {
-                    id: liteSwitch
-                    anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                    checked: app.liteMode
-                    onClicked: app.setLiteMode(liteSwitch.checked)
-                }
-            }
-
-            Chip {
-                x: 8
-                preferredWidth: col.width - 16
-                strong: true
-                text: Strings.refreshAll
-                onClicked: app.manualRefresh()
-            }
-            Chip {
-                x: 8
-                preferredWidth: col.width - 16
-                danger: true
-                text: Strings.unpairButton
-                onClicked: unpairDialog.open()
-            }
-            Chip {
-                x: 8
-                preferredWidth: col.width - 16
-                text: Strings.quitApp
-                onClicked: Qt.quit()
-            }
-
-            Text {
-                x: 12
-                textFormat: Text.PlainText
-                text: Strings.aboutTitle
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
-            }
-            Text {
-                x: 12
-                width: parent.width - 24
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
+            Par {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                height: paintedHeight + 24
+                verticalAlignment: Text.AlignBottom
+                horizontalAlignment: Text.AlignHCenter
                 text: Strings.aboutVersion + app.appVersionText + "\n" + Strings.aboutBody + "\n" + Strings.attachmentsFolder
-                color: app.subColor
-                font.pixelSize: 12
+                color: ui.faint
+                font.pixelSize: ui.tiny
             }
         }
     }
@@ -280,20 +141,19 @@ Item {
     QueryDialog {
         id: unpairDialog
         titleText: Strings.unpairTitle
-        message: Strings.unpairBody
+        message: app.openRelay ? Strings.unpairBodyOpen : Strings.unpairBody
         acceptButtonText: Strings.unpairButton
         rejectButtonText: Strings.cancel
-        platformInverted: false
+        platformInverted: ui.light
         onAccepted: app.unpairDevice()
     }
-
     QueryDialog {
         id: relayDialog
         titleText: Strings.pairAgain
-        message: Strings.unpairBody
+        message: app.openRelay ? Strings.unpairBodyOpen : Strings.unpairBody
         acceptButtonText: Strings.unpairButton
         rejectButtonText: Strings.cancel
-        platformInverted: false
+        platformInverted: ui.light
         onAccepted: app.unpairDevice()
     }
 }

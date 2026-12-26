@@ -14,7 +14,7 @@ Target: Nokia N8 (680 MHz ARM11, 256 MB). Nothing here has been measured on one 
 | In the background | no requests after 10 s | `awayAfter` in `main.qml` |
 | Attachments | 15 MB, written to the card as they arrive | relay cap; `attachmentsaver.cpp` |
 | Waiting | 15 s per request, 32 s long-poll, 60 s between polls after three failures, 30 s without a byte for a download | timer in `main.qml`/`api.js`: Qt 4.7's `XMLHttpRequest` has no timeout of its own |
-| Drawing | no animations, no `Loader`, shallow delegates; Lite mode (default) also skips the page slide | `tools/check_qml.sh` |
+| Drawing | no `Loader`, shallow delegates; the only animations are Belle's page slide and a 0.17 s fade between tabs, both off in Lite mode (Meer → Animaties) | `tools/check_qml.sh` |
 
 ## To measure on the phone
 

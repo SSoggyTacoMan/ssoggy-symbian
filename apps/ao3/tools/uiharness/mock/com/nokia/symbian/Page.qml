@@ -4,6 +4,5 @@ Item {
     property var pageStack: null
     property int orientationLock: 0
     property Item tools: null
-    property string title: ""
     visible: false
 }

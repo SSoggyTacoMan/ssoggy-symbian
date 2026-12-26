@@ -5,8 +5,10 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import com.nokia.extras 1.1
 import "js/api.js" as Api
+import "js/config.js" as Config
 import "js/cache.js" as Store
 import "js/format.js" as Format
+import "js/lists.js" as Lists
 import "js/poll.js" as Poll
 import "js/strings.js" as Strings
 
@@ -15,19 +17,20 @@ PageStackWindow {
 
     showStatusBar: true
     showToolBar: true
-    platformInverted: false
+    platformInverted: ui.light
 
     // ---- persisted settings and live account state
     property string baseUrl: Store.get("baseUrl", "")
     property string deviceToken: Store.get("deviceToken", "")
     property bool configured: baseUrl !== "" && deviceToken !== ""
-    property bool liteMode: Store.boolPref("liteMode", true)
+    property bool liteMode: Store.boolPref("liteMode", false)
     property string childId: Store.get("childId", "")
 
     property variant account: null
     property variant kids: []
     property variant capabilities: []
     property bool demo: false
+    property bool openRelay: false          // the public one: this phone signs in to Magister by itself
     property bool sessionLoaded: false
     property string sessionError: ""
     property int lastEventId: 0
@@ -35,6 +38,7 @@ PageStackWindow {
     property bool relayOffline: false
     property int dataRev: 0
     property bool handlingAuth: false
+    property bool uncoupling: false
 
     property bool eventsRunning: false
     property int eventFails: 0
@@ -45,19 +49,13 @@ PageStackWindow {
     property bool hasDownloader: typeof downloader !== "undefined" && downloader !== null
     property string appVersionText: typeof appVersion !== "undefined" ? appVersion : "0.1.0"
 
-    // ---- palette: calm Magister blue/navy, readable on the N8's AMOLED
-    property color pageColor: "#0B1622"
-    property color headerColor: "#102A43"
-    property color cardColor: "#14293E"
-    property color borderColor: "#254563"
-    property color textColor: "#F3F8FC"
-    property color subColor: "#9DB8D0"
-    property color accent: "#2F80D1"
-    property color accentLight: "#7CB6F0"
-    property color warnColor: "#F2C14E"
-    property color testColor: "#FF8A8A"
-    property color successColor: "#69CF97"
-    property color dangerColor: "#FF9A9A"
+    // ---- colours and sizes: every page uses these as `ui`
+    Theme { id: ui; light: Store.boolPref("lightTheme", false) }
+
+    function setLight(value) {
+        ui.light = value;
+        Store.setBoolPref("lightTheme", value);
+    }
 
     signal messageMarkedRead(string id)
 
@@ -65,7 +63,8 @@ PageStackWindow {
         baseUrl = Store.get("baseUrl", "");
         deviceToken = Store.get("deviceToken", "");
         configured = baseUrl !== "" && deviceToken !== "";
-        liteMode = Store.boolPref("liteMode", true);
+        openRelay = baseUrl !== "" && baseUrl === Config.relay;     // until the relay says so itself
+        liteMode = Store.boolPref("liteMode", false);
         childId = Store.get("childId", "");
     }
 
@@ -105,6 +104,12 @@ PageStackWindow {
     // Lite mode skips the page slide.
     function openPage(file, props) { pageStack.push(Qt.resolvedUrl(file), props, liteMode); }
     function goBack() { pageStack.pop(undefined, liteMode); }
+
+    // All of one lesson: the lists have room for the first line of its homework only.
+    function openLesson(item) {
+        openPage("DetailPage.qml", { heading: item.title || "", facts: Lists.lessonFacts(item), tags: Lists.lessonTags(item),
+                                     plain: item.homework ? item.homework : (item.note ? item.note : "") });
+    }
 
     function openTab(name) {
         var p = pageStack.currentPage;
@@ -164,10 +169,12 @@ PageStackWindow {
     }
 
     // ---- navigation
-    function goSetup(notice) {
+    function goSetup(notice, own) {
         stopEvents();
         pageStack.clear();
-        pageStack.push(Qt.resolvedUrl("SetupPage.qml"), { notice: notice || "" }, true);
+        var props = { notice: notice || "" };
+        if (own) props.own = true;
+        pageStack.push(Qt.resolvedUrl("SetupPage.qml"), props, true);
     }
 
     function goHome() {
@@ -220,23 +227,28 @@ PageStackWindow {
     }
 
     function handleUnpaired() {
-        if (handlingAuth) return;
+        if (handlingAuth || uncoupling) return;
         handlingAuth = true;
+        // An account nobody signed in with is removed after a day: just start again. A relay of your own stays that.
+        var own = !openRelay, notice = own || account ? Strings.unpairedNotice : "";
         clearLocalSession();
         handlingAuth = false;
         if (pageStack.currentPage && pageStack.currentPage.objectName === "setup")
-            pageStack.currentPage.notice = Strings.unpairedNotice;
+            pageStack.currentPage.notice = notice;
         else
-            goSetup(Strings.unpairedNotice);
+            goSetup(notice, own);
     }
 
     function unpairDevice() {
         var url = Api.unpairUrl(baseUrl);
         var token = deviceToken;
         stopEvents();
-        send({ method: "POST", url: url, token: token, body: {} }, function () {
+        var wasOpen = openRelay;
+        uncoupling = true;      // other answers still on their way get a 401 now
+        send({ method: "POST", url: url, token: token, body: {} }, function (status) {
+            uncoupling = false;
             clearLocalSession();
-            goSetup(Strings.unpairedByUser);
+            goSetup(wasOpen && status !== 200 && status !== 401 ? Strings.unpairedOffline : Strings.unpairedByUser);
         });
     }
 
@@ -314,6 +326,7 @@ PageStackWindow {
         // The pages start loading as soon as there is an account: everything they ask about comes first.
         capabilities = data.capabilities || [];
         demo = !!data.demo;
+        openRelay = !!data.open;
         if (!eventsPlaced && data.last_event_id !== undefined && data.last_event_id !== null)
             lastEventId = data.last_event_id;
         if (!fromCache) eventsPlaced = true;
@@ -456,6 +469,7 @@ PageStackWindow {
 
     InfoBanner {
         id: banner
+        platformInverted: ui.light
         z: 20
     }
 

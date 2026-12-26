@@ -1,5 +1,6 @@
 """Secrets and phone numbers stay out of logs, recordings and the repository."""
 
+import asyncio
 import json
 import logging
 import re
@@ -7,10 +8,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 
 from belle_relay import redact
 from belle_relay.app import create_app
+from belle_relay.openwa import OpenWA, OpenWAError
 from belle_relay.record import route_of
 
 from .conftest import Env, wa_msg
@@ -42,6 +45,21 @@ def test_relay_log_lines_are_masked(caplog):
     text = caplog.text
     assert "31698765432" not in text and "x" * 30 not in text
     assert "history failed" in text
+
+
+def test_gateway_log_lines_are_masked(caplog):
+    wa = OpenWA("http://openwa/api", "gateway-key", transport=httpx.MockTransport(
+        lambda _: httpx.Response(500, text="no chat 31698765432@c.us, key bc_" + "x" * 30)))
+
+    async def refused():
+        with pytest.raises(OpenWAError):
+            await wa._req("GET", "/sessions/s")
+        await wa.close()
+
+    with caplog.at_level(logging.INFO, logger="belle.openwa"):
+        asyncio.run(refused())
+    assert "gateway answered 500" in caplog.text
+    assert "31698765432" not in caplog.text and "x" * 30 not in caplog.text
 
 
 def test_redactor_is_stable_and_keeps_the_shape():

@@ -1,11 +1,11 @@
 # Symao3: read AO3 fanfiction (EPUBs uploaded to the ao3relay) on a Symbian Belle phone.
-# Pure QML app: no C++ beyond the QDeclarativeView bootstrap in src/main.cpp.
+# QML, with one native part: src/pinning.h pins the relay's self-signed certificate.
 TEMPLATE = app
 TARGET = Symao3
 VERSION = 0.1.0
 QT += declarative network
 
-HEADERS +=
+HEADERS += src/pinning.h
 SOURCES += src/main.cpp
 RESOURCES += app.qrc
 OTHER_FILES += $$files(qml/*.qml) $$files(qml/js/*.js)

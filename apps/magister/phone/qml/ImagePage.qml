@@ -10,9 +10,9 @@ Page {
 
     tools: BackTools {}
 
-    Rectangle { anchors.fill: parent; color: "black"; z: -1 }
+    Rectangle { anchors.fill: parent; color: ui.page; z: -1 }
 
-    BackHeader { id: header; text: page.heading }
+    PageHeader { id: header; title: page.heading; titleSize: ui.strong }
 
     Flickable {
         id: view

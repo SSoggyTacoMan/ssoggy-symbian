@@ -27,7 +27,7 @@ test("assignments say where they stand, late ones against the relay's clock", ()
     const rows = L.rows("assignments", { items }, NOW);
     assert.deepEqual(plain(rows.map((r) => [r.badge, r.tone])),
         [["Open", "warn"], ["Te laat", "bad"], ["Ingeleverd", "good"], ["Beoordeeld", "good"], ["Gesloten", ""]]);
-    assert.equal(rows[0].sub, "Natuurkunde · inleveren do 17 dec 23:59");
+    assert.equal(rows[0].sub, "Natuurkunde · inleveren do 17 dec");
     assert.equal(rows[2].sub, "");
 });
 
@@ -105,4 +105,17 @@ test("a message list keeps its lower pages when the first one comes in again", (
     assert.deepEqual(ids(L.below(old, list(30, 29))), []);      // another list
     assert.deepEqual(ids(L.below(old, [])), []);
     assert.deepEqual(ids(L.below([], first)), []);
+});
+
+test("a lesson's own page and its tags", () => {
+    const lesson = { kind: "test", label: "Proefwerk", status: "changed", start: "2026-12-15T13:30:00+01:00", end: "2026-12-15T14:20:00+01:00",
+                     period_label: "6", location: "C201", teachers: ["J. Kuipers"] };
+    assert.deepEqual(plain(L.lessonFacts(lesson)), [{ icon: "clock", text: "di 15 dec, 13:30 \u2013 14:20, uur 6" },
+        { icon: "pin", text: "C201" }, { icon: "person", text: "J. Kuipers" }]);
+    assert.deepEqual(plain(L.lessonFacts({ all_day: true, start: "2026-12-15T00:00:00+01:00", teachers: [] })),
+        [{ icon: "clock", text: "di 15 dec, hele dag" }]);
+    assert.deepEqual(plain(L.lessonTags(lesson)).map((t) => t.text + ":" + t.tone), ["Gewijzigd:warn", "Proefwerk:bad"]);
+    assert.deepEqual(plain(L.lessonTags({ kind: "homework", status: "normal", done: true })), [{ text: "Huiswerk af", tone: "good" }]);
+    assert.deepEqual(plain(L.lessonTags({ kind: "lesson", status: "normal" })), []);
+    assert.deepEqual(plain(L.unread([{ id: 1 }, { id: 2, unread: true }, { id: 3, unread: true }], 1)), [{ id: 2, unread: true }]);
 });

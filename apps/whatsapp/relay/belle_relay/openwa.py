@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import base64
+import logging
 from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx
+
+from . import redact
 
 HOOK_EVENTS = [
     "message.received",
@@ -24,13 +27,20 @@ HOOK_EVENTS = [
 CHAT_STATES = ("typing", "recording", "paused")
 
 
+log = logging.getLogger("belle.openwa")
+redact.install_log_mask(log)  # a gateway answer can quote a number or a key
+
+
 class MediaTooBig(Exception):
     """A media download passed the caller's byte limit and was abandoned."""
 
 
 class OpenWAError(Exception):
+    """`body` is what the gateway answered and can quote a chat, so it is not part of the message:
+    messages end up in warnings, and those in error reports."""
+
     def __init__(self, status: int, body: str):
-        super().__init__(f"OpenWA {status}: {body[:200]}")
+        super().__init__(f"OpenWA {status}")
         self.status = status
         self.body = body
 
@@ -88,10 +98,12 @@ class OpenWA:
         try:
             r = await self.http.request(method, path, **kw)
         except httpx.HTTPError as e:  # gateway down or timed out
+            log.info("gateway request failed: %s: %s", type(e).__name__, e)
             raise OpenWAError(503, f"{type(e).__name__}: {e}") from e
         if self.recording is not None:
             self._record(method, path, r)
         if r.status_code >= 400:
+            log.info("gateway answered %s: %s", r.status_code, r.text[:200])   # local log only
             raise OpenWAError(r.status_code, r.text)
         return r
 
