@@ -58,7 +58,7 @@ async def build(cfg: Config, clock=time.time) -> tuple[web.Application, str]:
         upstream = Magister(http, auth)
     app = make_app(Relay(cfg, store, upstream, events), Pairing(store, cfg.demo), Operator(key), auth)
 
-    # aiohttp's cleanup hooks must be coroutines (hence NOSONAR)
+    # aiohttp's cleanup hooks must be coroutines; Sonar is told so
     async def close_store(_: web.Application) -> None:  # NOSONAR
         store.close()
 

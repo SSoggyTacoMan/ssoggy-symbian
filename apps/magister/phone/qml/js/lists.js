@@ -26,6 +26,28 @@ function join(parts) {
     return out.join(" · ");
 }
 
+// `list` with `rows` below it, without the ones it has already.
+function append(list, rows) {
+    var seen = {}, out = [], i;
+    for (i = 0; i < list.length; i++) {
+        seen["m" + list[i].id] = true;
+        out.push(list[i]);
+    }
+    for (i = 0; i < rows.length; i++) {
+        if (!seen["m" + rows[i].id]) out.push(rows[i]);
+    }
+    return out;
+}
+
+// What was loaded below the first page, now that this page has been asked for again.
+function below(list, first) {
+    var last = first.length > 0 ? first[first.length - 1].id : "";
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].id === last) return list.slice(i + 1);
+    }
+    return [];
+}
+
 function row(id, title, sub, extra, badge, tone) {
     return { id: id, title: title, sub: sub, extra: extra || "", badge: badge || "", tone: tone || "" };
 }

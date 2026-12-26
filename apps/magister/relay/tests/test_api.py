@@ -149,7 +149,8 @@ async def test_demo_assignments(demo):
 
 async def test_demo_study_guides(demo):
     body = await demo.get("/studiewijzers")
-    assert [(g["id"], g["kind"]) for g in body["items"]] == [("8301", "project"), ("8201", "studiewijzer")]
+    assert [(g["id"], g["kind"]) for g in body["items"]] == [
+        ("8301", "project"), ("8201", "studiewijzer"), ("8202", "studiewijzer")]
     guide = await demo.get("/studiewijzers/8201")
     assert guide["title"] == "Geschiedenis H4" and guide["kind"] == "studiewijzer"
     assert [(s["id"], s["title"]) for s in guide["sections"]] == [
@@ -187,6 +188,37 @@ async def test_demo_absences(demo):
     one = await demo.get("/absences?from=2026-12-12&to=2026-12-12")
     assert [a["id"] for a in one["items"]] == ["8602"]
     assert (await demo.get("/absences?from=2026-12-15&to=2026-12-15"))["items"][0]["description"] == "Te laat"
+
+
+async def test_the_demo_has_enough_to_page_through(demo):
+    seen, skip = [], 0
+    while True:
+        body = await demo.get(f"/messages?folder=3&skip={skip}")
+        seen += [m["id"] for m in body["items"]]
+        skip = len(seen)
+        if not body["more"]:
+            break
+    assert len(seen) == len(set(seen)) == 60 and seen[0] == "8960"
+    assert (await demo.get("/messages/8960"))["truncated"] is True
+
+
+async def test_errors_in_the_body_for_qt4(demo):
+    """Qt 4's XMLHttpRequest hides most error answers, so the phone asks for them inside a 200."""
+    asks = {"X-Status-In-Body": "1"}
+    for path, status, code in (("/contacts?q=a", 400, "bad_request"), ("/messages/1", 404, "not_found"), ("/nope", 404, "not_found")):
+        r = await demo.client.get("/api/v1" + path, headers={**demo.phone, **asks})
+        body = await r.json()
+        assert (r.status, body["status"], body["error"]["code"]) == (200, status, code) and body["error"]["message"]
+    r = await demo.client.get("/api/v1/session", headers=asks)
+    assert r.status == 200 and (await r.json())["status"] == 401
+    r = await demo.client.get("/api/v1/session", headers={**demo.phone, **asks})
+    assert "status" not in await r.json()
+    r = await demo.client.get("/api/v1/events?timeout=0", headers={**demo.phone, **asks})
+    assert r.status == 204
+    for _ in range(6):
+        r = await demo.client.post("/api/v1/pair", json={"code": "000000", "name": "x"}, headers=asks)
+    assert r.status == 200 and (await r.json())["status"] in (403, 429)
+    assert (await demo.client.get("/api/v1/contacts?q=a", headers=demo.phone)).status == 400       # only when asked
 
 
 async def test_unknown_routes_and_bodies(demo):

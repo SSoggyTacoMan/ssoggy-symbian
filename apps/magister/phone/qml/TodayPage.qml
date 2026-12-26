@@ -13,6 +13,7 @@ Item {
     property bool loaded: false
     property bool refreshed: false
     property bool loading: false
+    property int asked: 0               // which round of requests is the latest; older answers are dropped
     property variant scheduleData: null
     property variant gradesData: null
     property variant messagesData: null
@@ -24,8 +25,13 @@ Item {
     property string gradesError: ""
     property string messagesError: ""
 
-    property variant day: Api.todayDay(scheduleData)
-    property variant nowNextObj: Api.nowNext(scheduleData)
+    property bool canSchedule: app.hasCapability("schedule")
+    property bool canGrades: app.hasCapability("grades")
+    property bool canMessages: app.hasCapability("messages")
+    property string clock: ""            // the relay's time by now; moves on without asking the relay
+    property string today: clock.substring(0, 10)
+    property variant day: Api.todayDay(scheduleData, today)
+    property variant nowNextObj: Api.nowNext(scheduleData, clock)
     property variant rows: Api.scheduleRows(day)
     property variant latest: Api.latestGrades(gradesData, 3)
     property int unread: Api.totalUnread(messagesData ? messagesData.folders : [])
@@ -35,10 +41,16 @@ Item {
     function gradesKey() { return "cache:grades:" + app.childKey() + ":current"; }
     function messagesKey() { return "cache:messages:list:" + app.childKey() + ":default:"; }
 
+    function showSchedule(schedule) {
+        clock = Format.clockAt(schedule, new Date().getTime());
+        scheduleData = schedule;
+    }
+
     function loadCache() {
-        scheduleData = Store.getJson(scheduleKey(), null);
+        showSchedule(Store.getJson(scheduleKey(), null));
         gradesData = Store.getJson(gradesKey(), null);
         messagesData = Store.getJson(messagesKey(), null);
+        absenceData = null;
         computeMeta(false);
     }
 
@@ -55,17 +67,30 @@ Item {
         stale = st;
     }
 
+    // A school can switch something off while it is on screen.
+    function dropForbidden() {
+        if (!app.hasCapability("schedule")) showSchedule(null);
+        if (!app.hasCapability("grades")) gradesData = null;
+        if (!app.hasCapability("messages")) messagesData = null;
+        if (!app.hasCapability("absences")) absenceData = null;
+    }
+
     function refresh() {
         if (!app.configured) return;
         refreshed = true;
         loading = true;
-        absenceData = null;
+        var mine = asked + 1;
+        asked = mine;
+        var scheduleAt = scheduleKey(), gradesAt = gradesKey(), messagesAt = messagesKey();
+        // Asking for what the school switched off would look like an outage.
+        var schedule = app.hasCapability("schedule"), grades = app.hasCapability("grades"), messages = app.hasCapability("messages");
+        dropForbidden();
         if (app.hasCapability("absences")) {
             app.getJson(Api.absencesUrl(app.baseUrl, "", "", app.childId), function (status, data) {
-                if (status === 200 && data) absenceData = data;       // a line that is missing is not an error here
+                if (mine === asked) absenceData = status === 200 ? data : null;      // no line is not an error here
             });
         }
-        var pending = 3;
+        var pending = 1 + (schedule ? 1 : 0) + (grades ? 1 : 0) + (messages ? 1 : 0);
         var failed = false;
 
         function oneDone() {
@@ -76,10 +101,11 @@ Item {
             computeMeta(failed);
         }
 
-        app.getJson(Api.scheduleUrl(app.baseUrl, "", "", app.childId), function (status, data, err) {
+        if (schedule) app.getJson(Api.scheduleUrl(app.baseUrl, "", "", app.childId), function (status, data, err) {
+            if (mine !== asked) return;
             if (status === 200 && data) {
-                scheduleData = data;
-                Store.setJsonBounded(scheduleKey(), data, Store.CACHE_LIMIT_SCHEDULE);
+                showSchedule(Api.received(data));
+                Store.setJsonBounded(scheduleAt, data, Store.CACHE_LIMIT_SCHEDULE);
                 scheduleError = "";
             } else {
                 failed = true;
@@ -87,10 +113,11 @@ Item {
             }
             oneDone();
         });
-        app.getJson(Api.gradesUrl(app.baseUrl, "", app.childId), function (status, data, err) {
+        if (grades) app.getJson(Api.gradesUrl(app.baseUrl, "", app.childId), function (status, data, err) {
+            if (mine !== asked) return;
             if (status === 200 && data) {
                 gradesData = data;
-                Store.setJsonBounded(gradesKey(), data, Store.CACHE_LIMIT_GRADES);
+                Store.setJsonBounded(gradesAt, data, Store.CACHE_LIMIT_GRADES);
                 gradesError = "";
             } else {
                 failed = true;
@@ -98,10 +125,11 @@ Item {
             }
             oneDone();
         });
-        app.getJson(Api.messagesUrl(app.baseUrl, "", "", 0, Api.MESSAGES_PAGE), function (status, data, err) {
+        if (messages) app.getJson(Api.messagesUrl(app.baseUrl, "", "", 0, Api.MESSAGES_PAGE), function (status, data, err) {
+            if (mine !== asked) return;
             if (status === 200 && data) {
                 messagesData = data;
-                Store.setJsonBounded(messagesKey(), data, Store.CACHE_LIMIT_MESSAGES);
+                Store.setJsonBounded(messagesAt, data, Store.CACHE_LIMIT_MESSAGES);
                 messagesError = "";
             } else {
                 failed = true;
@@ -109,6 +137,7 @@ Item {
             }
             oneDone();
         });
+        oneDone();
     }
 
     function markReadLocally(id) {
@@ -157,6 +186,21 @@ Item {
             if (page.active) page.refresh();
         }
         onMessageMarkedRead: page.markReadLocally(id)
+        onCapabilitiesChanged: page.dropForbidden()
+    }
+
+    // "Nu" and "Volgende les" move on while somebody is looking; a new day is asked for once.
+    function tick() {
+        var was = today;
+        clock = Format.clockAt(scheduleData, new Date().getTime());
+        if (was !== "" && today !== was) refresh();
+    }
+    Timer {
+        interval: 30000
+        repeat: true
+        triggeredOnStart: true
+        running: page.active && app.inFront
+        onTriggered: page.tick()
     }
 
     onActiveChanged: {
@@ -189,16 +233,28 @@ Item {
 
             Text {
                 x: 10
-                visible: page.loading
+                visible: page.loading || !page.stale
                 textFormat: Text.PlainText
-                text: Strings.loading
-                color: app.accentLight
+                text: page.loading ? Strings.loading : Format.updatedLabel(page.updatedAt)
+                color: page.loading ? app.accentLight : app.subColor
                 font.pixelSize: 11
+            }
+
+            Text {
+                x: 10
+                width: parent.width - 20
+                visible: !page.canSchedule && !page.canGrades && !page.canMessages
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: Strings.nothingAllowed
+                color: app.subColor
+                font.pixelSize: 13
             }
 
             // ---- now / next card
             Rectangle {
                 x: 8
+                visible: page.canSchedule
                 width: parent.width - 16
                 height: nowCol.height + 24
                 radius: 8
@@ -218,7 +274,8 @@ Item {
                         text: page.nowNextObj.item
                               ? (page.nowNextObj.isNow ? Strings.now : Strings.nextLesson)
                               : (page.scheduleError !== "" && !page.scheduleData ? Strings.noCurrentLesson
-                                 : (page.day && page.day.known ? Strings.noMoreToday : Strings.loading))
+                                 : (page.day && page.day.known ? Strings.noMoreToday
+                                    : (page.loading ? Strings.loading : Strings.noCurrentLesson)))
                         color: app.accentLight
                         font.pixelSize: 12
                         font.bold: true
@@ -272,6 +329,7 @@ Item {
             // ---- today's timetable
             Text {
                 x: 10
+                visible: page.canSchedule
                 textFormat: Text.PlainText
                 text: page.day ? Format.formatDateLong(page.day.date) : Strings.todaySchedule
                 color: app.textColor
@@ -320,6 +378,7 @@ Item {
             // ---- latest grades
             Text {
                 x: 10
+                visible: page.canGrades
                 textFormat: Text.PlainText
                 text: Strings.latestGrades
                 color: app.textColor
@@ -401,6 +460,7 @@ Item {
             Chip {
                 x: 8
                 preferredWidth: col.width - 16
+                visible: page.canGrades
                 text: Strings.allGrades
                 onClicked: app.openTab("grades")
             }
@@ -408,6 +468,7 @@ Item {
             // ---- unread messages
             Text {
                 x: 10
+                visible: page.canMessages
                 textFormat: Text.PlainText
                 text: Strings.tabMessages
                 color: app.textColor
@@ -418,6 +479,7 @@ Item {
                 x: 8
                 width: col.width - 16
                 height: 60
+                visible: page.canMessages
                 radius: 6
                 color: app.cardColor
                 border.color: app.borderColor

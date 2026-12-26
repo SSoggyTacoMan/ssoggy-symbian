@@ -31,6 +31,9 @@ forward the port on your router**: the connection is plain HTTP. Use a VPN, or t
 | `SYMPRESS_RETENTION_DAYS`, `SYMPRESS_RETENTION_ITEMS` | `60`, `300` | how long, and how many per feed, unstarred entries are kept |
 | `SYMPRESS_REFRESH_MINUTES` | `15` | background refresh, only while a phone was used in the last 15 minutes |
 | `SYMPRESS_MAX_FEED_BYTES`, `SYMPRESS_MAX_PAGE_BYTES`, `SYMPRESS_IMAGE_MAX_BYTES` | 2, 4 and 5 million | download limits |
+| `SYMPRESS_OPEN` | `0` | public relay: phones make their own private account, without a code; no relay page |
+| `SYMPRESS_MAX_ACCOUNTS`, `SYMPRESS_MAX_FEEDS` | `200`, `40` | public relay: room for this many accounts, and feeds in each |
+| `SYMPRESS_REGISTER_PER_DAY`, `SYMPRESS_IDLE_DAYS` | `10`, `90` | public relay: new accounts per address a day, and when an idle one is removed |
 | `SYMPRESS_DEMO`, `SYMPRESS_DEMO_EVENT_SECONDS` | `0`, `60` | demo mode, and how often it adds an article |
 | `SYMPRESS_ALLOW_PRIVATE` | `0` | allow feeds on your own network (tests need it) |
 | `SENTRY_DSN` and the other `SENTRY_*` | none | error reports, off by default. They hold no addresses, titles or text. |

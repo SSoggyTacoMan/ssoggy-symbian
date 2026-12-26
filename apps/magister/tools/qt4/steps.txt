@@ -1,16 +1,27 @@
 # pairing, as on a fresh install. BASE is replaced by run.sh with the demo relay's address.
 until root app.pageStack.currentPage && app.pageStack.currentPage.objectName === 'setup'
 shot 01-setup
-run page urlField.text = 'BASE'; codeField.text = '246810'; doPair()
+# errors must keep their status and text: Qt 4 hides them unless the relay puts them in the body
+run page urlField.text = 'BASE'; codeField.text = '000000'; doPair()
+until page error.indexOf('246810') > 0 && !busy
+run page codeField.text = '246810'; doPair()
 until root app.configured && app.sessionLoaded && app.account !== null
+run root app.getJson(app.baseUrl + '/api/v1/contacts?q=a', function (s, d, e) { app.sessionError = s + ' ' + e.message; })
+until root app.sessionError.indexOf('400 Zoek') === 0
+run root app.sessionError = ''
 until todayPage rows.length > 0 && latest.length > 0
-until todayPage nowNextObj.item && absenceText !== ''
+until todayPage nowNextObj.item && absenceText !== '' && clock.length === 19 && day.date === today
 shot 02-today
+until page tools.children[1].width >= 44 && tools.children[4].width >= 44
 run root app.openTab('schedule')
 until schedulePage days.length === 7
 run schedulePage selectDay(3)
 shot 03-schedule
 run schedulePage week = true
+run schedulePage weekList.contentY = 400
+run root app.dataRev++
+until schedulePage !loading && weekList.contentY === 400
+run schedulePage weekList.contentY = 0
 shot 04-week
 run root app.openTab('grades')
 until gradesPage subjects.length === 6
@@ -20,6 +31,20 @@ shot 05-subject
 run root app.goBack()
 run root app.openTab('messages')
 until messagesPage items.length === 12
+run messagesPage selectFolder('3')
+until messagesPage items.length === 25 && !loading
+run messagesPage msgList.contentY = 900; loadMore()
+run root app.dataRev++
+until messagesPage items.length === 50 && !loadingMore && !loading
+until messagesPage msgList.contentY === 900
+run messagesPage loadMore()
+until messagesPage items.length === 60 && !more
+run messagesPage app.openPage('MessagePage.qml', { messageId: '8960' })
+until page objectName === 'message' && doc && doc.truncated
+shot 07b-longest
+run root app.goBack()
+run messagesPage selectFolder('')
+until messagesPage items.length === 12 && !loading
 shot 06-messages
 run messagesPage app.openPage('MessagePage.qml', { messageId: '9012' })
 until page objectName === 'message' && doc && doc.attachments.length === 2 && !unread
@@ -47,7 +72,7 @@ shot 11-assignment
 run root app.goBack()
 run root app.goBack()
 run root app.openPage('InfoListPage.qml', { kind: 'studies' })
-until page objectName === 'list' && rows.length === 2
+until page objectName === 'list' && rows.length === 3
 run page open('8201')
 until page kind === 'guide' && rows.length === 2
 run page open('82011')

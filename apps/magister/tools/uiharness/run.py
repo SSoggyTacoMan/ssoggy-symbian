@@ -9,7 +9,7 @@ It is not the phone: fonts, the Belle theme and Qt 4.7 quirks differ. It catches
 layout mistakes early, and shows what every screen looks like.
 
   cd relay && uv sync --extra dev --extra ui
-  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|main|school|write|parent|offline|auth|all] [--out DIR]
+  relay/.venv/bin/python tools/uiharness/run.py [--scenario NAME|all]   (the names are in SCENARIOS) [--out DIR]
 """
 
 from __future__ import annotations
@@ -34,20 +34,40 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 sys.path.insert(0, str(ROOT.parents[1] / "tools" / "uiharness"))
 sys.path.insert(0, str(ROOT / "relay"))
 
-SCENARIOS = ["setup", "main", "school", "write", "parent", "offline", "auth"]
+SCENARIOS = ["setup", "main", "school", "write", "unsure", "parent", "paging", "rights", "background", "offline", "auth"]
 # QML that is broken, as opposed to Qt 6 grumbling about Qt 4.7's syntax (Connections' old handler form).
 BROKEN = re.compile(r"TypeError|ReferenceError|SyntaxError|is not defined|Cannot assign|Unable to assign|is not a function|"
                     r"Cannot read|is not a type|Type error|Unable to determine|non-existent property|Binding loop|"
                     r"Cannot anchor|is unavailable|HARNESS-ERROR|^FATAL|^CRITICAL")
 
 
-def serve(port: int, parent: bool = False) -> None:
+def two_children(relay, demo) -> None:
+    """The demo's account becomes a parent. Sam's answers are slow and Noor's are recognisable, so a late answer that
+    lands on the wrong child shows."""
+    relay.upstream.school.children = [(31001, "Sam"), (31002, "Noor")]
+    real = relay.upstream.get
+
+    async def get(lane, path, params=None):
+        answer = await real(lane, path, params)
+        if path.startswith("personen/31001/"):
+            await asyncio.sleep(1.2)
+        if path == "personen/31002/afspraken":
+            for row in answer["Items"]:
+                row["Vakken"] = [{"Id": 99, "Naam": "dans"}]
+        if path.startswith("personen/31002/") and path.endswith("cijferoverzichtvooraanmelding"):
+            answer["Items"] = answer["Items"][:1]
+        return answer
+    relay.upstream.get = get
+
+
+def serve(port: int, quirk: str = "") -> None:
     """The demo relay, with a clock that starts on Tuesday 15 December 2026 at 10:00 and then runs."""
     from aiohttp import web
 
     from symmagister_relay import demo
     from symmagister_relay.__main__ import build
     from symmagister_relay.config import Config
+    from symmagister_relay.errors import unavailable
     from symmagister_relay.normalize import AMSTERDAM
     from symmagister_relay.web import RELAY
 
@@ -55,9 +75,19 @@ def serve(port: int, parent: bool = False) -> None:
 
     async def main():
         app, _ = await build(Config(demo=True, relay_key="harness-relay-key-0123"), lambda: time.time() + offset)
-        if parent:          # the demo's account becomes a parent with two children
-            relay = app[RELAY]
-            relay.upstream.school.children = [(31001, "Sam"), (31002, "Noor")]
+        relay = app[RELAY]
+        if quirk == "unsure":           # Magister takes the message and the answer gets lost
+            async def lost(lane, path, body):
+                error = unavailable()
+                error.maybe_done = True
+                raise error
+            relay.upstream.post = lost
+        if quirk == "rights":           # a school that switched grades and messages off
+            for name in ("Cijfers", "Berichten"):
+                del relay.upstream.school.rights[name]
+            await demo.sign_in(relay.store, relay.upstream)
+        if quirk == "parent":
+            two_children(relay, demo)
             await demo.sign_in(relay.store, relay.upstream)
         runner = web.AppRunner(app, handler_cancellation=True, access_log=None)
         await runner.setup()
@@ -67,10 +97,10 @@ def serve(port: int, parent: bool = False) -> None:
     asyncio.run(main())
 
 
-def start_relay(port: int, tmp: Path, parent: bool) -> subprocess.Popen:
-    proc = subprocess.Popen([sys.executable, __file__, "--serve", str(port), *(["--parent"] if parent else [])],  # NOSONAR
+def start_relay(port: int, tmp: Path, quirk: str) -> subprocess.Popen:
+    proc = subprocess.Popen([sys.executable, __file__, "--serve", str(port), "--quirk", quirk],  # NOSONAR dev tool
                             stdout=open(tmp / "relay.log", "w"), stderr=subprocess.STDOUT)
-    for _ in range(100):
+    for _ in range(600):                # a busy machine needs its time
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/health", timeout=1)
             return proc
@@ -107,7 +137,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
 
     class Downloader(QObject):
         """Stands in for src/attachmentsaver.cpp: fetches with the token and saves under a temporary folder."""
-        saved = Signal(str, arguments=["path"])
+        saved = Signal(str, bool, arguments=["path", "picture"])
         failed = Signal(str, arguments=["message"])
 
         def __init__(self, folder: Path):
@@ -121,7 +151,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
                 with urllib.request.urlopen(request, timeout=10) as response:  # NOSONAR the harness's own relay
                     path = self.folder / Path(name).name
                     path.write_bytes(response.read())
-                self.saved.emit(str(path))
+                self.saved.emit(str(path), path.suffix == ".png")
             except OSError as e:
                 self.failed.emit(str(e))
 
@@ -247,11 +277,21 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until("rows.length > 0", "todayPage", "today's lessons")
             self.until("absenceText !== ''", "todayPage", "the absence line on the very first load")
             self.shot("03-paired")
+            self.check("bijgewerkt om 10:" in str(self.on("todayPage", "Format.updatedLabel(updatedAt)")), "when it was fetched")
+            # uncouple, through the confirm dialog
+            self.js("app.openTab('more')")
+            self.on("morePage", "unpairDialog.open()")
+            self.shot("04-uncouple")
+            self.dialog()
+            self.current("setup")
+            self.check("ontkoppeld" in str(self.on("page", "notice")), "uncoupled, and it says so")
+            self.check(self.js("!app.configured && app.deviceToken === ''"), "the token is gone")
 
         def main_screens(self):
             self.until("app.sessionLoaded && app.account !== null", label="session")
             self.until("rows.length > 0 && latest.length > 0 && messagesData", "todayPage", "today loaded")
             self.check(self.on("todayPage", "nowNextObj.item !== null"), "a current or next lesson")
+            self.check(self.on("page", "tools.children[1].width >= 44 && tools.children[4].width >= 44"), "tabs wide enough to tap")
             self.shot("01-today")
 
             self.js("app.openTab('schedule')")
@@ -361,7 +401,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.shot("02-more")
 
             for kind, count, label in (("assignments", 4, "03-assignments"), ("absences", 3, "08-absences"),
-                                       ("studies", 2, "05-studies"), ("activities", 2, "09-activities")):
+                                       ("studies", 3, "05-studies"), ("activities", 2, "09-activities")):
                 self.push(f"app.openPage('InfoListPage.qml', {{ kind: '{kind}' }})", "list")
                 self.until(f"rows.length === {count} && !loading", "page", kind)
                 self.shot(label)
@@ -411,7 +451,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.on("page", "save(doc.attachments[1])")
             self.current("image")
             picture = self.find("picture")
-            for _ in range(50):                 # asynchronous: 1 is Image.Ready
+            for _ in range(200):                # asynchronous: 1 is Image.Ready
                 if self.js("status === 1", picture):
                     break
                 self.wait()
@@ -444,21 +484,147 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until("!loading && items.length > 0 && items[0].subject === 'Vraag over 27'", "messagesPage", "in Sent")
             self.shot("06-sent")
 
+        def unsure(self):
+            self.until("app.sessionLoaded && app.account !== null", label="session")
+            self.push("app.openPage('ComposePage.qml', { replyTo: '9012', replyName: 'F. Yilmaz' })", "compose")
+            self.on("page", "bodyField.text = 'Ik neem mijn pas mee.'")
+            first = self.on("page", "nonce")
+            self.on("page", "ask()")
+            self.dialog()
+            self.until("unsure && !busy", "page", "it can't tell whether it was sent")
+            self.check("Verzonden items" in str(self.on("page", "error")), "where to look")
+            self.shot("01-unsure")
+            self.on("page", "sendAnew()")
+            self.check(self.on("page", "nonce") != first and self.on("page", "!unsure"), "sending anew is a new message")
+            self.dialog()
+
+        def paging(self):
+            self.until("app.sessionLoaded && app.account !== null", label="session")
+            self.js("app.openTab('messages')")
+            self.until("items.length === 12 && !loading", "messagesPage", "the inbox")
+            self.on("messagesPage", "selectFolder('3')")
+            self.until("items.length === 25 && !loading", "messagesPage", "25 messages")
+            self.on("messagesPage", "msgList.contentY = 900")
+            # news while the next page is on its way must not lose the page, the place or the list
+            self.on("messagesPage", "loadMore()")
+            self.js("app.dataRev++")
+            self.until("items.length === 50 && !loading && !loadingMore", "messagesPage", "50 messages, in spite of news")
+            self.check(self.on("messagesPage", "msgList.contentY") == 900, "still at the same place")
+            self.on("messagesPage", "loadMore()")
+            self.until("items.length === 60 && !loadingMore", "messagesPage", "60 messages")
+            self.js("app.dataRev++")
+            self.until("!loading", "messagesPage", "asked again")
+            self.check(self.on("messagesPage", "items.length === 60 && !more && msgList.contentY === 900"), "news keeps it all")
+            self.on("messagesPage", "markReadLocally(items[0].id)")
+            self.check(self.on("messagesPage", "Store.getJson(cacheKey('3', ''), null).items.length") == 25, "one page is kept for later")
+            self.shot("01-old")
+            # the week too
+            self.js("app.openTab('schedule')")
+            self.until("days.length === 7 && !loading", "schedulePage", "the week")
+            self.on("schedulePage", "week = true")
+            self.wait(300)
+            self.on("schedulePage", "weekList.contentY = 400")
+            self.js("app.dataRev++")
+            self.until("!loading", "schedulePage", "the week again")
+            self.check(self.on("schedulePage", "weekList.contentY") == 400, "the week stays where it was")
+            self.push("app.openPage('MessagePage.qml', { messageId: '1' })", "message")
+            self.until("error !== '' && !loading", "page", "a message that is gone")
+            self.check(self.on("page", "!stale"), "is not called old data")
+            self.back()
+            self.push("app.openPage('MessagePage.qml', { messageId: '8960' })", "message")
+            self.until("doc && doc.truncated && !loading", "page", "the longest message")
+            self.shot("02-long")
+            self.back()
+
+        def rights(self):
+            self.until("app.sessionLoaded && app.account !== null", label="session")
+            self.until("rows.length > 0 && !loading && loaded", "todayPage", "today loaded")
+            self.check(self.on("todayPage", "!stale"), "what the school switched off is not an outage")
+            self.check(self.on("todayPage", "gradesError === '' && messagesError === ''"), "nor an error on Vandaag")
+            self.js("app.openTab('grades')")
+            self.check(self.on("page", "currentTab") == "today", "no way to a page that isn't there")
+            self.shot("01-today")
+            self.js("app.capabilities = []")
+            self.check(self.on("todayPage", "!canSchedule && !canGrades && !canMessages"), "a school that allows nothing")
+            self.check(self.on("todayPage", "rows.length === 0 && absenceText === '' && scheduleData === null"),
+                       "and nothing of it stays on screen")
+            self.shot("02-nothing")
+
+        def background(self):
+            self.until("app.sessionLoaded && app.eventsRunning", label="polling")
+            self.until("rows.length > 0 && !loading", "todayPage", "today loaded")
+            self.js("app.awayAfter = 300")
+            self.js("app.inFront = false")
+            self.until("!app.eventsRunning && app.wasAway", label="the poll stops in the background")
+            before = self.js("app.dataRev")
+            self.wait(500)
+            self.js("app.inFront = true")
+            self.until("app.eventsRunning && !app.wasAway", label="and starts again in front")
+            self.check(self.js("app.dataRev") == before + 1, "everything is asked for again, once")
+            # real news from the relay: one banner, and Vandaag shows it
+            before = self.js("app.dataRev")
+            request = urllib.request.Request(self.base + "/demo/news", data=b"{}", method="POST", headers={
+                "X-Relay-Key": "harness-relay-key-0123", "Content-Type": "application/json"})
+            urllib.request.urlopen(request, timeout=20).read()
+            self.until("unread === 4 && latest[0].value === '8.4' && !loading", "todayPage", "the news is on Vandaag")
+            self.check("nieuw bericht, 1 nieuw cijfer, rooster gewijzigd" in str(self.js("banner.text")), "one banner for all of it")
+            self.check(self.js("app.dataRev") == before + 1, "and one round of requests")
+            self.shot("01-news")
+            # an old answer, without asking again: the clock moves on, past midnight to the next day
+            asked = self.on("todayPage", "asked")
+            old = "var s = Store.getJson(scheduleKey(), null); s.got = '' + (new Date().getTime() - %d); showSchedule(s);"
+            self.on("todayPage", old % (6 * 3600000))
+            self.check(self.on("todayPage", "clock.substring(0, 13)") == "2026-12-15T16", "six hours on")
+            self.check(self.on("todayPage", "!nowNextObj.isNow && nowNextObj.item.start.substring(0, 10)") == "2026-12-16",
+                       "the next lesson is tomorrow's")
+            self.on("todayPage", old % (24 * 3600000))
+            self.check(self.on("todayPage", "day.date") == "2026-12-16", "yesterday's answer shows today")
+            self.check(self.on("todayPage", "asked") == asked, "and the relay wasn't asked for it")
+            # a look at another app that lasts a moment changes nothing
+            self.js("app.awayAfter = 10000")
+            self.js("app.inFront = false")
+            self.wait(300)
+            self.js("app.inFront = true")
+            self.check(self.js("app.dataRev") == before + 1 and self.js("app.eventsRunning"), "a short absence is ignored")
+            # setup can be left again while this phone is still paired
+            self.js("app.goSetup('')")
+            self.current("setup")
+            self.check(not self.js("app.eventsRunning"), "no polling on the setup page")
+            self.js("app.leaveSetup()")
+            self.current("home")
+            self.until("app.eventsRunning && app.configured", label="back in the app, still paired")
+
         def parent(self):
             self.until("app.sessionLoaded && app.kids.length === 2", label="two children")
-            self.until("rows.length > 0", "todayPage", "today of the first child")
+            # switch while Sam's answers are still on their way: they must not land on Noor
+            self.js("app.setChild('31002')")
+            dans = "rows.length > 0 && rows[0].item && rows[0].item.title === 'Dans'"
+            self.until("!loading && " + dans, "todayPage", "today of the second child")
+            self.wait(2500)
+            self.check(self.on("todayPage", dans), "a late answer for the first child stays off today")
+            self.check(self.on("todayPage", "Store.getJson(scheduleKey(), null).days[0].items[0].title") == "Dans",
+                       "and out of the second child's cache")
+            self.check(self.on("todayPage", "gradesData.subjects.length") == 1, "the second child's grades")
             self.js("app.openTab('more')")
             self.shot("01-more")
-            self.js("app.setChild('31002')")
-            self.js("app.openTab('today')")
-            self.until("!loading && rows.length > 0", "todayPage", "today of the second child")
-            self.check(self.js("app.childId") == "31002", "second child selected")
+            self.js("app.openTab('schedule')")
+            self.until("days.length === 7 && !loading", "schedulePage", "the second child's week")
+            self.js("app.openTab('grades')")
+            self.until("subjects.length === 1 && !loading", "gradesPage", "the second child's subjects")
+            # a child with nothing cached and a relay that is gone: better empty than the other child's data
+            self.on("gradesPage", "Store.clearCache()")
+            self.relay.send_signal(signal.SIGSTOP)
+            self.js("app.setChild('31001')")
+            self.check(self.on("gradesPage", "subjects.length") == 0, "no subjects of the other child")
+            self.check(self.on("schedulePage", "days.length") == 0, "no week of the other child")
+            self.relay.send_signal(signal.SIGCONT)
+            self.until("subjects.length === 6 && !loading", "gradesPage", "the first child's subjects")
             self.push("app.openPage('InfoListPage.qml', { kind: 'absences' })", "list")
-            self.until("rows.length === 3 && !loading", "page", "the second child's absences")
+            self.until("rows.length === 3 && !loading", "page", "the first child's absences")
 
     tmp = Path(tempfile.mkdtemp(prefix="symmagister-relay-"))
     port = free_port()
-    relay = start_relay(port, tmp, name == "parent")
+    relay = start_relay(port, tmp, name)
     base = f"http://127.0.0.1:{port}"
     try:
         settings = {} if name == "setup" else {"baseUrl": base, "deviceToken": pair(base)}
@@ -486,10 +652,10 @@ def main() -> None:
     ap.add_argument("--out", default=str(ROOT / "dist" / "ui"))
     ap.add_argument("--size", default="360x640")
     ap.add_argument("--serve", type=int, help=argparse.SUPPRESS)
-    ap.add_argument("--parent", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--quirk", default="", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.serve:
-        serve(args.serve, args.parent)
+        serve(args.serve, args.quirk)
         return
     out = Path(args.out).resolve()
     if ROOT not in out.parents:

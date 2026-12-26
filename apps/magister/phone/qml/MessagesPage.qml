@@ -3,6 +3,7 @@ import com.nokia.symbian 1.1
 import "js/api.js" as Api
 import "js/cache.js" as Store
 import "js/format.js" as Format
+import "js/lists.js" as Lists
 import "js/strings.js" as Strings
 
 // Berichten: folder chips, search, unread rows and "Meer laden".
@@ -13,6 +14,7 @@ Item {
     property bool refreshed: false
     property bool loading: false
     property bool loadingMore: false
+    property int asked: 0
     property variant folders: []
     property variant items: []
     property string folderId: ""
@@ -48,17 +50,28 @@ Item {
         return false;
     }
 
+    // Another folder, search or child: what was saved of it, or nothing.
+    function showList() {
+        loadingMore = false;
+        moreError = "";
+        if (loadCache(requestedFolder, query)) return;
+        items = [];
+        more = false;
+    }
+
+    function followChild() {
+        if (lastChild === app.childId) return;
+        lastChild = app.childId;
+        requestedFolder = "";
+        query = "";
+        folderId = "";
+        folders = [];
+        showList();
+    }
+
     function refresh() {
         if (!app.configured) return;
-        if (page.lastChild !== app.childId) {
-            page.lastChild = app.childId;
-            page.requestedFolder = "";
-            page.query = "";
-            page.folderId = "";
-            page.folders = [];
-            page.items = [];
-            page.loadCache("", "");
-        }
+        followChild();
         refreshed = true;
         loading = true;
         error = "";
@@ -66,17 +79,26 @@ Item {
         var reqFolder = requestedFolder;
         var reqQuery = query;
         var key = cacheKey(reqFolder, reqQuery);
+        var mine = asked + 1;
+        asked = mine;
         app.getJson(Api.messagesUrl(app.baseUrl, reqFolder, reqQuery, 0, Api.MESSAGES_PAGE), function (status, data, err) {
+            if (mine !== asked) return;
             loading = false;
             loaded = true;
             if (status === 200 && data) {
-                applyData(data, false);
-                Store.setJsonBounded(key, data, Store.CACHE_LIMIT_MESSAGES);
+                // the pages below stay: news must not throw the reader out of them
+                var rest = Lists.below(items, data.items || []), hadMore = more;
+                app.keepPlace(msgList, function () {
+                    data.items = Lists.append(data.items || [], rest);
+                    data.more = rest.length > 0 ? hadMore : data.more;
+                    applyData(data, false);
+                });
+                save(key);
                 stale = !!data.stale;
                 error = "";
             } else {
                 error = Strings.error(err);
-                stale = true;
+                stale = items.length > 0;
             }
         });
     }
@@ -86,10 +108,7 @@ Item {
         requestedFolder = id;
         query = "";
         searchField.text = "";
-        if (!loadCache(id, "")) {
-            items = [];
-            more = false;
-        }
+        showList();
         msgList.positionViewAtBeginning();
         refresh();
     }
@@ -101,10 +120,7 @@ Item {
             return;
         }
         query = q;
-        if (!loadCache(requestedFolder, query)) {
-            items = [];
-            more = false;
-        }
+        showList();
         msgList.positionViewAtBeginning();
         refresh();
     }
@@ -113,10 +129,7 @@ Item {
         searchField.text = "";
         if (query === "") return;
         query = "";
-        if (!loadCache(requestedFolder, "")) {
-            items = [];
-            more = false;
-        }
+        showList();
         refresh();
     }
 
@@ -125,14 +138,14 @@ Item {
         loadingMore = true;
         moreError = "";
         var skip = items.length;
+        var key = cacheKey(requestedFolder, query);
         var reqFolder = folderId !== "" ? folderId : requestedFolder;
         app.getJson(Api.messagesUrl(app.baseUrl, reqFolder, query, skip, Api.MESSAGES_PAGE), function (status, data, err) {
+            if (key !== cacheKey(requestedFolder, query)) return;       // another list is on screen by now
             loadingMore = false;
+            if (items.length < skip) return;                            // or this one became shorter
             if (status === 200 && data) {
-                var merged = items.slice();
-                var rows = data.items || [];
-                for (var i = 0; i < rows.length; i++) merged.push(rows[i]);
-                items = merged;
+                app.keepPlace(msgList, function () { items = Lists.append(items, data.items || []); });
                 more = !!data.more;
             } else {
                 moreError = Strings.error(err);
@@ -169,9 +182,15 @@ Item {
             }
             folders = fs;
         }
-        var payload = { folders: folders, folder: folderId, items: items, more: more,
+        save(cacheKey(requestedFolder, query));
+    }
+
+    // One page is enough for later.
+    function save(key) {
+        var payload = { folders: folders, folder: folderId, items: items.slice(0, Api.MESSAGES_PAGE),
+                        more: more || items.length > Api.MESSAGES_PAGE,
                         updated_at: updatedAt, stale: stale };
-        Store.setJsonBounded(cacheKey(requestedFolder, query), payload, Store.CACHE_LIMIT_MESSAGES);
+        Store.setJsonBounded(key, payload, Store.CACHE_LIMIT_MESSAGES);
     }
 
     function dateLabel(iso) {
@@ -185,17 +204,9 @@ Item {
     Connections {
         target: app
         onDataRevChanged: {
-            if (page.lastChild !== app.childId) {
-                page.lastChild = app.childId;
-                page.requestedFolder = "";
-                page.query = "";
-                page.folderId = "";
-                page.folders = [];
-                page.items = [];
-                page.loadCache("", "");
-            } else {
-                page.loadCache(page.requestedFolder, page.query);
-            }
+            page.followChild();
+            // nothing saved any more: somebody else signed in
+            if (Store.getJson(page.cacheKey(page.requestedFolder, page.query), null) === null) page.showList();
             page.refreshed = false;
             if (page.active) page.refresh();
         }

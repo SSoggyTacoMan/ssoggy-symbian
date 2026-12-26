@@ -30,18 +30,24 @@ RIGHTS = {"Afspraken": ["Read"], "Aanmeldingen": ["Read"], "Cijfers": ["Read"],
 # who can be written to: id, roepnaam, achternaam, code
 CONTACTS = [(601, "Marieke", "van Dijk", "VDK"), (602, "Sunil", "Patel", "PAT"), (603, "Joris", "Kuipers", "KUI"),
             (604, "Ruben", "Bakker", "BAK"), (605, "Feyza", "Yilmaz", "YIL"), (606, "Tim", "de Boer", "BOE")]
+PUPIL = "Sam de Vries"
+VAN_DIJK, KUIPERS, YILMAZ, DE_BOER = "M. van Dijk", "J. Kuipers", "F. Yilmaz", "T. de Boer"
+PROJECT = "Project webpagina"
+PLAIN = "text/plain"
+NOT_FOUND = 404, {"Message": "Niet gevonden"}
+GONE = "Dit staat niet (meer) in Magister."
 SENDER_ID = 600          # anybody who isn't in CONTACTS
 
 PERIODS = {1: ("08:30", "09:20"), 2: ("09:20", "10:10"), 3: ("10:30", "11:20"), 4: ("11:20", "12:10"),
            5: ("12:40", "13:30"), 6: ("13:30", "14:20"), 7: ("14:35", "15:25")}
 # id: (short, name, teacher, room)
 SUBJECTS = {
-    1: ("ne", "Nederlands", "M. van Dijk", "B104"),
+    1: ("ne", "Nederlands", VAN_DIJK, "B104"),
     2: ("en", "Engels", "S. Patel", "B112"),
-    3: ("wisb", "Wiskunde B", "J. Kuipers", "C201"),
+    3: ("wisb", "Wiskunde B", KUIPERS, "C201"),
     4: ("na", "Natuurkunde", "R. Bakker", "L003"),
-    5: ("gs", "Geschiedenis", "F. Yilmaz", "B009"),
-    6: ("in", "Informatica", "T. de Boer", "C115"),
+    5: ("gs", "Geschiedenis", YILMAZ, "B009"),
+    6: ("in", "Informatica", DE_BOER, "C115"),
     7: ("lo", "Lichamelijke opvoeding", "K. Visser", "Gymzaal"),
 }
 # Monday to Friday: {period: subject}
@@ -78,18 +84,18 @@ GRADES = {
         ("7,2", 1, 66, 1, "SO eenheden", {"TeltMee": False})],
     5: [("7,0", 2, 16, 2, "Werkstuk VOC", {}), ("6,1", 3, 58, 1, "Proefwerk H1", {}),
         ("", 1, 1, 2, "Toets bronnen", {"Inhalen": True})],
-    6: [("9,2", 2, 20, 2, "Project webpagina", {}), ("V", 0, 55, 1, "Logboek", {"TeltMee": False})],
+    6: [("9,2", 2, 20, 2, PROJECT, {}), ("V", 0, 55, 1, "Logboek", {"TeltMee": False})],
 }
 OLD_GRADES = {1: "6,7", 2: "7,9", 3: "6,4", 4: "6,0", 5: "7,1", 6: "8,3"}
 
-INBOX, SENT = 1, 2
-FOLDERS = {INBOX: "Postvak IN", SENT: "Verzonden items", 3: "Verwijderde items"}
+INBOX, SENT, DELETED = 1, 2, 3
+FOLDERS = {INBOX: "Postvak IN", SENT: "Verzonden items", DELETED: "Verwijderde items"}
 FILES = {8101: "inpaklijst.txt", 8102: "plattegrond.png", 8801: "samenvatting.txt"}
 SUMMARY = "Samenvatting hoofdstuk 4\r\n\r\n- de Gouden Eeuw\r\n- de VOC\r\n"
 PACKING = "Inpaklijst museumdag\r\n\r\n- lunchpakket\r\n- schoolpas\r\n- pen en papier\r\n"
 # (id, folder, from, subject, hours ago, unread, attachments, body)
 MESSAGES = [
-    (9012, INBOX, "F. Yilmaz", "Museumdag donderdag", 3, True, [8101, 8102],
+    (9012, INBOX, YILMAZ, "Museumdag donderdag", 3, True, [8101, 8102],
      "<p>Beste allemaal,</p><p>Donderdag gaan we naar het <b>stadsmuseum</b>. Verzamelen om <u>8.45 uur</u> bij de "
      "hoofdingang.</p><ul><li>neem je schoolpas mee</li><li>zorg voor een lunchpakket</li></ul>"
      '<p>Meer weten? Kijk op <a href="https://example.org/museum">de site van het museum</a>.</p>'
@@ -97,14 +103,14 @@ MESSAGES = [
     (9011, INBOX, "Roostermaker", "Roosterwijziging", 8, True, [],
      "<table><tr><th>Dag</th><th>Uur</th><th>Wijziging</th></tr><tr><td>maandag</td><td>5</td><td>natuurkunde vervalt"
      "</td></tr><tr><td>woensdag</td><td>7</td><td>geschiedenis in de aula</td></tr></table>"),
-    (9010, INBOX, "J. Kuipers", "Uitleguur wiskunde B", 26, True, [],
+    (9010, INBOX, KUIPERS, "Uitleguur wiskunde B", 26, True, [],
      "<p>Wie moeite heeft met de kettingregel: dinsdag het 7e uur zit ik in C201. Succes! \U0001f340</p>"),
     (9009, INBOX, "Mediatheek", "Boek bijna te laat", 49, False, [],
      "<p>Het boek <i>De ontdekking van de hemel</i> moet over drie dagen terug.</p>"),
-    (9008, INBOX, "M. van Dijk", "Leesverslag nagekeken", 75, False, [], "<p>De cijfers staan in Magister.</p>"),
+    (9008, INBOX, VAN_DIJK, "Leesverslag nagekeken", 75, False, [], "<p>De cijfers staan in Magister.</p>"),
     (9007, INBOX, "Conci\u00ebrge", "Gevonden voorwerpen", 98, False, [],
      "<div>Er liggen weer veel jassen en \u00e9\u00e9n linkerschoen bij de balie.</div>"),
-    (9006, INBOX, "T. de Boer", "Project webpagina", 122, False, [],
+    (9006, INBOX, DE_BOER, PROJECT, 122, False, [],
      "<p>Lever je map in als zip. Bekijk ook deze voorbeelden:</p><ol><li>een portfolio</li><li>een quiz</li></ol>"),
     (9005, INBOX, "Leerlingenraad", "Schoolfeest: wie helpt er mee?", 170, False, [],
      "<p>We zoeken nog mensen voor de garderobe en de muziek.</p>"),
@@ -114,8 +120,17 @@ MESSAGES = [
     (9002, INBOX, "K. Visser", "Buitenles", 400, False, [], "<p>Bij droog weer zijn we buiten. Neem een jas mee.</p>"),
     (9001, INBOX, "Administratie", "Welkom in het nieuwe schooljaar", 900, False, [],
      "<p>Je vindt hier je rooster, cijfers en berichten.</p>"),
-    (9102, SENT, "Sam de Vries", "Vraag over opgave 27", 30, False, [], "<p>Moet 27c ook?</p>"),
-    (9101, SENT, "Sam de Vries", "Afspraak mentor", 300, False, [], "<p>Dinsdag kan ik na het zesde uur.</p>"),
+    (9102, SENT, PUPIL, "Vraag over opgave 27", 30, False, [], "<p>Moet 27c ook?</p>"),
+    (9101, SENT, PUPIL, "Afspraak mentor", 300, False, [], "<p>Dinsdag kan ik na het zesde uur.</p>"),
+]
+# Enough to page through and to scroll, and one message that is longer than the phone gets to see.
+OLD_MESSAGES = [
+    (8900 + n, DELETED, SUBJECTS[1 + n % 7][2], f"Oud bericht {61 - n}", 1000 + 24 * (60 - n), False, [],
+     f"<p>Dit is oud bericht {61 - n}.</p>") for n in range(1, 60)
+] + [
+    (8960, DELETED, "Administratie", "Schoolgids (heel lang)", 1000, False, [],
+     "".join(f"<p><b>{n}.</b> Wie te laat komt, meldt zich bij de balie. Wie ziek is, laat dat v\u00f3\u00f3r 8.15 uur weten. "
+             "Fietsen staan in de stalling en niet ervoor. In de mediatheek is het stil.</p>" for n in range(1, 161))),
 ]
 
 
@@ -124,17 +139,17 @@ MESSAGES = [
 ASSIGNMENT_SPECS = [
     {"id": 7101, "title": "Werkstuk VOC", "subject": "Geschiedenis", "due": 5, "submitted": None, "graded": None,
      "description": "<p>Schrijf een werkstuk van 1000 woorden over de VOC.</p>",
-     "feedback": "", "teachers": ["F. Yilmaz"], "status": 2, "version": 1, "can_submit": True,
+     "feedback": "", "teachers": [YILMAZ], "status": 2, "version": 1, "can_submit": True,
      "resubmit": False, "closed": False},
     {"id": 7102, "title": "Practicum veerconstante", "subject": "Natuurkunde", "due": 2, "submitted": 1, "graded": None,
      "description": "<p>Lever je verslag van het practicum in.</p>", "feedback": "",
      "teachers": ["R. Bakker"], "status": 1, "version": 1, "can_submit": False, "resubmit": False, "closed": False},
     {"id": 7103, "title": "Leesverslag De ontdekking", "subject": "Nederlands", "due": -2, "submitted": -4, "graded": -1,
      "description": "<p>Leesverslag over het boek.</p>", "feedback": "<p>Goed geschreven, let op je spelling.</p>",
-     "teachers": ["M. van Dijk"], "status": 3, "version": 2, "can_submit": False, "resubmit": False, "closed": False},
-    {"id": 7104, "title": "Project webpagina", "subject": "Informatica", "due": -12, "submitted": -13, "graded": -10,
+     "teachers": [VAN_DIJK], "status": 3, "version": 2, "can_submit": False, "resubmit": False, "closed": False},
+    {"id": 7104, "title": PROJECT, "subject": "Informatica", "due": -12, "submitted": -13, "graded": -10,
      "description": "<p>Bouw een webpagina met HTML en CSS.</p>", "feedback": "<p>Netjes gedaan.</p>",
-     "teachers": ["T. de Boer"], "status": 5, "version": 1, "can_submit": False, "resubmit": False, "closed": True},
+     "teachers": [DE_BOER], "status": 5, "version": 1, "can_submit": False, "resubmit": False, "closed": True},
 ]
 STUDY_SPECS = [
     {"id": 8201, "kind": "studiewijzer", "title": "Geschiedenis H4", "from": -10, "to": 30, "visible": True,
@@ -143,7 +158,14 @@ STUDY_SPECS = [
          {"id": 82011, "title": "Paragraaf 4.1", "from": -10, "to": 5, "description": "<p>Lees paragraaf 4.1 en maak de opdrachten.</p>", "order": 2, "color": 3},
          {"id": 82012, "title": "Paragraaf 4.2", "from": 5, "to": 20, "description": "<p>Lees paragraaf 4.2 over de Gouden Eeuw.</p>", "order": 1, "color": 0},
      ]},
-    {"id": 8301, "kind": "project", "title": "Project webpagina", "from": -14, "to": 21, "visible": True,
+    {"id": 8202, "kind": "studiewijzer", "title": "Wiskunde B periode 2", "from": -20, "to": 44, "visible": True,
+     "archived": False,
+     "sections": [
+         {"id": 82021, "title": "Week 51: afgeleiden", "from": -1, "to": 4, "order": 1, "color": 1,
+          "description": "<p>Planning:</p><table><tr><td>di</td><td>27a-c</td></tr><tr><td>vr</td><td>28, 29</td></tr></table>"
+                         '<p>Uitleg: <a href="https://example.org/afgeleide">kettingregel</a></p>'},
+     ]},
+    {"id": 8301, "kind": "project", "title": PROJECT, "from": -14, "to": 21, "visible": True,
      "archived": False,
      "sections": [
          {"id": 83011, "title": "Ontwerp", "from": -14, "to": 0, "description": "<p>Maak een ontwerp voor je webpagina.</p>", "order": 1, "color": 2},
@@ -205,12 +227,29 @@ class DemoSchool:
         self.children: list[tuple[int, str]] = []       # a parent account when not empty
         self.special = {key: dict(value) for key, value in SPECIAL.items()}
         self.grades = {subject: list(rows) for subject, rows in GRADES.items()}
-        self.messages = [list(m) for m in MESSAGES]
+        self.messages = [list(m) for m in MESSAGES + OLD_MESSAGES]
         self.started = datetime.fromtimestamp(clock(), AMSTERDAM)
-        self.files = {8101: ("text/plain", PACKING.encode()), 8102: ("image/png", _png()),
-                      8801: ("text/plain", SUMMARY.encode())}
+        self.files = {8101: (PLAIN, PACKING.encode()), 8102: ("image/png", _png()),
+                      8801: (PLAIN, SUMMARY.encode())}
         self.activity_state = {(a["id"], e["id"]): bool(e["subscribed"])
                                for a in ACTIVITY_SPECS for e in a["elements"]}
+
+    def make_news(self) -> None:
+        """A new message, a new grade and another room for the next lesson, for trying out the phone's banner."""
+        now = datetime.fromtimestamp(self.clock(), AMSTERDAM)
+        ago = (self.started - now).total_seconds()          # both lists count back from the start
+        number_ = 1 + max(m[0] for m in self.messages)
+        self.messages.append([number_, INBOX, "Mentor", f"Nieuws van {now:%H:%M}", ago / 3600, True, [],
+                              "<p>Dit bericht komt van de knop op de relaypagina.</p>"])
+        subject = 1 + number_ % len(self.grades)
+        self.grades[subject].insert(0, ("8,4", 1, ago / 86400, 2, "Verrassings-SO", {}))
+        for n in range(8):
+            day = now.date() + timedelta(days=n)
+            for period in TIMETABLE[day.weekday()] if day.weekday() < 5 else ():
+                change = self.special.setdefault((day.weekday(), period), {})
+                if f"{day} {PERIODS[period][0]}" > f"{now:%Y-%m-%d %H:%M}" and change.get("Status") != CANCELLED:
+                    change.update(Status=CHANGED, Lokatie="Mediatheek" if change.get("Lokatie") == "Aula" else "Aula")
+                    return
 
     def _today(self) -> date:
         return datetime.fromtimestamp(self.clock(), AMSTERDAM).date()
@@ -273,7 +312,7 @@ class DemoSchool:
                     for i, first, last, code in CONTACTS if params["q"].lower() in f"{first} {last} {code}".lower()]}
             case "POST", "berichten", "berichten":
                 return self._send(body or {})
-        return 404, {"Message": "Niet gevonden"}
+        return NOT_FOUND
 
     def _knows(self, person: str) -> bool:
         return int(person) in ([i for i, _ in self.children] or [PERSON])
@@ -363,7 +402,7 @@ class DemoSchool:
     def _column(self, year: int, column: int) -> tuple[int, object]:
         row = next((r for c, _, r in self._rows(year) if c == column), None)
         if row is None:
-            return 404, {"Message": "Niet gevonden"}
+            return NOT_FOUND
         return 200, {"KolomOmschrijving": f"T{column % 100}", "WerkInformatieOmschrijving": row[4], "Weging": row[1],
                      "InvoerDatum": None, "WerkinformatieDatumIngevoerd": _utc(self.started - timedelta(days=row[2] + 4))}
 
@@ -397,15 +436,15 @@ class DemoSchool:
     def _message(self, number_: int) -> tuple[int, object]:
         message = self._find(number_)
         if message is None:
-            return 404, {"Message": "Niet gevonden"}
-        to = "Sam de Vries" if message[1] == INBOX else "J. Kuipers"
+            return NOT_FOUND
+        to = KUIPERS if message[1] == SENT else PUPIL
         return 200, {**self._summary(message), "inhoud": message[7], "kopieOntvangers": [],
                      "ontvangers": [{"id": 1, "weergavenaam": to, "type": "persoon"}]}
 
     def _files(self, number_: int) -> tuple[int, object]:
         message = self._find(number_)
         if message is None:
-            return 404, {"Message": "Niet gevonden"}
+            return NOT_FOUND
         return 200, {"items": [{"id": i, "naam": FILES[i], "contentType": self.files[i][0],
                                 "grootte": len(self.files[i][1]),
                                 "links": {"download": {"href": f"/api/berichten/bijlagen/{i}/download"}}}
@@ -417,14 +456,14 @@ class DemoSchool:
             return 400, {"Message": "Onbekende ontvanger"}
         number_ = 1 + max(m[0] for m in self.messages)
         hours = (self.started.timestamp() - self.clock()) / 3600          # listed newest first
-        self.messages.append([number_, SENT, "Sam de Vries", body["onderwerp"], hours, False, [], body["inhoud"]])
+        self.messages.append([number_, SENT, PUPIL, body["onderwerp"], hours, False, [], body["inhoud"]])
         return 201, None
 
     def _patch(self, body: dict) -> tuple[int, object]:
         for change in body.get("berichten", []):
             message = self._find(change["berichtId"])
             if message is None:
-                return 404, {"Message": "Niet gevonden"}
+                return NOT_FOUND
             for step in change["operations"]:
                 if step["path"] == "/IsGelezen":
                     message[5] = not step["value"]
@@ -469,7 +508,7 @@ class DemoSchool:
     def _study_detail(self, guide_id: int, kind: str) -> tuple[int, object]:
         spec = next((g for g in STUDY_SPECS if g["id"] == guide_id and g["kind"] == kind), None)
         if spec is None:
-            return 404, {"Message": "Niet gevonden"}
+            return NOT_FOUND
         route = "studiewijzers" if kind == "studiewijzer" else "projecten"
         rows = [{**sec,
                  "Id": sec["id"], "Van": _utc(self.started + timedelta(days=sec["from"])),
@@ -484,10 +523,10 @@ class DemoSchool:
         spec = next((g for g in STUDY_SPECS if g["id"] == guide_id and g["kind"] == kind), None)
         section = next((s for s in spec["sections"] if s["id"] == section_id), None) if spec else None
         if section is None:
-            return 404, {"Message": "Niet gevonden"}
+            return NOT_FOUND
         files = []
         if section_id == 82011:
-            files = [{"Id": 8801, "Naam": FILES[8801], "ContentType": "text/plain", "BronSoort": 1,
+            files = [{"Id": 8801, "Naam": FILES[8801], "ContentType": PLAIN, "BronSoort": 1,
                       "Grootte": len(self.files[8801][1]),
                       "Links": [{"Rel": "Contents", "Href": f"/api/leerlingen/{PERSON}/bronnen/8801/download"}]},
                      {"Id": 8802, "Naam": "Filmpje over de VOC", "BronSoort": 3,
@@ -510,7 +549,7 @@ class DemoSchool:
     def _activity_elements(self, activity_id: int) -> tuple[int, object]:
         spec = next((a for a in ACTIVITY_SPECS if a["id"] == activity_id), None)
         if spec is None:
-            return 404, {"Message": "Niet gevonden"}
+            return NOT_FOUND
         rows = []
         for el in spec["elements"]:
             subscribed = self.activity_state.get((spec["id"], el["id"]), False)
@@ -532,7 +571,7 @@ class DemoSchool:
         spec = next((a for a in ACTIVITY_SPECS if a["id"] == activity_id), None)
         element = next((e for e in spec["elements"] if e["id"] == element_id), None) if spec else None
         if spec is None or element is None:
-            return 404, {"Message": "Niet gevonden"}
+            return NOT_FOUND
         self.activity_state[(activity_id, element_id)] = subscribe
         return 204, None
 
@@ -566,11 +605,11 @@ class DemoUpstream:
     async def spare(self) -> None:
         """The demo has no rate limit."""
 
-    # These stand in for magister.Magister, so they are coroutines though nothing is awaited (hence NOSONAR).
+    # These stand in for magister.Magister, so they are coroutines though nothing is awaited; Sonar is told so.
     async def get(self, lane: str, path: str, params: dict | None = None):  # NOSONAR
         status, answer = self.school.respond("GET", path, params or {})
         if status == 404:
-            raise not_found("Dit staat niet (meer) in Magister.")
+            raise not_found(GONE)
         return json.loads(json.dumps(answer))
 
     async def follow(self, lane: str, link: str | None, params: dict | None = None):
@@ -578,7 +617,7 @@ class DemoUpstream:
 
     async def patch(self, lane: str, path: str, body: dict) -> None:  # NOSONAR
         if self.school.respond("PATCH", path, {}, body)[0] == 404:
-            raise not_found("Dit staat niet (meer) in Magister.")
+            raise not_found(GONE)
 
     async def post(self, lane: str, path: str, body: dict) -> None:  # NOSONAR
         self._write("POST", path, body)
@@ -589,7 +628,7 @@ class DemoUpstream:
     def _write(self, method: str, path: str, body: dict | None) -> None:
         status = self.school.respond(method, path, {}, body)[0]
         if status == 404:
-            raise not_found("Dit staat niet (meer) in Magister.")
+            raise not_found(GONE)
         if status >= 400:
             raise upstream_changed()
 

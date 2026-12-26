@@ -19,8 +19,8 @@ PageStackWindow {
         onUnpaired: {
             if (app.player)
                 app.player.stop();
-            app.goSetup();
-            if (text !== "")
+            app.goSetup(standard);
+            if (text !== "" && !standard)
                 app.toast(text);
         }
     }
@@ -48,7 +48,7 @@ PageStackWindow {
         if (client.configured)
             goHome();
         else
-            goSetup();
+            goSetup(true);
         starter.start();
     }
     Timer { id: starter; interval: 50; onTriggered: client.start() }
@@ -65,9 +65,10 @@ PageStackWindow {
         pageStack.clear();
         show("HomePage.qml", {});
     }
-    function goSetup() {
+    // auto: connect to the built-in relay without asking anything.
+    function goSetup(auto) {
         pageStack.clear();
-        show("SetupPage.qml", {});
+        show("SetupPage.qml", { auto: auto });
     }
     function openTab(name) {
         if (pageStack.currentPage && pageStack.currentPage.objectName === "home")

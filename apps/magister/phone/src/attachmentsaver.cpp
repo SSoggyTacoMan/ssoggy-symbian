@@ -3,14 +3,16 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegExp>
+#include <QSize>
 #include <QTimer>
 #include <QUrl>
 
 AttachmentSaver::AttachmentSaver(QObject *parent)
-    : QObject(parent), idleMs(30000)
+    : QObject(parent), m_idleMs(30000)
 {
 }
 
@@ -25,6 +27,14 @@ static QString safeName(const QString &fileName)
     if (name.length() > 80)
         name = name.right(80);      // the end keeps the extension
     return name;
+}
+
+// Decoding takes 4 bytes a pixel and the app's heap is 32 MB: 12 MB for one picture is the limit. Only the
+// header is read here, and it decides what the file is, not its name.
+static bool canShow(const QString &path)
+{
+    const QSize size = QImageReader(path).size();
+    return size.isValid() && qint64(size.width()) * size.height() <= 3000000;
 }
 
 static QString downloadFolder()
@@ -43,8 +53,11 @@ static QString freePath(const QString &name)
     const QFileInfo info(name);
     const QString suffix = info.suffix().isEmpty() ? QString() : QString::fromLatin1(".") + info.suffix();
     QString path = dir.filePath(name);
-    for (int n = 1; QFile::exists(path); ++n)
+    int n = 0;
+    while (QFile::exists(path)) {
+        ++n;
         path = dir.filePath(info.completeBaseName() + QString::fromLatin1("-") + QString::number(n) + suffix);
+    }
     return path;
 }
 
@@ -67,7 +80,7 @@ void AttachmentSaver::save(const QString &url, const QString &token, const QStri
     download.idle = new QTimer(reply);
     download.idle->setSingleShot(true);
     connect(download.idle, SIGNAL(timeout()), this, SLOT(idle()));       // abort() is no slot in Qt 4
-    download.idle->start(idleMs);
+    download.idle->start(m_idleMs);
     m_downloads.insert(reply, download);
     connect(reply, SIGNAL(readyRead()), this, SLOT(readyRead()));
     connect(reply, SIGNAL(finished()), this, SLOT(finished()));
@@ -102,7 +115,7 @@ void AttachmentSaver::readyRead()
     if (!reply || !m_downloads.contains(reply))
         return;
     Download &download = m_downloads[reply];
-    download.idle->start(idleMs);
+    download.idle->start(m_idleMs);
     if (!download.broken && !store(reply, download)) {
         download.broken = true;
         reply->abort();             // finished() follows and reports it
@@ -134,7 +147,7 @@ void AttachmentSaver::finished()
     if (arrived) {
         const QString path = freePath(download.name);
         if (download.file->rename(path)) {
-            emit saved(path);
+            emit saved(path, canShow(path));
             return;
         }
     }

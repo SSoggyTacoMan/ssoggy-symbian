@@ -12,20 +12,22 @@ class QTimer;
 
 // Downloads one message attachment with the paired device's bearer token and saves it
 // under E:/Symmagister (Symbian) or ~/Symmagister (desktop dev). The token is never put
-// in the URL. QML gets `saved(path)` or `failed(message)` signals.
+// in the URL. QML gets `saved(path, picture)` or `failed(message)` signals.
 class AttachmentSaver : public QObject
 {
     Q_OBJECT
 public:
     explicit AttachmentSaver(QObject *parent = 0);
 
-    int idleMs;         // give up after this long without a byte; Qt 4 has no request timeout of its own
+    // Give up after this long without a byte; Qt 4 has no request timeout of its own.
+    void setIdleTimeout(int ms) { m_idleMs = ms; }
 
 public slots:
     void save(const QString &url, const QString &token, const QString &fileName);
 
 signals:
-    void saved(const QString &path);
+    // picture: an image this app can show itself; anything else is for another app to open.
+    void saved(const QString &path, bool picture);
     void failed(const QString &message);
 
 private slots:
@@ -42,6 +44,7 @@ private:
     };
     bool store(QNetworkReply *reply, Download &download);
 
+    int m_idleMs;
     QNetworkAccessManager m_manager;
     QHash<QNetworkReply *, Download> m_downloads;
 };

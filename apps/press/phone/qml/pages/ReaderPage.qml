@@ -17,6 +17,7 @@ Page {
     // Is there a detail to show? Set by hand around it: on the phone a null kept in a variant reads as
     // undefined, and a binding on it updates in no fixed order with the others that read it.
     property bool shown: false
+    property bool hasAudio: false   // also set by hand: as a binding Qt 4 reports a loop through the header's height
     property string title: ""
     property string feedTitle: ""
     property string published: ""
@@ -35,7 +36,7 @@ Page {
     function load(id) {
         var row = client.find(id);
         entryId = id;
-        shown = false;
+        shown = hasAudio = false;
         detail = null;
         error = "";
         tries = 0;
@@ -81,6 +82,7 @@ Page {
             blocks.append({ kind: "text", text: d.summary, rich: false, image: "" });
         detail = d;
         shown = true;
+        hasAudio = d.enclosure ? true : false;
     }
 
     function openOriginal() {
@@ -102,7 +104,7 @@ Page {
     function playPause() {
         var p = app.player;
         if (p)
-            p.toggle(entryId, client.base + detail.enclosure.url);
+            p.toggle(entryId, client.mediaUrl(detail.enclosure.url));
         else
             app.toast(S.audioFailed);
     }
@@ -172,9 +174,9 @@ Page {
                 id: podcast
                 property variant player: page.app ? page.app.player : null
                 property bool mine: player ? player.entryId === page.entryId : false
-                visible: page.shown && page.detail.enclosure ? true : false
+                visible: page.hasAudio
                 x: T.pad; width: parent.width - 2 * T.pad
-                height: visible ? 112 : 0
+                height: 112     // the column leaves hidden items out, so no room is taken without audio
                 radius: 6
                 color: T.card
                 PushButton {
@@ -197,7 +199,7 @@ Page {
                     width: 170; height: 40
                     quiet: true
                     text: S.playExternally
-                    onClicked: Qt.openUrlExternally(page.client.base + page.detail.enclosure.url)
+                    onClicked: Qt.openUrlExternally(page.client.mediaUrl(page.detail.enclosure.url))
                 }
             }
             Item { width: 1; height: 4 }

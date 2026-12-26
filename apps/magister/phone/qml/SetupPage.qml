@@ -13,6 +13,14 @@ Page {
     property string error: ""
     property string progress: ""
 
+    // Back to the app when this phone is still paired, else out of it.
+    tools: ToolBarLayout {
+        ToolButton {
+            iconSource: "toolbar-back"
+            onClicked: app.leaveSetup()
+        }
+    }
+
     Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }
 
     function doPair() {

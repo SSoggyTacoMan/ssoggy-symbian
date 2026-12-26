@@ -10,7 +10,7 @@ Seven hobby apps for Nokia Symbian^3 / Belle phones (N8, E7, …), each a Qt/QML
 | **Symao3** | [`apps/ao3`](apps/ao3) | AO3 reader: upload an EPUB, read it on the phone | `phone/` (Qt Quick 1.1, not yet on a device) | `relay/` | new here |
 | **Symbslack** | [`apps/slack`](apps/slack) | Slack client (relay mode, plus an experimental direct mode) | `phone/` | `relay/` | [symbslack](https://github.com/SSoggyTacoMan/symbslack) |
 | **Sympress** | [`apps/press`](apps/press) | RSS and Dutch news reader | `phone/` (Qt Quick 1.1, not yet on a device) | `relay/` | new here |
-| **Symmagister** | [`apps/magister`](apps/magister) | Magister (Dutch school portal): timetable, grades, messages | `phone/` (not yet built or tried on an N8) | `relay/` (not yet tried with a real account) | new here |
+| **Symmagister** | [`apps/magister`](apps/magister) | Magister (Dutch school portal): timetable, grades, messages | `phone/` (built in CI, not yet tried on an N8) | `relay/` (not yet tried with a real account) | new here |
 | **Symstore** | [`apps/store`](apps/store) | On-phone app store for the apps above (catalog: `apps/store/catalog/apps.json`) | `phone/` | `relay/deploy` (an nginx block, no code) | new here |
 
 Each app keeps its own README, LICENSE and CLAUDE.md. They share no code: the relays are separate Python packages.

@@ -12,6 +12,7 @@ Item {
     property bool loaded: false
     property bool refreshed: false
     property bool loading: false
+    property int asked: 0
     property variant doc: null
     property variant years: []
     property variant subjects: []
@@ -45,38 +46,46 @@ Item {
             stale = !!(cached && cached.stale);
             return true;
         }
-        if (y !== "" && y !== undefined) {
-            subjects = [];
-            selectedYear = y;
-            weightsPending = false;
-        }
+        doc = null;
+        subjects = [];
+        selectedYear = y ? y : "";
+        weightsPending = false;
+        updatedAt = "";
+        stale = false;
         return false;
+    }
+
+    function followChild() {
+        if (page.lastChild === app.childId) return;
+        page.lastChild = app.childId;
+        page.requestedYear = "";
+        page.years = [];
+        page.loadCache("");
     }
 
     function refresh() {
         if (!app.configured) return;
-        if (page.lastChild !== app.childId) {
-            page.lastChild = app.childId;
-            page.requestedYear = "";
-            page.loadCache("");
-        }
+        followChild();
         refreshed = true;
         loading = true;
         error = "";
-        var reqYear = requestedYear;
+        var reqYear = requestedYear, key = cacheKey(reqYear), child = app.childKey();
+        var mine = asked + 1;
+        asked = mine;
         app.getJson(Api.gradesUrl(app.baseUrl, reqYear, app.childId), function (status, data, err) {
+            if (mine !== asked) return;
             loading = false;
             loaded = true;
             if (status === 200 && data) {
-                applyData(data, false);
-                Store.setJsonBounded(page.cacheKey(reqYear), data, Store.CACHE_LIMIT_GRADES);
+                app.keepPlace(subjectList, function () { applyData(data, false); });
+                Store.setJsonBounded(key, data, Store.CACHE_LIMIT_GRADES);
                 if (reqYear === "" && data.selected_year)
-                    Store.setJsonBounded(page.cacheKey(data.selected_year), data, Store.CACHE_LIMIT_GRADES);
+                    Store.setJsonBounded("cache:grades:" + child + ":" + data.selected_year, data, Store.CACHE_LIMIT_GRADES);
                 stale = !!data.stale;
                 error = "";
             } else {
                 error = Strings.error(err);
-                stale = true;
+                stale = !!doc;
             }
         });
     }
@@ -107,12 +116,7 @@ Item {
     Connections {
         target: app
         onDataRevChanged: {
-            if (page.lastChild !== app.childId) {
-                page.lastChild = app.childId;
-                page.requestedYear = "";
-                page.loadCache("");
-                page.subjects = [];
-            }
+            page.followChild();
             page.refreshed = false;
             if (page.active) page.refresh();
         }

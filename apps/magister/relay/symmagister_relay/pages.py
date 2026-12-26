@@ -106,7 +106,8 @@ def home(session: dict, account: dict | None, devices: list[dict], demo: bool) -
     csrf = session["csrf"]
     return _page(
         _box("error", session.pop("error", "")) + _box("note", session.pop("notice", ""))
-        + (_box("note", "Demo: een verzonnen school. Er is geen Magister-account nodig.") if demo
+        + (_box("note", "Demo: een verzonnen school. Er is geen Magister-account nodig.")
+           + _form(csrf, "/demo/news", '<button class="quiet">Nieuws maken</button>') if demo
            else _login(csrf, account, session.get("login")))
         + _phones(csrf, session.pop("code", None), devices)
         + _form(csrf, "/lock", '<button class="quiet">Pagina vergrendelen</button>'))

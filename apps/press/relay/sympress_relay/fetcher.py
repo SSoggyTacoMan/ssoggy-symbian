@@ -139,20 +139,28 @@ class Fetcher:
         self.allow_private = allow_private
         self.total_timeout, self.idle_timeout = total_timeout, idle_timeout
         self._session: aiohttp.ClientSession | None = None
+        self._streaming: aiohttp.ClientSession | None = None    # podcasts have connections of their own
         self._robots: dict[str, tuple[float, Robots | None]] = {}
 
-    def session(self) -> aiohttp.ClientSession:
-        if self._session is None:
-            resolver = None if self.allow_private else GuardedResolver()
-            self._session = aiohttp.ClientSession(
-                connector=aiohttp.TCPConnector(resolver=resolver, limit=8, limit_per_host=2),
-                cookie_jar=aiohttp.DummyCookieJar(), headers={"User-Agent": USER_AGENT},
-                timeout=aiohttp.ClientTimeout(total=None, connect=CONNECT_TIMEOUT))
+    def _new_session(self) -> aiohttp.ClientSession:
+        resolver = None if self.allow_private else GuardedResolver()
+        return aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(resolver=resolver, limit=8, limit_per_host=2),
+            cookie_jar=aiohttp.DummyCookieJar(), headers={"User-Agent": USER_AGENT},
+            timeout=aiohttp.ClientTimeout(total=None, connect=CONNECT_TIMEOUT))
+
+    def session(self, streaming: bool = False) -> aiohttp.ClientSession:
+        """An episode can play for an hour: it must not take the connections the news comes over."""
+        if streaming:
+            self._streaming = self._streaming or self._new_session()
+            return self._streaming
+        self._session = self._session or self._new_session()
         return self._session
 
     async def close(self) -> None:
-        if self._session is not None:
-            await self._session.close()
+        for session in (self._session, self._streaming):
+            if session is not None:
+                await session.close()
 
     def check_url(self, url: str) -> str:
         """The URL itself: http(s) with a host, no user:password, and no private IP written out."""
@@ -174,12 +182,12 @@ class Fetcher:
         return url
 
     @asynccontextmanager
-    async def _open(self, url: str, headers: dict | None, robots: bool, **options) -> AsyncIterator[aiohttp.ClientResponse]:
+    async def _open(self, url: str, headers: dict | None, robots: bool, streaming: bool = False, **options) -> AsyncIterator[aiohttp.ClientResponse]:
         for _ in range(MAX_REDIRECTS + 1):
             self.check_url(url)
             if robots and not await self.robots_allow(url):
                 raise FetchError("robots", "De site staat ophalen van deze pagina niet toe (robots.txt).", url)
-            async with self.session().get(url, headers=headers, allow_redirects=False, **options) as resp:
+            async with self.session(streaming).get(url, headers=headers, allow_redirects=False, **options) as resp:
                 if resp.status in (301, 302, 303, 307, 308) and "Location" in resp.headers:
                     url = urljoin(url, resp.headers["Location"])
                     continue
@@ -214,7 +222,7 @@ class Fetcher:
     async def stream(self, url: str, headers: dict | None = None) -> AsyncIterator[aiohttp.ClientResponse]:
         """An open response for a long body (podcast audio): no total timeout, 30 s without data ends it."""
         timeout = aiohttp.ClientTimeout(total=None, connect=CONNECT_TIMEOUT, sock_read=self.idle_timeout)
-        async with self._errors(), self._open(url, headers, robots=False, timeout=timeout) as resp:
+        async with self._errors(), self._open(url, headers, robots=False, streaming=True, timeout=timeout) as resp:
             yield resp
 
     async def robots_allow(self, url: str) -> bool:

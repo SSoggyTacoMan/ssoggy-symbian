@@ -14,6 +14,7 @@ Item {
     property bool loaded: false
     property bool refreshed: false
     property bool loading: false
+    property int asked: 0
     property variant doc: null
     property bool stale: false
     property string updatedAt: ""
@@ -37,25 +38,35 @@ Item {
     }
 
     function applyData(d, fromCache) {
+        app.keepPlace(dayList, function () {
+            app.keepPlace(weekList, function () { showDays(d); });
+        });
+        if (d && d.updated_at) updatedAt = d.updated_at;
+        stale = !!fromCache || !!(d && d.stale);
+    }
+
+    function showDays(d) {
         doc = d;
         var idx = selectedDate !== "" ? findDate(selectedDate) : -1;
         if (idx < 0) {
-            idx = 0;
-            for (var i = 0; i < days.length; i++) {
-                if (days[i].is_today) { idx = i; break; }
-            }
+            idx = Math.max(0, Api.todayIndex(days, Format.clockAt(d, new Date().getTime()).substring(0, 10)));
         }
         if (days.length > 0) {
             selectedIndex = idx;
             selectedDate = days[idx].date;
         }
-        if (d && d.updated_at) updatedAt = d.updated_at;
-        stale = !!fromCache || !!(d && d.stale);
     }
 
+    // What this child's week was last time, or nothing: never the week of the child shown before.
     function loadCache() {
         var cached = Store.getJson(cacheKey(), null);
-        if (cached) applyData(cached, false);
+        if (cached) {
+            applyData(cached, false);
+        } else {
+            doc = null;
+            updatedAt = "";
+            stale = false;
+        }
     }
 
     function refresh() {
@@ -63,17 +74,20 @@ Item {
         refreshed = true;
         loading = true;
         error = "";
+        var mine = asked + 1, key = cacheKey();
+        asked = mine;
         app.getJson(Api.scheduleUrl(app.baseUrl, "", "", app.childId), function (status, data, err) {
+            if (mine !== asked) return;
             loading = false;
             loaded = true;
             if (status === 200 && data) {
-                applyData(data, false);
-                Store.setJsonBounded(cacheKey(), data, Store.CACHE_LIMIT_SCHEDULE);
+                applyData(Api.received(data), false);
+                Store.setJsonBounded(key, data, Store.CACHE_LIMIT_SCHEDULE);
                 stale = !!data.stale;
                 error = "";
             } else {
                 error = Strings.error(err);
-                stale = true;
+                stale = !!doc;
             }
         });
     }

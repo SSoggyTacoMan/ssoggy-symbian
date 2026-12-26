@@ -250,6 +250,12 @@ Item {
                 text: Strings.unpairButton
                 onClicked: unpairDialog.open()
             }
+            Chip {
+                x: 8
+                preferredWidth: col.width - 16
+                text: Strings.quitApp
+                onClicked: Qt.quit()
+            }
 
             Text {
                 x: 12

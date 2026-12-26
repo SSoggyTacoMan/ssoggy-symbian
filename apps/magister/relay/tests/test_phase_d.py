@@ -262,3 +262,12 @@ async def test_background_polling_leaves_the_quiet_lists_alone(live):
     assert live.fake.of("afspraken") and live.fake.of("cijfer") and live.fake.of("berichten")
     for quiet in ("opdrachten", "studiewijzers", "activiteiten", "absenties"):
         assert not live.fake.of(quiet)
+
+
+async def test_a_message_that_went_out_meanwhile_is_not_sent_again(live):
+    live.fake.school.rights["Berichten"] = ["Read", "Update", "Create"]
+    await live.sign_in()
+    body = await live.relay._letter("Hoi", ["601"], "Vraag", None)
+    for _ in range(2):
+        assert await live.relay._deliver(1, "sent:1:abcdefgh", body) == {"sent": True}
+    assert len([c for c in live.fake.of("berichten/berichten") if c.method == "POST"]) == 1

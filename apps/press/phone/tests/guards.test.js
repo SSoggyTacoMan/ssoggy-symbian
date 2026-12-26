@@ -81,3 +81,16 @@ test("every relay path the phone uses is in the protocol", () => {
     const protocol = fs.readFileSync(path.join(PHONE, "../docs/PROTOCOL.md"), "utf8");
     for (const m of code("qml/components/Client.qml").matchAll(/send\("(GET|POST|DELETE)", "(\/[a-z]+)/g)) assert.ok(protocol.includes(`${m[1]} ${m[2]}`), m[0]);
 });
+
+test("the built-in relay is the one whose certificate the app carries", () => {
+    const config = load("config.js");
+    const host = new URL(config.relay).hostname;
+    assert.ok(config.relay.startsWith("https://"));
+    assert.ok(read("src/main.cpp").includes(`QLatin1String("${host}"), QLatin1String(":/certs/relay.crt")`));
+    assert.equal(new URL(config.audio).hostname, host);
+    assert.ok(read("app.qrc").includes("<file>certs/relay.crt</file>"));
+    assert.match(read("certs/relay.crt"), /^-----BEGIN CERTIFICATE-----/);
+    assert.doesNotMatch(read("certs/relay.crt"), /PRIVATE/);
+    const cert = new (require("node:crypto").X509Certificate)(read("certs/relay.crt"));
+    assert.ok(Date.parse(cert.validTo) > Date.now() + 365 * 86400e3, "the pinned certificate runs out within a year");
+});
