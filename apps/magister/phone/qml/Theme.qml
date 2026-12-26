@@ -42,6 +42,9 @@ QtObject {
     property int large: 26
     property int huge: 52
 
+    property string link: light ? "#1F55C4" : "#9CBCFF"     // the accent, as text for markup
+    property color shade: "#000000"                         // laid thinly over a pressed button
+
     function tone(name) {
         return name === "bad" ? bad : (name === "warn" ? warn : (name === "good" ? good : (name === "accent" ? accent : sub)));
     }

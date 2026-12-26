@@ -17,7 +17,7 @@ Column {
         visible: !!block.doc && !!block.doc.body_markup
         textFormat: Text.StyledText
         wrapMode: Text.Wrap
-        text: block.doc ? Format.styled(block.doc.body_markup, ui.light ? "#1F55C4" : "#9CBCFF") : ""
+        text: block.doc ? Format.styled(block.doc.body_markup, ui.link) : ""
         color: ui.text
         font.pixelSize: ui.body
         lineHeight: 1.12

@@ -109,7 +109,7 @@ def main() -> None:
     painter.end()
     logo.save(str(OUT / "logo.png"))
     if args.sheet:
-        sheet = QImage(9 * 72, 4 * 72, QImage.Format_RGB32)
+        sheet = QImage(9 * 72, (len(ICONS) + 8) // 9 * 72, QImage.Format_RGB32)
         sheet.fill(QColor("#101216"))
         painter = QPainter(sheet)
         for n, body in enumerate(ICONS.values()):

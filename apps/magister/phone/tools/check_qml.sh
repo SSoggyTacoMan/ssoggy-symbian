@@ -26,9 +26,12 @@ done
 bad=$(grep -nE '^[[:space:]]*property[[:space:]]+[A-Za-z]+[[:space:]]+(data|children|resources|state|states|status|visible|left|right|top|bottom|baseline|enabled|focus|scale|clip)([[:space:]]|:|$)' qml/*.qml)
 [ -n "$bad" ] && say "property names that are taken:" && echo "$bad"
 
-# No Loaders, and no animation that Lite mode doesn't switch off: such a line says "gated by liteMode".
-bad=$(grep -nE '(^|[^A-Za-z_.])(Loader|Behavior|Transition|[A-Za-z]*Animation)[[:space:]]*(\{| on )' qml/*.qml | grep -v 'gated by liteMode')
-[ -n "$bad" ] && say "animation or Loader:" && echo "$bad"
+bad=$(grep -nE '(^|[^A-Za-z_.])Loader[[:space:]]*\{' qml/*.qml)
+[ -n "$bad" ] && say "Loader:" && echo "$bad"
+
+# No animation that Lite mode doesn't switch off: such a line says "gated by liteMode".
+bad=$(grep -nE '(^|[^A-Za-z_.])(Behavior|Transition|[A-Za-z]*Animation)[[:space:]]*(\{| on )' qml/*.qml | grep -v 'gated by liteMode')
+[ -n "$bad" ] && say "animation without liteMode:" && echo "$bad"
 
 bad=$(grep -nE '(^|[^A-Za-z])lines:|maximumLineCount:' qml/*.qml | grep -vE '^qml/Par\.qml:|Par \{|:[0-9]+: *//' | while IFS=: read -r f n rest; do
     head -n "$n" "$f" | grep -E '(Txt|Text|Par) \{' | tail -1 | grep -q 'Par {' || echo "$f:$n:$rest"; done)

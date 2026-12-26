@@ -69,9 +69,18 @@ Item {
 
     // A school can switch something off while it is on screen.
     function dropForbidden() {
-        if (!app.hasCapability("schedule")) showSchedule(null);
-        if (!app.hasCapability("grades")) gradesData = null;
-        if (!app.hasCapability("messages")) messagesData = null;
+        if (!app.hasCapability("schedule")) {
+            showSchedule(null);
+            scheduleError = "";
+        }
+        if (!app.hasCapability("grades")) {
+            gradesData = null;
+            gradesError = "";
+        }
+        if (!app.hasCapability("messages")) {
+            messagesData = null;
+            messagesError = "";
+        }
         if (!app.hasCapability("absences")) absenceData = null;
     }
 

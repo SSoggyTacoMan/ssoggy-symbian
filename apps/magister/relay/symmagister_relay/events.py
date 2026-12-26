@@ -52,6 +52,7 @@ class EventLog:
                 events = self.store.events_after(since)
                 if events and waited:           # what follows at once goes along: one banner on the phone, not three
                     await asyncio.sleep(SETTLE)
+                    check()
                     events = self.store.events_after(since)
                 if events:
                     return {"events": events, "last_id": events[-1]["id"]}

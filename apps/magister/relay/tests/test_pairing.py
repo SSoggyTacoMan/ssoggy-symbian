@@ -201,3 +201,17 @@ def test_operator_sessions_end(monkeypatch):
 async def test_the_page_cookie_is_secure_behind_https(fresh, headers, secure):
     r = await fresh.client.post("/unlock", data={"key": KEY}, headers=headers, allow_redirects=False)
     assert ("Secure" in r.headers["Set-Cookie"]) is secure
+
+
+async def test_a_refused_key_stays_a_page_when_errors_are_asked_in_the_body(fresh):
+    r = await fresh.client.post("/unlock", data={"key": "wrong"}, headers={"X-Status-In-Body": "1"})
+    assert r.status == 403 and r.content_type == "text/html"
+
+
+async def test_demo_news_moves_one_lesson_not_every_week(demo):
+    before = (await demo.get("/schedule?from=2026-12-22&to=2026-12-28"))["days"]
+    this_week = (await demo.get("/schedule"))["days"]
+    await demo.client.post("/demo/news", headers=OPERATOR)
+    assert (await demo.get("/schedule"))["days"] != this_week
+    demo.store.cache_drop("")
+    assert (await demo.get("/schedule?from=2026-12-22&to=2026-12-28"))["days"] == before

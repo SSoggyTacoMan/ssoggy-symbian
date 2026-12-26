@@ -31,8 +31,8 @@ Item {
         visible: tab.count > 0 || tab.alert
         x: parent.width / 2 + 5
         y: 1
-        width: tab.alert ? 10 : Math.max(18, number.paintedWidth + 9)
-        height: tab.alert ? 10 : 18
+        width: tab.alert ? 10 : Math.max(20, number.paintedWidth + 9)
+        height: tab.alert ? 10 : 20
         radius: height / 2
         color: tab.alert ? ui.warn : ui.solid
         Txt {
@@ -42,7 +42,7 @@ Item {
             text: tab.count > 99 ? "99+" : tab.count
             elide: Text.ElideNone
             color: ui.ink
-            font.pixelSize: 12
+            font.pixelSize: ui.tiny
             font.bold: true
         }
     }

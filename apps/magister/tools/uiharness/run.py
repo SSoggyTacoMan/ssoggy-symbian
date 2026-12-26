@@ -586,7 +586,9 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.js("app.openTab('grades')")
             self.check(self.on("page", "currentTab") == "today", "no way to a page that isn't there")
             self.shot("01-today")
+            self.on("todayPage", "scheduleError = 'x'; gradesError = 'x'; messagesError = 'x'")
             self.js("app.capabilities = []")
+            self.check(self.on("todayPage", "scheduleError + gradesError + messagesError") == "", "nor an error about it")
             self.check(self.on("todayPage", "!canSchedule && !canGrades && !canMessages"), "a school that allows nothing")
             self.check(self.on("todayPage", "rows.length === 0 && absenceText === '' && scheduleData === null"),
                        "and nothing of it stays on screen")

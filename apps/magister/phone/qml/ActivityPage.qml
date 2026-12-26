@@ -124,7 +124,7 @@ Page {
                             visible: text !== ""
                             textFormat: Text.StyledText
                             wrapMode: Text.Wrap
-                            text: Format.styled(modelData.description_markup, ui.light ? "#1F55C4" : "#9CBCFF")
+                            text: Format.styled(modelData.description_markup, ui.link)
                             color: ui.text
                             font.pixelSize: ui.small
                         }

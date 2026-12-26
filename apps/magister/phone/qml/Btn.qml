@@ -13,7 +13,7 @@ Box {
     opacity: enabled ? 1 : 0.4
     color: primary ? ui.solid : (area.pressed ? ui.pressed : ui.raised)
 
-    Box { anchors.fill: parent; radius: parent.radius; visible: button.primary && area.pressed; color: "#000000"; opacity: 0.18 }
+    Box { anchors.fill: parent; radius: parent.radius; visible: button.primary && area.pressed; color: ui.shade; opacity: 0.18 }
     Row {
         anchors.centerIn: parent
         spacing: 8

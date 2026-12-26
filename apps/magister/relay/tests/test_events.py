@@ -205,3 +205,12 @@ async def test_news_that_comes_close_together_is_one_answer(demo):
     answer = await waiting
     assert [e["type"] for e in answer["events"]] == ["message.new", "grade.new"]
     assert answer["last_id"] == answer["events"][-1]["id"]
+
+
+async def test_a_phone_removed_while_news_settles_gets_nothing(demo):
+    waiting = asyncio.create_task(demo.get("/events?timeout=20", 401))
+    await asyncio.sleep(0.1)
+    demo.relay.events.publish("message.new", subject="a")
+    await asyncio.sleep(0.1)
+    demo.store.remove_device(demo.store.devices()[0]["id"])
+    assert (await waiting)["error"]["code"] == "unpaired"

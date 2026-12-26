@@ -54,12 +54,12 @@ int main(int argc, char **argv)
     r = run(saver, base + "big", "../../.ssh/authorized_keys");
     check(r == "saved:" + folder + "/authorized_keys", "a path in the name is ignored: " + r);
     check(!picture, "bytes that are no image are no picture");
-    run(saver, base + "image?1200x900", "klein.png");
-    check(picture, "a small image is shown in the app");
-    run(saver, base + "image?1200x900", "vermomd.txt");
-    check(picture, "whatever its name");
-    run(saver, base + "image?6000x4000", "groot.png");
-    check(!picture, "a 24 megapixel image is left to the gallery");
+    r = run(saver, base + "image?1200x900", "klein.png");
+    check(r.startsWith("saved:") && picture, "a small image is shown in the app");
+    r = run(saver, base + "image?1200x900", "vermomd.txt");
+    check(r.startsWith("saved:") && picture, "whatever its name");
+    r = run(saver, base + "image?6000x4000", "groot.png");
+    check(r.startsWith("saved:") && !picture, "a 24 megapixel image is left to the gallery");
     r = run(saver, base + "401", "a.txt");
     check(r.contains(QString::fromUtf8("niet meer gekoppeld")), "401: " + r);
     r = run(saver, base + "413", "a.txt");
