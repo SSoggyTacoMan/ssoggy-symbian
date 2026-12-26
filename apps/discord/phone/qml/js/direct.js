@@ -973,6 +973,7 @@ var floors = {};               // channel -> oldest id from which the cache is g
 var historyGen = 0;            // fresh READY invalidates snapshots; RESUMED preserves them
 var historyFetches = [];       // in-flight pages whose reaction snapshots may race the gateway
 var sends = {};                // nonce -> {t, done, msg, err, waiters[]}
+var threadSends = {};          // the same for new threads, which answer with a row, not a message
 var ackToken = null;
 var subscribed = {};           // guild id -> channel id subscribed to (op 37)
 var statusRevision = 0;
@@ -1849,6 +1850,7 @@ function resetSession() {
     historyGen++;
     historyFetches = [];
     sends = {};
+    threadSends = {};
 }
 
 function accountSeen(uid) {
@@ -2245,10 +2247,9 @@ function newThread(cid, name, content, mid, tag, nonce, cb) {
         body = { name: name, type: 11, auto_archive_duration: 1440, location: "Message" };
     }
     var t = now(), k;
-    for (k in sends) if (own(sends, k) && t - sends[k].t > NONCE_TTL) delete sends[k];
-    var key = nonce && "thread " + nonce;   // never a send's record
-    if (key && own(sends, key)) {
-        var s = sends[key];
+    for (k in threadSends) if (own(threadSends, k) && t - threadSends[k].t > NONCE_TTL) delete threadSends[k];
+    if (nonce && own(threadSends, nonce)) {
+        var s = threadSends[nonce];
         if (s.done) return cb(s.err || null, s.msg);
         s.waiters.push(cb);
         return;
@@ -2259,7 +2260,7 @@ function newThread(cid, name, content, mid, tag, nonce, cb) {
     if (forum && tag && ti === known.length) return cb(new BackendError(400, "unknown_tag", "that tag is gone: refresh the forum"));
     if (sendBucketOr429(cb)) return;
     var entry = { t: t, done: false, msg: null, waiters: [cb] };
-    if (key) sends[key] = entry;
+    if (nonce) threadSends[nonce] = entry;
     api("POST", path, body, function (err, raw) {
         var w = entry.waiters;
         entry.waiters = [];
@@ -2267,7 +2268,7 @@ function newThread(cid, name, content, mid, tag, nonce, cb) {
             if (err.upstream === 0 || err.upstream >= 500) {   // it may have been made: a retry must not make another
                 err = entry.err = new BackendError(502, "unconfirmed", "it may have been posted: check before trying again");
                 entry.done = true;
-            } else if (key && sends[key] === entry) delete sends[key];
+            } else if (nonce && threadSends[nonce] === entry) delete threadSends[nonce];
             if (err.status === 403) err = new BackendError(403, "forbidden",
                                                            forum ? "you can't post here" : "you can't start threads here");
             for (var i = 0; i < w.length; i++) w[i](err);

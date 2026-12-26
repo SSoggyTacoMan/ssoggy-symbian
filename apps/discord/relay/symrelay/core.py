@@ -126,7 +126,7 @@ class Relay:
         self._synced: set[int] = set()       # channels whose latest page we fetched this run
         self._floor: dict[int, int] = {}     # oldest id from which the cache is gap-free
         self._session_gen = 0
-        self._sends: dict[str, tuple[float, asyncio.Future]] = {}
+        self._sends: dict[str | tuple[str, str], tuple[float, asyncio.Future]] = {}
         self._rewound: dict[int, int | None] = {}   # the read state Discord still had after "mark as unread"
         self.account = None                  # account.Account, when sign-in is managed
         self._bg: set[asyncio.Task] = set()  # strong refs for fire-and-forget tasks
@@ -503,9 +503,9 @@ class Relay:
 
             def post():
                 return self.backend.create_thread(channel_id, message_id, name)
-        return {"thread": self._thread_row(await self._once(nonce and "thread " + nonce, post), post=forum)}
+        return {"thread": self._thread_row(await self._once(nonce and ("thread", nonce), post), post=forum)}
 
-    async def _once(self, nonce: str | None, post) -> dict:
+    async def _once(self, nonce: str | tuple[str, str] | None, post) -> dict:
         """Run `post()` once per nonce: a retry of a send already performed (or still being
         performed) gets the same answer instead of a second message. Rate limited."""
         now = time.monotonic()

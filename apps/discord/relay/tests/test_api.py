@@ -1095,6 +1095,8 @@ async def test_a_send_and_a_new_thread_never_share_a_nonce_record(env):
     made = await client.post("/thread/new", headers=H,
                              json={"channel": FORUM, "name": "x", "content": "y", "nonce": "same"})
     assert (await made.json())["thread"]["name"] == "x"
+    sent = await client.post("/messages", headers=H, json={"channel": GENERAL, "content": "yo", "nonce": "thread same"})
+    assert (await sent.json())["message"]["text"] == "yo"
 
 
 async def test_a_new_session_forgets_the_old_accounts_rewind(env):
