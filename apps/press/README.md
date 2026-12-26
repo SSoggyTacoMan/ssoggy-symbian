@@ -101,6 +101,8 @@ fills in its N8 column.
   account on it. See [relay/deploy/README.md](relay/deploy/README.md).
 - **TLS**: the app carries the relay's certificate, so no root certificate is needed. Tested with Qt 4.8 and TLS in CI,
   not yet with the N8's Qt 4.7 (H5 in HARDWARE.md).
+- **Podcasts from the public relay come over plain HTTP**: the phone's media player is a separate program that can't use
+  the app's certificate. The signed address opens that one public episode and nothing else.
 - Folder/tag support, swipe actions, custom smart folders and push notifications are not built
   (the plan puts them in v1.2 or marks them unnecessary on the N8).
 
