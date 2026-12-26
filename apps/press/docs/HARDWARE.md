@@ -18,8 +18,8 @@ for 15 minutes after its last request.
 
 | # | Test | Steps | Expected | N8 result | Date | Firmware |
 |---|---|---|---|---|---|---|
-| H1 | Install + first launch | Install the `.sis`, open Sympress | Setup page ("Sympress koppelen") appears; relay address and code fields; no crash | untested | | |
-| H2 | Pairing validation | Tap "Koppel" empty; then bad address `127.0.0.1:1`; then wrong code with the real relay address | Dutch messages: "Vul het adres van de relay in." / "Vul de code van 6 cijfers in." / "De relay is niet bereikbaar." / "Deze code klopt niet." | untested | | |
+| H1 | Install + first launch | Install the `.sis`, open Sympress | "Verbinden…", then the lists (H0); no crash | untested | | |
+| H2 | Pairing validation | After H0: Meer → "Wis mijn gegevens" opens the form for your own relay. Tap "Koppel" empty; then bad address `127.0.0.1:1`; then wrong code with the real relay address | Dutch messages: "Vul het adres van de relay in." / "Vul de code van 6 cijfers in." / "De relay is niet bereikbaar." / "Deze code klopt niet." | untested | | |
 | H3 | Pair with demo relay | Start `--demo`, enter the relay address, switch "Dit is een demo-relay" (code fills 123456), tap "Koppel" | Toast "Gekoppeld met …"; home opens on Vandaag with 20+ unread articles; header shows "bijgewerkt om HH:MM" | untested | | |
 | H4 | Pair with real relay | Start the relay with the Dutch bundle preset, enter the pairing code within 5 min | Same as H3; relaunch stays paired and opens on the saved list before the network answers | untested | | |
 | H0 | First start from Symstore | Install Sympress from Symstore on Wi-Fi and open it, typing nothing | "Verbinden…", then Vandaag fills with Dutch news within a minute; after a restart the same feeds and read marks | untested | | stock / Reborn |

@@ -17,6 +17,7 @@ var retry = "Opnieuw proberen";
 var ownRelay = "Eigen relay instellen";
 var standardRelay = "Gebruik de standaard relay";
 var forgetAll = "Wis mijn gegevens";
+var forgetFailed = "Wissen lukt nu niet. Probeer het met verbinding opnieuw.";
 var forgetAllAsk = "Je feeds en bewaarde artikelen worden gewist, ook op de relay.";
 
 // ---- pairing

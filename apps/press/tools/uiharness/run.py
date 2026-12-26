@@ -343,6 +343,11 @@ class Harness(HarnessBase):
         self.tap("Meer")
         self.check("no relay page to send people to", not self.sees("OPML"))
         self.shot("03-more")
+        self.relay.shut()
+        self.client("unpair()")
+        self.until("told it failed", lambda: self.sees("Wissen lukt nu niet."))
+        self.check("still signed in: the data is still there", self.client("token") == token)
+        self.relay.open = True
         self.client("unpair()")
         self.on_page("setup")
         self.shot("04-wiped")
@@ -483,7 +488,8 @@ class Harness(HarnessBase):
         self.tap_icon("all-read.png")
         self.shot("14-all-read-ask")
         self.tap("Ja")
-        self.until("all read", lambda: self.client("unread") == 0 and self.client("viewModel.count") == 0)
+        # The demo relay adds an article now and then, so one may arrive right after.
+        self.until("all read", lambda: self.client("unread") <= 1 and self.client("viewModel.count") <= 1)
         self.until("toast gone", lambda: not self.sees("Alles is gelezen."), 5000)
         self.shot("15-nothing-left")
         self.tap("Meer")

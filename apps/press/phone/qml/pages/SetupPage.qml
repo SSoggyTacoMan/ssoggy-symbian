@@ -74,7 +74,7 @@ Page {
             id: form
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: T.pad }
             spacing: T.pad
-            PushButton { visible: page.builtIn; width: parent.width; quiet: true; text: S.standardRelay; onClicked: page.join() }
+            PushButton { visible: page.builtIn; enabled: !page.busy; width: parent.width; quiet: true; text: S.standardRelay; onClicked: page.join() }
             PlainText { width: parent.width; text: S.setupIntro; wrapMode: Text.WordWrap; color: T.text2; font.pixelSize: T.small }
             PlainText { text: S.relayAddress; font.pixelSize: T.small; font.bold: true }
             TextField {

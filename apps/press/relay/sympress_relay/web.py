@@ -41,6 +41,7 @@ MAX_HOLD = 25          # seconds a long-poll is held
 ARTICLE_WAIT = 12      # the phone gives up after 15 s: send what we have before that
 MAX_IDS = 500
 MAX_STREAMS = 8        # podcasts passed on at once, on the public relay
+ACCOUNT_STREAMS = 2    # and for one account
 AUDIO_HEADERS = ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")
 
 
@@ -148,8 +149,7 @@ async def guard(request: web.Request, handler):
         relay = accounts.get(request.query.get("a", "")) if accounts else request.app[RELAY]
         if relay and hmac.compare_digest(request.query["s"].encode(),
                                          sign(relay.secret, signed.format(**request.match_info)).encode()):
-            request["relay"] = relay
-            return await handler(request)
+            return await answered_by(relay, request, handler)
     scheme, _, token = request.headers.get("Authorization", "").partition(" ")
     token = token.strip() if scheme.lower() == "bearer" else ""
     relay = accounts.get(token.partition(".")[0]) if accounts else request.app[RELAY]
@@ -158,8 +158,20 @@ async def guard(request: web.Request, handler):
         raise unauthorized
     if (device["last_seen_at"] or 0) < relay.store.now() - 30:
         relay.store.touch_device(device["id"])
-    request["relay"], request["device"] = relay, device["id"]
-    return await handler(request)
+    request["device"] = device["id"]
+    return await answered_by(relay, request, handler)
+
+
+async def answered_by(relay: Relay, request: web.Request, handler):
+    """An account's database stays open while a request uses it, also when the account is being deleted."""
+    request["relay"] = relay
+    if not relay.account:
+        return await handler(request)
+    relay.users += 1
+    try:
+        return await handler(request)
+    finally:
+        Accounts.leave(relay)
 
 
 @web.middleware
@@ -374,6 +386,15 @@ async def icon(request: web.Request) -> web.Response:  # NOSONAR
     return picture_response(row, 30 * 86400)
 
 
+@contextlib.asynccontextmanager
+async def playing(relay: Relay):
+    relay.streams += 1
+    try:
+        yield
+    finally:
+        relay.streams -= 1
+
+
 async def audio(request: web.Request) -> web.StreamResponse:
     """The podcast episode, passed on as it comes in: the phone can't do the site's HTTPS itself."""
     entry = one_entry(request)
@@ -383,9 +404,10 @@ async def audio(request: web.Request) -> web.StreamResponse:
     if re.fullmatch(r"bytes=\d*-\d*", request.headers.get("Range", "")):
         headers["Range"] = request.headers["Range"]
     streams = request.app[STREAMS]
-    if relay_of(request).account and streams.locked():
+    relay = relay_of(request)
+    if relay.account and (streams.locked() or relay.streams >= ACCOUNT_STREAMS):
         raise problem(429, "busy", "De relay is druk. Probeer het zo weer.")
-    async with streams, relay_of(request).fetcher.stream(entry["enclosure_url"], headers) as source:
+    async with streams, playing(relay), relay.fetcher.stream(entry["enclosure_url"], headers) as source:
         if source.status not in (200, 206):
             raise problem(502, "http", f"De site gaf een fout ({source.status}).")
         out = web.StreamResponse(status=source.status, headers={

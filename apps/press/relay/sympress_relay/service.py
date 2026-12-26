@@ -37,6 +37,9 @@ class Relay:
     def __init__(self, config: Config, store: Store, fetcher: Fetcher, account: str = ""):
         self.config, self.store, self.fetcher = config, store, fetcher
         self.account = account      # on the public relay, whose this is; else ""
+        self.users = 0              # requests being answered from this account
+        self.streams = 0            # podcasts being passed on
+        self.retired = False        # the account is deleted
         if not store.get("secret"):
             store.set("secret", secrets.token_hex(32))
         self.secret = store.get("secret").encode()      # signs picture and audio addresses

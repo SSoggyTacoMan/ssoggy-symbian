@@ -61,6 +61,8 @@ if [ -n "${OPEN_RELAY:-}" ]; then
         echo "== public relay, certificate ${expect%:*}"
         cat "$out/${expect%:*}/log.txt"
     done
+    # A proxy that was simply gone would also leave the app on the setup page.
+    grep -q "certificate refused" "$out/refused/log.txt" || { echo "FAILED: the wrong certificate was never seen"; status=1; }
     kill $proxy
 fi
 rm -rf "$out/storage" "$out/trusted/storage" "$out/refused/storage"

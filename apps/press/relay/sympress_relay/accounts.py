@@ -36,6 +36,7 @@ class Accounts:
         self.folder = config.data_dir / "accounts"
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.loaded: dict[str, Relay] = {}
+        self._going: set[str] = set()                # being deleted: nothing may open them again
         self._asked: dict[str, list[float]] = {}     # address -> times of its registrations, in memory only
 
     def _load(self, account: str) -> Relay:
@@ -45,6 +46,8 @@ class Accounts:
         return relay
 
     def get(self, account: str) -> Relay | None:
+        if account in self._going:
+            return None
         if account in self.loaded:
             return self.loaded[account]
         if not NAME.fullmatch(account) or not (self.folder / f"{account}.db").is_file():
@@ -70,18 +73,31 @@ class Accounts:
         return token
 
     async def delete(self, account: str) -> None:
-        relay = self.loaded.pop(account, None)
-        if relay:
-            relay.events.close()
-            await relay.close()
+        self._going.add(account)
+        try:
+            relay = self.loaded.pop(account, None)
+            if relay:
+                relay.retired = True
+                relay.events.close()
+                await relay.close()
+                if not relay.users:     # else the last request closes it: see leave()
+                    relay.store.close()
+            for path in self.folder.glob(f"{account}.db*"):
+                path.unlink(missing_ok=True)
+        finally:
+            self._going.discard(account)
+
+    @staticmethod
+    def leave(relay: Relay) -> None:
+        """A request is done with its account."""
+        relay.users -= 1
+        if relay.retired and not relay.users:
             relay.store.close()
-        for path in self.folder.glob(f"{account}.db*"):
-            path.unlink(missing_ok=True)
 
     async def expire(self) -> int:
         """Remove accounts nobody uses any more. Returns how many."""
         now, gone = self.clock(), 0
-        for path in list(self.folder.glob("*.db")):
+        for path in sorted(self.folder.glob("*.db")):
             relay = self.loaded.get(path.stem)
             store = relay.store if relay else Store(path, self.clock)
             seen = max((d["last_seen_at"] or 0 for d in store.devices()), default=0)
@@ -100,7 +116,7 @@ class Accounts:
             relay.events.close()
 
     async def close(self) -> None:
-        for relay in list(self.loaded.values()):
+        while self.loaded:
+            _, relay = self.loaded.popitem()
             await relay.close()
             relay.store.close()
-        self.loaded.clear()

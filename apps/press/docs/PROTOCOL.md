@@ -8,7 +8,8 @@ page with the relay's routes, so every route must be listed here.
 - The phone sends `Authorization: Bearer <device_token>` on every request, except `GET /health`, `POST /pair` and `POST /register`.
 - Picture and audio addresses carry `s=<signature>` instead: QML's `Image` and `Audio` can't send headers. The
   signature is an HMAC over that one entry or icon, so it opens nothing else and the token never appears in an address.
-  A signature stays valid after a phone is disconnected. On the public relay they also carry `a=<account>`.
+  A signature stays valid after a phone is disconnected. On the public relay they also carry `a=<account>`, and stop
+  working when the account is removed.
 - Times are ISO 8601 in UTC (`2026-12-16T07:42:00Z`). The phone shows them in its own time zone. Ids are whole numbers.
 - Errors are `{"error": {"code": "...", "message": "..."}}`. `message` is Dutch and can be shown as it is.
 - JSON answers are `Cache-Control: no-store`; the phone keeps its own cache.
@@ -30,8 +31,8 @@ page with the relay's routes, so every route must be listed here.
 ## The public relay
 
 With `SYMPRESS_OPEN=1` anyone may use the relay. `/register` takes the place of `/pair`, there is no relay page, and every
-account is a separate database: feeds, articles, pictures, read marks, events and signed addresses are never shared. Accounts
-nobody used are removed after a day, idle ones after 90 days.
+account is a separate database: feeds, articles, pictures, read marks, events and signed addresses are never shared. A daily
+sweep removes accounts nobody used after a day, and idle ones after `SYMPRESS_IDLE_DAYS` (90 unless set).
 
 ## Pairing
 

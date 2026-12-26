@@ -52,10 +52,10 @@ finish() {  # finish <message>: close the report and watch again. Runs however t
     report=""
 }
 
-install_and_restart() {
-    as_relay git -C "$REPO" checkout -q --force --detach "$1"
-    as_relay sh -c "cd $REPO/apps/press/relay && $UV sync -q --python 3.13 --frozen --no-install-project"
-    sudo -n systemctl restart "$SERVICE"
+install_and_restart() {  # one chain: inside `if`, set -e doesn't stop at a step that fails
+    as_relay git -C "$REPO" checkout -q --force --detach "$1" &&
+        as_relay sh -c "cd $REPO/apps/press/relay && $UV sync -q --python 3.13 --frozen --no-install-project" &&
+        sudo -n systemctl restart "$SERVICE"
 }
 
 healthy() {
@@ -90,8 +90,8 @@ main() {
     fi
     [ -s "$BASE/betterstack.token" ] || { log "no $BASE/betterstack.token: no maintenance report, so no restart"; return 6; }
 
+    trap 'finish "The update did not finish. We are looking into it."' EXIT    # first: announce can fail halfway
     announce
-    trap 'finish "The update did not finish. We are looking into it."' EXIT
     log "deploying $new (was $old)"
     if install_and_restart "$new" && healthy; then
         finish "Completed - service is healthy."

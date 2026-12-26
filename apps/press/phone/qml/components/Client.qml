@@ -176,6 +176,13 @@ Item {
                 Cache.set("demo", isDemo ? "1" : "0");
                 Cache.set("open", isOpen ? "1" : "0");
                 load();
+                // A full or broken storage keeps nothing: the account then lasts as long as the app runs.
+                base = url;
+                token = p.data.device_token;
+                relayName = p.data.relay_name;
+                deviceName = device;
+                demo = isDemo;
+                open = isOpen;
                 start();
                 cb(true, isOpen ? "" : S.paired + p.data.relay_name + ".");
             });
@@ -185,10 +192,22 @@ Item {
     // A podcast's address, for the media player.
     function mediaUrl(path) { return (base === Config.relay && Config.audio !== "" ? Config.audio : base) + path; }
 
+    // On the public relay this erases the account there: the phone lets go of it only once that happened.
     function unpair() {
-        send("POST", "/unpair", {}, null);
-        forget();
-        unpaired("", false);
+        if (!open) {
+            send("POST", "/unpair", {}, null);
+            forget();
+            unpaired("", false);
+            return;
+        }
+        send("POST", "/unpair", {}, function (r) {
+            if (!r.ok) {
+                notice(S.forgetFailed);
+                return;
+            }
+            forget();
+            unpaired("", false);
+        });
     }
 
     // Everything of this relay goes; how the app looks stays.

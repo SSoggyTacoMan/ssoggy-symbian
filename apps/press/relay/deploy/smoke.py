@@ -20,7 +20,8 @@ import urllib.request
 
 def context(cert: str) -> ssl.SSLContext:
     tls = ssl.create_default_context(cafile=cert)
-    tls.check_hostname = False      # the pinned certificate is named for another service; the certificate itself is checked
+    # The pinned certificate is named for another service: only that very certificate is trusted, so the name adds nothing.
+    tls.check_hostname = False  # NOSONAR
     tls.verify_flags &= ~ssl.VERIFY_X509_STRICT
     return tls
 
@@ -44,7 +45,7 @@ def smoke(base: str, cert: str | None, wait: float) -> str:
             if time.monotonic() > end:
                 raise SystemExit("a new account got no articles")
             time.sleep(2)
-        article = call("GET", f"/entries/{rows[0]['id']}", token=token)
+        article = call("GET", f"/entries/{int(rows[0]['id'])}", token=token)
         feeds = call("GET", "/session", token=token)["counts"]["feeds"]
         if not article.get("title") or not feeds:
             raise SystemExit("an article without a title, or no feeds")

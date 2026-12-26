@@ -1,6 +1,9 @@
 """The public relay (SYMPRESS_OPEN): no code or password, and every phone has its own private account."""
 
+import asyncio
+
 import pytest
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from conftest import Phone
 
@@ -36,7 +39,6 @@ async def refused(client, **headers):
 
 
 async def done(relay_):
-    import asyncio
     for _ in range(500):
         if not relay_._tasks and not relay_._running:
             return
@@ -149,3 +151,66 @@ async def test_unused_and_idle_accounts_are_removed(relay, open_config, clock):
     clock.now += 91 * 86400
     await relay.accounts.expire()
     await used("GET", "/session", status=401)
+
+
+async def test_a_deleted_account_cannot_be_reopened_while_it_goes(relay):
+    phone = await register(relay)
+    account = phone.headers["Authorization"].split()[1].split(".")[0]
+    running = relay.accounts.get(account)
+    release = asyncio.Event()
+
+    async def slow_to_stop():
+        try:
+            await asyncio.sleep(60)
+        finally:
+            await release.wait()
+
+    running.spawn(slow_to_stop())
+    await asyncio.sleep(0)
+    deleting = asyncio.ensure_future(relay.accounts.delete(account))
+    await asyncio.sleep(0.05)
+    assert relay.accounts.get(account) is None
+    await phone("GET", "/session", status=401)
+    release.set()
+    await deleting
+    assert account not in relay.accounts.loaded
+
+
+async def test_a_waiting_long_poll_ends_cleanly_when_the_account_goes(relay):
+    phone = await register(relay)
+    poll = asyncio.ensure_future(phone.raw("GET", "/events?timeout=20"))
+    await asyncio.sleep(0.1)
+    await phone("POST", "/unpair", {})
+    resp = await asyncio.wait_for(poll, 5)
+    assert resp.status == 204, await resp.text()
+
+
+async def test_podcasts_leave_room_for_everything_else():
+    async def handler(request):
+        if request.path == "/feed":
+            return web.Response(body=b"news")
+        out = web.StreamResponse()
+        await out.prepare(request)
+        await out.write(b"sound")
+        await asyncio.sleep(30)
+        return out
+
+    server = web.Application()
+    server.router.add_get("/{name}", handler)
+    async with TestServer(server, handler_cancellation=True) as site:
+        fetcher = Fetcher(allow_private=True)
+        url = str(site.make_url("/"))
+        async with fetcher.stream(url + "one"), fetcher.stream(url + "two"):
+            got = await asyncio.wait_for(fetcher.get(url + "feed", 100), 3)
+        await fetcher.close()
+    assert got.body == b"news"
+
+
+async def test_one_account_plays_two_podcasts_at_most(relay, sites):
+    phone = await register(relay)
+    account = phone.headers["Authorization"].split()[1].split(".")[0]
+    await phone("POST", "/feeds", {"url": sites.base + "/rss"})
+    url = next((e["audio"]["url"] for e in (await phone.get("/entries"))["entries"] if e["audio"]), None)
+    assert url, "the test feed needs an enclosure"
+    relay.accounts.get(account).streams = 2
+    assert (await relay.get(url)).status == 429
