@@ -76,10 +76,10 @@ curl -sk -H "X-Relay-Key: $KEY" --data-binary @fic.epub https://127.0.0.1:9448/v
 openssl s_client -connect 127.0.0.1:9448 -tls1 </dev/null 2>&1 | grep -E 'Protocol|Cipher'   # old phones' TLS
 ```
 
-**Certificate trust on the phone is an open item** (see [QUALITY-NOTES.md](../../docs/QUALITY-NOTES.md)): the
-current app relies on the system TLS stack (Reborn CFW's patch accepts the self-signed cert on old phones) and
-does not pin yet. If you replace `relay.crt`, note that phones will need the new cert accepted; compare
-fingerprints with `sudo openssl x509 -in /etc/nginx/ao3relay/relay.crt -outform DER | sha256sum`.
+**Certificate trust:** the app keeps the certificate it first sees at the relay's address and accepts only that
+one there (`phone/src/pinning.h`; not yet tried on a phone). Settings shows its SHA-1; compare it with
+`sudo openssl x509 -in /etc/nginx/ao3relay/relay.crt -noout -fingerprint -sha1`. If you replace `relay.crt`,
+each phone needs *Forget relay certificate* in Settings.
 
 ## What lives in the data dir (back it up)
 
