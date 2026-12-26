@@ -21,14 +21,14 @@ Build: `________`  Firmware: `________`  Date: `________`
 | H5 | Vandaag | Look, scroll | Current or next lesson, today's rows with start and end time, grades, unread count | untested |
 | H6 | Rooster | Tap five days, an empty one, "Volgende lesdag" | Breaks, a changed and a test lesson marked; no clipped text | untested |
 | H7 | Cijfers | Open a year and a subject, type in the calculator | Averages; the virtual keyboard doesn't hide the field; comma works | untested |
-| H8 | Berichten | Scroll the inbox, "Meer laden", search | Smooth scrolling; search results | untested |
-| H9 | Message text | Open a message with bold text, a list and a link | Qt 4.7 draws it: no tags shown, nothing turns bold after a link | untested |
+| H8 | Berichten | Scroll, "Meer laden", search (demo: Verwijderde items has 60 messages) | Smooth scrolling; the list stays in place after "Meer laden"; search results | untested |
+| H9 | Message text | Open a message with bold text, a list and a link; then the longest (demo: Schoolgids, in Verwijderde items) | Qt 4.7 draws it: no tags shown, nothing turns bold after a link | untested |
 | H10 | Links | Tap a link below a message | The browser opens it | untested |
 | H11 | Attachment | Download a text file and an image | Saved in `E:\Symmagister`; opens | untested |
 | H12 | Mark read | Open an unread message, go back | Dot gone, here and in Magister | untested |
 | H13 | Relay away | Stop the relay, press Verversen, wait 20 s | "offline — bijgewerkt om …", old data stays, no endless spinner | untested |
 | H14 | Relay back | Start it, wait a minute | Banner goes away by itself | untested |
-| H15 | News | Keep the app open; change something on the relay (or wait for real news) | A banner within the long-poll | untested |
+| H15 | News | Keep the app open; press "Nieuws maken" on the demo's relay page (or wait for real news) | One banner within seconds; Vandaag shows it | untested |
 | H16 | Removed phone | Remove the phone on the relay page, press Verversen | Back at setup with the reason; no cached data | untested |
 | H17 | Ontkoppel | Meer → Ontkoppel | Confirm dialog, then setup | untested |
 | H18 | Page changes | Lite mode on and off, open and close a subject | On: no slide. Off: slides | untested |

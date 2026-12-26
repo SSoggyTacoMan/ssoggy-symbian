@@ -86,6 +86,7 @@ var setupHealthFailed = "Dit adres lijkt geen Symmagister-relay. Controleer het 
 var now = "Nu";
 var nextLesson = "Volgende les";
 var noCurrentLesson = "Geen les nu";
+var nothingAllowed = "Je school geeft geen toegang tot rooster, cijfers en berichten.";
 var noLessons = "Geen lessen";
 var noMoreToday = "Geen lessen meer vandaag";
 var nextSchoolDay = "Volgende lesdag →";

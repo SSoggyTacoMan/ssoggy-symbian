@@ -190,6 +190,18 @@ async def test_demo_absences(demo):
     assert (await demo.get("/absences?from=2026-12-15&to=2026-12-15"))["items"][0]["description"] == "Te laat"
 
 
+async def test_the_demo_has_enough_to_page_through(demo):
+    seen, skip = [], 0
+    while True:
+        body = await demo.get(f"/messages?folder=3&skip={skip}")
+        seen += [m["id"] for m in body["items"]]
+        skip = len(seen)
+        if not body["more"]:
+            break
+    assert len(seen) == len(set(seen)) == 60 and seen[0] == "8960"
+    assert (await demo.get("/messages/8960"))["truncated"] is True
+
+
 async def test_errors_in_the_body_for_qt4(demo):
     """Qt 4's XMLHttpRequest hides most error answers, so the phone asks for them inside a 200."""
     asks = {"X-Status-In-Body": "1"}

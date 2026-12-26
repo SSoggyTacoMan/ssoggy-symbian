@@ -82,8 +82,8 @@ GRADES = {
 }
 OLD_GRADES = {1: "6,7", 2: "7,9", 3: "6,4", 4: "6,0", 5: "7,1", 6: "8,3"}
 
-INBOX, SENT = 1, 2
-FOLDERS = {INBOX: "Postvak IN", SENT: "Verzonden items", 3: "Verwijderde items"}
+INBOX, SENT, DELETED = 1, 2, 3
+FOLDERS = {INBOX: "Postvak IN", SENT: "Verzonden items", DELETED: "Verwijderde items"}
 FILES = {8101: "inpaklijst.txt", 8102: "plattegrond.png", 8801: "samenvatting.txt"}
 SUMMARY = "Samenvatting hoofdstuk 4\r\n\r\n- de Gouden Eeuw\r\n- de VOC\r\n"
 PACKING = "Inpaklijst museumdag\r\n\r\n- lunchpakket\r\n- schoolpas\r\n- pen en papier\r\n"
@@ -116,6 +116,15 @@ MESSAGES = [
      "<p>Je vindt hier je rooster, cijfers en berichten.</p>"),
     (9102, SENT, "Sam de Vries", "Vraag over opgave 27", 30, False, [], "<p>Moet 27c ook?</p>"),
     (9101, SENT, "Sam de Vries", "Afspraak mentor", 300, False, [], "<p>Dinsdag kan ik na het zesde uur.</p>"),
+]
+# Enough to page through and to scroll, and one message that is longer than the phone gets to see.
+OLD_MESSAGES = [
+    (8900 + n, DELETED, SUBJECTS[1 + n % 7][2], f"Oud bericht {61 - n}", 1000 + 24 * (60 - n), False, [],
+     f"<p>Dit is oud bericht {61 - n}.</p>") for n in range(1, 60)
+] + [
+    (8960, DELETED, "Administratie", "Schoolgids (heel lang)", 1000, False, [],
+     "".join(f"<p><b>{n}.</b> Wie te laat komt, meldt zich bij de balie. Wie ziek is, laat dat v\u00f3\u00f3r 8.15 uur weten. "
+             "Fietsen staan in de stalling en niet ervoor. In de mediatheek is het stil.</p>" for n in range(1, 161))),
 ]
 
 
@@ -212,12 +221,29 @@ class DemoSchool:
         self.children: list[tuple[int, str]] = []       # a parent account when not empty
         self.special = {key: dict(value) for key, value in SPECIAL.items()}
         self.grades = {subject: list(rows) for subject, rows in GRADES.items()}
-        self.messages = [list(m) for m in MESSAGES]
+        self.messages = [list(m) for m in MESSAGES + OLD_MESSAGES]
         self.started = datetime.fromtimestamp(clock(), AMSTERDAM)
         self.files = {8101: ("text/plain", PACKING.encode()), 8102: ("image/png", _png()),
                       8801: ("text/plain", SUMMARY.encode())}
         self.activity_state = {(a["id"], e["id"]): bool(e["subscribed"])
                                for a in ACTIVITY_SPECS for e in a["elements"]}
+
+    def make_news(self) -> None:
+        """A new message, a new grade and another room for the next lesson, for trying out the phone's banner."""
+        now = datetime.fromtimestamp(self.clock(), AMSTERDAM)
+        ago = (self.started - now).total_seconds()          # both lists count back from the start
+        number_ = 1 + max(m[0] for m in self.messages)
+        self.messages.append([number_, INBOX, "Mentor", f"Nieuws van {now:%H:%M}", ago / 3600, True, [],
+                              "<p>Dit bericht komt van de knop op de relaypagina.</p>"])
+        subject = 1 + number_ % len(self.grades)
+        self.grades[subject].insert(0, ("8,4", 1, ago / 86400, 2, "Verrassings-SO", {}))
+        for n in range(8):
+            day = now.date() + timedelta(days=n)
+            for period in TIMETABLE[day.weekday()] if day.weekday() < 5 else ():
+                change = self.special.setdefault((day.weekday(), period), {})
+                if f"{day} {PERIODS[period][0]}" > f"{now:%Y-%m-%d %H:%M}" and change.get("Status") != CANCELLED:
+                    change.update(Status=CHANGED, Lokatie="Mediatheek" if change.get("Lokatie") == "Aula" else "Aula")
+                    return
 
     def _today(self) -> date:
         return datetime.fromtimestamp(self.clock(), AMSTERDAM).date()
@@ -405,7 +431,7 @@ class DemoSchool:
         message = self._find(number_)
         if message is None:
             return 404, {"Message": "Niet gevonden"}
-        to = "Sam de Vries" if message[1] == INBOX else "J. Kuipers"
+        to = "J. Kuipers" if message[1] == SENT else "Sam de Vries"
         return 200, {**self._summary(message), "inhoud": message[7], "kopieOntvangers": [],
                      "ontvangers": [{"id": 1, "weergavenaam": to, "type": "persoon"}]}
 

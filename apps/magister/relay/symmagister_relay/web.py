@@ -424,6 +424,15 @@ async def device_revoke(request: web.Request, body: dict) -> tuple[str, dict]:  
     return "notice", {"revoked": True, "text": "De telefoon is ontkoppeld."}
 
 
+async def demo_news(request: web.Request, _: dict) -> tuple[str, dict]:
+    relay = request.app[RELAY]
+    if not relay.config.demo:
+        raise RelayError(409, "not_demo", "Dit kan alleen in de demo.")
+    relay.upstream.school.make_news()
+    await relay.look_for_news()
+    return "notice", {"made": True, "text": "Er is een nieuw bericht, een nieuw cijfer en een roosterwijziging."}
+
+
 async def lock(request: web.Request, _: dict) -> tuple[str, dict]:  # NOSONAR
     request.app[OPERATOR].lock(request.cookies.get(COOKIE))
     return "notice", {"locked": True, "text": ""}
@@ -470,6 +479,7 @@ def make_app(relay: Relay, pairing: Pairing, operator: Operator, auth: Auth | No
     r.add_post("/account/forget", operator_action(account_forget))
     r.add_post("/pair/new", operator_action(pair_new))
     r.add_post("/devices/revoke", operator_action(device_revoke))
+    r.add_post("/demo/news", operator_action(demo_news))
 
     async def lifespan(_: web.Application):
         poller = asyncio.create_task(relay.poll()) if background and not relay.config.demo else None

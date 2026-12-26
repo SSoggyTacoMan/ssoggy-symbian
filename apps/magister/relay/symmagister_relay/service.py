@@ -727,9 +727,12 @@ class Relay:
                                         profile.payload["permissions"])
         except RelayError as e:
             log.info("background: account not refreshed (%s)", e.code)
+        await self.look_for_news()
+        return True
+
+    async def look_for_news(self) -> None:
         for resource, error in (await self._update(list(HOT), BACKGROUND))["failed"].items():
             log.info("background: %s not refreshed (%s)", resource, error["code"])
-        return True
 
     async def poll(self) -> None:
         while True:

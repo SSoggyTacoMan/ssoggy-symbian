@@ -25,6 +25,9 @@ Item {
     property string gradesError: ""
     property string messagesError: ""
 
+    property bool canSchedule: app.hasCapability("schedule")
+    property bool canGrades: app.hasCapability("grades")
+    property bool canMessages: app.hasCapability("messages")
     property string clock: ""            // the relay's time by now; moves on without asking the relay
     property string today: clock.substring(0, 10)
     property variant day: Api.todayDay(scheduleData, today)
@@ -64,6 +67,14 @@ Item {
         stale = st;
     }
 
+    // A school can switch something off while it is on screen.
+    function dropForbidden() {
+        if (!app.hasCapability("schedule")) showSchedule(null);
+        if (!app.hasCapability("grades")) gradesData = null;
+        if (!app.hasCapability("messages")) messagesData = null;
+        if (!app.hasCapability("absences")) absenceData = null;
+    }
+
     function refresh() {
         if (!app.configured) return;
         refreshed = true;
@@ -71,12 +82,15 @@ Item {
         var mine = asked + 1;
         asked = mine;
         var scheduleAt = scheduleKey(), gradesAt = gradesKey(), messagesAt = messagesKey();
+        // Asking for what the school switched off would look like an outage.
+        var schedule = app.hasCapability("schedule"), grades = app.hasCapability("grades"), messages = app.hasCapability("messages");
+        dropForbidden();
         if (app.hasCapability("absences")) {
             app.getJson(Api.absencesUrl(app.baseUrl, "", "", app.childId), function (status, data) {
                 if (mine === asked) absenceData = status === 200 ? data : null;      // no line is not an error here
             });
         }
-        var pending = 3;
+        var pending = 1 + (schedule ? 1 : 0) + (grades ? 1 : 0) + (messages ? 1 : 0);
         var failed = false;
 
         function oneDone() {
@@ -87,7 +101,7 @@ Item {
             computeMeta(failed);
         }
 
-        app.getJson(Api.scheduleUrl(app.baseUrl, "", "", app.childId), function (status, data, err) {
+        if (schedule) app.getJson(Api.scheduleUrl(app.baseUrl, "", "", app.childId), function (status, data, err) {
             if (mine !== asked) return;
             if (status === 200 && data) {
                 showSchedule(Api.received(data));
@@ -99,7 +113,7 @@ Item {
             }
             oneDone();
         });
-        app.getJson(Api.gradesUrl(app.baseUrl, "", app.childId), function (status, data, err) {
+        if (grades) app.getJson(Api.gradesUrl(app.baseUrl, "", app.childId), function (status, data, err) {
             if (mine !== asked) return;
             if (status === 200 && data) {
                 gradesData = data;
@@ -111,7 +125,7 @@ Item {
             }
             oneDone();
         });
-        app.getJson(Api.messagesUrl(app.baseUrl, "", "", 0, Api.MESSAGES_PAGE), function (status, data, err) {
+        if (messages) app.getJson(Api.messagesUrl(app.baseUrl, "", "", 0, Api.MESSAGES_PAGE), function (status, data, err) {
             if (mine !== asked) return;
             if (status === 200 && data) {
                 messagesData = data;
@@ -123,6 +137,7 @@ Item {
             }
             oneDone();
         });
+        oneDone();
     }
 
     function markReadLocally(id) {
@@ -171,6 +186,7 @@ Item {
             if (page.active) page.refresh();
         }
         onMessageMarkedRead: page.markReadLocally(id)
+        onCapabilitiesChanged: page.dropForbidden()
     }
 
     // "Nu" and "Volgende les" move on while somebody is looking; a new day is asked for once.
@@ -224,9 +240,21 @@ Item {
                 font.pixelSize: 11
             }
 
+            Text {
+                x: 10
+                width: parent.width - 20
+                visible: !page.canSchedule && !page.canGrades && !page.canMessages
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: Strings.nothingAllowed
+                color: app.subColor
+                font.pixelSize: 13
+            }
+
             // ---- now / next card
             Rectangle {
                 x: 8
+                visible: page.canSchedule
                 width: parent.width - 16
                 height: nowCol.height + 24
                 radius: 8
@@ -301,6 +329,7 @@ Item {
             // ---- today's timetable
             Text {
                 x: 10
+                visible: page.canSchedule
                 textFormat: Text.PlainText
                 text: page.day ? Format.formatDateLong(page.day.date) : Strings.todaySchedule
                 color: app.textColor
@@ -349,6 +378,7 @@ Item {
             // ---- latest grades
             Text {
                 x: 10
+                visible: page.canGrades
                 textFormat: Text.PlainText
                 text: Strings.latestGrades
                 color: app.textColor
@@ -430,6 +460,7 @@ Item {
             Chip {
                 x: 8
                 preferredWidth: col.width - 16
+                visible: page.canGrades
                 text: Strings.allGrades
                 onClicked: app.openTab("grades")
             }
@@ -437,6 +468,7 @@ Item {
             // ---- unread messages
             Text {
                 x: 10
+                visible: page.canMessages
                 textFormat: Text.PlainText
                 text: Strings.tabMessages
                 color: app.textColor
@@ -447,6 +479,7 @@ Item {
                 x: 8
                 width: col.width - 16
                 height: 60
+                visible: page.canMessages
                 radius: 6
                 color: app.cardColor
                 border.color: app.borderColor

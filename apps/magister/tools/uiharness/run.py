@@ -34,7 +34,7 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 sys.path.insert(0, str(ROOT.parents[1] / "tools" / "uiharness"))
 sys.path.insert(0, str(ROOT / "relay"))
 
-SCENARIOS = ["setup", "main", "school", "write", "unsure", "parent", "background", "offline", "auth"]
+SCENARIOS = ["setup", "main", "school", "write", "unsure", "parent", "paging", "rights", "background", "offline", "auth"]
 # QML that is broken, as opposed to Qt 6 grumbling about Qt 4.7's syntax (Connections' old handler form).
 BROKEN = re.compile(r"TypeError|ReferenceError|SyntaxError|is not defined|Cannot assign|Unable to assign|is not a function|"
                     r"Cannot read|is not a type|Type error|Unable to determine|non-existent property|Binding loop|"
@@ -82,6 +82,10 @@ def serve(port: int, quirk: str = "") -> None:
                 error.maybe_done = True
                 raise error
             relay.upstream.post = lost
+        if quirk == "rights":           # a school that switched grades and messages off
+            for name in ("Cijfers", "Berichten"):
+                del relay.upstream.school.rights[name]
+            await demo.sign_in(relay.store, relay.upstream)
         if quirk == "parent":
             two_children(relay, demo)
             await demo.sign_in(relay.store, relay.upstream)
@@ -493,6 +497,58 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.check(self.on("page", "nonce") != first and self.on("page", "!unsure"), "sending anew is a new message")
             self.dialog()
 
+        def paging(self):
+            self.until("app.sessionLoaded && app.account !== null", label="session")
+            self.js("app.openTab('messages')")
+            self.until("items.length === 12 && !loading", "messagesPage", "the inbox")
+            self.on("messagesPage", "selectFolder('3')")
+            self.until("items.length === 25 && !loading", "messagesPage", "25 messages")
+            self.on("messagesPage", "msgList.contentY = 900")
+            # news while the next page is on its way must not lose the page, the place or the list
+            self.on("messagesPage", "loadMore()")
+            self.js("app.dataRev++")
+            self.until("items.length === 50 && !loading && !loadingMore", "messagesPage", "50 messages, in spite of news")
+            self.check(self.on("messagesPage", "msgList.contentY") == 900, "still at the same place")
+            self.on("messagesPage", "loadMore()")
+            self.until("items.length === 60 && !loadingMore", "messagesPage", "60 messages")
+            self.js("app.dataRev++")
+            self.until("!loading", "messagesPage", "asked again")
+            self.check(self.on("messagesPage", "items.length === 60 && !more && msgList.contentY === 900"), "news keeps it all")
+            self.on("messagesPage", "markReadLocally(items[0].id)")
+            self.check(self.on("messagesPage", "Store.getJson(cacheKey('3', ''), null).items.length") == 25, "one page is kept for later")
+            self.shot("01-old")
+            # the week too
+            self.js("app.openTab('schedule')")
+            self.until("days.length === 7 && !loading", "schedulePage", "the week")
+            self.on("schedulePage", "week = true")
+            self.wait(300)
+            self.on("schedulePage", "weekList.contentY = 400")
+            self.js("app.dataRev++")
+            self.until("!loading", "schedulePage", "the week again")
+            self.check(self.on("schedulePage", "weekList.contentY") == 400, "the week stays where it was")
+            self.push("app.openPage('MessagePage.qml', { messageId: '1' })", "message")
+            self.until("error !== '' && !loading", "page", "a message that is gone")
+            self.check(self.on("page", "!stale"), "is not called old data")
+            self.back()
+            self.push("app.openPage('MessagePage.qml', { messageId: '8960' })", "message")
+            self.until("doc && doc.truncated && !loading", "page", "the longest message")
+            self.shot("02-long")
+            self.back()
+
+        def rights(self):
+            self.until("app.sessionLoaded && app.account !== null", label="session")
+            self.until("rows.length > 0 && !loading && loaded", "todayPage", "today loaded")
+            self.check(self.on("todayPage", "!stale"), "what the school switched off is not an outage")
+            self.check(self.on("todayPage", "gradesError === '' && messagesError === ''"), "nor an error on Vandaag")
+            self.js("app.openTab('grades')")
+            self.check(self.on("page", "currentTab") == "today", "no way to a page that isn't there")
+            self.shot("01-today")
+            self.js("app.capabilities = []")
+            self.check(self.on("todayPage", "!canSchedule && !canGrades && !canMessages"), "a school that allows nothing")
+            self.check(self.on("todayPage", "rows.length === 0 && absenceText === '' && scheduleData === null"),
+                       "and nothing of it stays on screen")
+            self.shot("02-nothing")
+
         def background(self):
             self.until("app.sessionLoaded && app.eventsRunning", label="polling")
             self.until("rows.length > 0 && !loading", "todayPage", "today loaded")
@@ -504,6 +560,15 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.js("app.inFront = true")
             self.until("app.eventsRunning && !app.wasAway", label="and starts again in front")
             self.check(self.js("app.dataRev") == before + 1, "everything is asked for again, once")
+            # real news from the relay: one banner, and Vandaag shows it
+            before = self.js("app.dataRev")
+            request = urllib.request.Request(self.base + "/demo/news", data=b"{}", method="POST", headers={
+                "X-Relay-Key": "harness-relay-key-0123", "Content-Type": "application/json"})
+            urllib.request.urlopen(request, timeout=20).read()
+            self.until("unread === 4 && latest[0].value === '8.4' && !loading", "todayPage", "the news is on Vandaag")
+            self.check("nieuw bericht, 1 nieuw cijfer, rooster gewijzigd" in str(self.js("banner.text")), "one banner for all of it")
+            self.check(self.js("app.dataRev") == before + 1, "and one round of requests")
+            self.shot("01-news")
             # an old answer, without asking again: the clock moves on, past midnight to the next day
             asked = self.on("todayPage", "asked")
             old = "var s = Store.getJson(scheduleKey(), null); s.got = '' + (new Date().getTime() - %d); showSchedule(s);"

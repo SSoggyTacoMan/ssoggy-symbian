@@ -41,7 +41,7 @@ Page {
     function load() {
         if (!app.configured) return;
         error = "";
-        var key = cacheKey();
+        var key = cacheKey(), child = app.childKey();
         var cached = Store.getJson(key, null);
         if (cached) applyData(cached);
         loading = true;
@@ -51,11 +51,11 @@ Page {
                 applyData(d);
                 Store.setJsonBounded(key, d, Store.CACHE_LIMIT_GRADES);
                 if (year === "" && d.selected_year)
-                    Store.setJsonBounded("cache:grades:" + app.childKey() + ":" + d.selected_year, d, Store.CACHE_LIMIT_GRADES);
+                    Store.setJsonBounded("cache:grades:" + child + ":" + d.selected_year, d, Store.CACHE_LIMIT_GRADES);
                 error = "";
             } else {
                 error = Strings.error(err);
-                stale = true;
+                stale = !!subjectObj;
             }
         });
     }

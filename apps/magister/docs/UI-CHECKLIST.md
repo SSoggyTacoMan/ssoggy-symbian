@@ -14,6 +14,9 @@ scenario asserts or what was seen in its screenshots; "N8" is the owner's, see [
 | Offline | stale banner with cached data | yes (`offline`) | no |
 | Login ran out / phone removed | banner; back to setup, cache gone | yes (`auth`; `needs_login` is injected into the app) | no |
 | Parent with two children | child switcher; late answers and an absent relay never show the other child's data | yes (`parent`) | no |
+| School switched things off | no tab, no lines on Vandaag, no "offline" banner; also when it happens while the app is open | yes (`rights`) | no |
+| Long lists | 60 messages in three pages, news in between keeps the pages and the place; a message longer than the limit | yes (`paging`) | no |
+| News | one banner for what arrives together, Vandaag follows | yes (`background`, with the relay's "Nieuws maken") | no |
 | In the background, and a day later | "Nu" and "Vandaag" follow the clock without asking the relay; polling stops, starts again in front; setup can be left while paired | yes (`background`; being in front is injected) | no |
 | Attachment download | saving, picture shown in the app | yes: Python stand-in in `school`/`write`; the C++ saver itself in `tools/qt4` | no |
 | Week view | all seven days in one list | yes (`school`) | no |

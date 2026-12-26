@@ -77,7 +77,7 @@ Item {
             loading = false;
             loaded = true;
             if (status === 200 && data) {
-                applyData(data, false);
+                app.keepPlace(subjectList, function () { applyData(data, false); });
                 Store.setJsonBounded(key, data, Store.CACHE_LIMIT_GRADES);
                 if (reqYear === "" && data.selected_year)
                     Store.setJsonBounded("cache:grades:" + child + ":" + data.selected_year, data, Store.CACHE_LIMIT_GRADES);

@@ -38,6 +38,14 @@ Item {
     }
 
     function applyData(d, fromCache) {
+        app.keepPlace(dayList, function () {
+            app.keepPlace(weekList, function () { showDays(d); });
+        });
+        if (d && d.updated_at) updatedAt = d.updated_at;
+        stale = !!fromCache || !!(d && d.stale);
+    }
+
+    function showDays(d) {
         doc = d;
         var idx = selectedDate !== "" ? findDate(selectedDate) : -1;
         if (idx < 0) {
@@ -47,8 +55,6 @@ Item {
             selectedIndex = idx;
             selectedDate = days[idx].date;
         }
-        if (d && d.updated_at) updatedAt = d.updated_at;
-        stale = !!fromCache || !!(d && d.stale);
     }
 
     // What this child's week was last time, or nothing: never the week of the child shown before.

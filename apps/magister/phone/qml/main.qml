@@ -95,6 +95,13 @@ PageStackWindow {
         banner.open();
     }
 
+    // A ListView jumps to the top when it gets a new model. fn gives it one; the reader stays where he was.
+    function keepPlace(view, fn) {
+        var y = view.contentY;
+        fn();
+        view.contentY = Math.max(0, Math.min(y, view.contentHeight - view.height));
+    }
+
     // Lite mode skips the page slide.
     function openPage(file, props) { pageStack.push(Qt.resolvedUrl(file), props, liteMode); }
     function goBack() { pageStack.pop(undefined, liteMode); }

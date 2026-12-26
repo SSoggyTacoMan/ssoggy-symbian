@@ -361,9 +361,10 @@ one printed at the start). Forms carry a CSRF token. The same routes answer JSON
 | POST | `/account/forget` | | Deletes the tokens and every cached answer |
 | POST | `/pair/new` | | `{code, expires_in}` |
 | POST | `/devices/revoke` | `id` | `{revoked: true}` |
+| POST | `/demo/news` | | Demo only: a new message, grade and room, with their events. `{made: true}` |
 
 Login errors (400): `bad_school`, `bad_paste`, `bad_state`, `login_expired`, `login_refused`, `code_used`. Also
-`403 bad_key` and `403 bad_csrf`; `409 demo` in demo mode.
+`403 bad_key` and `403 bad_csrf`; `409 demo` in demo mode, and `409 not_demo` outside it.
 
 ## Not there
 

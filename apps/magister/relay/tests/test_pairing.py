@@ -159,6 +159,22 @@ async def test_operator_routes_in_the_demo(demo):
     assert (await demo.get("/session"))["demo"] is True
 
 
+async def test_demo_news(demo, live):
+    await demo.get("/schedule"), await demo.get("/grades"), await demo.get("/messages")
+    for round_ in (1, 2):
+        before = (await demo.get("/session"))["last_event_id"]
+        assert (await (await demo.client.post("/demo/news", headers=OPERATOR)).json())["made"]
+        kinds = {e["type"] for e in demo.events(before)}
+        assert {"message.new", "grade.new", "schedule.changed"} <= kinds, round_
+    listed = await demo.get("/messages")
+    assert listed["items"][0]["subject"].startswith("Nieuws van") and listed["folders"][0]["unread"] == 5
+    assert [g["value"] for g in (await demo.get("/grades"))["grades"][:2]] == ["8.4", "8.4"]
+    page = await demo.client.post("/unlock", data={"key": KEY})
+    assert "/demo/news" in await page.text()
+    r = await live.client.post("/demo/news", headers=OPERATOR)
+    assert r.status == 409 and (await r.json())["error"]["code"] == "not_demo"
+
+
 def test_failures_forget_after_the_window():
     now = [0.0]
     f = Failures(per_source=2, window=10, total=3, clock=lambda: now[0])

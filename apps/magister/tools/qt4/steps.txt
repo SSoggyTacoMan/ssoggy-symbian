@@ -17,6 +17,10 @@ until schedulePage days.length === 7
 run schedulePage selectDay(3)
 shot 03-schedule
 run schedulePage week = true
+run schedulePage weekList.contentY = 400
+run root app.dataRev++
+until schedulePage !loading && weekList.contentY === 400
+run schedulePage weekList.contentY = 0
 shot 04-week
 run root app.openTab('grades')
 until gradesPage subjects.length === 6
@@ -26,6 +30,20 @@ shot 05-subject
 run root app.goBack()
 run root app.openTab('messages')
 until messagesPage items.length === 12
+run messagesPage selectFolder('3')
+until messagesPage items.length === 25 && !loading
+run messagesPage msgList.contentY = 900; loadMore()
+run root app.dataRev++
+until messagesPage items.length === 50 && !loadingMore && !loading
+until messagesPage msgList.contentY === 900
+run messagesPage loadMore()
+until messagesPage items.length === 60 && !more
+run messagesPage app.openPage('MessagePage.qml', { messageId: '8960' })
+until page objectName === 'message' && doc && doc.truncated
+shot 07b-longest
+run root app.goBack()
+run messagesPage selectFolder('')
+until messagesPage items.length === 12 && !loading
 shot 06-messages
 run messagesPage app.openPage('MessagePage.qml', { messageId: '9012' })
 until page objectName === 'message' && doc && doc.attachments.length === 2 && !unread
