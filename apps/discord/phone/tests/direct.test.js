@@ -2291,3 +2291,16 @@ test("/thread/new: a repeated request gets its answer even if the tag has since 
     assert.equal(post({ nonce: "t", tag: "5" }).status, 200);
     assert.equal(posted.length, 1);
 });
+
+test("/thread/new: an unconfirmed post stays unconfirmed across a gateway reconnect", () => {
+    let status = 503;
+    const { posted, post, d } = forumBoot(() => status);
+    assert.equal(post({ nonce: "r" }).data.error, "unconfirmed");
+    status = 201;
+    const forum = d.ctx.channels["300000000000000099"];
+    d.dispatch("READY", readyPayload());        // same account, new gateway session
+    d.ctx.channels[forum.id] = forum;           // the fake READY doesn't list the forum
+    d.env.flush();
+    assert.equal(post({ nonce: "r" }).data.error, "unconfirmed");
+    assert.equal(posted.length, 1);
+});

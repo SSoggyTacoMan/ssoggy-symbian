@@ -1850,7 +1850,6 @@ function resetSession() {
     historyGen++;
     historyFetches = [];
     sends = {};
-    threadSends = {};
 }
 
 function accountSeen(uid) {
@@ -1859,6 +1858,7 @@ function accountSeen(uid) {
         sessionGen++;       // drop REST replies that still belong to the old account
         store.reset();
         rewound = {};
+        threadSends = {};
         resetSession();
         members = {};
         membersCount = 0;
@@ -2917,6 +2917,7 @@ function signIn(t) {
     ackToken = null;
     store.reset();          // the old account's cache and read markers are not ours
     rewound = {};
+    threadSends = {};
     resetSession();
     hub.reset();            // stale cursors must reset, not see the old account's events
     hub.publish("tree", {});
@@ -2950,6 +2951,7 @@ function signOut(revoke) {
     ready = false;
     store.reset();
     rewound = {};
+    threadSends = {};
     resetSession();
     hub.reset();            // no private messages from the ended session can be replayed
     flushBootstrapWaiters();
@@ -3688,6 +3690,7 @@ function init(env) {
     channels = {};
     store.chans = {};
     store.lru = [];
+    threadSends = {};
     resetSession();
     hub.epoch = nextEpoch();
     hub.log = [];
