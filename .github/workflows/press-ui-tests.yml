@@ -8,6 +8,8 @@ on:
   push:
     paths:
       - "apps/press/phone/qml/**"
+      - "apps/press/phone/src/**"
+      - "apps/press/phone/certs/**"
       - "apps/press/tools/uiharness/**"
       - "apps/press/tools/qt4run/**"
       - "tools/uiharness/**"
@@ -17,6 +19,8 @@ on:
   pull_request:
     paths:
       - "apps/press/phone/qml/**"
+      - "apps/press/phone/src/**"
+      - "apps/press/phone/certs/**"
       - "apps/press/tools/uiharness/**"
       - "apps/press/tools/qt4run/**"
       - "tools/uiharness/**"
@@ -62,8 +66,13 @@ jobs:
       - name: The app walks through on Qt 4.8
         run: |
           .venv/bin/python -m sympress_relay --demo --host 127.0.0.1 --port 8790 > "$RUNNER_TEMP/relay.log" 2>&1 &
-          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8790/api/v1/health && break; sleep 1; done
-          docker run --rm --network host -v "$GITHUB_WORKSPACE:/src" -w /src ubuntu:18.04 sh apps/press/tools/qt4run/run.sh
+          SYMPRESS_OPEN=1 .venv/bin/python -m sympress_relay --demo --host 127.0.0.1 --port 8791 > "$RUNNER_TEMP/open.log" 2>&1 &
+          for port in 8790 8791; do
+            for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$port/api/v1/health" && break; sleep 1; done
+          done
+          # The second relay is for the first start over TLS with the pinned certificate.
+          docker run --rm --network host -e OPEN_RELAY=127.0.0.1:8791 -v "$GITHUB_WORKSPACE:/src" -w /src \
+            ubuntu:18.04 sh apps/press/tools/qt4run/run.sh
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4

@@ -2,6 +2,7 @@
 import QtQuick 1.1
 import "../js/api.js" as Api
 import "../js/cache.js" as Cache
+import "../js/config.js" as Config
 import "../js/format.js" as F
 import "../js/state.js" as State
 import "../js/strings.js" as S
@@ -16,6 +17,7 @@ Item {
     property string relayName: ""
     property string deviceName: ""
     property bool demo: false
+    property bool open: false            // the public relay: no codes, our data is ours alone
     property bool configured: token !== ""
     property bool offline: false
     property bool active: Qt.application.active
@@ -57,7 +59,7 @@ Item {
     property alias searchModel: searchModel
 
     signal notice(string text)
-    signal unpaired(string text)
+    signal unpaired(string text, bool standard)    // standard: it was the built-in relay
     signal entryChanged(int entryId, bool isUnread, bool isStarred)
 
     ListModel { id: viewModel }
@@ -91,8 +93,9 @@ Item {
             if (!client)
                 return;                 // the app is closing
             if (r.status === 401 && used !== "" && used === client.token) {
+                var standard = client.base === Config.relay;
                 client.forget();
-                client.unpaired(S.unpairedByRelay);
+                client.unpaired(S.unpairedByRelay, standard);
                 return;
             }
             if (cb && used === client.token)    // else the phone was disconnected meanwhile
@@ -109,6 +112,7 @@ Item {
         relayName = Cache.get("relayName", "");
         deviceName = Cache.get("device", S.deviceDefault);
         demo = Cache.get("demo", "") === "1";
+        open = Cache.get("open", "") === "1";
         showPictures = Cache.flag("pictures", true);
         refreshOnOpen = Cache.flag("onOpen", true);
         prefetchOn = Cache.flag("prefetch", true);
@@ -144,15 +148,21 @@ Item {
         sync(refreshOnOpen);
     }
 
-    function pair(typed, code, name, cb) {
-        var url = U.relayUrl(typed), device = String(name).replace(/^\s+|\s+$/g, "") || S.deviceDefault;
+    function pair(typed, code, name, cb) { connectTo(U.relayUrl(typed), code, name, cb); }
+
+    // The built-in relay: nothing to type.
+    function join(cb) { connectTo(Config.relay, "", deviceName || S.deviceDefault, cb); }
+
+    function connectTo(url, code, name, cb) {
+        var device = String(name).replace(/^\s+|\s+$/g, "") || S.deviceDefault;
         Api.send({ base: url, method: "GET", path: "/health", later: later, texts: S }, function (r) {
             if (!r.ok || !r.data || r.data.demo === undefined) {
                 cb(false, r.status ? S.notSympress : r.message);
                 return;
             }
-            var isDemo = r.data.demo;
-            Api.send({ base: url, method: "POST", path: "/pair", body: { code: U.cleanCode(code), name: device },
+            var isDemo = r.data.demo, isOpen = !!r.data.open;
+            Api.send({ base: url, method: "POST", path: isOpen ? "/register" : "/pair",
+                       body: isOpen ? { name: device } : { code: U.cleanCode(code), name: device },
                        later: later, texts: S }, function (p) {
                 if (!p.ok) {
                     cb(false, p.message);
@@ -164,17 +174,21 @@ Item {
                 Cache.set("relayName", p.data.relay_name);
                 Cache.set("device", device);
                 Cache.set("demo", isDemo ? "1" : "0");
+                Cache.set("open", isOpen ? "1" : "0");
                 load();
                 start();
-                cb(true, S.paired + p.data.relay_name + ".");
+                cb(true, isOpen ? "" : S.paired + p.data.relay_name + ".");
             });
         });
     }
 
+    // A podcast's address, for the media player.
+    function mediaUrl(path) { return (base === Config.relay && Config.audio !== "" ? Config.audio : base) + path; }
+
     function unpair() {
         send("POST", "/unpair", {}, null);
         forget();
-        unpaired("");
+        unpaired("", false);
     }
 
     // Everything of this relay goes; how the app looks stays.
@@ -183,6 +197,7 @@ Item {
         Cache.forget();
         token = "";
         relayName = deviceName = "";
+        open = false;
         started = offline = loading = refreshing = false;
         starredLoaded = feedsLoaded = false;
         State.queue = [];

@@ -18,6 +18,7 @@
 #include <cstdio>
 
 #include "runner.h"
+#include "../../phone/src/relaytrust.h"
 
 static int g_failures = 0;
 
@@ -72,6 +73,10 @@ int main(int argc, char **argv)
     QDesktopServices::setUrlHandler(QLatin1String("http"), &harness, "open");
     QDesktopServices::setUrlHandler(QLatin1String("https"), &harness, "open");
 
+    // The phone app's own certificate pinning, pointed at the test's certificate.
+    if (!qgetenv("TRUST_CERT").isEmpty())
+        view.engine()->setNetworkAccessManagerFactory(
+            new RelayNetworkFactory(QLatin1String("127.0.0.1"), QString::fromLocal8Bit(qgetenv("TRUST_CERT"))));
     view.engine()->addImportPath(QString::fromLocal8Bit(argv[3]));
     view.engine()->setOfflineStoragePath(QString::fromLocal8Bit(argv[4]) + QLatin1String("/storage"));
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);

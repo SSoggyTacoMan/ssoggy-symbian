@@ -1,14 +1,14 @@
 # Sympress phone protocol, version 1
 
-Plain HTTP with JSON on the home network. All paths below start with `/api/v1`. A test compares this
+Plain HTTP with JSON on the home network, or HTTPS to the public relay. All paths below start with `/api/v1`. A test compares this
 page with the relay's routes, so every route must be listed here.
 
 ## Conventions
 
-- The phone sends `Authorization: Bearer <device_token>` on every request, except `GET /health` and `POST /pair`.
+- The phone sends `Authorization: Bearer <device_token>` on every request, except `GET /health`, `POST /pair` and `POST /register`.
 - Picture and audio addresses carry `s=<signature>` instead: QML's `Image` and `Audio` can't send headers. The
   signature is an HMAC over that one entry or icon, so it opens nothing else and the token never appears in an address.
-  A signature stays valid after a phone is disconnected.
+  A signature stays valid after a phone is disconnected. On the public relay they also carry `a=<account>`.
 - Times are ISO 8601 in UTC (`2026-12-16T07:42:00Z`). The phone shows them in its own time zone. Ids are whole numbers.
 - Errors are `{"error": {"code": "...", "message": "..."}}`. `message` is Dutch and can be shown as it is.
 - JSON answers are `Cache-Control: no-store`; the phone keeps its own cache.
@@ -18,19 +18,29 @@ page with the relay's routes, so every route must be listed here.
 |---|---|---|
 | 400 | `bad_request`, `bad_url`, `bad_opml` | the request itself is wrong |
 | 400 | `not_a_feed`, `blocked`, `network`, `timeout`, `http`, `too_big`, `redirects` | the feed that was asked for can't be used |
-| 401 | `unauthorized` | no valid token: the phone goes back to pairing |
+| 400 | `too_many` | public relay: the account has its maximum number of feeds |
+| 401 | `unauthorized` | no valid token: the phone goes back to pairing (or registers again) |
 | 403 | `code_invalid`, `code_expired` | pairing |
 | 429 | `locked` | five wrong pairing codes: make a new code on the relay |
+| 403 | `full` | public relay: no room for another account |
+| 429 | `too_many`, `busy` | public relay: too many new accounts from one address today, or too many podcasts at once |
 | 404 | `not_found`, `no_image`, `no_audio` | |
 | 502 | `http` | the podcast's server answered with an error |
+
+## The public relay
+
+With `SYMPRESS_OPEN=1` anyone may use the relay. `/register` takes the place of `/pair`, there is no relay page, and every
+account is a separate database: feeds, articles, pictures, read marks, events and signed addresses are never shared. Accounts
+nobody used are removed after a day, idle ones after 90 days.
 
 ## Pairing
 
 | Request | Answer |
 |---|---|
-| `GET /health` | `{ok, version, demo}` |
+| `GET /health` | `{ok, version, demo, open}` |
 | `POST /pair` `{code, name}` | `{device_token, relay_name}`. The code has 6 digits, works once and for 5 minutes. In demo mode it is always `123456`. |
-| `POST /unpair` `{}` | `{ok}`; the token stops working |
+| `POST /register` `{name}` | `{device_token, relay_name}`. Public relay only (`open`): a new private account, without a code. It starts with the Dutch bundle. |
+| `POST /unpair` `{}` | `{ok}`; the token stops working. On the public relay the account and all its data are removed. |
 | `GET /session` | `{relay_name, demo, counts, last_event_id, presets: [{id, name, count, missing}]}`. `missing` is how many feeds of the bundle are not installed yet. |
 
 `counts` is `{unread, starred, feeds}` everywhere.

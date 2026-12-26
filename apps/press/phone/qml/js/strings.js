@@ -1,7 +1,7 @@
 // Every text the app shows, in Dutch. Nothing else in the app holds user-facing text (tested).
 .pragma library
 
-var version = "0.1.0";      // same as VERSION in Sympress.pro (tested)
+var version = "0.2.0";      // same as VERSION in Sympress.pro (tested)
 
 // ---- tabs and page titles
 var tabToday = "Vandaag";
@@ -9,6 +9,15 @@ var tabFeeds = "Feeds";
 var tabStarred = "Sterren";
 var tabMore = "Meer";
 var search = "Zoeken";
+
+// ---- the built-in relay
+var appName = "Sympress";
+var joining = "Verbinden…";
+var retry = "Opnieuw proberen";
+var ownRelay = "Eigen relay instellen";
+var standardRelay = "Gebruik de standaard relay";
+var forgetAll = "Wis mijn gegevens";
+var forgetAllAsk = "Je feeds en bewaarde artikelen worden gewist, ook op de relay.";
 
 // ---- pairing
 var setupTitle = "Sympress koppelen";

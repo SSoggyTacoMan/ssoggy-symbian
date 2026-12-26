@@ -1,0 +1,72 @@
+# Pushes to main that touch the Sympress relay: run its tests, ask a1 to deploy that commit, then sign
+# up on the public relay the way a phone does. The deploy key can only run ~/sympress/deploy.sh there (a
+# forced command), which opens a maintenance report, restarts, checks and rolls back by itself.
+# Setup: apps/press/relay/deploy/README.md.
+name: press / Deploy relay
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/press/relay/**"
+      - ".github/workflows/press-deploy-relay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, and never cancel one halfway.
+concurrency:
+  group: press-deploy-relay
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/press/relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: "pip install -q --only-binary=:all: uv==0.13.8"
+      - run: uv sync --frozen --no-build --no-install-project --extra dev
+      - run: uv run --no-sync --no-build ruff check sympress_relay tests
+      - run: uv run --no-sync --no-build pytest -q
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Manual runs deploy too, but only main: deploy.sh refuses commits that aren't on it.
+    if: github.ref == 'refs/heads/main'
+    environment: sympress-relay
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy ${{ github.sha }}
+        env:
+          DEPLOY_KEY: ${{ secrets.SYMPRESS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.SYMPRESS_HOST_KEY }}
+          DEPLOY_HOST: ${{ secrets.SYMPRESS_DEPLOY_HOST }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ] || [ -z "$HOST_KEY" ] || [ -z "$DEPLOY_HOST" ]; then
+            echo "::error::Deploy secrets missing: see apps/press/relay/deploy/README.md"
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Pinned host key: never trust whatever answers on first use.
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 "$DEPLOY_HOST" "deploy $GITHUB_SHA"
+      - name: Forget the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+      - name: Sign up on the public relay, as a new phone does
+        run: python3 apps/press/relay/deploy/smoke.py https://sympress.ssoggy.com:9443 --cert apps/press/phone/certs/relay.crt --wait 90

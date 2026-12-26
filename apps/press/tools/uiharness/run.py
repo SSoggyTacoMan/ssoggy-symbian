@@ -8,7 +8,7 @@ It is not the phone: fonts, the Belle theme and Qt 4.7's quirks differ (tools/qm
 Qt 4 syntax). It finds script errors, broken bindings and layout mistakes.
 
   uv pip install --python relay/.venv/bin/python PySide6-Essentials
-  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|firstrun|lists|reader|offline|all] [--out DIR]
+  relay/.venv/bin/python tools/uiharness/run.py [--scenario setup|join|firstrun|lists|reader|offline|all] [--out DIR]
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -49,10 +50,10 @@ def for_qt6(file: Path, text: str) -> str:
 class Relay:
     """`sympress_relay --demo`, behind a gate the harness can shut to play "no connection"."""
 
-    def __init__(self, tmp: Path, event_seconds: int = 0):
+    def __init__(self, tmp: Path, event_seconds: int = 0, public: bool = False):
         inner, self.port = free_port(), free_port()
         self.open = True
-        env = dict(os.environ, SYMPRESS_DEMO_EVENT_SECONDS=str(event_seconds))
+        env = dict(os.environ, SYMPRESS_DEMO_EVENT_SECONDS=str(event_seconds), SYMPRESS_OPEN="1" if public else "")
         self.log = open(tmp / "relay.log", "w")
         self.proc = subprocess.Popen([sys.executable, "-W", "ignore", "-m", "sympress_relay", "--demo", "--host", "127.0.0.1", "--port", str(inner)],
                                      cwd=ROOT / "relay", env=env, stdout=self.log, stderr=self.log)
@@ -86,7 +87,11 @@ class Relay:
             if not self.open:
                 writer.transport.abort()
                 return
-            there, back = await asyncio.open_connection("127.0.0.1", inner)
+            try:
+                there, back = await asyncio.open_connection("127.0.0.1", inner)
+            except OSError:         # the relay is stopping while the app still asks
+                writer.transport.abort()
+                return
             self.pipes |= {writer, back}
             await asyncio.gather(pump(reader, back), pump(there, writer))
             self.pipes -= {writer, back}
@@ -131,7 +136,16 @@ class Harness(HarnessBase):
         self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
         self.browser = Browser()
         self.opened = self.browser.opened
-        self.main = prepare_qml_tree(ROOT / "phone" / "qml", tmp / "app", for_qt6)
+        # Scenarios type their own relay; only "join" has one built in, like the real app.
+        built_in = f"http://127.0.0.1:{relay.port}" if scenario == "join" else ""
+
+        def patch(file: Path, text: str) -> str:
+            if file.name == "config.js":
+                text = re.sub(r'var relay = "[^"]*";', f'var relay = "{built_in}";', text)
+                text = re.sub(r'var audio = "[^"]*";', 'var audio = "";', text)
+            return for_qt6(file, text)
+
+        self.main = prepare_qml_tree(ROOT / "phone" / "qml", tmp / "app", patch)
         self.view = None
         self.old: list[QQuickView] = []
 
@@ -309,6 +323,39 @@ class Harness(HarnessBase):
         entry = int(self.client("viewModel.get(0).eid"))
         self.client(f"setRead({entry}, true)")
         self.until("a read mark still reaches the relay", lambda: self.ask(f"/entries/{entry}")["read"], 5000)
+
+    def run_join(self):
+        """The first start with the built-in public relay: nothing to type."""
+        self.relay.open = False
+        self.start_app()
+        self.on_page("setup")
+        self.until("no connection", lambda: self.sees("De relay is niet bereikbaar."), 20000)
+        self.shot("01-no-connection")
+        self.relay.open = True
+        self.tap("Opnieuw proberen")
+        self.on_page("home")
+        self.until("articles", lambda: self.client("viewModel.count") > 20 and not self.client("loading"), 20000)
+        self.shot("02-first-start")
+        token = self.client("token")
+        self.start_app()
+        self.on_page("home")
+        self.check("the same account after a restart", self.client("token") == token)
+        self.tap("Meer")
+        self.check("no relay page to send people to", not self.sees("OPML"))
+        self.shot("03-more")
+        self.client("unpair()")
+        self.on_page("setup")
+        self.shot("04-wiped")
+        self.tap("Gebruik de standaard relay")
+        self.on_page("home")
+        self.until("articles again", lambda: self.client("viewModel.count") > 20 and not self.client("loading"), 20000)
+        second = self.client("token")
+        self.check("a new account", second != token)
+        # The relay dropped the account (idle for months): the app makes a new one by itself.
+        self.ask("/unpair", {})
+        self.client("sync(false)")
+        self.until("a new account by itself", lambda: self.client("token") not in ("", second), 20000)
+        self.on_page("home")
 
     def run_firstrun(self):
         """A relay as it is on the first day: no feeds."""
@@ -602,7 +649,7 @@ def run(scenario: str, out: Path) -> list[str]:
     tmp = Path(tempfile.mkdtemp(prefix="sympress-ui-"))
     qt_log = tmp / "qt.log"
     os.environ["QT_MESSAGE_PATTERN"] = "%{if-warning}WARN%{endif}%{if-critical}ERROR%{endif}%{if-fatal}FATAL%{endif} %{message}"
-    relay = Relay(tmp, event_seconds=12 if scenario == "lists" else 0)
+    relay = Relay(tmp, event_seconds=12 if scenario == "lists" else 0, public=scenario == "join")
     kept = os.dup(2)
     fd = os.open(qt_log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     os.dup2(fd, 2)
@@ -621,13 +668,13 @@ def run(scenario: str, out: Path) -> list[str]:
         os.dup2(kept, 2)
         os.close(fd)
     qt = [ln for ln in qt_log.read_text(errors="replace").splitlines() if ln.strip() and not any(b in ln for b in HARMLESS)
-          and not (scenario == "offline" and "QML Image: Connection" in ln)]
+          and not (scenario in ("offline", "join") and "QML Image: Connection" in ln)]
     print(f"{scenario}: {len(h.shots)} screenshots")
     return qt + h.log
 
 
 def main() -> int:
-    names = ["setup", "firstrun", "lists", "reader", "offline"]
+    names = ["setup", "join", "firstrun", "lists", "reader", "offline"]
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenario", choices=[*names, "all"], default="all")
     ap.add_argument("--out", type=Path, default=ROOT / "dist" / "ui")

@@ -8,6 +8,11 @@ Read [README.md](README.md) first; [docs/PROTOCOL.md](docs/PROTOCOL.md) is the c
 - Before committing QML, compile it with Qt 4.8: `tools/qml4check/run.sh press` inside `ubuntu:18.04` (see the top of that script; Podman works). The Qt 6 harness accepts things the phone rejects.
 - After a phone change, also walk the app through on Qt 4.8: `tools/qt4run/run.sh` (same kind of container, with a fresh `--demo` relay on its network). It catches what the Qt 6 harness can't: lost XHR error answers, `null` in a variant, cut-off wrapped text.
 - Qt 4 traps: keep the status and text of an error answer from readyState 2/3 (`js/api.js`); compare `property variant` values by truth, not with `null`; never let a wrapped `Text` elide without `maximumLineCount`.
+- The public relay (`SYMPRESS_OPEN=1`) is used by strangers: every account is its own database, and nothing may cross
+  between them (`tests/test_open.py`). New features that fetch or store need a limit there.
+- `phone/certs/relay.crt` is the relay's certificate and installed apps trust only that: never change the server's
+  certificate without releasing the app first. `qml/js/config.js` holds the built-in address.
+- A push to `main` that touches `relay/` deploys to a1 by itself (`relay/deploy/`).
 - Every route must be in `docs/PROTOCOL.md` (tested). Change the relay, the phone's `js/api.js` and that page together.
 - Never get around a paywall, cookie wall or `robots.txt`, and keep the honest User-Agent. The summary with a reason is the right answer.
 - Feed addresses come from the phone, so all fetching goes through `Fetcher`: it blocks private addresses on every hop. Check hosts with yarl (what aiohttp uses), not `urllib`.

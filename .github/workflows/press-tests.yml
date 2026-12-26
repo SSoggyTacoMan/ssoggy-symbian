@@ -40,6 +40,51 @@ jobs:
       - name: Tests
         run: uv run --no-sync --no-build pytest -q
 
+  # The server's files as they run: the nginx config in front of the relay, signed up through the way a
+  # phone does it (pinned certificate, TLS on :9443), and the deploy script.
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Lint the deploy script, and see it refuse what isn't a deploy
+        run: |
+          shellcheck apps/press/relay/deploy/deploy.sh
+          HOME=$(mktemp -d) && mkdir "$HOME/sympress"
+          for ask in "" "deploy" "deploy main" "deploy $GITHUB_SHA; id" "rm -rf /"; do
+            rc=0; HOME="$HOME" SSH_ORIGINAL_COMMAND="$ask" bash apps/press/relay/deploy/deploy.sh 2>/dev/null || rc=$?
+            [ "$rc" = 2 ] || { echo "::error::accepted '$ask' ($rc)"; exit 1; }
+          done
+      - name: Install nginx and the relay
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends nginx
+          pip install -q --only-binary=:all: uv==0.13.8
+          cd apps/press/relay && uv sync --frozen --no-build --no-install-project
+      - name: nginx accepts the config, with throwaway certificates
+        run: |
+          dir=$(mktemp -d)
+          sudo mkdir -p /etc/nginx/symbiscord /etc/letsencrypt/live/sympress.ssoggy.com /var/www/acme
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=symbiscord-relay -keyout "$dir/relay.key" -out "$dir/relay.crt"
+          sudo cp "$dir/relay.key" "$dir/relay.crt" /etc/nginx/symbiscord/
+          sudo openssl dhparam -dsaparam -out /etc/nginx/symbiscord/dhparam.pem 2048
+          sudo cp "$dir/relay.crt" /etc/letsencrypt/live/sympress.ssoggy.com/fullchain.pem
+          sudo cp "$dir/relay.key" /etc/letsencrypt/live/sympress.ssoggy.com/privkey.pem
+          sudo cp apps/press/relay/deploy/nginx-sympress.conf /etc/nginx/conf.d/sympress.conf
+          sudo nginx -t
+          sudo systemctl restart nginx
+          cp "$dir/relay.crt" "$RUNNER_TEMP/relay.crt"
+      - name: A new phone signs up through it
+        run: |
+          cd apps/press/relay
+          SYMPRESS_OPEN=1 .venv/bin/python -m sympress_relay --demo --host 127.0.0.1 --port 8790 > "$RUNNER_TEMP/relay.log" 2>&1 &
+          for _ in $(seq 60); do curl -sf http://127.0.0.1:8790/api/v1/health && break; sleep 1; done
+          python deploy/smoke.py https://127.0.0.1:9443 --cert "$RUNNER_TEMP/relay.crt"
+          code=$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:9443/)
+          [ "$code" = 404 ] || { echo "::error::the relay's own page answers through nginx ($code)"; exit 1; }
+
   phone:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

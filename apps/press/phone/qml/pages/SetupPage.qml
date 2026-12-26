@@ -1,7 +1,8 @@
-// Pairing: the relay's address and the code from its page.
+// First start: connect to the built-in relay by itself. Or pair with your own: its address and code.
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 import "../components"
+import "../js/config.js" as Config
 import "../js/strings.js" as S
 import "../js/theme.js" as T
 import "../js/util.js" as U
@@ -12,7 +13,25 @@ Page {
     property variant app
     property string error: ""
     property bool busy: false
+    property bool auto: false
+    property bool builtIn: Config.relay !== ""
+    property bool joinMode: auto && builtIn
     objectName: "setup"
+
+    function join() {
+        auto = true;
+        error = "";
+        busy = true;
+        client.join(function (ok, message) {
+            busy = false;
+            if (ok)
+                page.app.goHome();
+            else
+                error = message;
+        });
+    }
+    // The page's properties are set after it is made.
+    Timer { interval: 50; running: true; onTriggered: if (page.joinMode && page.client) page.join() }
 
     function go() {
         error = U.relayUrl(address.text) === "" ? S.fillAddress : (U.hasCode(code.text) ? "" : S.fillCode);
@@ -31,8 +50,23 @@ Page {
     }
 
     Rectangle { anchors.fill: parent; color: T.bg }
-    Header { id: header; title: S.setupTitle }
+    Header { id: header; title: page.joinMode ? S.appName : S.setupTitle }
+    Column {
+        visible: page.joinMode
+        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: T.pad }
+        spacing: T.pad
+        PlainText {
+            width: parent.width
+            text: page.error !== "" ? page.error : S.joining
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            color: page.error !== "" ? T.red : T.text2
+        }
+        PushButton { visible: !page.busy && page.error !== ""; anchors.horizontalCenter: parent.horizontalCenter; width: parent.width; text: S.retry; onClicked: page.join() }
+        PushButton { visible: !page.busy && page.error !== ""; anchors.horizontalCenter: parent.horizontalCenter; width: parent.width; quiet: true; text: S.ownRelay; onClicked: { page.auto = false; page.error = ""; } }
+    }
     Flickable {
+        visible: !page.joinMode
         anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: parent.bottom }
         contentHeight: form.height + 2 * T.pad
         clip: true
@@ -40,6 +74,7 @@ Page {
             id: form
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: T.pad }
             spacing: T.pad
+            PushButton { visible: page.builtIn; width: parent.width; quiet: true; text: S.standardRelay; onClicked: page.join() }
             PlainText { width: parent.width; text: S.setupIntro; wrapMode: Text.WordWrap; color: T.text2; font.pixelSize: T.small }
             PlainText { text: S.relayAddress; font.pixelSize: T.small; font.bold: true }
             TextField {
@@ -47,7 +82,7 @@ Page {
                 width: parent.width
                 placeholderText: S.relayPlaceholder
                 inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhUrlCharactersOnly
-                Component.onCompleted: text = page.client ? page.client.base.replace("http://", "") : ""
+                Component.onCompleted: text = page.client && page.client.base !== Config.relay ? page.client.base.replace("http://", "") : ""
             }
             PlainText { text: S.pairCode; font.pixelSize: T.small; font.bold: true }
             TextField {

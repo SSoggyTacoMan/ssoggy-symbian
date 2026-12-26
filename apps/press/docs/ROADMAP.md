@@ -94,11 +94,11 @@ readability fallback, feed summary fallback with reason).
    Dutch feeds online/offline, image toggle, stars, long-poll banner, memory + start time; fill in
    [HARDWARE.md](HARDWARE.md) rows H1–H24 including the stock-Reborn TLS question (H5).
 2. **Update over an installed copy** — check that a second store build installs over the first.
-3. **Relay updates** — by hand on a1; a deploy workflow only if the owner wants one.
+3. **First start on the N8** — H0 in HARDWARE.md: install from Symstore, type nothing, news appears.
 
 ## Open decisions for the owner (current default in brackets)
 
-- Relay address: `https://sympress.ssoggy.com` on a1 [default]; which port the N8 can use is H5.
+- Public relay limits: 200 phones, 40 feeds each, 30 days / 100 articles per feed [default on a1].
 - Retention: 60 days / 300 unstarred items per feed [default from plan].
 - Background refresh cadence while a phone is in use: 15 min [default], configurable via
   `SYMPRESS_REFRESH_MINUTES`.
