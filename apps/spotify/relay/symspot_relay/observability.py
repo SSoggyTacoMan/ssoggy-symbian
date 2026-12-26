@@ -35,6 +35,9 @@ _COLLECT = {
     "stack_frame_variables": False,
 }
 
+# The SDK adds this to every log and span by itself, past the header setting above.
+_CLIENT = "user_agent.original"
+
 # Ids and versions Sentry needs as they are; a redaction pattern could take one for a secret.
 _VERBATIM = {"event_id", "trace_id", "span_id", "parent_span_id", "release", "sentry.release", "sdk", "modules"}
 
@@ -65,13 +68,14 @@ def _before_send(event: dict, _hint: dict) -> dict:
 def _before_send_log(entry: dict, _hint: dict) -> dict:
     # Every argument is repeated on its own, where no pattern can tell a key from a word. The body
     # has them too, with the text around them.
-    entry["attributes"] = {k: v for k, v in entry["attributes"].items() if not k.startswith("sentry.message.parameter.")}
+    entry["attributes"] = {k: v for k, v in entry["attributes"].items() if not k.startswith("sentry.message.parameter.") and k != _CLIENT}
     return scrub(entry)
 
 
 def _before_send_span(span: dict, _hint: dict) -> dict:
     try:
         name, attributes = scrub(span["name"]), scrub(span.get("attributes") or {})
+        attributes.pop(_CLIENT, None)
         if str(attributes.get("sentry.op")).endswith(".server"):
             attributes.pop("url.full", None)
             attributes.pop("url.path", None)

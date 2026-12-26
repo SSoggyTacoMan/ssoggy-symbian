@@ -29,6 +29,7 @@ SECRETS = {
     "info log": "alice's N8",
     "search words": "sad-songs",
     "access token given to librespot": "argument-spotify-token",
+    "user agent": "phone-user-agent",
 }
 
 
@@ -89,7 +90,7 @@ async def busy_minute(upstream_saw):
             params={"t": SECRETS["phone token in the URL"]},
             json={"redirect": SECRETS["pasted login address"]},
             headers={"X-Symspot-Token": SECRETS["phone token header"], "Authorization": SECRETS["authorization header"],
-                     "Cookie": "d=" + SECRETS["cookie"], "Referer": "http://relay/" + SECRETS["page it came from"]})
+                     "User-Agent": SECRETS["user agent"], "Cookie": "d=" + SECRETS["cookie"], "Referer": "http://relay/" + SECRETS["page it came from"]})
         assert r.status == 500
     await runner.cleanup()
 

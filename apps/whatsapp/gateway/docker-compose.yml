@@ -51,6 +51,8 @@ services:
       - RELAY_SIGNUP=${RELAY_SIGNUP:-open}
       - RELAY_MAX_USERS=${RELAY_MAX_USERS:-25}
       - RELAY_MEDIA_DAYS=${RELAY_MEDIA_DAYS:-30}
+      - SENTRY_DSN=${SENTRY_DSN:-}   # empty: no error reports (README)
+      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-production}
       - TZ=${TZ:-Europe/Amsterdam}
     volumes: [relay-data:/data]
     read_only: true

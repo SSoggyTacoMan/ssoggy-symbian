@@ -33,6 +33,7 @@ SECRETS = {
     "info log": "invited-alice",
     "search words": "birthday-plans",
     "program argument": "argument-file-name",
+    "user agent": "phone-user-agent",
 }
 
 
@@ -86,7 +87,7 @@ async def busy_minute(gateway_saw):
     asgi = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=asgi, base_url="http://relay") as phone:
         headers = {"Authorization": "Bearer " + SECRETS["phone's key"], "X-Signature": SECRETS["signature header"],
-                   "Cookie": "d=" + SECRETS["cookie"], "Referer": "http://relay/" + SECRETS["page it came from"]}
+                   "User-Agent": SECRETS["user agent"], "Cookie": "d=" + SECRETS["cookie"], "Referer": "http://relay/" + SECRETS["page it came from"]}
         r = await phone.post(f"/chats/{SECRETS['phone number in the path']}@c.us/typing",
                              params={"v": SECRETS["value in the URL"]},
                              json={"text": SECRETS["message text"]}, headers=headers)

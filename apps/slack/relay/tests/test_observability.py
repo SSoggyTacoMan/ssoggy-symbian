@@ -34,6 +34,7 @@ SECRETS = {
     "info log": "alice@acme",
     "search words": "birthday-plans",
     "program argument": "argument-token",
+    "user agent": "phone-user-agent",
 }
 
 
@@ -94,7 +95,7 @@ async def busy_minute(upstream_saw):
             params={"key": SECRETS["relay key in the URL"], "k": SECRETS["relay key in the URL"]},
             json={"text": SECRETS["message text"]},
             headers={"X-Relay-Key": SECRETS["relay key header"], "Authorization": SECRETS["authorization header"],
-                     "Cookie": "d=" + SECRETS["cookie"], "Referer": "http://relay/" + SECRETS["page it came from"]})
+                     "User-Agent": SECRETS["user agent"], "Cookie": "d=" + SECRETS["cookie"], "Referer": "http://relay/" + SECRETS["page it came from"]})
         assert r.status == 500
     await runner.cleanup()
 
