@@ -3,6 +3,9 @@
 [x] done · [~] built, but not checked where it counts · [ ] not started. Task numbers are those of the plan
 (`~/Symbian/SYMMAGISTER-PLAN.md`, §10).
 
+CI (first run 2026-12-26, branch `symmagister/devin`): `magister / tests` and `magister / UI tests` pass, including the
+Qt 4.8 run of the app. `magister / Build .sis` has not run.
+
 ## Phase A: live facts and fixtures
 
 - [ ] A1-A4 Sign in, call the API, refresh and hit the rate limit with a **real account**. Needs the owner: [VERIFY-LIVE.md](VERIFY-LIVE.md)
@@ -22,7 +25,7 @@
 
 - [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: written; the C++ compiles with desktop Qt 4.8, the
   `.sis` has never been built
-- [x] C2 `api.js`, `cache.js`, `format.js`, `strings.js`
+- [x] C2 `api.js`, `cache.js`, `format.js`, `strings.js`, their node tests green in CI
 - [~] C3 Setup page against `--demo`: rendered in the harness
 - [~] C4 Vandaag and Rooster: rendered in the harness
 - [~] C5 Cijfers and the calculator: rendered in the harness

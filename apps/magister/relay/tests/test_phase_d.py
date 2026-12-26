@@ -6,7 +6,7 @@ import pytest
 
 from symmagister_relay import normalize as n
 from symmagister_relay.demo import ACTIVITY_SPECS, SUMMARY
-from symmagister_relay.errors import RelayError
+from symmagister_relay.errors import RelayError, unavailable
 from symmagister_relay.service import MAX_TEXT, SENDS
 
 from .test_sanitize import check
@@ -93,6 +93,26 @@ async def test_a_refused_send_can_be_tried_again(live, fault, status, code):
     live.fake.fail["berichten/berichten"] = [fault]
     assert (await live.post("/messages", message(), status))["error"]["code"] == code
     live.governor.blocked_until = 0
+    assert await live.post("/messages", message()) == {"sent": True}
+
+
+async def test_a_send_with_no_answer_at_all_is_unsure(live, monkeypatch):
+    real = live.relay.upstream.http.send
+
+    async def lost(method, url, **kwargs):
+        if method == "POST":
+            await real(method, url, **kwargs)           # it arrived, the answer didn't
+            raise unavailable()
+        return await real(method, url, **kwargs)
+    monkeypatch.setattr(live.relay.upstream.http, "send", lost)
+    assert (await live.post("/messages", message(), 409))["error"]["code"] == "send_unsure"
+    live.governor.blocked_until = 0
+    await live.post("/messages", message(), 409)
+    assert len(sends(live)) == 1
+
+
+async def test_an_accepted_send_does_not_depend_on_what_magister_says(live):
+    live.fake.fail["berichten/berichten"] = [(200, "<html>klaar</html>")]
     assert await live.post("/messages", message()) == {"sent": True}
 
 
@@ -208,6 +228,26 @@ async def test_signup_closed_or_required(demo, monkeypatch):
     assert (await demo.post("/activities/8401/elements/8501/subscribe", {}, 409))["error"]["code"] == "signup_closed"
     assert (await demo.post("/activities/8401/elements/8502/unsubscribe", {}, 409))["error"]["code"] == "signup_required"
     assert spec.activity_state[(8401, 8502)] is True
+
+
+async def test_a_signup_link_elsewhere_is_not_followed(live, monkeypatch):
+    real = live.fake.school._activity_elements
+
+    def elsewhere(activity_id):
+        status, body = real(activity_id)
+        for row in body["Items"]:
+            row["Links"] = [{"Rel": "Subscriptions", "Href": "https://evil.example/api/inschrijvingen/x"}]
+        return status, body
+    monkeypatch.setattr(live.fake.school, "_activity_elements", elsewhere)
+    calls = []
+    real_send = live.relay.upstream.http.send
+
+    async def spy(method, url, **kwargs):
+        calls.append((method, url))
+        return await real_send(method, url, **kwargs)
+    monkeypatch.setattr(live.relay.upstream.http, "send", spy)
+    assert (await live.post("/activities/8401/elements/8501/subscribe", {}, 502))["error"]["code"] == "upstream_changed"
+    assert [m for m, _ in calls if m != "GET"] == [] and not any("evil" in url for _, url in calls)
 
 
 async def test_a_failed_signup_forgets_the_cached_answer(live):

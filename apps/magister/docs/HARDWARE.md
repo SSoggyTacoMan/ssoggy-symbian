@@ -5,7 +5,7 @@ The owner fills the **N8 result** column; agents never mark a row pass. Status w
 
 As of 2026-12-26 **no row has been run on an N8**, and the `.sis` has never been built: `magister-build-sis.yml` has not
 run. The phone app is rendered on a desktop only: Qt 6 (`tools/uiharness`) and Qt 4.8 (`tools/qt4`), both with stand-ins
-for the Belle components.
+for the Belle components; CI runs both.
 
 To test: run `magister-build-sis.yml`, install `Symmagister.sis`, start the relay with `--demo` (code `246810`) on the same
 Wi-Fi. Repeat the rows that show school data with the real account once `VERIFY-LIVE.md` is done.
