@@ -115,3 +115,7 @@ Test counts (local run, 2026-12-12): relay **196 passed** (incl. `test_every_res
 
 Emoji pictures bundled in the app (`phone/qml/emoji`) are [Noto Emoji](https://github.com/googlefonts/noto-emoji)
 by Google, Apache License 2.0, made with `phone/tools/gen_emoji_pics.py`.
+
+## License
+
+[MIT](LICENSE). The bundled Noto Emoji pictures (Apache 2.0) and other third-party code keep their own licenses.

@@ -60,8 +60,8 @@ at best, never "verified on N8".
   (not the phone: Belle theme, fonts and Qt 4.7 quirks differ), and its JS is node-tested — but it has never run
   on the hardware. The relay has not been deployed to a1.
 - `ao3-build-sis.yml` builds a self-signed `Symao3.sis` on a Windows runner (same pinned-SDK toolchain as the
-  other apps) and leaves it as a workflow artifact; it is deliberately **not** wired into `store-release.yml`,
-  so nothing is published to the store release until the catalog lists symao3.
+  other apps). A push build on `main` is published in the store release, and Symstore lists Symao3.
+  The app has not run on a phone yet.
 - `ao3relay/workpage.py` (parses an AO3 work *page*) is checked only against a hand-written fixture; it is not used by the API.
 
 ## Run the relay locally
