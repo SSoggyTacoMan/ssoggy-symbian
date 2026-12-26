@@ -84,6 +84,7 @@ def test_token_bucket():
     "https://acme.slack.com/z-app-1?magic_token=abcdef123456",
     "ul-slack://magic-login-sso/abcdef123456",
     "GET /media/xyz?key=relaykeysecret123&w=64",
+    "unhandled error on /auth/relaykeysecret123/sso",
 ])
 def test_redact_removes_secrets(text):
     out = redact(text)
