@@ -1,13 +1,15 @@
 # Symao3 for Symbian Belle (Qt Quick 1.1)
 
-A pure-QML AO3 reader: the phone talks plain JSON to the ao3relay (EPUB uploads, see
-[../README.md](../README.md)), never to AO3 itself. No C++ beyond the launcher; networking is
+A QML AO3 reader: the phone talks plain JSON to the ao3relay (EPUB uploads, see
+[../README.md](../README.md)), never to AO3 itself. The only C++ beyond the launcher pins the relay's
+self-signed certificate on first use; networking is
 `XMLHttpRequest` in `qml/main.qml`, persistence is QML LocalStorage (`qml/js/Store.js`).
 
 ## What's in it
 
 | File | What |
 |---|---|
+| `src/pinning.h` | Trust on first use for the relay's certificate (SHA-1, that host and port only); Settings shows it and can forget it. `tests/pinning/run.sh` tests it on Qt 4.8 |
 | `src/main.cpp` | Launcher. Dev builds (`qmake CONFIG+=dev`) load QML from `E:/F:/C:\Data\Symao3\qml` if present, else from the `.sis` |
 | `qml/main.qml` | `PageStackWindow`, shared state (settings, theme, sort), the XHR helpers, toast |
 | `qml/LibraryPage.qml` | Continue-reading shortcut, book list with cover thumbnails: filter box (local + global in-book search), sort, chapter/page/word counts, progress labels, delete |

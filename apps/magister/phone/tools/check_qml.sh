@@ -23,18 +23,25 @@ for f in qml/*.qml qml/js/*.js; do
 done
 
 # Names Qt or the page stack already use: redeclaring one breaks the page without any error on Qt 4.
-bad=$(grep -nE '^[[:space:]]*property[[:space:]]+[A-Za-z]+[[:space:]]+(data|children|resources|state|states|status|visible)([[:space:]]|:|$)' qml/*.qml)
+bad=$(grep -nE '^[[:space:]]*property[[:space:]]+[A-Za-z]+[[:space:]]+(data|children|resources|state|states|status|visible|left|right|top|bottom|baseline|enabled|focus|scale|clip)([[:space:]]|:|$)' qml/*.qml)
 [ -n "$bad" ] && say "property names that are taken:" && echo "$bad"
 
-# The N8 gets no animations and no Loaders; if one is ever needed, gate it with app.liteMode and change this.
-bad=$(grep -nE '(^|[^A-Za-z_.])(Loader|Behavior|Transition|[A-Za-z]*Animation)[[:space:]]*(\{| on )' qml/*.qml)
-[ -n "$bad" ] && say "animation or Loader:" && echo "$bad"
+bad=$(grep -nE '(^|[^A-Za-z_.])Loader[[:space:]]*\{' qml/*.qml)
+[ -n "$bad" ] && say "Loader:" && echo "$bad"
+
+# No animation that Lite mode doesn't switch off: such a line says "gated by liteMode".
+bad=$(grep -nE '(^|[^A-Za-z_.])(Behavior|Transition|[A-Za-z]*Animation)[[:space:]]*(\{| on )' qml/*.qml | grep -v 'gated by liteMode')
+[ -n "$bad" ] && say "animation without liteMode:" && echo "$bad"
+
+bad=$(grep -nE '(^|[^A-Za-z])lines:|maximumLineCount:' qml/*.qml | grep -vE '^qml/Par\.qml:|Par \{|:[0-9]+: *//' | while IFS=: read -r f n rest; do
+    head -n "$n" "$f" | grep -E '(Txt|Text|Par) \{' | tail -1 | grep -q 'Par {' || echo "$f:$n:$rest"; done)
+[ -n "$bad" ] && say "a line limit on a single line keeps Qt 4 from cutting it off (use Par):" && echo "$bad"
 
 bad=$(grep -nE '^[[:space:]]*property[[:space:]]+[A-Za-z]+[[:space:]]+[A-Za-z0-9_]+[[:space:]]*:[[:space:]]*\{' qml/*.qml)
 [ -n "$bad" ] && say "a { block } as a property's value doesn't parse in QtQuick 1.1:" && echo "$bad"
 
 # Every file the app loads is compiled into the .sis through the qrc.
-for f in qml/*.qml qml/js/*.js icons/*.svg; do
+for f in qml/*.qml qml/js/*.js qml/icons/*.png icons/*.svg; do
     grep -q "<file>$f</file>" app.qrc || say "$f is not in app.qrc"
 done
 # And nothing in the qrc is missing on disk.

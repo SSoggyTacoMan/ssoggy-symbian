@@ -84,6 +84,6 @@ plain-text rendering of chunks (lru_cache, 2048 entries).
 Run every local check at once: `sh apps/ao3/run-checks.sh` (relay pytest + ruff, phone node tests,
 check_qml, shared qmlcheck guards, UI harness in all three themes when PySide6 is in the relay venv).
 
-Test counts (local run, 2026-12-12): relay **39 passed** (+ `ruff check` clean), phone JS **25 node
+Test counts (local run, 2026-12-12; relay 2026-12-25): relay **48 passed** (+ `ruff check` clean), phone JS **25 node
 tests**, `sh phone/tools/check_qml.sh` ok, UI harness 5 scenarios × 3 themes with **0 QML errors**
 (9 screenshots per theme into `dist/ui*/`, gitignored).

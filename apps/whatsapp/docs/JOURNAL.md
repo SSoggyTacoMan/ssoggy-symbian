@@ -449,6 +449,6 @@ default to false so the render check exercises the animations). docs/PERFORMANCE
   set an error would have sent message text, phone numbers (path, exception text, gateway address), local variables and
   client addresses. Reproduced on sentry-sdk 3.1.0 with a recording transport. `observability.py` now switches that
   collection off and runs what is left through `mask()`; `tests/test_observability.py` failed on the old code. The compose
-  file passes no `SENTRY_DSN` to the relay, so nothing was sent from a deploy that uses it unchanged (gateway/README.md
-  says how to turn it on). `tools/uiharness/requirements-ci.txt` was not regenerated when `sentry-sdk` was added: done now.
+  file passed no `SENTRY_DSN` to the relay then, so nothing was sent from a deploy that used it unchanged. It passes it
+  now (gateway/README.md), and the gateway's answers are kept out of exception messages and so out of reports. `tools/uiharness/requirements-ci.txt` was not regenerated when `sentry-sdk` was added: done now.
   Evidence: relay 364 passed + 4 skipped (was 354), ruff clean. Not tried against a real Sentry project.

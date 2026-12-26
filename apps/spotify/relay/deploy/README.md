@@ -126,6 +126,20 @@ the site's name on the Welcome screen: `symspot.example.com` (the phone adds
 link, the code itself (`KQ7M-4HXT`) and the relay's key, such as
 `A1B2 C3D4 E5F6 0718`. The site shows the key too: check they match.
 
+## Error reports to Sentry (optional)
+
+Off unless `SENTRY_DSN` is set. Set it with `sudo systemctl edit symspot-relay`
+(`Environment=SENTRY_DSN=...`), then restart. Optional: `SENTRY_ENVIRONMENT` (default `production`),
+`SENTRY_RELEASE`, `SENTRY_TRACES_SAMPLE_RATE` (0 to 1; default `0.1`, or `1.0` when the environment
+is `development`).
+
+Sent: the error and its stack trace, the route's pattern (`/c/{code}`), warnings and errors from the
+log, and the timing of one request in ten. Not sent: bodies, headers, cookies, query strings, local
+variables, request addresses, client addresses, info lines and the command lines of programs the
+relay starts. Text that is left goes through `symspot_relay/redact.py`.
+`tests/test_observability.py` checks the real payload; run it after every `sentry-sdk` update,
+because a new SDK version can collect something new by default.
+
 ## Updating
 
 ```sh
