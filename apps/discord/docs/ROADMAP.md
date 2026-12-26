@@ -63,6 +63,8 @@ fails CI on any QML error — that is "rendered", not hardware.
 - **Home-screen widget** (Belle's HS widget publishing API): latest pings on the home screen.
 - **Opus in direct mode**: spike report written 2026-12-11 (quality plan D8, [docs/opus-spike.md](opus-spike.md)) — host-only numbers, **not measured on the N8**; build the bench for Symbian and fill rows O1–O3 there. Until then direct mode stays relay-only for real voice messages. A small Opus encoder/decoder in the native layer follows only if the spike passes. So direct mode can
   send and play real voice messages without the relay.
+- **Compact/cozy** messages and a **12-hour clock**: landed 2026-12-26 (quality plan D9). Following
+  the phone's theme ("System") is not built: it needs a look at Belle's themes on an N8.
 - **Light theme** for daylight and a **font-size** setting: landed 2026-12-11 (quality plan D9; light flips the Belle platform style too, both apply on next start).
 - **Signed `.sis`** (open signing), so stock firmware without an InstallServer patch can install it.
 

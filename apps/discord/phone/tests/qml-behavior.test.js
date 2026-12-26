@@ -792,3 +792,17 @@ test("trimModel hard-caps the chat at 400 while scrolled up, soft-trims to 100 a
     assert.equal(messageModel.count, 100, "soft trim to 100 at the bottom");
     assert.equal(messageModel.get(0).ts, "1700000060");
 });
+
+test("D9 density and clock: compact flag, 12-hour times", () => {
+    const T = lib("theme.js");
+    T.apply(false, 1, true);
+    assert.equal(T.compact, true);
+    T.apply(false, 1);
+    assert.equal(T.compact, false);
+    const U = lib("util.js");
+    const at = (h, m) => new Date(2026, 11, 3, h, m).getTime() / 1000;
+    assert.equal(U.clock(at(0, 5)), "00:05");
+    U.setClock12(true);
+    assert.deepEqual([U.clock(at(0, 5)), U.clock(at(9, 30)), U.clock(at(12, 0)), U.clock(at(23, 59))],
+        ["12:05 am", "9:30 am", "12:00 pm", "11:59 pm"]);
+});

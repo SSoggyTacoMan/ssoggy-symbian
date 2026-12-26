@@ -592,3 +592,10 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   for stickers.
 - The harness missed it because it called the functions directly. The `media` scenario now sends
   real taps; on the old code it fails.
+
+## 2026-12-26 — compact messages and a 12-hour clock (D9)
+
+- You → Messages: Cozy / Compact (no avatars, closer rows; a tap on the name opens the profile).
+- You → Clock: 24-hour / 12-hour for message times. Times written inside a message stay as they are.
+- Both apply on the next start, like the theme and font size.
+- Evidence: node 135 passed, harness `compact` scenario, qml4check clean. Not on an N8.

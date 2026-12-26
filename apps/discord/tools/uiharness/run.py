@@ -438,6 +438,8 @@ class Harness:
 
     def settings_for(self, scenario: str) -> dict:
         """kv rows the app would already have saved. setup/login/error get a fresh phone."""
+        if scenario == "compact":
+            return dict(self.settings_for("chat"), compactMessages="1", clock12="1")
         if scenario == "setup":
             return {}
         if scenario == "login":
@@ -738,6 +740,15 @@ class Harness:
                                              "tapping an avatar did not open the profile: "
                                              + str(self.js("pageStack.currentPage.objectName"))))
             end = 7400
+        elif s == "compact":
+            # D9: compact rows without avatars, 12-hour times; a tap on a name opens the profile
+            self.at(2600, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat", "chat did not open"))
+            self.at(2800, lambda: self.shot("01-compact-chat"))
+            self.at(3200, lambda: self.tap("nameTap"))
+            self.at(4000, lambda: self.check(self.js("pageStack.currentPage.objectName") == "userprofile",
+                                             "tapping a name did not open the profile"))
+            self.at(4200, lambda: self.shot("02-profile"))
+            end = 4600
         elif s == "search":
             # D6: channel search — open from the chat scope, run a query, tap a result
             self.at(2600, lambda: self.js("app.openSearch('" + GENERAL + "', '')"))
@@ -874,7 +885,7 @@ class Harness:
 SCENARIOS = ["setup", "login", "home", "channels", "chat", "chat-long", "pins",
              "photo-picker", "gif-picker", "settings", "offline", "error",
              "trust-dialog", "device-check", "thread", "forum", "media",
-             "search", "profile"]
+             "search", "profile", "compact"]
 
 
 def main():

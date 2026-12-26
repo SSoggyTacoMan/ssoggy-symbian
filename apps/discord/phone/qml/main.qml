@@ -4,6 +4,7 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import com.nokia.extras 1.1
 import "js/theme.js" as T
+import "js/util.js" as U
 
 PageStackWindow {
     id: app
@@ -386,8 +387,9 @@ PageStackWindow {
 
     Component.onCompleted: {
         client.loadSettings();
-        // D9: apply theme + font scale before any page is created (bindings don't re-evaluate)
-        T.apply(client.lightTheme, client.fontScale);
+        // D9: apply theme, font scale, density and clock before any page is created (bindings don't re-evaluate)
+        T.apply(client.lightTheme, client.fontScale, client.compactMessages);
+        U.setClock12(client.clock12);
         if (!client.configured) {
             pageStack.push(Qt.resolvedUrl("SetupPage.qml"), pages({ firstRun: true }), true);
             return;

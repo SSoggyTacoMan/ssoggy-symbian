@@ -72,6 +72,8 @@ Item {
     property bool lightTheme: false       // D9: light theme (applies at startup)
     property bool liteMode: true         // "Reduce animation" (applies at once)
     property real fontScale: 1            // D9: Small 0.9 / Normal 1 / Large 1.15 (applies at startup)
+    property bool compactMessages: false  // D9: message density (applies at startup)
+    property bool clock12: false          // D9: 12-hour clock (applies at startup)
     property int pendingRev: 0            // D9: bumps when the outbox changes; rows re-read waitingCount()
     property variant connLog: []              // D9: last 50 connection events {t, status, code} — no tokens, no text
 
@@ -268,6 +270,8 @@ Item {
         liteMode = setting("liteMode", "1") === "1";
         var fs = parseFloat(setting("fontScale", "1"));
         fontScale = (fs === 0.9 || fs === 1.15) ? fs : 1;
+        compactMessages = setting("compactMessages", "0") === "1";
+        clock12 = setting("clock12", "0") === "1";
     }
     function saveRelay(url, key) {
         url = U.trim(url);

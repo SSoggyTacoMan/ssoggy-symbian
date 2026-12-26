@@ -26,7 +26,7 @@ Item {
     // A vertical ListView only sets y, so x is free for the swipe.
     x: -slide
     width: ListView.view ? ListView.view.width : 360
-    height: content.y + content.height + 6
+    height: content.y + content.height + (T.compact ? 2 : 6)
 
     // A message that just arrived at the bottom slides in once; history never animates.
     Component.onCompleted: {
@@ -68,12 +68,12 @@ Item {
     Image {
         id: avatarImg
         objectName: "avatarTap"
-        visible: !grouped
+        visible: !grouped && !T.compact
         x: T.pad
         y: content.y + 2
         width: T.avatar; height: T.avatar
         sourceSize.width: T.avatar; sourceSize.height: T.avatar
-        source: grouped || !client ? "" : client.mediaUrl(avatar)
+        source: grouped || T.compact || !client ? "" : client.mediaUrl(avatar)
         asynchronous: true
         smooth: false
         // Placeholder disc while the JPEG streams in.
@@ -82,8 +82,8 @@ Item {
 
     Column {
         id: content
-        x: T.pad + T.avatar + 12
-        y: dayHeader.height + (grouped ? 1 : 8)
+        x: T.compact ? T.pad : T.pad + T.avatar + 12
+        y: dayHeader.height + (grouped ? 1 : T.compact ? 3 : 8)
         width: row.width - x - T.pad
         spacing: 3
 
@@ -94,6 +94,7 @@ Item {
             Text {
                 textFormat: Text.PlainText  // remote strings: never auto-detect rich text
                 id: nameText
+                objectName: "nameTap"
                 width: Math.min(implicitWidth, parent.width - timeText.width - botTag.width - 16)
                 text: author
                 elide: Text.ElideRight
@@ -417,7 +418,8 @@ Item {
                 row.imageTapped(thumb.replace(/([?&])s=\d+/, "$1s=360"));
                 return;
             }
-            if (!grouped && hit(avatarImg, mouse)) { row.userTapped(authorId); return; }   // D6: their profile
+            // D6: their profile, from the avatar, or the name when compact rows have none.
+            if (!grouped && hit(T.compact ? nameText : avatarImg, mouse)) { row.userTapped(authorId); return; }
             if (sendState === "failed" && client) client.retry(nonce);
             else if (voice !== "" && client) client.playVoice(mid, voice, voiceOpus);
             else if (gif !== "" && client) client.playingGif = client.playingGif === mid ? "" : mid;

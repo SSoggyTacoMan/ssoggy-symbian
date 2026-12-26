@@ -35,9 +35,15 @@ function gifSrc(src, low) {
     return src.replace(/([?&])s=\d+/, "$1s=120");
 }
 
+// Settings > Clock, set once at start-up (main.qml). Times inside message text stay as the relay
+// writes them.
+var clock12 = false;
+function setClock12(on) { clock12 = !!on; }
+
 function clock(ts) {
-    var d = new Date(ts * 1000);
-    return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    var d = new Date(ts * 1000), h = d.getHours(), m = pad2(d.getMinutes());
+    if (!clock12) return pad2(h) + ":" + m;
+    return ((h + 11) % 12 + 1) + ":" + m + (h < 12 ? " am" : " pm");
 }
 
 function fullTime(ts) {
