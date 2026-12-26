@@ -150,6 +150,7 @@ class Relay:
         self._synced.clear()
         self._floor.clear()
         self._sends.clear()
+        self._rewound.clear()
 
     def account_seen(self, user_id: str) -> None:
         """Called once the backend knows who it is. A different account than the one this
@@ -502,7 +503,7 @@ class Relay:
 
             def post():
                 return self.backend.create_thread(channel_id, message_id, name)
-        return {"thread": self._thread_row(await self._once(nonce, post), post=forum)}
+        return {"thread": self._thread_row(await self._once(nonce and "thread " + nonce, post), post=forum)}
 
     async def _once(self, nonce: str | None, post) -> dict:
         """Run `post()` once per nonce: a retry of a send already performed (or still being

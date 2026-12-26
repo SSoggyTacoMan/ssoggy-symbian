@@ -1484,6 +1484,11 @@ Item {
         messageModel.setProperty(i, "bodyHtml", item.bodyHtml);
         messageModel.setProperty(i, "edited", item.edited);
         messageModel.setProperty(i, "raw", item.raw);
+        // an edit can drop attachments, which moves the file's index
+        messageModel.setProperty(i, "attachLabel", item.attachLabel);
+        messageModel.setProperty(i, "attachName", item.attachName);
+        messageModel.setProperty(i, "attachUrl", item.attachUrl);
+        messageModel.setProperty(i, "attachIdx", item.attachIdx);
         messageModel.setProperty(i, "reactions", item.reactions);
         messageModel.setProperty(i, "reactLine", item.reactLine);
     }

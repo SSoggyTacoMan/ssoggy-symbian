@@ -824,3 +824,13 @@ test("a message row asks for the file it shows, not the photo before it", () => 
         { name: "photo.jpg", thumb: "/t", size: 1 }, { name: "notes.pdf", size: 1 }] });
     assert.deepEqual([row.attachName, row.attachIdx], ["notes.pdf", 1]);
 });
+
+test("an edit that drops an attachment moves the file's index with it", () => {
+    const U = lib("util.js");
+    const photo = { name: "photo.jpg", thumb: "/t", size: 1 }, notes = { name: "notes.pdf", size: 1 };
+    const model = listModel();
+    model.append(U.toItem({ id: "1", author: { id: "2", name: "A" }, attachments: [photo, notes] }));
+    const client = methods("Client.qml", "applyEdit", { U, messageModel: model, indexOfMid: () => 0 });
+    client.applyEdit({ id: "1", author: { id: "2", name: "A" }, attachments: [notes] });
+    assert.deepEqual([model.get(0).attachName, model.get(0).attachIdx], ["notes.pdf", 0]);
+});

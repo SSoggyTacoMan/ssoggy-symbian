@@ -54,6 +54,7 @@ Page {
             width: parent.width
             placeholderText: page.post ? "Title" : "Thread name"
             maximumLength: 100
+            readOnly: page.busy   // the answer closes the form: nothing typed meanwhile may be lost
             text: page.suggested.replace(/\s+/g, " ").substring(0, 40)
             onTextChanged: page.nonce = U.nonce()
         }
@@ -61,6 +62,7 @@ Page {
             id: body
             width: parent.width
             height: 180
+            readOnly: page.busy
             visible: page.post
             placeholderText: "Message"
             onTextChanged: page.nonce = U.nonce()

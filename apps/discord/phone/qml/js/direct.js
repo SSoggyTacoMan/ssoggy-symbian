@@ -1856,6 +1856,7 @@ function accountSeen(uid) {
     if (prev && prev !== uid) {
         sessionGen++;       // drop REST replies that still belong to the old account
         store.reset();
+        rewound = {};
         resetSession();
         members = {};
         membersCount = 0;
@@ -2233,9 +2234,6 @@ function newThread(cid, name, content, mid, tag, nonce, cb) {
         content = emojize(String(content || "").replace(/^\s+/, "").replace(/\s+$/, ""));
         if (!content) return cb(new BackendError(400, "empty_message"));
         if (tooLong(content)) return cb(new BackendError(400, "too_long", "max " + MAX_CONTENT + " characters"));
-        var known = (channels[cid] || {}).available_tags || [], ti = 0;
-        while (ti < known.length && String(known[ti].id) !== tag) ti++;
-        if (tag && ti === known.length) return cb(new BackendError(400, "unknown_tag", "that tag is gone: refresh the forum"));
         path = "/channels/" + cid + "/threads?use_nested_fields=true";
         body = { name: name, applied_tags: tag ? [String(tag)] : [],
                  message: { content: expandMentions(cid, content), allowed_mentions: { parse: ["users"] } } };
@@ -2248,15 +2246,20 @@ function newThread(cid, name, content, mid, tag, nonce, cb) {
     }
     var t = now(), k;
     for (k in sends) if (own(sends, k) && t - sends[k].t > NONCE_TTL) delete sends[k];
-    if (nonce && own(sends, nonce)) {
-        var s = sends[nonce];
+    var key = nonce && "thread " + nonce;   // never a send's record
+    if (key && own(sends, key)) {
+        var s = sends[key];
         if (s.done) return cb(s.err || null, s.msg);
         s.waiters.push(cb);
         return;
     }
+    // Checked after the nonce: a repeat gets its first answer even if the tag has gone since.
+    var known = (channels[cid] || {}).available_tags || [], ti = 0;
+    while (ti < known.length && String(known[ti].id) !== tag) ti++;
+    if (forum && tag && ti === known.length) return cb(new BackendError(400, "unknown_tag", "that tag is gone: refresh the forum"));
     if (sendBucketOr429(cb)) return;
     var entry = { t: t, done: false, msg: null, waiters: [cb] };
-    if (nonce) sends[nonce] = entry;
+    if (key) sends[key] = entry;
     api("POST", path, body, function (err, raw) {
         var w = entry.waiters;
         entry.waiters = [];
@@ -2264,7 +2267,7 @@ function newThread(cid, name, content, mid, tag, nonce, cb) {
             if (err.upstream === 0 || err.upstream >= 500) {   // it may have been made: a retry must not make another
                 err = entry.err = new BackendError(502, "unconfirmed", "it may have been posted: check before trying again");
                 entry.done = true;
-            } else if (nonce && sends[nonce] === entry) delete sends[nonce];
+            } else if (key && sends[key] === entry) delete sends[key];
             if (err.status === 403) err = new BackendError(403, "forbidden",
                                                            forum ? "you can't post here" : "you can't start threads here");
             for (var i = 0; i < w.length; i++) w[i](err);
@@ -2912,6 +2915,7 @@ function signIn(t) {
     ready = false;
     ackToken = null;
     store.reset();          // the old account's cache and read markers are not ours
+    rewound = {};
     resetSession();
     hub.reset();            // stale cursors must reset, not see the old account's events
     hub.publish("tree", {});
@@ -2944,6 +2948,7 @@ function signOut(revoke) {
     everReady = false;
     ready = false;
     store.reset();
+    rewound = {};
     resetSession();
     hub.reset();            // no private messages from the ended session can be replayed
     flushBootstrapWaiters();

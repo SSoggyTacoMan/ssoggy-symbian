@@ -2253,7 +2253,7 @@ function forumBoot(status) {
         d.ctx.bucket.tokens = 3;
         return d.run("POST", "/thread/new", Object.assign({ channel: FORUM, name: "x", content: "y" }, extra));
     };
-    return { posted, post };
+    return { posted, post, d, FORUM };
 }
 
 test("/thread/new: an unanswered post is not made twice, a refused one can be retried", () => {
@@ -2266,7 +2266,7 @@ test("/thread/new: an unanswered post is not made twice, a refused one can be re
 });
 
 test("/thread/new: lengths count characters like the relay, the whole nonce counts, unknown tags are refused", () => {
-    const { posted, post } = forumBoot(() => 201);
+    const { posted, post, d } = forumBoot(() => 201);
     assert.equal(post({ content: "a".repeat(1999) + "\u{1F600}" }).status, 200);
     assert.equal(post({ content: "a".repeat(2000) + "\u{1F600}" }).data.error, "too_long");
     post({ name: "a".repeat(99) + "\u{1F600}\u{1F600}" });
@@ -2276,4 +2276,18 @@ test("/thread/new: lengths count characters like the relay, the whole nonce coun
     assert.equal(posted.length, 4);
     assert.equal(post({ tag: "1" }).data.error, "unknown_tag");
     assert.equal(posted.length, 4);
+    // a send's nonce is not a thread's
+    d.req("POST", "/messages", { channel: GENERAL, content: "hi", nonce: "same" });
+    assert.equal(post({ nonce: "same" }).status, 200);
+    assert.equal(posted.length, 5);
+});
+
+test("/thread/new: a repeated request gets its answer even if the tag has since gone", () => {
+    const { posted, post, d, FORUM } = forumBoot(() => 201);
+    const channel = { id: FORUM, type: 15, name: "releases", guild_id: GUILD, position: 9 };
+    d.dispatch("CHANNEL_UPDATE", Object.assign({ available_tags: [{ id: "5", name: "bug" }] }, channel));
+    assert.equal(post({ nonce: "t", tag: "5" }).status, 200);
+    d.dispatch("CHANNEL_UPDATE", Object.assign({ available_tags: [] }, channel));
+    assert.equal(post({ nonce: "t", tag: "5" }).status, 200);
+    assert.equal(posted.length, 1);
 });

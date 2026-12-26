@@ -1086,3 +1086,20 @@ async def test_a_tag_that_is_gone_posts_nothing(env):
     r = await client.post("/thread/new", headers=H,
                           json={"channel": FORUM, "name": "x", "content": "y", "tag": "1"})
     assert (r.status, (await r.json())["error"]) == (400, "unknown_tag")
+
+
+async def test_a_send_and_a_new_thread_never_share_a_nonce_record(env):
+    client, *_ = env
+    sent = await client.post("/messages", headers=H, json={"channel": GENERAL, "content": "hi", "nonce": "same"})
+    assert "message" in await sent.json()
+    made = await client.post("/thread/new", headers=H,
+                             json={"channel": FORUM, "name": "x", "content": "y", "nonce": "same"})
+    assert (await made.json())["thread"]["name"] == "x"
+
+
+async def test_a_new_session_forgets_the_old_accounts_rewind(env):
+    client, relay, _ = env
+    await client.post("/unread-from", headers=H, json={"channel": GENERAL})
+    assert relay._rewound
+    relay.reset_session()
+    assert not relay._rewound
