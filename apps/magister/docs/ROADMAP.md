@@ -73,6 +73,8 @@ Read through relay and app, and fed the relay odd answers and requests (`test_ro
   answer in a shape nobody foresaw gave an error instead of the saved answer
 - Relay, signing in: a second click on "Inloggen afronden" used the code twice and said it had failed; closing the tab
   could lose the login
+- Relay, signing in: the page said to copy the address bar, but Chrome leaves the login page's own address there. It now
+  explains the Console (F12), and takes the whole line from it
 - Relay, open to everybody: made-up phones could keep it full for a day; every search was kept; a full disk left an account
   half closed; odd requests gave a 500
 - Relay, privacy: with Sentry on, a report could name the school, a pupil's number or text from an exception. The log now

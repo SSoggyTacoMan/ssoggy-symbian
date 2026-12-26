@@ -42,8 +42,9 @@ Symmagister laat Magister zien op een telefoon met Symbian Belle, zoals de Nokia
 - Zonder verbinding zie je wat er het laatst was opgehaald
 - Licht en donker thema
 
-**Inloggen** doe je één keer, op een computer: de app toont een code, die typ je in op symmagister.ssoggy.com. De
-inlogpagina van Magister werkt niet op deze telefoons.
+**Inloggen** doe je één keer, op een computer met Chrome, Edge of Firefox: de app toont een code, die typ je in op
+symmagister.ssoggy.com. Daar staat stap voor stap hoe het verder gaat. Reken op een paar minuten. De inlogpagina van Magister
+werkt niet op deze telefoons.
 
 **Niet mogelijk:** opdrachten inleveren, berichten doorsturen, bijlagen meesturen, en meldingen als de app dicht is.
 
@@ -79,7 +80,7 @@ come from a desktop, so call them that until somebody photographs an N8.
 | | |
 |---|---|
 | "Deze code klopt niet of is verlopen" | A code works once, for 15 minutes. The app shows a new one by itself: type what is on the phone now |
-| "De browser kan de pagina niet openen" after signing in | That is right. Copy the whole address (`m6loapp://…`) and paste it on the relay's page |
+| The page seems stuck after signing in | That is right: Magister wants to open its own app. The line to copy is in the browser's Console (F12); the page explains it |
 | "Deze relay zit vol" | 100 phones is the limit. Unused ones make room after an hour, inactive ones after 90 days |
 | "Opnieuw inloggen" | Magister ended the login. Tap the banner; the phone shows a new code |
 | It says the certificate is wrong | Check the phone's date first |

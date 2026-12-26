@@ -66,7 +66,7 @@ function error(err) {
     case "not_allowed": return "De school heeft dit onderdeel uitgezet.";
     case "too_big": return "Dit bestand is te groot.";
     case "bad_school": return "Vul een geldige school in.";
-    case "bad_paste": return "Die verwijzing klopt niet. Kopieer de hele adresbalk na het inloggen.";
+    case "bad_paste": return "Daar staat geen inlogcode in. Kopieer de hele regel met m6loapp:// uit de Console.";
     case "bad_state": return "Deze login hoort niet bij deze sessie. Start opnieuw.";
     case "login_expired": return "De login is verlopen. Start opnieuw.";
     case "login_refused": return "Inloggen is niet gelukt.";
