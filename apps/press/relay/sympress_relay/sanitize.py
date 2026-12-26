@@ -78,6 +78,7 @@ class _Writer:
         self.quote = 0
         self.size = 0
         self.truncated = False
+        self.numbers: dict = {}     # ordered list -> its items so far
 
     # ---- walking
     def walk(self, node, styles: tuple[str, ...] = (), href: str | None = None, pre: bool = False) -> None:
@@ -114,11 +115,11 @@ class _Writer:
         if tag == "li":
             self.prefix = ""
 
-    @staticmethod
-    def bullet(node) -> str:
+    def bullet(self, node) -> str:
         parent = node.getparent()
-        if parent is not None and parent.tag == "ol":
-            return "%d. " % (1 + sum(1 for _ in node.itersiblings("li", preceding=True)))
+        if parent is not None and parent.tag == "ol":   # counted, not looked up: a list can have 100,000 items
+            self.numbers[parent] = self.numbers.get(parent, 0) + 1
+            return "%d. " % self.numbers[parent]
         return "• "
 
     def add(self, text: str | None, styles: tuple[str, ...], href: str | None, pre: bool) -> None:

@@ -21,7 +21,7 @@ Item {
             id: rows
             width: flick.width
             SettingRow { title: S.search; onClicked: tab.app.openSearch() }
-            SettingRow { title: S.refreshAll; onClicked: { tab.client.sync(true); tab.app.toast(S.refreshing); } }
+            SettingRow { title: S.refreshAll; onClicked: { tab.client.sync(true); tab.app.toast(tab.client.offline ? S.errOffline : S.refreshing); } }
             SettingRow {
                 title: S.settingPictures; detail: S.settingPicturesText
                 toggle: true; checked: tab.ready && tab.client.showPictures

@@ -11,6 +11,7 @@ var flushing = false;
 var prefetch = [];        // entry ids still to be put on the phone
 var prefetching = false;
 var autoUntil = 0;        // until then new articles go into the list by themselves
+var rejoinedAt = 0;       // when a rejected account was last replaced by itself
 var presetIds = [];
 var presetUntil = 0;
 var loads = { unread: 0, today: 0, starred: 0, feed: 0, search: 0 };        // number of the newest request per list

@@ -74,7 +74,7 @@ Page {
         title = d.title;
         feedTitle = d.feed;
         published = d.published_at || "";
-        var parts = U.blocks(d.markup, d.images), i;
+        var parts = U.blocks(d.markup, d.images, T.link), i;
         blocks.clear();
         for (i = 0; i < parts.length; i++)
             blocks.append(parts[i]);
@@ -196,7 +196,7 @@ Page {
                 PushButton {
                     id: external
                     anchors { right: parent.right; bottom: parent.bottom; margins: 8 }
-                    width: 170; height: 40
+                    width: 170; height: 48
                     quiet: true
                     text: S.playExternally
                     onClicked: Qt.openUrlExternally(page.client.mediaUrl(page.detail.enclosure.url))

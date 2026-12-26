@@ -22,8 +22,8 @@ for 15 minutes after its last request.
 | H2 | Pairing validation | After H0: Meer → "Wis mijn gegevens" opens the form for your own relay. Tap "Koppel" empty; then bad address `127.0.0.1:1`; then wrong code with the real relay address | Dutch messages: "Vul het adres van de relay in." / "Vul de code van 6 cijfers in." / "De relay is niet bereikbaar." / "Deze code klopt niet." | untested | | |
 | H3 | Pair with demo relay | Start `--demo`, enter the relay address, switch "Dit is een demo-relay" (code fills 123456), tap "Koppel" | Toast "Gekoppeld met …"; home opens on Vandaag with 20+ unread articles; header shows "bijgewerkt om HH:MM" | untested | | |
 | H4 | Pair with real relay | Start the relay with the Dutch bundle preset, enter the pairing code within 5 min | Same as H3; relaunch stays paired and opens on the saved list before the network answers | untested | | |
-| H0 | First start from Symstore | Install Sympress from Symstore on Wi-Fi and open it, typing nothing | "Verbinden…", then Vandaag fills with Dutch news within a minute; after a restart the same feeds and read marks | untested | | stock / Reborn |
-| H5 | TLS to the relay | Covered by H0: the app trusts the certificate it carries. Also play a podcast (it comes over plain HTTP) | H0 works without installing any certificate; the podcast plays | untested | | stock / Reborn |
+| H0 | First start from Symstore | Install Sympress from Symstore on Wi-Fi and open it, typing nothing | "Verbinden…", then Vandaag fills with Dutch news within a minute (while the list is still empty it says "De eerste artikelen komen eraan", not "Je bent helemaal bij"); after a restart the same feeds and read marks | untested | | stock / Reborn |
+| H5 | TLS to the relay | Covered by H0: the app trusts the certificate it carries. Also play a podcast (it comes over plain HTTP), and in an article with a link check the link reads well | H0 works without installing any certificate; the podcast plays; links are light blue | untested | | stock / Reborn |
 | H6 | Today list scrolling | On Vandaag / Ongelezen scroll through 30–100 entries; switch Ongelezen ↔ Vandaag | Rows are readable, no clipping, day headings show Vandaag/Gisteren/date; badge and view switch work. With Meer → "Meet beeldsnelheid" on: note the fps and longest wait while scrolling (target 30 fps), then switch it off | untested | | |
 | H7 | Install Dutch presets | On a relay without feeds, Vandaag shows "Nog geen feeds"; tap "Nederlandse media toevoegen" (or Feeds → "N feeds toevoegen") | Header shows progress "x van y opgehaald…"; feeds appear one by one with titles and icons; suggestion disappears when done | untested | | |
 | H8 | Per-feed list + mark all read | Tap a feed; tap the all-read icon; confirm "Ja" | Feed's entries list newest first; after confirm the list empties with "Alles is gelezen." | untested | | |
@@ -64,7 +64,7 @@ for its lists scenario).
 - Phone: `node --test` covers `api.js` (timeouts/errors/URLs), `cache.js` (trim, forget, queue
   persistence), `util.js` (blocks, queue, next unread, dates), and guards (ES3, strings, import
   whitelist, qrc, version/UID); `check_qml.sh` and `qmlcheck.py` cover Qt Quick 1.1 syntax rules;
-  the UI harness renders all 36 screens against the demo relay with 0 QML errors; `tools/qml4check`
+  the UI harness renders all 41 screens against the demo relay with 0 QML errors; `tools/qml4check`
   compiles the QML with Qt 4.8 (the phone has 4.7.4), and `tools/qt4run` walks the app through on
   Qt 4.8 with stand-ins for the Belle components.
 - Not proved: anything about Belle's theme/fonts, Qt 4.7 quirks, actual touch/scroll feel,

@@ -26,6 +26,7 @@ page with the relay's routes, so every route must be listed here.
 | 403 | `full` | public relay: no room for another account |
 | 429 | `too_many`, `busy` | public relay: too many new accounts from one address today, or too many podcasts at once |
 | 404 | `not_found`, `no_image`, `no_audio` | |
+| 500 | `server` | the relay itself failed |
 | 502 | `http` | the podcast's server answered with an error |
 
 ## The public relay
@@ -33,6 +34,10 @@ page with the relay's routes, so every route must be listed here.
 With `SYMPRESS_OPEN=1` anyone may use the relay. `/register` takes the place of `/pair`, there is no relay page, and every
 account is a separate database: feeds, articles, pictures, read marks, events and signed addresses are never shared. A daily
 sweep removes accounts nobody used after a day, and idle ones after `SYMPRESS_IDLE_DAYS` (90 unless set).
+
+Limits of an account: `SYMPRESS_MAX_FEEDS` feeds, pictures up to `SYMPRESS_ACCOUNT_PICTURE_MB` (older ones are dropped and
+fetched again when asked), two podcast streams at once, four hours each. `/register` answers `full` when there are
+`SYMPRESS_MAX_ACCOUNTS` accounts that were all used, or the relay's disk is nearly full.
 
 ## Pairing
 
