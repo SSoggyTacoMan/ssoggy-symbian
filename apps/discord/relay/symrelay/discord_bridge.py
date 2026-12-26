@@ -763,7 +763,7 @@ class Bridge:
         t = made.thread
         return {"id": str(t.id), "name": t.name, "type": 11, "parent_id": ch.id, "guild_id": ch.guild.id,
                 "message_count": 0, "member_count": 1, "last_message_id": str(made.message.id),
-                "applied_tags": [str(t.id) for t in tags], "thread_metadata": {}}
+                "applied_tags": [str(x.id) for x in t.applied_tags], "thread_metadata": {}}
 
     async def forum_posts(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict:
         """A forum channel's posts: GET /channels/{id}/threads/search with sort_order
