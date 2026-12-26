@@ -39,8 +39,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 - `Client.request(method, path, body, cb)` goes to `DirectBackend.qml` → `js/direct.js`
   instead of `XMLHttpRequest` in direct mode. Same paths, same JSON, callbacks always
   asynchronous. `/events` long-polling works the same, against an in-process event log.
-- `js/direct.js` and its parts in `js/direct/` (helpers, render, store, discord, core, rest, gateway,
-  account, routes) are a port of the relay: `core.py` (unread, read markers, the
+- `js/direct.js` is a port of the relay: `core.py` (unread, read markers, the
   synced/floor/gap history rule, nonces, `@Name` pings), `hub.py`, `ratelimit.py`,
   `highlight.py`, `render.py` and `discord_bridge.py`, plus the gateway session
   discord.py-self runs for the relay (identify as the web client, heartbeat, resume,
