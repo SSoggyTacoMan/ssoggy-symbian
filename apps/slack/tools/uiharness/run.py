@@ -326,6 +326,11 @@ class Harness(HarnessBase):
         self.mouse("press", x, y)
         QTimer.singleShot(60, lambda: self.mouse("release", x, y))
 
+    def at_top(self, name):
+        """Whether the list called `name` shows the top of its header."""
+        v = self.root().findChild(QObject, name)
+        return v is not None and v.property("contentY") <= v.property("originY") + 1
+
     def check(self, ok, why):
         if not ok:
             self.log.append(f"HARNESS-ERROR check failed: {why}")
@@ -401,6 +406,7 @@ class Harness(HarnessBase):
         step(100, lambda: self.pjs("run('confirm', {code: '%s'})" % self.number))
         step(5000, lambda: self.check(self.js("client.signedIn && client.bootstrapped"), "signed in"))
         step(0, lambda: self.shot("03-home"))
+        step(0, lambda: self.check(self.at_top("homeList"), "Home starts below its first rows"))
 
     def _scenario_main(self, step):
         step(2200, lambda: self.shot("01-home"))

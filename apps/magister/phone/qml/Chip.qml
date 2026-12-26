@@ -1,36 +1,32 @@
 import QtQuick 1.1
-import com.nokia.symbian 1.1
 
-// A touch-friendly pill button used for years, folders, children and small actions.
-Rectangle {
+// A choice out of a few: a year, a folder, a child.
+Item {
     id: chip
     property string text: ""
     property bool selected: false
-    property bool strong: false
-    property bool danger: false
-    property real preferredWidth: 0
+    property int limit: 220
     signal clicked
-    width: preferredWidth > 0 ? preferredWidth : Math.max(60, Math.min(160, text.length * 8 + 28))
-    height: 44
-    radius: 6
-    color: danger ? (area.pressed ? "#8A3540" : "#5E242B")
-           : (selected || strong ? app.accent : (area.pressed ? "#234563" : app.cardColor))
-    border.width: 1
-    border.color: danger ? app.testColor : (selected || strong ? app.accent : app.borderColor)
-
-    Text {
-        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 10; rightMargin: 10 }
+    width: Math.min(limit, measure.paintedWidth + 28)
+    height: ui.touch
+    Box {
+        anchors.centerIn: parent
+        width: parent.width
+        height: 34
+        radius: 17
+        color: chip.selected ? ui.accentFill : (area.pressed ? ui.pressed : ui.card)
+    }
+    // How wide the words are; a text that elides can't say so itself.
+    Txt { id: measure; visible: false; elide: Text.ElideNone; text: chip.text; font.pixelSize: ui.small; font.bold: true }
+    Txt {
+        x: 14
+        width: parent.width - 28
         horizontalAlignment: Text.AlignHCenter
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
+        anchors.verticalCenter: parent.verticalCenter
         text: chip.text
-        color: chip.selected || chip.strong ? "#FFFFFF" : app.textColor
-        font.pixelSize: 13
-        font.bold: chip.selected || chip.strong
+        color: chip.selected ? ui.accent : ui.sub
+        font.pixelSize: ui.small
+        font.bold: chip.selected
     }
-    MouseArea {
-        id: area
-        anchors.fill: parent
-        onClicked: chip.clicked()
-    }
+    MouseArea { id: area; anchors.fill: parent; onClicked: chip.clicked() }
 }

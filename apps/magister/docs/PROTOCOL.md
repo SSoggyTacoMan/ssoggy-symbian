@@ -7,7 +7,8 @@ is missing here, and checks the examples below against the demo's real output.
 
 ## Conventions
 
-- **Auth:** `Authorization: Bearer <device_token>` on everything under `/api/v1` except `/health` and `/pair`. No or an
+- **Auth:** `Authorization: Bearer <device_token>` on everything under `/api/v1` except `/health`, `/pair` and
+  `/register`. No or an
   unknown token → `401 unpaired`: the phone wipes its token and cache and shows Setup.
 - **Errors:** `{"error": {"code", "message", "retry_after"?}}`. `message` is Dutch and can be shown as it is; decide on
   `code`. `retry_after` (seconds) is also in the `Retry-After` header.
@@ -52,9 +53,11 @@ status is the HTTP one.
 
 | Method | Path | Returns / does |
 |---|---|---|
-| GET | `/api/v1/health` | `{ok, app, version, demo}`. No auth |
+| GET | `/api/v1/health` | `{ok, app, version, demo, open}`. No auth |
 | POST | `/api/v1/pair` | `{code, name}` → `{device_token, relay_name}`. No auth. The code has 6 digits, works once, for 5 minutes. The token is shown only here |
-| POST | `/api/v1/unpair` | Forget this phone → `{unpaired: true}` |
+| POST | `/api/v1/register` | Public relay only. `{name}` → `{device_token}`. No auth and no code: the phone gets its own account. Refused with `too_many_accounts` (429, per address per day) or `relay_full` (403) |
+| POST | `/api/v1/link` | Public relay only. `{}` → `{code, url, expires_in}`: the code to type at `url` on a computer, to sign in to Magister for this phone. Works once, for 15 minutes; asking again gives the same one while it has time left |
+| POST | `/api/v1/unpair` | Forget this phone → `{unpaired: true}`. On the public relay this removes the whole account |
 | GET | `/api/v1/session` | Who is signed in and which tabs to show |
 | GET | `/api/v1/schedule?from=&to=&child=` | Days with items and breaks. Default: today and the next 6 days; 31 at most |
 | GET | `/api/v1/grades?year=&child=` | One school year: subjects with averages, and all grades, newest first |
@@ -84,6 +87,7 @@ status is the HTTP one.
   "account": {"name": "Sam de Vries", "school": "demo", "state": "ok", "children": []},
   "capabilities": ["schedule", "grades", "messages", "assignments", "studies", "activities", "absences", "compose"],
   "demo": true,
+  "open": false,
   "last_event_id": 0,
   "now": "2026-12-15T10:00:00+01:00"
 }
@@ -365,6 +369,17 @@ one printed at the start). Forms carry a CSRF token. The same routes answer JSON
 
 Login errors (400): `bad_school`, `bad_paste`, `bad_state`, `login_expired`, `login_refused`, `code_used`. Also
 `403 bad_key` and `403 bad_csrf`; `409 demo` in demo mode, and `409 not_demo` outside it.
+
+## The public relay's page
+
+With `SYMMAGISTER_OPEN=1` the calls above are gone, `/pair` too. A computer gets one page instead, for the phone whose code
+is typed there; the browser session is tied to that phone and ends when the login is done.
+
+| Method | Path | Form fields | |
+|---|---|---|---|
+| POST | `/code` | `code` (from `/api/v1/link`) | Ties this browser to the phone |
+
+`/`, `/login/start` and `/login/complete` work as above. A wrong or old code gives `403 link_invalid`.
 
 ## Not there
 

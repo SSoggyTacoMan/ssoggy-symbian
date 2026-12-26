@@ -226,6 +226,7 @@ class DemoSchool:
         self.rights = {name: list(access) for name, access in RIGHTS.items()}
         self.children: list[tuple[int, str]] = []       # a parent account when not empty
         self.special = {key: dict(value) for key, value in SPECIAL.items()}
+        self.news: dict[tuple[date, int], dict] = {}        # (day, period): what make_news changed there
         self.grades = {subject: list(rows) for subject, rows in GRADES.items()}
         self.messages = [list(m) for m in MESSAGES + OLD_MESSAGES]
         self.started = datetime.fromtimestamp(clock(), AMSTERDAM)
@@ -246,9 +247,10 @@ class DemoSchool:
         for n in range(8):
             day = now.date() + timedelta(days=n)
             for period in TIMETABLE[day.weekday()] if day.weekday() < 5 else ():
-                change = self.special.setdefault((day.weekday(), period), {})
+                change = {**self.special.get((day.weekday(), period), {}), **self.news.get((day, period), {})}
                 if f"{day} {PERIODS[period][0]}" > f"{now:%Y-%m-%d %H:%M}" and change.get("Status") != CANCELLED:
-                    change.update(Status=CHANGED, Lokatie="Mediatheek" if change.get("Lokatie") == "Aula" else "Aula")
+                    self.news[day, period] = {
+                        "Status": CHANGED, "Lokatie": "Mediatheek" if change.get("Lokatie") == "Aula" else "Aula"}
                     return
 
     def _today(self) -> date:
@@ -338,7 +340,7 @@ class DemoSchool:
         short, name, teacher, room = SUBJECTS[subject]
         start, end = (datetime.fromisoformat(f"{day}T{t}").replace(tzinfo=AMSTERDAM) for t in PERIODS[period])
         lesson_id = day.toordinal() * 10 + period
-        extra = dict(self.special.get((day.weekday(), period), {}))
+        extra = {**self.special.get((day.weekday(), period), {}), **self.news.get((day, period), {})}
         teacher = extra.pop("Docenten", teacher)
         return {
             "Id": lesson_id, "Start": _utc(start), "Einde": _utc(end), "LesuurVan": period, "LesuurTotMet": period,

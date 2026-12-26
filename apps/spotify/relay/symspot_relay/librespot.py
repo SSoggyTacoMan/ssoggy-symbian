@@ -40,6 +40,12 @@ HOOK_SCRIPT = Path(__file__).with_name("hook.py")
 _BROWSE = re.compile(r"Browse to:\s*(https://\S+)")
 _BAD_CREDS = re.compile(r"bad credentials|authentication failed|invalid credentials", re.IGNORECASE)
 _PREMIUM = re.compile(r"premium", re.IGNORECASE)
+# librespot 0.8.0 (strings in the binary, checked 2026-12-11) when Spotify
+# won't hand over a song (no audio key, region, removed): it skips on by
+# itself, and the phone should say why instead of going quiet (S5).
+_UNAVAILABLE = re.compile(
+    r"Skipping to next track, unable to load track|> is not available|Unable to load audio item"
+)
 # A natural track change ("end_of_track" then "loading") is not a skip.
 NATURAL_WINDOW = 3.0
 # A skip the phone itself sent has already flushed the audio.
@@ -299,6 +305,7 @@ class Librespot:
     def _player_args(self) -> list[str]:
         assert self.config.librespot
         self.audio_cache.mkdir(parents=True, exist_ok=True)
+        autoplay = ["--autoplay", self.config.autoplay] if self.config.autoplay in ("on", "off") else []
         return [
             self.config.librespot,
             "--name", self.config.device_name,
@@ -313,6 +320,7 @@ class Librespot:
             "--initial-volume", "80",
             "--enable-volume-normalisation",
             "--onevent", self._hook_command(),
+            *autoplay,
         ]
 
     async def _supervise(self) -> None:
@@ -386,6 +394,8 @@ class Librespot:
                 await self._set_status("needs_login", "Spotify asked to sign in again")
             elif "ERROR" in line and _PREMIUM.search(line):
                 await self._set_status("error", "Spotify Premium is required to play on the phone")
+            elif _UNAVAILABLE.search(line):
+                await self.hub.update(error="track_unavailable")
 
     async def _watch_login(self, proc: asyncio.subprocess.Process) -> None:
         async def lines(stream):

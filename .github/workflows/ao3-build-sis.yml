@@ -2,9 +2,8 @@
 #
 # Runs on its own for every push to main that changes the phone app and leaves the .sis as a
 # workflow artifact. Any branch can still be built by hand: Actions tab -> "Build .sis" ->
-# Run workflow. Deliberately NOT in store-release.yml's needs/paths yet: the artifact is
-# produced but not published to the store release until the catalog (apps/store/catalog) and
-# the store UI list symao3.
+# Run workflow. A successful push build on main starts store-release.yml, which publishes it in
+# the store release (apps/store/catalog/apps.json lists symao3).
 #
 # Runs on Windows, natively: the Qt SDK 1.2.1 Symbian toolchain (Qt 4.7.4, GCCE 4.4.1,
 # SBSv2) is Windows software. Under Wine on Linux it hung before printing a line.

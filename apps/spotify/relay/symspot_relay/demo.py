@@ -53,6 +53,14 @@ SONGS = [
     ("Pentaband", 2, 188, False),
     ("HDMI Out", 0, 215, False),
 ]
+# A podcast (S6): name, publisher, then episodes (title, minutes, resume
+# minute or None, fully played).
+SHOW = ("Belle Radio", "The Symbian Society")
+EPISODES = [
+    ("Why the N8 still matters", 48, 31, False),
+    ("Qt Quick 1.1, the good parts", 62, None, False),
+    ("Pentaband explained", 37, None, True),
+]
 LYRICS = [
     (0, ""),
     (4000, "Press the green key and the night begins"),
@@ -118,6 +126,21 @@ PLAYLISTS = [
 ]
 
 
+def _show() -> dict[str, Any]:
+    sid = _id("show", 0)
+    return {"id": sid, "uri": f"spotify:show:{sid}", "name": SHOW[0], "publisher": SHOW[1],
+            "images": [{"url": cover_url("show0"), "width": 640}], "total_episodes": len(EPISODES),
+            "description": "Talk about phones that were ahead of their time."}
+
+
+def _episode(k: int) -> dict[str, Any]:
+    title, minutes, resume, done = EPISODES[k]
+    eid = _id("ep", k)
+    return {"id": eid, "uri": f"spotify:episode:{eid}", "name": title, "type": "episode",
+            "duration_ms": minutes * 60_000, "release_date": f"2026-12-0{9 - 3 * k}",
+            "images": [], "resume_point": {"resume_position_ms": (resume or 0) * 60_000, "fully_played": done}}
+
+
 def _playlist(i: int, full: bool = False) -> dict[str, Any]:
     key, name, owner, songs = PLAYLISTS[i]
     pid = _id(key, i)
@@ -152,6 +175,9 @@ class DemoSpotify:
         # LRCLIB (lyrics.py asks /api/get, then /api/search)
         app.router.add_get("/lrclib/api/get", self.lrclib_get)
         app.router.add_get("/lrclib/api/search", self.lrclib_search)
+        # BetterLyrics (wordlyrics.py): the same song as a word-timed duet. The other two
+        # word sources have nothing here (404).
+        app.router.add_get("/better/getLyrics", self.betterlyrics_get)
         return app
 
     # aiohttp handlers must be coroutines, even when nothing here awaits.
@@ -244,6 +270,10 @@ class DemoSpotify:
                                                     "total": len(ARTISTS), "cursors": {"after": None}}}),
             "/me/library/contains": lambda: j(self._contains(q)),
             "/search": lambda: j(self._search(q)),
+            "/me/shows": lambda: j({"total": 1, "items": [{"show": _show()}]}),
+            f"/shows/{_id('show', 0)}": lambda: j(_show()),
+            f"/shows/{_id('show', 0)}/episodes": lambda: j({"total": len(EPISODES),
+                                                            "items": [_episode(k) for k in range(len(EPISODES))]}),
         }
 
     def _queue(self) -> dict[str, Any]:
@@ -275,7 +305,8 @@ class DemoSpotify:
         return {"tracks": page(tracks),
                 "artists": page([_artist(i) for i in range(3)]),
                 "albums": page([_album(i) for i in range(3)]),
-                "playlists": page([_playlist(i) for i in range(3)])}
+                "playlists": page([_playlist(i) for i in range(3)]),
+                "shows": page([_show()])}
 
     def _read_by_id(self, path: str, q) -> web.Response:
         for pattern, handler in (
@@ -344,6 +375,26 @@ class DemoSpotify:
                                   "instrumental": title == "Pentaband", "plainLyrics": "",
                                   "syncedLyrics": None if title == "Pentaband" else self._lrc()})
 
+    @staticmethod
+    def _ttml() -> str:
+        lines = []
+        sung = [(t, x) for t, x in LYRICS if x]
+        for i, (t, text) in enumerate(sung):
+            words = text.split()
+            step = 2.4 / len(words)
+            spans = " ".join(f'<span begin="{t / 1000 + k * step:.3f}" end="{t / 1000 + (k + 1) * step:.3f}">{w}</span>'
+                             for k, w in enumerate(words))
+            if i == 1:
+                spans += f' <span ttm:role="x-bg"><span begin="{t / 1000 + 2.4}" end="{t / 1000 + 3}">(ring ring)</span></span>'
+            lines.append(f'<p begin="{t / 1000}" end="{t / 1000 + 3}" ttm:agent="v{1 + i // 2 % 2}">{spans}</p>')
+        return "<tt><body><div>" + "".join(lines) + "</div></body></tt>"
+
+    # aiohttp handlers must be coroutines, even when nothing here awaits.
+    async def betterlyrics_get(self, request: web.Request) -> web.Response:  # NOSONAR
+        if request.query.get("s", "").startswith(("Ovi", "Pentaband")):
+            return web.json_response({"error": "not found"}, status=404)
+        return web.json_response({"ttml": self._ttml()})
+
     # aiohttp handlers must be coroutines, even when nothing here awaits.
     async def lrclib_search(self, request: web.Request) -> web.Response:  # NOSONAR
         return web.json_response([])
@@ -404,6 +455,8 @@ def demo_config(config, base: str, state_dir):
     state_dir = Path(state_dir)
     return dataclasses.replace(
         config, accounts_base=base, api_base=base + "/v1", lrclib_base=base + "/lrclib/api",
+        word_lyrics=True, betterlyrics_base=base + "/better", binilyrics_base=base + "/bini",
+        lyricsplus_mirrors=(base + "/plus",),
         cache_dir=state_dir / "cache", config_dir=state_dir / "config", librespot=None, tls_port=0,
         public_url="",
     )

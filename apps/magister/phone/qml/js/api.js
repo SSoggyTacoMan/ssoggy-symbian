@@ -39,6 +39,8 @@ function joinUrl(base, path) {
 
 function healthUrl(base) { return joinUrl(base, "/api/v1/health"); }
 function pairUrl(base) { return joinUrl(base, "/api/v1/pair"); }
+function registerUrl(base) { return joinUrl(base, "/api/v1/register"); }
+function linkUrl(base) { return joinUrl(base, "/api/v1/link"); }
 function unpairUrl(base) { return joinUrl(base, "/api/v1/unpair"); }
 function sessionUrl(base) { return joinUrl(base, "/api/v1/session"); }
 function refreshUrl(base) { return joinUrl(base, "/api/v1/refresh"); }
@@ -329,7 +331,30 @@ function scheduleRows(day) {
         if (a.rowType !== b.rowType) return a.rowType === "item" ? -1 : 1;
         return 0;
     });
+    for (i = 0; i < rows.length; i++) {         // the day is drawn as one block; a line only between two lessons
+        rows[i].first = i === 0;
+        rows[i].last = i === rows.length - 1;
+        rows[i].line = !rows[i].last && rows[i].rowType === "item" && rows[i + 1].rowType === "item";
+    }
     return rows;
+}
+
+// The lesson after `item` on the same day, or null.
+function lessonAfter(day, item) {
+    var items = day && day.items && item ? day.items : [];
+    for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (!it.all_day && it.status !== "cancelled" && it.start && it.start >= item.end) return it;
+    }
+    return null;
+}
+
+function hasTest(day) {
+    var items = day && day.items ? day.items : [];
+    for (var i = 0; i < items.length; i++) {
+        if (items[i].kind === "test" && items[i].status !== "cancelled") return true;
+    }
+    return false;
 }
 
 // Index of the next day after `from` that has lessons, or -1.
@@ -367,9 +392,70 @@ function subjectGrades(gradesData, subjectId) {
     return out;
 }
 
+// The average to show: the weighted one, else what can be had. NaN when there is none.
+function averageOf(subject) {
+    if (!subject) return NaN;
+    if (subject.average !== null && subject.average !== undefined) return subject.average;
+    if (subject.average_unweighted !== null && subject.average_unweighted !== undefined) return subject.average_unweighted;
+    return NaN;
+}
+
+// All that Cijfers shows about its subjects: {id, name, average, last}, and the overall picture.
+function subjectRows(gradesData) {
+    var out = [], subjects = gradesData && gradesData.subjects ? gradesData.subjects : [];
+    for (var i = 0; i < subjects.length; i++) {
+        var grades = subjectGrades(gradesData, subjects[i].id), last = null;
+        for (var j = 0; j < grades.length && !last; j++) {      // a missed test has no value yet
+            if (grades[j].value !== null && grades[j].value !== undefined) last = grades[j];
+        }
+        out.push({ id: subjects[i].id, name: subjects[i].name || "", average: averageOf(subjects[i]),
+                   magister: subjects[i].average_magister || "", last: last });
+    }
+    return out;
+}
+
+function overall(rows) {
+    var sum = 0, n = 0, low = 0;
+    for (var i = 0; i < rows.length; i++) {
+        if (isNaN(rows[i].average)) continue;
+        sum += rows[i].average;
+        n++;
+        if (rows[i].average < 5.5) low++;
+    }
+    return { average: n > 0 ? sum / n : NaN, subjects: n, low: low };
+}
+
+// The grades that count, oldest first, for the chart; at most the last twelve.
+function chartPoints(grades) {
+    var out = [];
+    for (var i = 0; i < grades.length && out.length < 12; i++) {
+        var g = grades[i];
+        if (g.counts === false || g.number === null || g.number === undefined) continue;
+        out.unshift({ v: Math.max(1, Math.min(10, g.number)), ok: g.sufficient !== false });
+    }
+    return out;
+}
+
+// What the newest grade did to the weighted average: {by, name}, or null when that can't be said.
+function lastEffect(subject, grades) {
+    if (!subject || !subject.weights_complete || isNaN(parseFloat(subject.average))) return null;
+    for (var i = 0; i < grades.length; i++) {
+        var g = grades[i];
+        if (g.counts === false || g.number === null || g.number === undefined || !g.weight) continue;
+        var rest = subject.weight_sum - g.weight;
+        if (rest <= 0) return null;
+        var by = Math.round((subject.average - (subject.points - g.number * g.weight) / rest) * 10) / 10;
+        return by === 0 ? null : { by: by, name: g.description || "" };
+    }
+    return null;
+}
+
 function latestGrades(gradesData, n) {
-    if (!gradesData || !gradesData.grades) return [];
-    return gradesData.grades.slice(0, n || 3);
+    var out = [], list = gradesData && gradesData.grades ? gradesData.grades : [];
+    for (var i = 0; i < list.length && out.length < (n || 3); i++) {
+        if (list[i].value !== null && list[i].value !== undefined) out.push(list[i]);      // not a test still to be made
+    }
+    return out;
 }
 
 function hasWeights(subject) {

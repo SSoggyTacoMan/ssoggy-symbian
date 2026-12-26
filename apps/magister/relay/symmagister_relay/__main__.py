@@ -18,6 +18,7 @@ from pathlib import Path
 from aiohttp import web
 
 from . import __version__, demo, redact
+from .accounts import Accounts
 from .auth import Auth
 from .config import Config
 from .events import EventLog
@@ -26,7 +27,7 @@ from .observability import init_sentry
 from .pairing import CODE_TTL, Operator, Pairing
 from .service import Relay
 from .store import Store
-from .web import make_app
+from .web import make_app, make_open_app
 
 log = logging.getLogger("symmagister")
 DATABASE = "symmagister.db"
@@ -44,6 +45,8 @@ def lan_ip() -> str:
 
 async def build(cfg: Config, clock=time.time) -> tuple[web.Application, str]:
     """The app and the operator's key (made up now if none was configured)."""
+    if cfg.open:
+        return make_open_app(Accounts(cfg, clock)), ""
     key = cfg.relay_key or secrets.token_urlsafe(18)
     if cfg.demo:
         store = Store(":memory:", clock=clock)
@@ -74,10 +77,10 @@ async def run(cfg: Config) -> None:
     await web.TCPSite(runner, cfg.host, cfg.port).start()
 
     address = cfg.host if cfg.host not in ("0.0.0.0", "::") else lan_ip()
-    log.info("symmagister-relay %s%s listening on %s:%d", __version__, " (DEMO)" if cfg.demo else "", cfg.host, cfg.port)
+    log.info("symmagister-relay %s%s listening on %s:%d", __version__, " (DEMO)" if cfg.demo else " (OPEN)" if cfg.open else "", cfg.host, cfg.port)
     # print, not log: these lines are for the person at the terminal, and logs are kept.
     print(f"\n  Relay page:  http://{address}:{cfg.port}/")
-    if not cfg.relay_key:
+    if not cfg.relay_key and not cfg.open:
         print(f"  Relay key:   {key}   (new at every start; set SYMMAGISTER_RELAY_KEY to keep one)")
     if cfg.demo:
         print(f"  Demo code:   {demo.PAIR_CODE}")
@@ -115,6 +118,8 @@ def main() -> None:
     problem = cfg.problem()
     if problem:
         sys.exit(problem)
+    if args.pair and cfg.open:
+        sys.exit("The public relay needs no pairing codes.")
     if args.pair:
         if cfg.demo:
             sys.exit(f"The demo's code is always {demo.PAIR_CODE}.")

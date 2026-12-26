@@ -22,7 +22,8 @@ def test_certificate_is_made_once_with_private_key(tmp_path):
     cert, key = tls.ensure_certificate(tmp_path / "tls")
     assert stat.S_IMODE(key.stat().st_mode) == 0o600
     first = tls.fingerprint(cert)
-    assert len(first) == 40 and first == first.upper()
+    assert len(first) == 64 and first == first.upper()
+    assert len(tls.fingerprint_sha1(cert)) == 40
     # A second start reuses it: the phone's pin stays valid.
     again, _ = tls.ensure_certificate(tmp_path / "tls")
     assert tls.fingerprint(again) == first
@@ -76,8 +77,8 @@ async def test_tls12_like_reborn_qt(tmp_path):
         await runner.cleanup()
     assert b'"ok": true' in body
     assert version == "TLSv1.2" and "GCM" in cipher
-    # What the phone computes (SHA-1 of the DER cert) matches the setup page.
-    assert hashlib.sha1(der).hexdigest().upper() == fp
+    # What the phone computes (SHA-256 of the DER cert) matches the setup page.
+    assert hashlib.sha256(der).hexdigest().upper() == fp
 
 
 async def test_tls10_like_stock_belle_qt(tmp_path):
@@ -103,6 +104,7 @@ async def test_health_and_setup_show_tls(aiohttp_client, config):
     status = await (await client.get("/setup/status")).json()
     fp = status["tls"]["fingerprint"]
     assert len(fp.replace(" ", "")) == 16
+    assert len(status["tls"]["fingerprint_sha1"].replace(" ", "")) == 16
     page = await (await client.get("/setup")).text()
     assert 'id="tlsfp"' in page
 

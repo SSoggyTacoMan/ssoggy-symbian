@@ -16,10 +16,11 @@ from typing import Any
 from .librespot import Librespot
 from .sleep import MAX_MINUTES, SleepTimer
 from .state import PlayerSync, StateHub, now_ms
-from .webapi import ApiError, WebApi
+from .webapi import ApiError, WebApi, phone_error
 
 log = logging.getLogger(__name__)
 
+DEVICE_ID = re.compile(r"^[0-9A-Za-z_-]{1,80}$")
 URI = re.compile(r"^spotify:(track|album|playlist|artist|episode|show|user:[^:]+:collection|collection):?[0-9A-Za-z]*$")
 REPEAT_MODES = ("off", "context", "track")
 # Skips one queue tap may make (the phone lists the next 50).
@@ -38,7 +39,7 @@ class CommandError(Exception):
 OPS = frozenset({
     "play", "resume", "pause", "toggle", "next", "skip_to", "prev", "seek",
     "volume", "volume_step", "shuffle", "repeat", "transfer", "queue", "save",
-    "sleep", "playlist_add", "playlist_remove", "playlist_create",
+    "sleep", "playlist_add", "playlist_remove", "playlist_create", "playlist_move",
 })
 
 
@@ -118,8 +119,12 @@ class Commands:
             body["uris"] = uris[:100]
         if not body:
             return await self.op_resume(args)
+        # An episode picks up where you stopped (S6).
+        start = _int(args["position_ms"], 0, 24 * 3600 * 1000) if args.get("position_ms") else 0
+        if start:
+            body["position_ms"] = start
         self._flush("play")
-        await self.hub.update(playing=True, pos_ms=0, at_ms=now_ms())
+        await self.hub.update(playing=True, pos_ms=start, at_ms=now_ms())
         await self._with_device("PUT", "/me/player/play", None, body)
 
     async def op_resume(self, args: dict[str, Any]) -> None:
@@ -181,11 +186,19 @@ class Commands:
 
     # --- settings ----------------------------------------------------------
     async def op_volume(self, args: dict[str, Any]) -> None:
+        """Volume of the playing device, or of the one named by device_id
+        (the Devices page, U5)."""
         pct = _int(args.get("pct"), 0, 100)
+        target = args.get("device_id")
+        if target is not None and (not isinstance(target, str) or not DEVICE_ID.match(target)):
+            raise CommandError("bad_args", "bad device_id")
         device = self.hub.state.get("device")
-        if device:
+        if device and (not target or device.get("id") == target):
             await self.hub.update(device=dict(device, volume=pct))
-        await self.api.request("PUT", "/me/player/volume", {"volume_percent": pct})
+        params: dict[str, Any] = {"volume_percent": pct}
+        if target:
+            params["device_id"] = target
+        await self.api.request("PUT", "/me/player/volume", params)
 
     async def op_volume_step(self, args: dict[str, Any]) -> dict[str, Any]:
         device = self.hub.state.get("device") or {}
@@ -261,6 +274,14 @@ class Commands:
         await self._editing(self.api.playlist_remove(playlist, uris))
         return {"playlist": playlist, "removed": len(uris)}
 
+    async def op_playlist_move(self, args: dict[str, Any]) -> dict[str, Any]:
+        """`{"playlist", "from", "to"}`: places in Spotify's list (a song's `pos`), from 0."""
+        playlist = _playlist_id(args.get("playlist"))
+        start, to = _int(args.get("from"), 0, 10_000), _int(args.get("to"), 0, 10_000)
+        if start != to:
+            await self._editing(self.api.playlist_move(playlist, start, to))
+        return {"playlist": playlist}
+
     async def op_playlist_create(self, args: dict[str, Any]) -> dict[str, Any]:
         """A new (private) playlist, with a first song if `uri` is given."""
         name = str(args.get("name") or "").strip()[:100]
@@ -330,16 +351,8 @@ def _int(value: Any, lo: int, hi: int) -> int:
 
 
 def _reason(exc: ApiError) -> str:
-    if exc.reason == "NO_ACTIVE_DEVICE" or exc.status == 404:
+    # One catalogue for library pages and commands (webapi.phone_error). A
+    # player command that gets 404 means Spotify has no device to send it to.
+    if exc.status == 404:
         return "no_device"
-    if exc.reason == "PREMIUM_REQUIRED":
-        return "premium_required"
-    if exc.status == 401:
-        return "not_signed_in"
-    if exc.status == 429:
-        return "rate_limited"
-    if exc.status == 403:
-        return "not_allowed"
-    if exc.status == 0:
-        return "network"
-    return "spotify_error"
+    return phone_error(exc)[0]

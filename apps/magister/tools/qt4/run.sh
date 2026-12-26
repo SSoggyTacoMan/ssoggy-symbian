@@ -24,7 +24,7 @@ pack() {
 
 "$engine" run -d --name $relay docker.io/library/python:3.13-slim sleep 1800 >/dev/null
 pack | "$engine" exec -i $relay tar -xf - -C /tmp
-"$engine" exec -d $relay sh -c 'pip install -q /tmp/apps/magister/relay && python /tmp/apps/magister/tools/uiharness/run.py --serve 8787'
+"$engine" exec -d $relay sh -c 'pip install -q /tmp/apps/magister/relay && cd /tmp/apps/magister/tools/uiharness && { python run.py --serve 8788 --quirk open & python run.py --serve 8787; }'
 # 18.04 is the last Ubuntu with Qt 4.8. It shares the relay's network, so 127.0.0.1 reaches it.
 "$engine" run -d --init --name $qt --network container:$relay $image sleep 1800 >/dev/null
 pack | "$engine" exec -i $qt sh -c 'mkdir -p /src && tar -xf - -C /src'

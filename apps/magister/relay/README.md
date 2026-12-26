@@ -1,5 +1,7 @@
 # symmagister-relay
 
+This page is about a relay of your own; the public one is in [`deploy/README.md`](deploy/README.md).
+
 Runs on a computer that is always on at home (a Raspberry Pi, a NAS, an old laptop). It holds one Magister login and
 serves it to paired phones. Protocol: [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).
 
@@ -25,6 +27,9 @@ only, `--demo` serves a made-up school, `--port` does what it says.
 | `SYMMAGISTER_RELAY_KEY` | new at every start, printed | Opens the relay page |
 | `SYMMAGISTER_HOST` / `SYMMAGISTER_PORT` | `0.0.0.0` / `8787` | Where to listen |
 | `SYMMAGISTER_DATA_DIR` | `~/.local/share/symmagister` | The database (`0600`) |
+| `SYMMAGISTER_OPEN` | | `1` = the public relay: phones make their own account, without a code. Only on `127.0.0.1`, behind HTTPS |
+| `SYMMAGISTER_PUBLIC_URL` | | The address the phone shows for signing in on a computer. Needed with the previous one |
+| `SYMMAGISTER_MAX_ACCOUNTS`, `SYMMAGISTER_REGISTER_PER_DAY`, `SYMMAGISTER_IDLE_DAYS` | `100`, `10`, `90` | Public relay: accounts in total, new ones per address per day, days without use before removal |
 | `SYMMAGISTER_POLL_SECONDS` | `600` | How often to look for news while a phone is active |
 | `SYMMAGISTER_CACHE_TTL` | per list | Seconds; one value for everything, for debugging |
 | `SYMMAGISTER_FAKE_UPSTREAM` | | Address of `tests/fixtures/fake_magister.py`, for development |

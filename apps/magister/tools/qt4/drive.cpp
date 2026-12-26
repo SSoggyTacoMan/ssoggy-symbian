@@ -80,7 +80,8 @@ int main(int argc, char **argv)
         return 2;
     }
     QDir().mkpath(QString::fromLocal8Bit(argv[3]));
-    AttachmentSaver saver;
+    QNetworkAccessManager network;
+    AttachmentSaver saver(&network);
     QDeclarativeView view;
     view.engine()->addImportPath(QLatin1String("mock"));
     view.engine()->setOfflineStoragePath(QDir::tempPath() + QLatin1String("/drive-storage"));

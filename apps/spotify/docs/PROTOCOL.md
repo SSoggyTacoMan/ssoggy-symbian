@@ -106,6 +106,7 @@ Answer: `{ok: true, …}` or `{ok: false, error: "<code>", message: "<one plain 
 Every Spotify failure reaches the phone as one code (`webapi.phone_error`, one table for library pages, search and
 commands); the phone turns it into one sentence (`phone/qml/js/util.js` `errorText`). Body:
 `{error, message, retry_s?}`; `retry_s` (and a `Retry-After` header) when Spotify said how long to wait.
+Commands are the exception: `/v1/cmd` answers these codes as `400 {ok: false, error, message}`, with no retry time.
 
 | Spotify | Code | HTTP to the phone | Relay behaviour |
 |---|---|---|---|
