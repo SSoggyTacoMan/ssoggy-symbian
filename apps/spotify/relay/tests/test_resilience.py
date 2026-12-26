@@ -5,8 +5,10 @@ from __future__ import annotations
 import time
 
 import pytest
+from aiohttp.test_utils import make_mocked_request
 
 from symspot_relay import health
+from symspot_relay.api import REVALIDATE_MAX_S, _cache_key, _same_playlist
 from symspot_relay.state import PlayerSync
 from symspot_relay.webapi import (
     QUOTA_BACKOFF_S,
@@ -247,3 +249,43 @@ async def test_unplayable_song_reaches_the_phone(services):
     stderr.feed_eof()
     await player._read_stderr(SimpleNamespace(stderr=stderr))
     assert services.main.hub.state["error"] == "track_unavailable"
+
+
+# --- review fixes -------------------------------------------------------------------------------
+async def test_a_refused_snapshot_check_does_not_fetch_the_whole_list(client, spotify, ready, services):
+    await client.get(PL, headers=ready)
+    services.main.cache.entries.clear()
+    spotify.calls.clear()
+    spotify.fail_next["GET /playlists/" + "p" * 22] = (429, QUOTA_BODY)
+    resp = await client.get(PL, headers=ready)
+    assert resp.status == 200 and (await resp.json())["stale"]
+    assert not calls_to(spotify, "/playlists/" + "p" * 22 + "/items")
+
+
+async def test_an_old_copy_is_fetched_again_even_when_unchanged(client, spotify, ready, services):
+    await client.get(PL, headers=ready)
+    cache = services.main.cache
+    cache.entries.clear()
+    cache.last_good = {k: (at - REVALIDATE_MAX_S - 1, v) for k, (at, v) in cache.last_good.items()}
+    spotify.calls.clear()
+    await client.get(PL, headers=ready)
+    assert calls_to(spotify, "/playlists/" + "p" * 22 + "/items")
+
+
+async def test_resume_points_are_never_taken_from_an_old_copy():
+    old = {"snapshot_id": "s", "items": [{"kind": "episode", "resume_ms": 1}]}
+    assert await _same_playlist(None, None, old) is False
+
+
+def test_a_repeated_parameter_keys_on_the_value_that_is_used():
+    keys = {_cache_key(make_mocked_request("GET", "/v1/liked?" + q))
+            for q in ("offset=0&offset=50", "offset=50&offset=0")}
+    assert len(keys) == 2
+
+
+def test_canary_counts_only_silence_without_a_sound_in_between():
+    c = health.Canary()
+    kw = {"installed": True, "status": "ready", "playing_here": True, "flowing": False}
+    assert c.check(now=100.0, last_audio=99.0, **kw)["librespot"] == "ok"
+    assert c.check(now=160.0, last_audio=158.0, **kw)["librespot"] == "ok"
+    assert c.check(now=185.0, last_audio=158.0, **kw)["librespot"] == "broken"

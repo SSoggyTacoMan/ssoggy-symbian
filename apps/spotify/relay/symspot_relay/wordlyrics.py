@@ -136,11 +136,13 @@ def with_breaks(lines: list[tuple[Obj, int | None]]) -> list[Obj]:
     out: list[Obj] = []
     if lines and lines[0][0]["t"] >= MIN_GAP_MS:
         out.append({"t": 0, "gap": 1})
+    sung_until = 0   # an earlier, longer line can still be going
     for i, (line, end) in enumerate(lines):
         out.append(line)
-        if i + 1 < len(lines) and end is not None and end > line["t"] \
-                and lines[i + 1][0]["t"] - end >= MIN_GAP_MS:
-            out.append({"t": end, "gap": 1})
+        sung_until = max(sung_until, end or 0)
+        if i + 1 < len(lines) and end is not None and sung_until > line["t"] \
+                and lines[i + 1][0]["t"] - sung_until >= MIN_GAP_MS:
+            out.append({"t": sung_until, "gap": 1})
     return out
 
 
@@ -206,18 +208,28 @@ def _has_timed_child(element: Element) -> bool:
     return any(child.get("begin") or _has_timed_child(child) for child in element)
 
 
+def _role(element: Element) -> str:
+    return element.get("ttm:role") or element.get("role") or ""
+
+
+def _text(element: Element, skipped: set[str] = SKIPPED_ROLES) -> str:
+    """The words in an element, without translations and romanisations."""
+    inner = "".join(("" if _role(c) in skipped else _text(c, skipped)) + (c.tail or "") for c in element)
+    return (element.text or "") + inner
+
+
 def _collect(node: Element, out: list[Piece], backing: list[Piece]) -> None:
     """Flattens a paragraph into its innermost timed spans and the text between them.
     A background-vocal span and everything under it goes to `backing` instead."""
     if node.text:
         out.append((node.text, None, None))
     for child in node:
-        role = child.get("ttm:role") or child.get("role") or ""
+        role = _role(child)
         if role not in SKIPPED_ROLES:
             sink = backing if role == BACKGROUND_ROLE else out
             begin, end = clock_ms(child.get("begin")), clock_ms(child.get("end"))
             if begin is not None and end is not None and not _has_timed_child(child):
-                sink.append(("".join(child.itertext()), begin, end))
+                sink.append((_text(child), begin, end))
             else:
                 _collect(child, sink, backing)
         if child.tail:
@@ -249,7 +261,7 @@ def parse_ttml(document: str) -> list[Obj]:
                 line["bg"] = " ".join(w[2] for w in under)
         else:
             # Line-timed TTML: a stamp and bare text.
-            text = " ".join("".join(p.itertext()).split())
+            text = " ".join(_text(p, SKIPPED_ROLES | {BACKGROUND_ROLE}).split())
             if begin is None or not text:
                 continue
             line = {"t": begin, "x": text}
