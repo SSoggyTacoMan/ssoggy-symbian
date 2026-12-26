@@ -137,6 +137,7 @@ class Relay:
                 "state": account["state"], "children": account["children"]},
             "capabilities": self.capabilities(),
             "demo": self.config.demo,
+            "open": self.config.open,
             "last_event_id": self.store.event_bounds()[1],
             "now": normalize.iso(self.now()),
         }

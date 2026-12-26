@@ -522,9 +522,20 @@ class Harness:
 
         getattr(self, "_scenario_" + s)(step)
         end = t[0] + 400
-        for ms, fn in self.steps:
-            QTimer.singleShot(ms, self._safe(fn))
-        QTimer.singleShot(end, self.app.quit)
+        # One timer at a time: a slow step (a screenshot, a loaded machine) then pushes the rest
+        # back, instead of leaving them to fire together with no time between.
+        queue = sorted(self.steps, key=lambda s: s[0]) + [(end, self.app.quit)]
+
+        def run_next(i, previous):
+            ms, fn = queue[i]
+
+            def fire():
+                self._safe(fn)()
+                if i + 1 < len(queue):
+                    run_next(i + 1, ms)
+            QTimer.singleShot(max(0, ms - previous), fire)
+
+        run_next(0, 0)
         self.app.exec()
         self.view.setSource(QUrl())
         sys.stderr.flush()

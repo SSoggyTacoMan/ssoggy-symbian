@@ -118,21 +118,6 @@ Page {
         return parts.join(" · ");
     }
 
-    function valueColor(g) {
-        if (!g || g.counts === false) return app.subColor;
-        if (g.value === null || g.value === undefined) return app.subColor;
-        if (g.sufficient === false) return app.testColor;
-        if (g.sufficient === true) return app.successColor;
-        return app.textColor;
-    }
-
-    function valueBg(g) {
-        if (!g || g.counts === false || g.value === null || g.value === undefined) return "#24384D";
-        if (g.sufficient === false) return "#4A1F26";
-        if (g.sufficient === true) return "#173D2B";
-        return "#24384D";
-    }
-
     Connections {
         target: app
         onDataRevChanged: {
@@ -146,305 +131,132 @@ Page {
     }
 
     property string title: subjectObj ? subjectObj.name : Strings.tabGrades
-    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }
+    property variant effect: Api.lastEffect(subjectObj, gradeRows)
+    property variant points: Api.chartPoints(gradeRows)
+    property real average: Api.averageOf(subjectObj)
+    tools: BackTools {}
 
-    tools: ToolBarLayout {
-        ToolButton {
-            iconSource: "toolbar-back"
-            onClicked: app.goBack()
-        }
+    Rectangle { anchors.fill: parent; color: ui.page; z: -1 }
+
+    PageHeader {
+        id: header
+        title: page.title
+        sub: page.subjectObj ? page.subjectObj.teacher || "" : ""
+        stale: page.stale
+        updatedAt: page.updatedAt
     }
 
     Flickable {
-        anchors.fill: parent
+        anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         contentWidth: width
-        contentHeight: col.height + 28
+        contentHeight: col.height + 20
         clip: true
 
         Column {
             id: col
             width: parent.width
-            spacing: 8
 
-            StaleBar {
-                show: page.stale
-                text: Format.staleLabel(page.updatedAt)
-            }
-
-            Text {
-                x: 12
-                width: parent.width - 24
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.subjectObj ? page.subjectObj.name : (page.loading ? Strings.loading : Strings.tabGrades)
-                color: app.textColor
-                font.pixelSize: 22
-                font.bold: true
-            }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: text !== ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.subjectObj && page.subjectObj.teacher ? page.subjectObj.teacher : ""
-                color: app.subColor
-                font.pixelSize: 13
-            }
-
-            Rectangle {
-                x: 8
-                width: parent.width - 16
-                height: avgCol.height + 24
-                radius: 8
-                color: app.cardColor
-                border.color: app.accent
-                border.width: 1
-
+            // ---- where you stand
+            Box {
+                x: ui.margin
+                visible: !!page.subjectObj
+                width: parent.width - 2 * ui.margin
+                height: standing.height + 26
+                radius: ui.radius
+                color: ui.card
                 Column {
-                    id: avgCol
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
-                    spacing: 4
-                    Text {
-                        textFormat: Text.PlainText
-                        text: page.subjectObj && page.subjectObj.average !== null && page.subjectObj.average !== undefined
-                              ? Format.formatAverage(page.subjectObj.average)
-                              : (page.subjectObj && page.subjectObj.average_magister
-                                 ? Format.gradeValue(page.subjectObj.average_magister) : "—")
-                        color: page.subjectObj && page.subjectObj.average !== null && page.subjectObj.average !== undefined && page.subjectObj.average < 5.5
-                               ? app.testColor : app.textColor
-                        font.pixelSize: 32
-                        font.bold: true
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: page.subjectObj && page.subjectObj.average !== null && page.subjectObj.average !== undefined
-                              ? Strings.weightedAverage
-                              : (page.subjectObj && page.subjectObj.average_magister ? Strings.magisterAverage : Strings.weightedAverage)
-                        color: app.subColor
-                        font.pixelSize: 12
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        visible: !!page.subjectObj && page.subjectObj.average_unweighted !== null && page.subjectObj.average_unweighted !== undefined
-                        text: Strings.unweightedAverage + ": "
-                              + (page.subjectObj ? Format.formatAverage(page.subjectObj.average_unweighted) : "—")
-                        color: app.subColor
-                        font.pixelSize: 12
-                    }
-                    Text {
+                    id: standing
+                    x: ui.pad
+                    y: 10
+                    width: parent.width - 2 * ui.pad
+                    spacing: 10
+                    Item {
                         width: parent.width
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        visible: !!page.subjectObj && !Api.hasWeights(page.subjectObj)
-                        text: page.subjectObj && page.subjectObj.weights_complete === false
-                              ? Strings.weightsPending : Strings.weightsNeeded
-                        color: app.accentLight
-                        font.pixelSize: 11
-                        font.italic: true
-                    }
-                }
-            }
-
-            // ---- calculation card
-            Rectangle {
-                x: 8
-                width: parent.width - 16
-                height: calcCol.height + 24
-                radius: 8
-                color: app.cardColor
-                border.color: app.borderColor
-                border.width: 1
-
-                Column {
-                    id: calcCol
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
-                    spacing: 6
-
-                    Text {
-                        textFormat: Text.PlainText
-                        text: Strings.calcTitle
-                        color: app.textColor
-                        font.pixelSize: 15
-                        font.bold: true
-                    }
-                    Row {
-                        spacing: 8
-                        height: 48
-                        Text {
-                            width: 118
+                        height: 60
+                        Txt {
+                            id: big
                             anchors.verticalCenter: parent.verticalCenter
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            text: Strings.calcTarget
-                            color: app.subColor
-                            font.pixelSize: 12
-                        }
-                        TextField {
-                            id: targetField
-                            width: 90
-                            height: 44
-                            text: "7,0"
-                            inputMethodHints: Qt.ImhFormattedNumbersOnly
-                            onTextChanged: if (page.ready) page.recalc()
-                        }
-                    }
-                    Row {
-                        spacing: 8
-                        height: 48
-                        Text {
-                            width: 118
-                            anchors.verticalCenter: parent.verticalCenter
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            text: Strings.calcWeight
-                            color: app.subColor
-                            font.pixelSize: 12
-                        }
-                        TextField {
-                            id: weightField
-                            width: 90
-                            height: 44
-                            text: "1,0"
-                            inputMethodHints: Qt.ImhFormattedNumbersOnly
-                            onTextChanged: if (page.ready) page.recalc()
-                        }
-                    }
-                    Text {
-                        width: parent.width
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        text: Strings.calcNeeded + ": " + page.neededText
-                        color: page.neededState === "good" || page.neededState === "ok" ? app.successColor
-                               : (page.neededState === "pending" ? app.accentLight : app.testColor)
-                        font.pixelSize: 14
-                        font.bold: page.neededState === "ok"
-                    }
-
-                    Item { width: 1; height: 4 }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: Strings.whatIfTitle
-                        color: app.textColor
-                        font.pixelSize: 15
-                        font.bold: true
-                    }
-                    Row {
-                        spacing: 8
-                        height: 48
-                        Text {
-                            width: 118
-                            anchors.verticalCenter: parent.verticalCenter
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            text: Strings.whatIfGrade
-                            color: app.subColor
-                            font.pixelSize: 12
-                        }
-                        TextField {
-                            id: whatIfField
-                            width: 90
-                            height: 44
-                            text: "8,0"
-                            inputMethodHints: Qt.ImhFormattedNumbersOnly
-                            onTextChanged: if (page.ready) page.recalc()
-                        }
-                    }
-                    Text {
-                        width: parent.width
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        text: Strings.projected + ": " + page.projectedText
-                        color: page.projectedState === "ok" ? app.successColor
-                               : (page.projectedState === "pending" ? app.accentLight : app.testColor)
-                        font.pixelSize: 14
-                        font.bold: page.projectedState === "ok"
-                    }
-                }
-            }
-
-            // ---- grades
-            Text {
-                x: 12
-                width: parent.width - 24
-                textFormat: Text.PlainText
-                text: Strings.tabGrades + (page.gradeRows.length > 0 ? " (" + page.gradeRows.length + ")" : "")
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
-            }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: page.error !== "" && !page.doc
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.error
-                color: app.testColor
-                font.pixelSize: 13
-            }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: !page.loading && !!page.subjectObj && page.gradeRows.length === 0
-                textFormat: Text.PlainText
-                text: Strings.noGradesForSubject
-                color: app.subColor
-                font.pixelSize: 13
-            }
-            Repeater {
-                model: page.gradeRows
-                delegate: Rectangle {
-                    x: 8
-                    width: col.width - 16
-                    height: 64
-                    radius: 6
-                    color: app.cardColor
-                    border.color: app.borderColor
-                    border.width: 1
-                    opacity: modelData.counts === false ? 0.72 : 1.0
-
-                    Rectangle {
-                        x: 8
-                        width: 50
-                        height: 44
-                        anchors.verticalCenter: parent.verticalCenter
-                        radius: 6
-                        color: page.valueBg(modelData)
-                        Text {
-                            anchors.centerIn: parent
-                            textFormat: Text.PlainText
-                            text: Format.gradeValue(modelData.value)
-                            color: page.valueColor(modelData)
-                            font.pixelSize: 18
+                            text: isNaN(page.average) ? "\u2013" : Format.formatAverage(page.average)
+                            elide: Text.ElideNone
+                            color: page.average < 5.5 ? ui.bad : ui.text
+                            font.pixelSize: ui.huge
                             font.bold: true
                         }
+                        Column {
+                            x: big.width + 16
+                            width: parent.width - x
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 3
+                            Txt {
+                                width: parent.width
+                                text: page.subjectObj && page.subjectObj.average !== null ? Strings.weightedAverage : Strings.unweightedAverage
+                                color: ui.sub
+                                font.pixelSize: ui.small
+                            }
+                            Row {
+                                visible: !!page.effect
+                                spacing: 6
+                                Icon { name: page.effect && page.effect.by > 0 ? "up" : "down"; opacity: 0.8 }
+                                Txt {
+                                    text: page.effect ? (page.effect.by > 0 ? "+" : "\u2212") + Format.formatAverage(Math.abs(page.effect.by))
+                                                        + Strings.byLast : ""
+                                    elide: Text.ElideNone
+                                    color: page.effect && page.effect.by > 0 ? ui.good : ui.bad
+                                    font.pixelSize: ui.small
+                                }
+                            }
+                        }
                     }
-                    Text {
-                        x: 68
-                        y: 8
-                        width: parent.width - 82
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: modelData.description ? modelData.description : "—"
-                        color: app.textColor
-                        font.pixelSize: 14
-                        font.bold: true
-                    }
-                    Text {
-                        x: 68
-                        y: 31
-                        width: parent.width - 82
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: page.gradeNote(modelData)
-                        color: app.subColor
-                        font.pixelSize: 11
-                    }
+                    GradeChart { width: parent.width; visible: page.points.length > 1; points: page.points }
+                }
+            }
+
+            Section { visible: page.gradeRows.length > 0; text: Strings.tabGrades }
+            Repeater {
+                model: page.gradeRows
+                delegate: ListRow {
+                    title: modelData.description ? modelData.description : Strings.noDescription
+                    sub: page.gradeNote(modelData)
+                    value: Format.gradeValue(modelData.value)
+                    valueTone: modelData.sufficient === false ? "bad" : ""
+                    opacity: modelData.counts === false ? 0.55 : 1
+                    tappable: false
+                    first: index === 0
+                    last: index === page.gradeRows.length - 1
+                }
+            }
+            EmptyState {
+                visible: !page.loading && page.gradeRows.length === 0
+                icon: page.error !== "" ? "warn" : "grades"
+                title: page.error !== "" ? Strings.notLoaded : Strings.noGradesForSubject
+                text: page.error
+                action: page.error !== "" ? Strings.retry : ""
+                onClicked: page.load()
+            }
+
+            // ---- what a next grade does
+            Section { visible: !!page.subjectObj; text: Strings.calcTitle }
+            Box {
+                x: ui.margin
+                visible: !!page.subjectObj
+                width: parent.width - 2 * ui.margin
+                height: calc.height + 24
+                radius: ui.radius
+                color: ui.card
+                Column {
+                    id: calc
+                    x: ui.pad
+                    y: 10
+                    width: parent.width - 2 * ui.pad
+                    spacing: 4
+                    Stepper { id: weightField; label: Strings.calcWeight; text: "1,0"; step: 1; low: 0.5; high: 20; onEdited: page.recalc() }
+                    Rectangle { width: parent.width; height: 1; color: ui.line }
+                    Stepper { id: targetField; label: Strings.calcTarget; text: "7,0"; onEdited: page.recalc() }
+                    Answer { text: page.neededState === "ok" ? Strings.calcNeeded : page.neededText; number: page.neededState === "ok" ? page.neededText : ""; tone: page.neededState }
+                    Item { width: 1; height: 4 }
+                    Rectangle { width: parent.width; height: 1; color: ui.line }
+                    Stepper { id: whatIfField; label: Strings.whatIfGrade; text: "8,0"; step: 0.5; onEdited: page.recalc() }
+                    Answer { text: page.projectedState === "ok" ? Strings.projected : page.projectedText; number: page.projectedState === "ok" ? page.projectedText : ""; tone: page.projectedState }
                 }
             }
         }
@@ -452,8 +264,8 @@ Page {
 
     BusyIndicator {
         anchors.centerIn: parent
+        platformInverted: ui.light
         visible: page.loading && !page.doc
         running: visible
-        z: 5
     }
 }

@@ -131,6 +131,22 @@ Rarely needed; all go in `.env`.
 | `RELAY_MEDIA_DAYS` | `30` | Cached pictures, voice notes, videos and documents are removed this many days after the relay stored them (checked hourly). A phone that asks again gets a fresh copy from the gateway; if WhatsApp no longer has it, the answer is *Expired: open it on your main phone*. `0` keeps everything, and the disk then grows without limit. |
 | `RELAY_RECORD_DIR` | unset | Writes every gateway reply, redacted, for the first real-account check ([docs/VERIFY-LIVE.md](../docs/VERIFY-LIVE.md)). Leave unset in normal use. |
 
+### Error reports to Sentry (optional)
+
+Off unless `SENTRY_DSN` is set in `.env`. Optional: `SENTRY_ENVIRONMENT` (default `production`).
+`SENTRY_RELEASE` and `SENTRY_TRACES_SAMPLE_RATE` (0 to 1; default `0.1`, or `1.0` when the
+environment is `development`) are read too, but `docker-compose.yml` doesn't pass them on.
+
+Sent: the error and its stack trace, the route's pattern (`/chats/{chat}/read`), warnings and errors
+from the log, and the timing of one request in ten. Not sent: bodies, headers, cookies, query
+strings, local variables, request addresses, client addresses, info lines and the command lines of
+programs the relay starts. Text that is left goes through `belle_relay/redact.py` (phone numbers,
+keys), which doesn't know prose: an exception that quotes a message would carry it, so don't put
+message text in exceptions. `tests/test_observability.py` checks the real payload; run it after
+every `sentry-sdk` update, because a new SDK version can collect something new by default.
+
+### What the relay keeps
+
 What the relay keeps per user, besides keys and the message cache: stars (*Starred messages* on the phone live only on
 the relay, never on WhatsApp, and are in backups), shrunk copies of pictures in four sizes (160, 320, 640 px for the
 chat, 1280 px when a phone saves a photo), converted voice notes and 360p videos. None of them carry the original's location data. Media files go when

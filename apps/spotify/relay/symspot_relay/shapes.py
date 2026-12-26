@@ -38,6 +38,7 @@ def track(t: Obj | None) -> Obj | None:
         return None
     album = t.get("album") or {}
     artists = t.get("artists") or []
+    first = (artists[0].get("name") or "") if artists else ""
     return {
         "kind": "track",
         "id": t.get("id") or "",
@@ -52,13 +53,18 @@ def track(t: Obj | None) -> Obj | None:
         "explicit": bool(t.get("explicit")),
         "playable": t.get("is_playable", True) is not False,
         "local": bool(t.get("is_local")),
+        # Only for names `artists` can't be split back into ("Tyler, The Creator, Kali Uchis").
+        **({"artist": first} if ", " in first else {}),
     }
 
 
-def episode(e: Obj | None) -> Obj | None:
+def episode(e: Obj | None, show: Obj | None = None) -> Obj | None:
+    """An episode. `show` stands in for e["show"], which Spotify leaves out of
+    a show's own episode list."""
     if not e or not e.get("uri"):
         return None
-    show = e.get("show") or {}
+    show = e.get("show") or show or {}
+    resume = e.get("resume_point") or {}
     return {
         "kind": "episode",
         "id": e.get("id") or "",
@@ -73,6 +79,27 @@ def episode(e: Obj | None) -> Obj | None:
         "explicit": bool(e.get("explicit")),
         "playable": e.get("is_playable", True) is not False,
         "local": False,
+        # Where you stopped (needs the user-read-playback-position scope;
+        # without it Spotify sends no resume_point and these stay 0/False).
+        "resume_ms": int(resume.get("resume_position_ms") or 0),
+        "done": bool(resume.get("fully_played")),
+        "date": e.get("release_date") or "",
+    }
+
+
+def show(s: Obj | None) -> Obj | None:
+    """A podcast."""
+    if not s or not s.get("id"):
+        return None
+    return {
+        "kind": "show",
+        "id": s["id"],
+        "uri": s.get("uri") or f"spotify:show:{s['id']}",
+        "name": s.get("name") or "",
+        "owner": s.get("publisher") or "",
+        "img": image(s.get("images")),
+        "count": int(s.get("total_episodes") or 0),
+        "desc": _plain(s.get("description") or ""),
     }
 
 

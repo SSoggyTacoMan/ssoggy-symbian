@@ -113,3 +113,18 @@ test("the relay's clock runs on between answers", () => {
     assert.equal(F.clockAt({ now: schedule.now }, 1800000000000), "");
     assert.equal(F.clockAt(null, 1), "");
 });
+
+test("initials, durations, days and weeks", () => {
+    assert.deepEqual(["F. Yilmaz", "Sam de Vries", "Roostermaker", "Concië rge", "", null].map(F.initials), ["FY", "SV", "R", "CR", "?", "?"]);
+    assert.deepEqual([50, 60, 95].map(F.duration), ["50 min", "1 u", "1 u 35"]);
+    assert.equal(F.minutesBetween("2026-12-15T10:00:30", "2026-12-15T10:10:00+01:00"), 10);
+    const start = (iso) => F.startsIn("2026-12-15T10:05:00", iso);
+    assert.equal(start("2026-12-15T10:30:00+01:00"), "over 25 min");
+    assert.equal(start("2026-12-15T13:30:00+01:00"), "om 13:30");
+    assert.equal(start("2026-12-16T08:30:00+01:00"), "morgen om 08:30");
+    assert.equal(start("2026-12-18T08:30:00+01:00"), "vrijdag om 08:30");
+    assert.equal(F.startsIn("", "2026-12-18T08:30:00+01:00"), "om 08:30");
+    assert.deepEqual(["2026-12-15", "2026-12-16", "2026-12-18"].map((d) => F.dayName(d, "2026-12-15")), ["Vandaag", "Morgen", "Vrijdag"]);
+    assert.equal(F.dayName("2026-12-15", ""), "Dinsdag");
+    assert.deepEqual(["2026-12-15", "2026-01-01", "2027-01-01", "2024-12-30"].map(F.weekNumber), [51, 1, 53, 1]);
+});

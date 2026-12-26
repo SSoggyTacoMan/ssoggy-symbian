@@ -91,9 +91,14 @@ Page {
 
     tools: BackTools {}
 
-    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }
+    Rectangle { anchors.fill: parent; color: ui.page; z: -1 }
 
-    BackHeader { id: header; text: page.replyTo !== "" ? Strings.reply : Strings.newMessage }
+    PageHeader {
+        id: header
+        title: page.replyTo !== "" ? Strings.reply : Strings.newMessage
+        titleSize: ui.title
+        sub: page.replyTo !== "" ? Strings.toWord + page.replyName : ""
+    }
 
     Flickable {
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -103,92 +108,82 @@ Page {
 
         Column {
             id: col
-            x: 10
-            y: 8
-            width: parent.width - 20
-            spacing: 8
+            y: 6
+            width: parent.width
+            spacing: 12
 
-            Text {
-                width: parent.width
-                visible: page.replyTo !== ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: Strings.toLabel + ": " + page.replyName
-                color: app.subColor
-                font.pixelSize: 13
+            Flow {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                visible: page.chosen.length > 0
+                spacing: ui.gap
+                Repeater {
+                    model: page.chosen
+                    delegate: Chip { selected: true; limit: col.width - 2 * ui.margin; text: modelData.name + "  \u00d7"; onClicked: page.drop(modelData.id) }
+                }
             }
-            Row {
+            Item {
+                width: parent.width
+                height: searchField.height
                 visible: page.replyTo === ""
-                spacing: 6
                 TextField {
                     id: searchField
-                    width: col.width - 76
-                    height: 44
-                    placeholderText: Strings.recipientSearch
+                    x: ui.margin
+                    width: parent.width - 2 * ui.margin - 50
+                    platformInverted: ui.light
+                    placeholderText: page.chosen.length > 0 ? Strings.oneMoreRecipient : Strings.recipientSearch
+                    Keys.onReturnPressed: page.search()
+                    Keys.onEnterPressed: page.search()
                 }
-                Chip {
-                    preferredWidth: 70
-                    text: Strings.search
-                    onClicked: page.search()
+                IconButton { x: parent.width - ui.margin - 44; y: 3; icon: "search"; accent: true; onClicked: page.search() }
+            }
+            Column {
+                width: parent.width
+                visible: page.contacts.length > 0
+                Repeater {
+                    model: page.contacts
+                    delegate: ListRow {
+                        icon: "person"
+                        title: modelData.name
+                        sub: modelData.info || ""
+                        first: index === 0
+                        last: index === page.contacts.length - 1
+                        onClicked: page.choose(modelData.id, modelData.name)
+                        Icon { name: "plus"; accent: true }
+                    }
                 }
             }
-            Repeater {
-                model: page.contacts
-                delegate: Chip {
-                    preferredWidth: col.width
-                    text: modelData.name + (modelData.info ? " (" + modelData.info + ")" : "")
-                    onClicked: page.choose(modelData.id, modelData.name)
-                }
-            }
-            Text {
+            Txt {
+                x: ui.margin
                 visible: page.searched && page.contacts.length === 0
-                textFormat: Text.PlainText
                 text: Strings.noContacts
-                color: app.subColor
-                font.pixelSize: 12
-            }
-            Repeater {
-                model: page.chosen
-                delegate: Chip {
-                    preferredWidth: col.width
-                    selected: true
-                    text: Strings.toLabel + ": " + modelData.name + "  ✕"
-                    onClicked: page.drop(modelData.id)
-                }
+                color: ui.sub
+                font.pixelSize: ui.small
             }
             TextField {
                 id: subjectField
-                width: parent.width
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                platformInverted: ui.light
                 placeholderText: page.replyTo !== "" ? Strings.replySubjectHint : Strings.subjectHint
                 maximumLength: 200
             }
             TextArea {
                 id: bodyField
-                width: parent.width
-                height: 180
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                height: 190
+                platformInverted: ui.light
                 placeholderText: Strings.bodyHint
             }
-            Text {
-                width: parent.width
-                visible: page.error !== ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.error
-                color: app.testColor
-                font.pixelSize: 13
-            }
-            Chip {
-                preferredWidth: col.width
-                strong: true
-                visible: !page.unsure
-                text: page.busy ? Strings.busy : Strings.send
-                onClicked: if (!page.busy) page.ask()
-            }
-            Chip {
-                preferredWidth: col.width
-                visible: page.unsure
-                text: Strings.sendAgain
-                onClicked: page.sendAnew()
+            Notice { tone: page.unsure ? "warn" : "bad"; text: page.error }
+            Btn {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                primary: !page.unsure
+                enabled: !page.busy
+                text: page.unsure ? Strings.sendAgain : (page.busy ? Strings.busy : Strings.send)
+                onClicked: page.unsure ? page.sendAnew() : page.ask()
             }
         }
     }
@@ -199,6 +194,7 @@ Page {
         message: Strings.sendQuestion
         acceptButtonText: Strings.send
         rejectButtonText: Strings.cancel
+        platformInverted: ui.light
         onAccepted: page.sendNow()
     }
 }

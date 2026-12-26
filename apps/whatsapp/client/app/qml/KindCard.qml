@@ -162,6 +162,7 @@ Item {
                 }
                 Text {
                     width: parent.width
+                    wrapMode: Text.Wrap
                     text: card.ex.location ? card.ex.location.lat.toFixed(4) + ", " + card.ex.location.lon.toFixed(4) + "  ·  Tap for map" : ""
                     color: card.sub
                     font.family: platformStyle.fontFamilyRegular

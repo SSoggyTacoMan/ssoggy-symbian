@@ -112,6 +112,9 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute("PRAGMA secure_delete=ON")      # a forgotten token is overwritten, not just unlinked
+        self.prepare(secret_key)
+
+    def prepare(self, secret_key: str = "") -> None:
         self.db.executescript(SCHEMA)
         salt = self.kv_get("vault_salt")
         if salt is None:
@@ -187,9 +190,9 @@ class Store:
         self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     # ---------------------------------------------------------------- phones
-    def add_device(self, name: str) -> str:
+    def add_device(self, name: str, token: str = "") -> str:
         """A new phone. Its token is returned once and only its hash is kept."""
-        token = secrets.token_urlsafe(32)
+        token = token or secrets.token_urlsafe(32)
         with self.db:
             self.db.execute("INSERT INTO devices (name, token_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
                             (name, token_hash(token), self.now(), self.now()))

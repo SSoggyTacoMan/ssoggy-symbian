@@ -37,6 +37,9 @@ SCOPES = (
     # Lets the phone player (librespot) sign in with this same login.
     "streaming",
 )
+# Asked for at sign-in but not counted as missing: a sign-in from before it
+# existed keeps working, only without podcast resume points (S6).
+OPTIONAL_SCOPES = ("user-read-playback-position",)
 
 _CLIENT_ID = re.compile(r"^[0-9a-f]{32}$")
 _PENDING_TTL = 600.0
@@ -137,7 +140,7 @@ class SpotifyAuth:
                 "code_challenge_method": "S256",
                 "code_challenge": challenge,
                 "state": state,
-                "scope": " ".join(SCOPES),
+                "scope": " ".join(SCOPES + OPTIONAL_SCOPES),
             }
         )
         return f"{self.config.accounts_base}/authorize?{query}"

@@ -41,6 +41,22 @@ jobs:
         # spotify's qmlcheck.py is app-agnostic (takes the qml dir); reuse it rather than duplicating
         run: python3 ../spotify/phone/tools/qmlcheck.py phone/qml
 
+  # src/pinning.h against two real TLS servers. Qt 4.8 lives in Ubuntu 18.04, whose glibc is too old
+  # for the actions' Node, so it runs in a plain docker container (as phone-qml4check.yml does).
+  pinning:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Certificate pinning on Qt 4.8
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src ubuntu:18.04 sh -c '
+            apt-get update -qq &&
+            apt-get install -y -qq --no-install-recommends libqt4-dev qt4-qmake libssl1.0.0 g++ make openssl python3 >/dev/null &&
+            sh apps/ao3/phone/tests/pinning/run.sh'
+
   ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
