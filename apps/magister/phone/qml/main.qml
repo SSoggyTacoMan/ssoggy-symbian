@@ -5,6 +5,7 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import com.nokia.extras 1.1
 import "js/api.js" as Api
+import "js/config.js" as Config
 import "js/cache.js" as Store
 import "js/format.js" as Format
 import "js/lists.js" as Lists
@@ -62,6 +63,7 @@ PageStackWindow {
         baseUrl = Store.get("baseUrl", "");
         deviceToken = Store.get("deviceToken", "");
         configured = baseUrl !== "" && deviceToken !== "";
+        openRelay = baseUrl !== "" && baseUrl === Config.relay;     // until the relay says so itself
         liteMode = Store.boolPref("liteMode", false);
         childId = Store.get("childId", "");
     }

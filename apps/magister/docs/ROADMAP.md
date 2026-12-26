@@ -59,7 +59,7 @@ under C7; 0.1.1 doesn't). No package has been installed on a phone.
 
 - [~] An account per phone, no address or code to type, sign-in on a computer with a code from the phone, everything
   encrypted with a key from the phone: tested against the fake Magister, rendered in the harness and in Qt 4.8
-- [ ] Running on a1 ([deploy/README.md](../relay/deploy/README.md))
+- [x] Running on a1 since 2026-12-26 ([deploy/README.md](../relay/deploy/README.md)); `smoke.py` passes against it
 - [ ] The first real login on it. Needs the owner
 - [ ] The app in Symstore, after that login and a try on the N8
 

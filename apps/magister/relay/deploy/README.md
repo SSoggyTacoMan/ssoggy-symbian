@@ -13,6 +13,8 @@ Two ways: **at home**, for yourself, or **the public relay** on a1, which the ap
 | Settings | `/srv/symmagister/relay.env` (mode 600), below |
 | nginx | `/etc/nginx/sites-available/symmagister.conf`, a copy of [`nginx-symmagister-public.conf`](nginx-symmagister-public.conf) |
 | Certificates | `:9443` Symbiscord's self-signed one, built into the app; `:443` Let's Encrypt (certbot, webroot `/var/www/acme`) |
+| DNS | `symmagister.ssoggy.com` A record, DNS only |
+| Monitoring | The Symbian heartbeat on a1 (`/usr/local/sbin/symbian-heartbeat`, Better Stack "Symbian apps + store"). There is no monitor of its own: the plan's limit is reached |
 
 ```
 SYMMAGISTER_HOST=127.0.0.1
@@ -30,7 +32,7 @@ new one in the app and release that first, or installed phones can't connect.
 
 ### Updating it
 
-By hand; there is no deploy workflow. Open a Better Stack maintenance report and pause the monitor first, close both after.
+By hand; there is no deploy workflow. Open a Better Stack maintenance report and pause the heartbeat first, close both after.
 
 ```sh
 cd /srv/symmagister/src

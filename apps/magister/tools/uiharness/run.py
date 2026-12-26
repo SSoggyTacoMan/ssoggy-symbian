@@ -372,6 +372,10 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.wait(400)
             self.check(self.on("page", "!busy && !starting") and not self.js("app.configured"), "and it stays that way")
             self.shot("05-uncoupled")
+            # an account the relay removed, found out before any session was loaded: start again, nothing to fill in
+            self.js("app.finishPair(Config.relay, '0123456789abcdef.gone')")
+            self.until("app.configured && app.deviceToken.indexOf('.gone') < 0 && app.sessionLoaded", label="a new account by itself")
+            self.current("home")
 
         def main_screens(self):
             self.until("app.sessionLoaded && app.account !== null", label="session")
