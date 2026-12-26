@@ -9,6 +9,7 @@ Item {
     property bool checked: false
     property bool platformInverted: false
     signal clicked
+    implicitWidth: 60; implicitHeight: 52
     width: 60; height: 52
     property string src: String(iconSource)
     property bool isFile: src.indexOf(".png") >= 0 || src.indexOf(".svg") >= 0

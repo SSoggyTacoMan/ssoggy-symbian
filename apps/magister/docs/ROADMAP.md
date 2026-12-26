@@ -34,6 +34,7 @@ installed on a phone, and it lacks the fixes below.
   - Qt 4 hid the relay's error texts, every error looked like a relay that is away ([PROTOCOL.md](PROTOCOL.md), "Errors on Qt 4")
   - a late answer could land on another child, folder or year, and in its cache
   - a school that switches grades or messages off gave a permanent "offline" banner on Vandaag
+  - the five tabs had no width in Belle's toolbar, so they couldn't be tapped (found with Nokia's own `ToolBarLayout.qml`)
   - "Meer laden" and any news threw the reader back to the top of a list; news also dropped the pages loaded so far
   - "Nu" and "Vandaag" stayed at the moment of the last answer, also with saved data from yesterday
   - no way to close the app or to leave the setup page; the long-poll went on in the background

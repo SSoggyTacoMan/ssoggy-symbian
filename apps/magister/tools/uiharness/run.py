@@ -291,6 +291,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until("app.sessionLoaded && app.account !== null", label="session")
             self.until("rows.length > 0 && latest.length > 0 && messagesData", "todayPage", "today loaded")
             self.check(self.on("todayPage", "nowNextObj.item !== null"), "a current or next lesson")
+            self.check(self.on("page", "tools.children[1].width >= 44 && tools.children[4].width >= 44"), "tabs wide enough to tap")
             self.shot("01-today")
 
             self.js("app.openTab('schedule')")

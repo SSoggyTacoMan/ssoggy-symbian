@@ -18,6 +18,7 @@ Magister (Dutch school portal) for a Nokia N8 through a small Python relay. Read
 - Phone requests go through `app.send`/`getJson`/`postJson`: Qt 4.7's `XMLHttpRequest` has no timeout, the app's timer is the only one (15 s, long-poll 32 s).
 - Qt 4's `XMLHttpRequest` hides the status and text of most error answers, so the phone sends `X-Status-In-Body: 1` and `api.js` unpacks them. The Qt 6 harness can't show this; `tools/qt4` does.
 - An answer can arrive after the user moved on: take the cache key before asking, and drop answers to anything but the latest question (`asked` in the pages).
+- Belle's `ToolBarLayout` sizes its children by `implicitWidth`/`implicitHeight` (0 for an `Item`), and counts hidden ones too: set both.
 - A `ListView` jumps to the top when its model is replaced: go through `app.keepPlace`.
 - Qt 4.7's `StyledText` knows only `<b> <i> <br> <font>`: relay markup goes through `Format.styled`.
 - Don't declare `data`, `children`, `state`, `status`, `resources` or `visible` as properties (they exist already; `Page.status` belongs to the page stack). `tools/check_qml.sh` guards this.

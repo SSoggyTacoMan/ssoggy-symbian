@@ -12,6 +12,7 @@ run root app.sessionError = ''
 until todayPage rows.length > 0 && latest.length > 0
 until todayPage nowNextObj.item && absenceText !== '' && clock.length === 19 && day.date === today
 shot 02-today
+until page tools.children[1].width >= 44 && tools.children[4].width >= 44
 run root app.openTab('schedule')
 until schedulePage days.length === 7
 run schedulePage selectDay(3)
