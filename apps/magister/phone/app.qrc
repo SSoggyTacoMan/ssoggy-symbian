@@ -37,6 +37,7 @@
     <file>qml/SetupPage.qml</file>
     <file>qml/SignIn.qml</file>
     <file>qml/SignInPage.qml</file>
+    <file>qml/TextLink.qml</file>
     <file>qml/Stepper.qml</file>
     <file>qml/SubjectPage.qml</file>
     <file>qml/Tag.qml</file>

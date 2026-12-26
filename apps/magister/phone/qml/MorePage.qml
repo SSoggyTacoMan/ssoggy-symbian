@@ -141,7 +141,7 @@ Item {
     QueryDialog {
         id: unpairDialog
         titleText: Strings.unpairTitle
-        message: Strings.unpairBody
+        message: app.openRelay ? Strings.unpairBodyOpen : Strings.unpairBody
         acceptButtonText: Strings.unpairButton
         rejectButtonText: Strings.cancel
         platformInverted: ui.light
@@ -150,7 +150,7 @@ Item {
     QueryDialog {
         id: relayDialog
         titleText: Strings.pairAgain
-        message: Strings.unpairBody
+        message: app.openRelay ? Strings.unpairBodyOpen : Strings.unpairBody
         acceptButtonText: Strings.unpairButton
         rejectButtonText: Strings.cancel
         platformInverted: ui.light

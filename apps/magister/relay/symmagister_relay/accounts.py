@@ -80,6 +80,7 @@ class SealedStore(Store):
             os.fsync(f.fileno())
         os.utime(tmp, (self.now(), self.now()))         # the file's time is when the account was last used
         os.replace(tmp, self.path)
+        sync(self.path.parent)
 
     def save_account(self, **kwargs) -> None:
         super().save_account(**kwargs)
@@ -109,6 +110,15 @@ class SealedStore(Store):
     def kv_delete(self, key: str) -> None:
         super().kv_delete(key)
         self.save()
+
+
+def sync(folder: Path) -> None:
+    """A renamed or removed file stays that way when the power goes."""
+    handle = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)
 
 
 def path_bytes(path: Path) -> bytes:
@@ -150,7 +160,7 @@ class Accounts:
         self._closing: dict[str, asyncio.Task] = {}
         self._asked: dict[str, list[float]] = {}        # address -> when it made accounts; in memory only
         self._links: dict[str, tuple[str, float]] = {}  # code -> (account, valid until)
-        self.failures = Failures(per_source=10, total=200)
+        self.failures = Failures(per_source=10, total=2000)        # 20^8 codes: a crowd can't guess one, nor lock others out
 
     def _path(self, account: str) -> Path:
         return self.folder / f"{account}.sym"
@@ -221,6 +231,7 @@ class Accounts:
         """The phone was uncoupled. Nobody else can reach this data, so it goes."""
         entry.store.gone = True
         self._path(entry.account).unlink(missing_ok=True)
+        sync(self.folder)
         self._links = {c: v for c, v in self._links.items() if v[0] != entry.account}
         entry.relay.events.wake()
         log.info("an account was removed")

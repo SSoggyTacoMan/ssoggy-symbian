@@ -51,9 +51,11 @@ def main() -> None:
         if session["account"] is not None or not session["open"]:
             sys.exit("a new account isn't empty")
         code = call("POST", "/link", {}, token)["code"]
-        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(),
+                                             urllib.request.HTTPSHandler(context=None if args.page else tls))
         form = urllib.parse.urlencode({"code": code}).encode()
-        with browser.open((args.page or args.base) + "/code", form, timeout=20) as answer:
+        page = args.page or args.base
+        with browser.open(urllib.request.Request(page + "/code", form, {"Origin": page}), timeout=20) as answer:  # NOSONAR
             if "rooktest" not in answer.read().decode():
                 sys.exit("the code didn't open the sign-in page")
     finally:

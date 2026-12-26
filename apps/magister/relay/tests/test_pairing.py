@@ -149,7 +149,7 @@ async def test_page_headers(fresh):
     assert r.status == 303 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
     page = await fresh.client.get("/")
     assert "default-src 'none'" in page.headers["Content-Security-Policy"]
-    assert page.headers["Referrer-Policy"] == "no-referrer" and page.headers["Cache-Control"] == "no-store"
+    assert page.headers["Referrer-Policy"] == "same-origin" and page.headers["Cache-Control"] == "no-store"
     assert "<script" not in await page.text()
 
 

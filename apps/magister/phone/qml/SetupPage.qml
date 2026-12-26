@@ -26,12 +26,18 @@ Page {
 
     Rectangle { anchors.fill: parent; color: ui.page; z: -1 }
 
+    // The app starts with the public relay by itself. Not when this page has something to say (uncoupled), and not over
+    // an account this phone still has. A timer, because push() sets the page's properties after making it.
+    property bool starting: !own && notice === "" && error === "" && !app.configured
+    Timer { interval: 50; running: true; onTriggered: if (setupPage.starting && !setupPage.busy) setupPage.join() }
+
     // The public relay: this phone gets its own account there.
     function join() {
         error = "";
         busy = true;
         app.send({ method: "POST", url: Api.registerUrl(Config.relay), body: { name: "Symmagister" }, timeout: Api.TIMEOUT_MS },
                  function (status, data, err) {
+            if (app.pageStack.currentPage !== setupPage) return;        // left meanwhile
             busy = false;
             if (status === 200 && data && data.device_token) app.finishPair(Config.relay, data.device_token);
             else error = Strings.error(err);
@@ -70,6 +76,7 @@ Page {
             progress = Strings.setupPairing;
             app.send({ method: "POST", url: Api.pairUrl(base), body: { code: code, name: "Symmagister" },
                        timeout: Api.TIMEOUT_MS }, function (s2, d2, e2) {
+                if (app.pageStack.currentPage !== setupPage) return;
                 busy = false;
                 if (s2 === 200 && d2 && d2.device_token) {
                     urlField.text = base;
@@ -120,9 +127,15 @@ Page {
                 width: parent.width
                 spacing: 12
                 Item { width: 1; height: 4 }
-                Btn { primary: true; enabled: !setupPage.busy; text: setupPage.busy ? Strings.busy : Strings.begin; onClicked: setupPage.join() }
-                Btn { enabled: !setupPage.busy; text: Strings.ownRelay; onClicked: { setupPage.error = ""; setupPage.own = true; } }
+                Txt { visible: setupPage.starting || setupPage.busy; text: Strings.connecting; font.bold: true }
+                Btn {
+                    visible: !setupPage.starting && !setupPage.busy
+                    primary: true
+                    text: setupPage.error !== "" ? Strings.retry : Strings.begin
+                    onClicked: setupPage.join()
+                }
                 Par { width: parent.width; text: Strings.welcomeSmall; color: ui.faint; font.pixelSize: ui.small }
+                TextLink { x: -ui.pad; visible: !setupPage.starting && !setupPage.busy; text: Strings.ownRelay; onClicked: { setupPage.error = ""; setupPage.own = true; } }
             }
 
             Column {
@@ -156,7 +169,17 @@ Page {
                     onClicked: setupPage.doPair()
                 }
                 Par { width: parent.width; text: Strings.setupHelp; color: ui.faint; font.pixelSize: ui.small }
-                Btn { visible: Config.relay !== ""; enabled: !setupPage.busy; text: Strings.publicRelay; onClicked: { setupPage.error = ""; setupPage.own = false; } }
+                TextLink {
+                    x: -ui.pad
+                    visible: Config.relay !== "" && !setupPage.busy
+                    text: Strings.publicRelay
+                    onClicked: {
+                        setupPage.error = "";
+                        if (app.configured && app.openRelay) { app.leaveSetup(); return; }      // it still has an account there
+                        setupPage.own = false;
+                        if (!app.configured) setupPage.join();
+                    }
+                }
             }
         }
     }

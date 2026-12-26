@@ -32,6 +32,7 @@ async def start(cfg, clock):
         app, _ = await build(cfg, clock)
         client = TestClient(TestServer(app))
         await client.start_server()
+        client.session.headers["Origin"] = str(client.make_url("")).rstrip("/")      # as a browser does
         clients.append(client)
         return client
 
@@ -190,6 +191,19 @@ async def test_uncoupling_removes_everything(relay, fake, cfg):
     assert not list((cfg.data_dir / "accounts").iterdir()) and not relay.app[ACCOUNTS].loaded
 
 
+async def test_a_login_that_ends_after_uncoupling_leaves_nothing(relay, start, fake, cfg):
+    phone = await register(relay)
+    accounts = relay.app[ACCOUNTS]
+    entry = accounts.borrow(account(phone))
+    login = entry.auth.start_login("", "")
+    assert (await relay.post(API + "/unpair", json={}, headers=phone)).status == 200
+    await entry.auth.complete_login(login["login_id"], fake.browser(login["url"]))
+    accounts.leave(entry)
+    relay = await start()
+    assert not list((cfg.data_dir / "accounts").iterdir())
+    await get(relay, "/session", phone, 401)
+
+
 async def test_codes_work_once_for_a_while_and_cannot_be_guessed(relay, monkeypatch):
     phone = await register(relay)
     code = await code_of(relay, phone)
@@ -208,8 +222,10 @@ async def test_codes_work_once_for_a_while_and_cannot_be_guessed(relay, monkeypa
 
 async def test_forms_of_other_sites_are_refused(relay, fake):
     phone = await register(relay)
-    r = await relay.post("/code", data={"code": await code_of(relay, phone)}, headers={"Sec-Fetch-Site": "cross-site"})
-    assert r.status == 403
+    code = await code_of(relay, phone)
+    for headers in ({"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}, {"Origin": "https://evil.example"},
+                    {"Origin": "null"}, {"Origin": ""}):
+        assert (await relay.post("/code", data={"code": code}, headers=headers)).status == 403, headers
     await relay.post("/code", data={"code": await code_of(relay, phone)})
     page = await (await relay.post("/login/start", data={"csrf": "wrong"})).text()
     assert "verouderd" in page and "connect/authorize" not in page

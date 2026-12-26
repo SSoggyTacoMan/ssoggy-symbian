@@ -134,7 +134,7 @@ def computer(base: str, code: str) -> str:
     browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
 
     def post(path: str, **form) -> str:
-        with browser.open(base + path, urllib.parse.urlencode(form).encode(), timeout=10) as r:
+        with browser.open(urllib.request.Request(base + path, urllib.parse.urlencode(form).encode(), {"Origin": base}), timeout=10) as r:
             return r.read().decode()
 
     page = post("/code", code=code)
@@ -142,7 +142,7 @@ def computer(base: str, code: str) -> str:
     page = post("/login/start", csrf=csrf, school="", username="")
     login = re.search(r'name="login_id" value="([^"]+)"', page)[1]
     try:
-        urllib.request.build_opener(Stay).open(html.unescape(re.search(r'href="([^"]+/connect/authorize[^"]+)"', page)[1]))
+        urllib.request.build_opener(Stay).open(html.unescape(re.search(r'href="([^"]+/connect/authorize[^"]+)"', page)[1]), timeout=10)
     except urllib.error.HTTPError as e:
         return post("/login/complete", csrf=csrf, login_id=login, redirect=e.headers["Location"])
     raise RuntimeError("the made-up Magister did not redirect")
@@ -342,14 +342,20 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
 
         def open(self):
             self.until("app.pageStack.currentPage && app.pageStack.currentPage.objectName === 'setup'", label="setup page")
-            self.shot("01-welcome")
-            self.on("page", "own = true")
-            self.shot("02-own-relay")
-            self.on("page", "own = false")
-            self.on("page", "join()")
-            self.current("home")
+            self.current("home")            # by itself: nothing to choose or type
             self.until("active && code.length === 9", "signIn", "a code to type on a computer")
-            self.shot("03-sign-in")
+            self.shot("01-sign-in")
+            # a relay of your own, and back: the account that was made is kept
+            token = self.js("app.deviceToken")
+            self.js("app.goSetup('', true)")
+            self.current("setup")
+            self.wait(300)
+            self.check(self.on("page", "own && !busy"), "asks for an address and a code")
+            self.shot("02-own-relay")
+            self.js("app.leaveSetup()")
+            self.current("home")
+            self.until("active && code.length === 9", "signIn", "the code again")
+            self.check(self.js("app.deviceToken") == token, "still the same account")
             self.check("Gelukt" in computer(self.base, self.on("signIn", "code")), "signed in on the computer")
             self.until("app.account && app.account.name === 'Sam de Vries'", label="the phone goes on by itself")
             self.until("day !== null && !loading", "todayPage", "today")
@@ -363,6 +369,9 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.js("app.unpairDevice()")
             self.current("setup")
             self.check(self.js("app.deviceToken") == "" and "ontkoppeld" in self.on("page", "notice"), "uncoupled")
+            self.wait(400)
+            self.check(self.on("page", "!busy && !starting") and not self.js("app.configured"), "and it stays that way")
+            self.shot("05-uncoupled")
 
         def main_screens(self):
             self.until("app.sessionLoaded && app.account !== null", label="session")

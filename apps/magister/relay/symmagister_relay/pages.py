@@ -12,7 +12,7 @@ from .normalize import AMSTERDAM
 
 HEADERS = {
     "Cache-Control": "no-store",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
     "X-Frame-Options": "DENY",
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
                                "frame-ancestors 'none'; base-uri 'none'",
@@ -83,9 +83,9 @@ foutpagina van Magister zelf, dan klopt de school misschien niet. Dit formulier 
     return html + "</section>"
 
 
-def join(done: str = "", error: str = "") -> str:
+def join(idle_days: int, done: str = "", error: str = "") -> str:
     """The public relay's front page: type the code your phone shows."""
-    return _page(_box("note", done) + _box("error", error) + """<section><h2>Inloggen voor je telefoon</h2>
+    return _page(_box("note", done) + _box("error", error) + f"""<section><h2>Inloggen voor je telefoon</h2>
 <p>Open Symmagister op je telefoon. Daar staat een code van acht letters. Typ die hier.</p>
 <form method="post" action="/code"><label>Code <input type="text" name="code" autocomplete="off" autocapitalize="characters"
 spellcheck="false" maxlength="12" placeholder="BCDF-GHJK" autofocus></label><button>Verder</button></form>
@@ -96,7 +96,7 @@ openen, dus deze relay vraagt je rooster, cijfers en berichten op en geeft ze do
 <ul><li>Je wachtwoord ziet de relay niet: je logt in bij Magister zelf.</li>
 <li>Je gegevens staan versleuteld op de server. De sleutel staat op je telefoon; de relay heeft hem alleen als je de app
 gebruikt, en tot twintig minuten daarna.</li>
-<li>Ontkoppel je de telefoon in de app, dan wordt alles gewist. Na 90 dagen niet gebruiken ook.</li>
+<li>Ontkoppel je de telefoon in de app, dan wordt alles gewist. Na {idle_days} dagen niet gebruiken ook.</li>
 <li>Symmagister is een hobbyproject en hoort niet bij Magister of je school.</li></ul></section>""")
 
 

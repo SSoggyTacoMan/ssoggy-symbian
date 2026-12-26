@@ -20,8 +20,8 @@ Magister's login page needs a modern browser, and its answers are big. So the re
 the data, remembers it for when Magister is away, and stays within a polite request rate. **It never sees your password**:
 you type that on Magister's own page.
 
-There are two kinds of relay. The app starts with the **public one** (`symmagister.ssoggy.com`): tap Beginnen, and type the
-code it shows on a computer to sign in. Every phone has its own account there, encrypted with a key that is on the phone
+There are two kinds of relay. The app starts with the **public one** (`symmagister.ssoggy.com`): nothing to choose or fill in, just
+type the code it shows on a computer to sign in. Every phone has its own account there, encrypted with a key that is on the phone
 ([what the server can and can't read](relay/deploy/README.md)). Or run **your own** at home and pair with its address and a code.
 
 ## Status
@@ -59,7 +59,7 @@ The whole API is in [docs/PROTOCOL.md](docs/PROTOCOL.md). Running it for real: [
 Build: run the `magister / Build .sis` workflow (`.github/workflows/magister-build-sis.yml`) and install the artifact; it
 needs Qt Quick Components, which Belle has. It is not in Symstore.
 
-For a relay of your own: tap "Ik heb een eigen relay" and enter its address (`http://192.168.x.y:8787`) and the six-digit code from the relay page.
+For a relay of your own: tap "Eigen relay gebruiken" and enter its address (`http://192.168.x.y:8787`) and the six-digit code from the relay page.
 
 On a desktop, the harness runs the real QML against the demo relay and writes screenshots to `dist/ui/`:
 

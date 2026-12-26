@@ -16,7 +16,7 @@ import re
 import secrets
 import socket
 from datetime import date
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 
@@ -513,7 +513,12 @@ def phone_routes(r: web.UrlDispatcher) -> None:
 # -------------------------------------------------------------------- a computer, on the public relay
 def _own_page(request: web.Request) -> None:
     """A form another site sent here on somebody's behalf is refused."""
-    if request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+    site = request.headers.get("Sec-Fetch-Site")
+    if site is None:                # an older browser; it does say where the form was
+        own = urlsplit(request.headers.get("Origin", "")).netloc == request.host
+    else:
+        own = site == "same-origin"
+    if not own:
         raise RelayError(403, "bad_csrf", "Dit formulier is verouderd. Open de pagina opnieuw.")
 
 
@@ -521,7 +526,7 @@ async def visit(request: web.Request) -> web.Response:  # NOSONAR
     opened = request.app[OPERATOR].session(request.cookies.get(COOKIE))
     entry = request.app[ACCOUNTS].borrow(opened["account"]) if opened else None
     if entry is None:
-        return _html(pages.join(opened.pop("done", "") if opened else ""))
+        return _html(pages.join(request.app[CONFIG].idle_days, opened.pop("done", "") if opened else ""))
     try:
         return _html(pages.connect(opened, entry.store.account(), entry.store.devices()[0]["name"]))
     finally:
@@ -534,7 +539,7 @@ async def enter_code(request: web.Request) -> web.Response:
     try:
         account = request.app[ACCOUNTS].claim(str((await _body(request)).get("code", "")), _source(request))
     except RelayError as e:
-        return _html(pages.join(error=e.message), e.status)
+        return _html(pages.join(request.app[CONFIG].idle_days, error=e.message), e.status)
     token = operator.unlock()
     operator.session(token)["account"] = account
     response = _back()

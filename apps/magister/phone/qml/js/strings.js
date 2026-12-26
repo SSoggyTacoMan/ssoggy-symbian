@@ -169,7 +169,8 @@ var aboutTitle = "Over";
 var aboutBody = "Symmagister voor Nokia N8. Niet verbonden aan Iddink of Sanoma.";
 var aboutVersion = "Versie ";
 var unpairTitle = "Dit apparaat ontkoppelen?";
-var unpairBody = "Alles van jou op de relay en op deze telefoon wordt gewist. Je kunt daarna opnieuw beginnen.";
+var unpairBody = "De telefoon vergeet de koppeling en alle bewaarde gegevens. Je kunt daarna opnieuw koppelen.";
+var unpairBodyOpen = "Alles van jou op de relay en op deze telefoon wordt gewist. Je kunt daarna opnieuw beginnen.";
 var unpairButton = "Ontkoppel";
 var quitApp = "App afsluiten";
 var attachmentsFolder = "Bijlagen worden opgeslagen in E:\\Symmagister.";
@@ -245,8 +246,9 @@ function overallLow(n) { return n === 0 ? "Alles voldoende" : (n === 1 ? "1 onvo
 // ---- the public relay: starting, and signing in on a computer
 var welcome = "Je rooster, cijfers en berichten uit Magister, op je Nokia.";
 var begin = "Beginnen";
-var ownRelay = "Ik heb een eigen relay";
-var publicRelay = "Toch de gewone relay";
+var connecting = "Verbinden…";
+var ownRelay = "Eigen relay gebruiken";
+var publicRelay = "Terug naar de gewone relay";
 var welcomeSmall = "Een hobbyproject, niet van Magister of je school. Je gegevens gaan via een relay en staan daar versleuteld, met een sleutel die op deze telefoon staat.";
 var authExpiredOpen = "Magister wil dat je opnieuw inlogt. Tik hier.";
 var signInTitle = "Inloggen bij Magister";

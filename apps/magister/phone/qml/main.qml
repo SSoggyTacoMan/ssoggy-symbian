@@ -37,6 +37,7 @@ PageStackWindow {
     property bool relayOffline: false
     property int dataRev: 0
     property bool handlingAuth: false
+    property bool uncoupling: false
 
     property bool eventsRunning: false
     property int eventFails: 0
@@ -166,10 +167,12 @@ PageStackWindow {
     }
 
     // ---- navigation
-    function goSetup(notice) {
+    function goSetup(notice, own) {
         stopEvents();
         pageStack.clear();
-        pageStack.push(Qt.resolvedUrl("SetupPage.qml"), { notice: notice || "" }, true);
+        var props = { notice: notice || "" };
+        if (own) props.own = true;
+        pageStack.push(Qt.resolvedUrl("SetupPage.qml"), props, true);
     }
 
     function goHome() {
@@ -222,14 +225,16 @@ PageStackWindow {
     }
 
     function handleUnpaired() {
-        if (handlingAuth) return;
+        if (handlingAuth || uncoupling) return;
         handlingAuth = true;
+        // An account nobody signed in with is removed after a day: just start again. A relay of your own stays that.
+        var own = !openRelay, notice = own || account ? Strings.unpairedNotice : "";
         clearLocalSession();
         handlingAuth = false;
         if (pageStack.currentPage && pageStack.currentPage.objectName === "setup")
-            pageStack.currentPage.notice = Strings.unpairedNotice;
+            pageStack.currentPage.notice = notice;
         else
-            goSetup(Strings.unpairedNotice);
+            goSetup(notice, own);
     }
 
     function unpairDevice() {
@@ -237,7 +242,9 @@ PageStackWindow {
         var token = deviceToken;
         stopEvents();
         var wasOpen = openRelay;
+        uncoupling = true;      // other answers still on their way get a 401 now
         send({ method: "POST", url: url, token: token, body: {} }, function (status) {
+            uncoupling = false;
             clearLocalSession();
             goSetup(wasOpen && status !== 200 && status !== 401 ? Strings.unpairedOffline : Strings.unpairedByUser);
         });

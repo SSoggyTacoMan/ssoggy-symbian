@@ -17,6 +17,7 @@ Flickable {
     clip: true
 
     function ask() {
+        if (!app.configured) return;
         busy = true;
         error = "";
         var mine = asked + 1;
@@ -85,5 +86,6 @@ Flickable {
         Par { width: parent.width; visible: signIn.error !== ""; text: signIn.error; color: ui.bad }
         Btn { visible: signIn.error !== ""; text: Strings.retry; enabled: !signIn.busy; onClicked: signIn.ask() }
         Par { width: parent.width; text: Strings.signInKeep; color: ui.faint; font.pixelSize: ui.small }
+        TextLink { x: -ui.pad; visible: !app.account; text: Strings.ownRelay; onClicked: app.goSetup("", true) }
     }
 }
