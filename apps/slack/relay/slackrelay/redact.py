@@ -20,6 +20,8 @@ _PATTERNS = [
     (re.compile(r"([?&]key=)([^&#\s\"']+)"), lambda m: m.group(1) + REDACTED),
     (re.compile(r"(magic_token=|magic-login(?:-sso)?/)([A-Za-z0-9\-_.]+)"), lambda m: m.group(1) + REDACTED),
     (re.compile(r"(Bearer\s+)(\S+)"), lambda m: m.group(1) + REDACTED),
+    # the one-time sign-in page: its path is logged when the handler fails, while the code still works
+    (re.compile(r"(/auth/)([A-Za-z0-9]{6,})"), lambda m: m.group(1) + REDACTED),
 ]
 
 

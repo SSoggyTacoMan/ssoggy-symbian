@@ -141,6 +141,7 @@ variables, request addresses, client addresses, info lines and the command lines
 relay starts. Text that is left goes through `symspot_relay/redact.py`.
 `tests/test_observability.py` checks the real payload; run it after every `sentry-sdk` update,
 because a new SDK version can collect something new by default.
+
 ## librespot: pinned, and how to move the pin
 
 librespot is pinned to **0.8.0** (the install line above). Spotify changes its

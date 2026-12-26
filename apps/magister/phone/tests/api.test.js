@@ -215,6 +215,7 @@ test("subjectGrades keeps the subject's order; latestGrades slices newest", () =
     assert.deepEqual(plain(API.subjectGrades(data, "3")).map((g) => g.id), ["g3", "g1"]);
     assert.deepEqual(plain(API.subjectGrades(data, "99")), []);
     assert.deepEqual(plain(API.latestGrades(data, 2)).map((g) => g.id), ["g1", "g2"]);
+    assert.deepEqual(plain(API.latestGrades({ grades: [data.grades[3], data.grades[0]] }, 3)).map((g) => g.id), ["g1"]);
     assert.equal(API.findSubject(data, "3").id, "3");
 });
 
@@ -288,4 +289,49 @@ test("a request that fails at once leaves nothing to call off", () => {
     const off = XHRAPI.request({ url: "x" }, (status, data, err) => calls.push(err.code));
     FakeXHR.prototype.open = open;
     assert.deepEqual([calls.length, calls[0], off], [1, "bad_url", null]);
+});
+
+test("a day is one block: round at its ends, a line only between two lessons", () => {
+    const at = (h) => `2026-12-15T${h}:00+01:00`;
+    const day = { known: true, items: [{ id: "a", start: at("08:30"), end: at("09:20") }, { id: "b", start: at("09:20"), end: at("10:10") },
+        { id: "x", status: "cancelled", start: at("10:30"), end: at("11:20") }, { id: "c", kind: "test", start: at("11:20"), end: at("12:10") }],
+        breaks: [{ start: at("10:10"), end: at("10:30") }] };
+    assert.deepEqual(plain(API.scheduleRows(day).map((r) => [r.first, r.last, r.line])),
+        [[true, false, true], [false, false, false], [false, false, false], [false, false, true], [false, true, false]]);
+    assert.equal(API.lessonAfter(day, day.items[1]).id, "c");
+    assert.equal(API.lessonAfter(day, day.items[3]), null);
+    assert.equal(API.lessonAfter(null, null), null);
+    assert.deepEqual([API.hasTest(day), API.hasTest({ items: [{ kind: "test", status: "cancelled" }] }), API.hasTest(null)], [true, false, false]);
+});
+
+test("what Cijfers says about the subjects", () => {
+    const grade = (id, number, weight, more) => ({ id, value: number === null ? null : "" + number, number, weight, ...more });
+    const data = { grades: [grade("n", null, 1), grade("a", 7.5, 3, { description: "H2" }), grade("b", 4.8, 1, { sufficient: false }),
+                            grade("c", 6.3, 3), grade("d", 9, 1, { counts: false })],
+        subjects: [{ id: "3", name: "Wiskunde B", average: 6.6, points: 46.2, weight_sum: 7, weights_complete: true, grades: ["n", "a", "b", "c", "d"] },
+                   { id: "4", name: "Gym", average: null, average_unweighted: null, average_magister: "V", grades: [] },
+                   { id: "5", name: "Engels", average: null, average_unweighted: 5, grades: ["b"] }] };
+    const rows = API.subjectRows(data);
+    assert.deepEqual(plain(rows.map((r) => [r.name, r.last && r.last.id])), [["Wiskunde B", "a"], ["Gym", null], ["Engels", "b"]]);
+    assert.ok(Number.isNaN(rows[1].average));
+    assert.deepEqual(plain(API.overall(rows)), { average: 5.8, subjects: 2, low: 1 });
+    assert.equal(API.overall([]).subjects, 0);
+    const grades = API.subjectGrades(data, "3");
+    assert.deepEqual(plain(API.chartPoints(grades)), [{ v: 6.3, ok: true }, { v: 4.8, ok: false }, { v: 7.5, ok: true }]);
+    assert.equal(API.chartPoints(Array.from({ length: 30 }, (_, i) => grade("g" + i, 6, 1))).length, 12);
+    // (46.2 - 22.5) / 4 = 5.9 before the 7.5
+    assert.deepEqual(plain(API.lastEffect(data.subjects[0], grades)), { by: 0.7, name: "H2" });
+    assert.equal(API.lastEffect({ ...data.subjects[0], weights_complete: false }, grades), null);
+    assert.equal(API.lastEffect({ average: 7, points: 7, weight_sum: 1, weights_complete: true }, [grade("a", 7, 1)]), null);
+});
+
+test("the built-in relay is the one whose certificate the app carries", () => {
+    const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    const url = new URL(/var relay = "([^"]+)"/.exec(read("qml/js/config.js"))[1]);
+    assert.equal(url.protocol, "https:");
+    assert.ok(read("src/main.cpp").includes(`QLatin1String("${url.hostname}"), QLatin1String(":/certs/relay.crt")`));
+    assert.ok(read("app.qrc").includes("<file>certs/relay.crt</file>"));
+    assert.doesNotMatch(read("certs/relay.crt"), /PRIVATE/);
+    const cert = new (require("node:crypto").X509Certificate)(read("certs/relay.crt"));
+    assert.ok(Date.parse(cert.validTo) > Date.now() + 365 * 86400e3, "the certificate runs out within a year");
 });
