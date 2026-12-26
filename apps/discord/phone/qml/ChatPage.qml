@@ -1369,7 +1369,9 @@ Page {
                     anchors.right: sendBtn.left; anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
                     height: T.touch
-                    placeholderText: "Message " + (page.client ? page.client.currentChannelPrefix + page.client.currentChannelName : "")
+                    // A thread's title is often too long for the box; the header already shows it.
+                    placeholderText: !page.client ? "" : page.client.currentChannelParent !== "" ? "Reply in this thread"
+                                     : "Message " + page.client.currentChannelPrefix + page.client.currentChannelName
                     onTextChanged: {
                         if (!page.settingText && page.editMid === "" && text !== "" && page.client) page.client.composing();
                         suggestTimer.restart();
