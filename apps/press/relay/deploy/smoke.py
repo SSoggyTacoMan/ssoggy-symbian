@@ -19,8 +19,9 @@ import urllib.request
 
 
 def context(cert: str) -> ssl.SSLContext:
-    tls = ssl.create_default_context(cafile=cert)
-    # The pinned certificate is named for another service: only that very certificate is trusted, so the name adds nothing.
+    # The pinned certificate is named for another service: only that very certificate is trusted, so the name adds
+    # nothing. This is what the phone does too (hence NOSONAR).
+    tls = ssl.create_default_context(cafile=cert)  # NOSONAR
     tls.check_hostname = False  # NOSONAR
     tls.verify_flags &= ~ssl.VERIFY_X509_STRICT
     return tls
@@ -31,7 +32,9 @@ def smoke(base: str, cert: str | None, wait: float) -> str:
 
     def call(method: str, path: str, body: dict | None = None, token: str = "") -> dict:
         headers = {"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {})}
-        req = urllib.request.Request(base + "/api/v1" + path, None if body is None else json.dumps(body).encode(), headers, method=method)
+        # `base` comes from whoever runs this, the paths are ours and an entry number: nothing to traverse (NOSONAR).
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(base + "/api/v1" + path, data, headers, method=method)  # NOSONAR
         with urllib.request.urlopen(req, timeout=20, context=tls) as resp:
             return json.load(resp)
 
