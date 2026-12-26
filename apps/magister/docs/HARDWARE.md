@@ -3,11 +3,11 @@
 The owner fills the **N8 result** column; agents never mark a row pass. Status words are exact: *compile-checked in CI*
 (the `.sis` build), *rendered in the harness* (Qt 6 on a desktop), *verified on an N8*.
 
-As of 2026-12-26 **no row has been run on an N8**, and the `.sis` has never been built: `magister-build-sis.yml` has not
-run. The phone app is rendered on a desktop only: Qt 6 (`tools/uiharness`) and Qt 4.8 (`tools/qt4`), both with stand-ins
+As of 2026-12-26 **no row has been run on an N8**. CI built the first `.sis` (0.1.1, `78cc97f3`), but don't judge rows H3, H13
+and H16 by it: it shows most relay errors as "Geen antwoord van de relay". Use a build from after that. The phone app is rendered on a desktop only: Qt 6 (`tools/uiharness`) and Qt 4.8 (`tools/qt4`), both with stand-ins
 for the Belle components; CI runs both.
 
-To test: run `magister-build-sis.yml`, install `Symmagister.sis`, start the relay with `--demo` (code `246810`) on the same
+To test: take the artifact of the newest `magister / Build .sis` run on `main`, install `Symmagister.sis`, start the relay with `--demo` (code `246810`) on the same
 Wi-Fi. Repeat the rows that show school data with the real account once `VERIFY-LIVE.md` is done.
 
 Build: `________`  Firmware: `________`  Date: `________`
@@ -39,4 +39,6 @@ Build: `________`  Firmware: `________`  Date: `________`
 | H23 | Sign up | A harmless activity: sign up, then off | Confirm dialog each time; Magister shows the change | untested |
 | H24 | Write | Answer a message to yourself | Confirm dialog; arrives once; shows in Verzonden | untested |
 | H25 | Keyboard in a message | Type a long message | The text field stays visible above the keyboard | untested |
-| H26 | Picture | Download an image attachment | Shown in the app without running out of memory | untested |
+| H26 | Picture | Download an image attachment | Shown in the app without running out of memory; one over 3 megapixels opens in the gallery | untested |
+| H27 | Background | Send the app to the background for a minute, bring it back | It loads again by itself; news from meanwhile shows once | untested |
+| H28 | Leaving | Meer → App afsluiten. Then, with the relay off and no saved data: Andere relay, then back | The app closes; back leaves the setup page, still paired | untested |

@@ -10,6 +10,8 @@ Target: Nokia N8 (680 MHz ARM11, 256 MB). Nothing here has been measured on one 
 | Cold start | ≤ 4 s | measure (H2) |
 | One answer on the phone | timetable 60 KB, grades 40 KB, message list 60 KB, one message 30 KB | `cache.js` doesn't store more; the relay trims bodies and pages lists |
 | Kept messages | 30 bodies | `cache.js` |
+| Pictures in the app | 3 megapixels (12 MB decoded); larger ones go to the gallery | `attachmentsaver.cpp` reads the header only |
+| In the background | no requests after 10 s | `awayAfter` in `main.qml` |
 | Attachments | 15 MB, written to the card as they arrive | relay cap; `attachmentsaver.cpp` |
 | Waiting | 15 s per request, 32 s long-poll, 60 s between polls after three failures, 30 s without a byte for a download | timer in `main.qml`/`api.js`: Qt 4.7's `XMLHttpRequest` has no timeout of its own |
 | Drawing | no animations, no `Loader`, shallow delegates; Lite mode (default) also skips the page slide | `tools/check_qml.sh` |

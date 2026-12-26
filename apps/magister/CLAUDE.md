@@ -16,6 +16,8 @@ Magister (Dutch school portal) for a Nokia N8 through a small Python relay. Read
 - The relay is for the home network. Never tell anyone to forward its port.
 - Phone: Qt Quick 1.1 and ES3 JavaScript, no animations or `Loader`, 360x640, Lite mode on by default, all texts Dutch, heap cap `EPOCHEAPSIZE 0x40000 0x2000000`. Say "compile-checked", "rendered in the harness" or "verified on an N8", never just "works".
 - Phone requests go through `app.send`/`getJson`/`postJson`: Qt 4.7's `XMLHttpRequest` has no timeout, the app's timer is the only one (15 s, long-poll 32 s).
+- Qt 4's `XMLHttpRequest` hides the status and text of most error answers, so the phone sends `X-Status-In-Body: 1` and `api.js` unpacks them. The Qt 6 harness can't show this; `tools/qt4` does.
+- An answer can arrive after the user moved on: take the cache key before asking, and drop answers to anything but the latest question (`asked` in the pages).
 - Qt 4.7's `StyledText` knows only `<b> <i> <br> <font>`: relay markup goes through `Format.styled`.
 - Don't declare `data`, `children`, `state`, `status`, `resources` or `visible` as properties (they exist already; `Page.status` belongs to the page stack). `tools/check_qml.sh` guards this.
 - Every `.qml` and `.js` file goes into `app.qrc`. Check UI changes with `relay/.venv/bin/python tools/uiharness/run.py --scenario all`, and with real Qt 4 (docker or podman) with `sh tools/qt4/run.sh`; a new screen gets lines in `tools/qt4/steps.txt`.
