@@ -13,14 +13,17 @@ import asyncio
 import json
 import logging
 import re
+import secrets
 import socket
 from datetime import date
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 
 from . import __version__, pages
+from .accounts import Accounts, Entry
 from .auth import Auth
+from .config import Config
 from .errors import RelayError, bad_request
 from .pairing import CODE_TTL, SESSION_TTL, Operator, Pairing
 from .service import HOT, MAX_FILE, MAX_PAGE, PAGE, RESOURCES, Relay, too_big
@@ -31,10 +34,13 @@ RELAY = web.AppKey("relay", Relay)
 AUTH = web.AppKey("auth", Auth)
 PAIRING = web.AppKey("pairing", Pairing)
 OPERATOR = web.AppKey("operator", Operator)
+CONFIG = web.AppKey("config", Config)
+ACCOUNTS = web.AppKey("accounts", Accounts)     # only on the public relay
 DEVICE = web.RequestKey("device", dict)
+ENTRY = web.RequestKey("entry", Entry)
 
 API = "/api/v1"
-OPEN = {API + "/health", API + "/pair"}
+OPEN = {API + "/health", API + "/pair", API + "/register"}
 COOKIE = "symmagister"
 LONGPOLL, LONGPOLL_MAX = 25.0, 30.0
 
@@ -100,15 +106,39 @@ def unpaired() -> RelayError:
     return RelayError(401, "unpaired", "Deze telefoon is niet (meer) gekoppeld.")
 
 
+def _relay(request: web.Request) -> Relay:
+    """Whose data this request is about: the account's on the public relay, else the only one."""
+    return request[ENTRY].relay if ENTRY in request else request.app[RELAY]
+
+
+async def _authorize(request: web.Request) -> None:
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    token = token.strip() if scheme.lower() == "bearer" else ""
+    if ACCOUNTS in request.app:
+        found = await request.app[ACCOUNTS].enter(token)
+        if found is None:
+            raise unpaired()
+        request[ENTRY], request[DEVICE] = found
+        return
+    device = request.app[RELAY].store.device(token) if token else None
+    if device is None:
+        raise unpaired()
+    request[DEVICE] = device
+
+
 @web.middleware
 async def middleware(request: web.Request, handler) -> web.StreamResponse:
     try:
+        return await _answer(request, handler)
+    finally:
+        if ENTRY in request:
+            request.app[ACCOUNTS].leave(request[ENTRY])
+
+
+async def _answer(request: web.Request, handler) -> web.StreamResponse:
+    try:
         if request.path.startswith("/api/") and request.path not in OPEN:
-            scheme, _, token = request.headers.get("Authorization", "").partition(" ")
-            device = request.app[RELAY].store.device(token.strip()) if scheme.lower() == "bearer" else None
-            if device is None:
-                raise unpaired()
-            request[DEVICE] = device
+            await _authorize(request)
         response = await handler(request)
     except RelayError as e:
         response = _error(e)
@@ -156,56 +186,70 @@ ID = r"\d{1,18}"
 # aiohttp handlers and the operator's actions are awaited, so they are coroutines even without an await; Sonar is told so.
 async def health(request: web.Request) -> web.Response:  # NOSONAR
     return jresp({"ok": True, "app": "symmagister-relay", "version": __version__,
-                  "demo": request.app[RELAY].config.demo})
+                  "demo": request.app[CONFIG].demo, "open": request.app[CONFIG].open})
 
 
 async def pair(request: web.Request) -> web.Response:
     body = await _body(request)
     token = request.app[PAIRING].redeem(str(body.get("code", "")), str(body.get("name", "")), _source(request))
     log.info("a phone was paired")
-    name = "Symmagister (demo)" if request.app[RELAY].config.demo else f"Symmagister op {socket.gethostname()}"
+    name = "Symmagister (demo)" if _relay(request).config.demo else f"Symmagister op {socket.gethostname()}"
     return jresp({"device_token": token, "relay_name": name})
 
 
+async def register(request: web.Request) -> web.Response:
+    """The public relay: a new phone gets its own account, without a code."""
+    name = str((await _body(request)).get("name", ""))
+    return jresp({"device_token": await request.app[ACCOUNTS].create(name, _source(request))})
+
+
+async def link(request: web.Request) -> web.Response:  # NOSONAR
+    """The public relay: a code to type on a computer, to sign in to Magister there."""
+    return jresp(request.app[ACCOUNTS].link(request[ENTRY]))
+
+
 async def unpair(request: web.Request) -> web.Response:  # NOSONAR
-    relay = request.app[RELAY]
+    if ENTRY in request:
+        request.app[ACCOUNTS].remove(request[ENTRY])
+        return jresp({"unpaired": True})
+    relay = _relay(request)
     relay.store.remove_device(request[DEVICE]["id"])
     relay.events.wake()
     return jresp({"unpaired": True})
 
 
 async def session(request: web.Request) -> web.Response:  # NOSONAR
-    return jresp(request.app[RELAY].session())
+    return jresp(_relay(request).session())
 
 
 async def schedule(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].schedule(_date(request, "from"), _date(request, "to"),
+    return jresp(await _relay(request).schedule(_date(request, "from"), _date(request, "to"),
                                                    _match(request, "child", ID)))
 
 
 async def grades(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].grades(_match(request, "year", ID), _match(request, "child", ID)))
+    return jresp(await _relay(request).grades(_match(request, "year", ID), _match(request, "child", ID)))
 
 
 async def messages(request: web.Request) -> web.Response:
     query = request.query.get("q", "").strip()
     if query and not 2 <= len(query) <= 100:
         raise bad_request("Zoek op 2 tot 100 tekens.")
-    return jresp(await request.app[RELAY].messages(
+    return jresp(await _relay(request).messages(
         _match(request, "folder", ID), query, _number(request, "skip", 0, 0, 5000),
         _number(request, "limit", PAGE, 1, MAX_PAGE), _match(request, "since", ID)))
 
 
 async def message(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].message(request.match_info["id"]))
+    return jresp(await _relay(request).message(request.match_info["id"]))
 
 
 async def message_read(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].mark_read(request.match_info["id"]))
+    return jresp(await _relay(request).mark_read(request.match_info["id"]))
 
 
 async def attachment(request: web.Request) -> web.StreamResponse:
-    found, download = await request.app[RELAY].attachment(request.match_info["id"], request.match_info["file"])
+    found, download = await _relay(request).attachment(request.match_info["id"], request.match_info["file"])
     return await _stream(request, found, download)
 
 
@@ -249,25 +293,25 @@ async def _whole(data: bytes):
 
 
 async def assignments(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].assignments(_date(request, "from"), _date(request, "to"),
+    return jresp(await _relay(request).assignments(_date(request, "from"), _date(request, "to"),
                                                       _match(request, "child", ID)))
 
 
 async def studiewijzers(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].study_guides(_match(request, "child", ID)))
+    return jresp(await _relay(request).study_guides(_match(request, "child", ID)))
 
 
 async def studiewijzer(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].study_guide(request.match_info["id"], _match(request, "child", ID)))
+    return jresp(await _relay(request).study_guide(request.match_info["id"], _match(request, "child", ID)))
 
 
 async def studiewijzer_onderdeel(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].study_section(
+    return jresp(await _relay(request).study_section(
         request.match_info["id"], request.match_info["section"], _match(request, "child", ID)))
 
 
 async def studiewijzer_bijlage(request: web.Request) -> web.StreamResponse:
-    found, download = await request.app[RELAY].study_attachment(
+    found, download = await _relay(request).study_attachment(
         request.match_info["id"], request.match_info["section"], request.match_info["file"],
         _match(request, "child", ID))
     return await _stream(request, found, download)
@@ -277,7 +321,7 @@ async def contacts(request: web.Request) -> web.Response:
     query = request.query.get("q", "").strip()
     if not 2 <= len(query) <= 50:
         raise bad_request("Zoek op 2 tot 50 tekens.")
-    return jresp(await request.app[RELAY].contacts(query))
+    return jresp(await _relay(request).contacts(query))
 
 
 async def message_send(request: web.Request) -> web.Response:
@@ -288,40 +332,40 @@ async def message_send(request: web.Request) -> web.Response:
             or not (isinstance(nonce, str) and re.fullmatch(r"[A-Za-z0-9-]{8,64}", nonce))
             or not all(isinstance(body.get(k, ""), str) for k in ("subject", "body"))):
         raise bad_request("Het bericht klopt niet.")
-    return jresp(await request.app[RELAY].send_message(
+    return jresp(await _relay(request).send_message(
         request[DEVICE]["id"], nonce, body.get("body", ""), to, body.get("subject", ""), reply_to))
 
 
 async def activiteiten(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].activities(_match(request, "child", ID)))
+    return jresp(await _relay(request).activities(_match(request, "child", ID)))
 
 
 async def activiteit(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].activity(request.match_info["id"], _match(request, "child", ID)))
+    return jresp(await _relay(request).activity(request.match_info["id"], _match(request, "child", ID)))
 
 
 async def activiteit_inschrijven(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].activity_signup(
+    return jresp(await _relay(request).activity_signup(
         request.match_info["id"], request.match_info["element"], True, _match(request, "child", ID)))
 
 
 async def activiteit_uitschrijven(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].activity_signup(
+    return jresp(await _relay(request).activity_signup(
         request.match_info["id"], request.match_info["element"], False, _match(request, "child", ID)))
 
 
 async def absences(request: web.Request) -> web.Response:
-    return jresp(await request.app[RELAY].absences(_date(request, "from"), _date(request, "to"),
+    return jresp(await _relay(request).absences(_date(request, "from"), _date(request, "to"),
                                                    _match(request, "child", ID)))
 
 
 async def events(request: web.Request) -> web.Response:
-    relay, device = request.app[RELAY], request[DEVICE]
+    relay, device = _relay(request), request[DEVICE]
     since = _match(request, "since", ID)
     timeout = float(_number(request, "timeout", int(LONGPOLL), 0, int(LONGPOLL_MAX)))
 
     def check() -> None:
-        if not relay.store.device_exists(device["id"]):
+        if getattr(relay.store, "gone", False) or not relay.store.device_exists(device["id"]):
             raise unpaired()
 
     news = await relay.events.wait(int(since) if since else None, timeout, check)
@@ -332,7 +376,7 @@ async def refresh(request: web.Request) -> web.Response:
     wanted = (await _body(request)).get("resources", list(HOT))
     if not isinstance(wanted, list) or any(r not in RESOURCES for r in wanted):
         raise bad_request("Kies uit: " + ", ".join(RESOURCES) + ".")
-    return jresp(await request.app[RELAY].refresh(request[DEVICE]["id"], list(dict.fromkeys(wanted))))
+    return jresp(await _relay(request).refresh(request[DEVICE]["id"], list(dict.fromkeys(wanted))))
 
 
 # -------------------------------------------------------------------- the operator
@@ -439,16 +483,8 @@ async def lock(request: web.Request, _: dict) -> tuple[str, dict]:  # NOSONAR
     return "notice", {"locked": True, "text": ""}
 
 
-# -------------------------------------------------------------------- the app
-def make_app(relay: Relay, pairing: Pairing, operator: Operator, auth: Auth | None = None,
-             background: bool = True) -> web.Application:
-    app = web.Application(middlewares=[middleware], client_max_size=64 * 1024)
-    app[RELAY], app[PAIRING], app[OPERATOR] = relay, pairing, operator
-    if auth is not None:
-        app[AUTH] = auth
-    r = app.router
+def phone_routes(r: web.UrlDispatcher) -> None:
     r.add_get("/api/v1/health", health)
-    r.add_post("/api/v1/pair", pair)
     r.add_post("/api/v1/unpair", unpair)
     r.add_get("/api/v1/session", session)
     r.add_get("/api/v1/schedule", schedule)
@@ -472,6 +508,112 @@ def make_app(relay: Relay, pairing: Pairing, operator: Operator, auth: Auth | No
     r.add_get("/api/v1/absences", absences)
     r.add_get("/api/v1/events", events)
     r.add_post("/api/v1/refresh", refresh)
+
+
+# -------------------------------------------------------------------- a computer, on the public relay
+def _own_page(request: web.Request) -> None:
+    """A form another site sent here on somebody's behalf is refused."""
+    site = request.headers.get("Sec-Fetch-Site")
+    if site is None:                # an older browser; it does say where the form was
+        own = urlsplit(request.headers.get("Origin", "")).netloc == request.host
+    else:
+        own = site == "same-origin"
+    if not own:
+        raise RelayError(403, "bad_csrf", "Dit formulier is verouderd. Open de pagina opnieuw.")
+
+
+async def visit(request: web.Request) -> web.Response:  # NOSONAR
+    opened = request.app[OPERATOR].session(request.cookies.get(COOKIE))
+    entry = request.app[ACCOUNTS].borrow(opened["account"]) if opened else None
+    if entry is None:
+        return _html(pages.join(request.app[CONFIG].idle_days, opened.pop("done", "") if opened else ""))
+    try:
+        return _html(pages.connect(opened, entry.store.account(), entry.store.devices()[0]["name"]))
+    finally:
+        request.app[ACCOUNTS].leave(entry)
+
+
+async def enter_code(request: web.Request) -> web.Response:
+    _own_page(request)
+    operator = request.app[OPERATOR]
+    try:
+        account = request.app[ACCOUNTS].claim(str((await _body(request)).get("code", "")), _source(request))
+    except RelayError as e:
+        return _html(pages.join(request.app[CONFIG].idle_days, error=e.message), e.status)
+    token = operator.unlock()
+    operator.session(token)["account"] = account
+    response = _back()
+    response.set_cookie(COOKIE, token, max_age=SESSION_TTL, httponly=True, samesite="Strict", secure=_secure(request))
+    return response
+
+
+def visitor_action(action):
+    """A form on the page of somebody who typed their phone's code."""
+    async def handler(request: web.Request) -> web.Response:
+        _own_page(request)
+        opened, body = request.app[OPERATOR].session(request.cookies.get(COOKIE)), await _body(request)
+        entry = request.app[ACCOUNTS].borrow(opened["account"]) if opened else None
+        if entry is None:
+            return _back()
+        try:
+            if str(body.get("csrf", "")) != opened["csrf"]:
+                raise RelayError(403, "bad_csrf", "Dit formulier is verouderd. Open de pagina opnieuw.")
+            await action(entry, opened, body)
+        except RelayError as e:
+            opened["error"] = e.message
+        finally:
+            request.app[ACCOUNTS].leave(entry)
+        return _back()
+    return handler
+
+
+async def visitor_start(entry: Entry, opened: dict, body: dict) -> None:  # NOSONAR
+    opened["login"] = entry.auth.start_login(str(body.get("school", "")), str(body.get("username", "")))
+
+
+async def visitor_complete(entry: Entry, opened: dict, body: dict) -> None:
+    await entry.auth.complete_login(str(body.get("login_id", "")), str(body.get("redirect", "")))
+    entry.relay.account_changed()
+    # Done here: the code was for this one login.
+    opened.update(account="", login=None, done="Gelukt! Je telefoon laat nu je rooster en cijfers zien. Je kunt deze pagina sluiten.")
+
+
+def make_open_app(accounts: Accounts) -> web.Application:
+    """The public relay: the phone's API with an account per phone, and one page to sign in on a computer."""
+    app = web.Application(middlewares=[middleware], client_max_size=64 * 1024)
+    app[CONFIG], app[ACCOUNTS] = accounts.config, accounts
+    app[OPERATOR] = Operator(secrets.token_urlsafe(32), max_sessions=500)
+    r = app.router
+    phone_routes(r)
+    r.add_post("/api/v1/register", register)
+    r.add_post("/api/v1/link", link)
+    r.add_get("/", visit)
+    r.add_post("/code", enter_code)
+    r.add_post("/login/start", visitor_action(visitor_start))
+    r.add_post("/login/complete", visitor_action(visitor_complete))
+
+    async def lifespan(_: web.Application):
+        keeper = asyncio.create_task(accounts.keep_house()) if accounts.background else None
+        yield
+        if keeper:
+            keeper.cancel()
+            await asyncio.gather(keeper, return_exceptions=True)
+        await accounts.close()
+
+    app.cleanup_ctx.append(lifespan)
+    return app
+
+
+# -------------------------------------------------------------------- the app
+def make_app(relay: Relay, pairing: Pairing, operator: Operator, auth: Auth | None = None,
+             background: bool = True) -> web.Application:
+    app = web.Application(middlewares=[middleware], client_max_size=64 * 1024)
+    app[CONFIG], app[RELAY], app[PAIRING], app[OPERATOR] = relay.config, relay, pairing, operator
+    if auth is not None:
+        app[AUTH] = auth
+    r = app.router
+    phone_routes(r)
+    r.add_post("/api/v1/pair", pair)
     r.add_get("/", home)
     r.add_post("/unlock", unlock)
     r.add_post("/lock", operator_action(lock))

@@ -324,3 +324,14 @@ test("what Cijfers says about the subjects", () => {
     assert.equal(API.lastEffect({ ...data.subjects[0], weights_complete: false }, grades), null);
     assert.equal(API.lastEffect({ average: 7, points: 7, weight_sum: 1, weights_complete: true }, [grade("a", 7, 1)]), null);
 });
+
+test("the built-in relay is the one whose certificate the app carries", () => {
+    const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    const url = new URL(/var relay = "([^"]+)"/.exec(read("qml/js/config.js"))[1]);
+    assert.equal(url.protocol, "https:");
+    assert.ok(read("src/main.cpp").includes(`QLatin1String("${url.hostname}"), QLatin1String(":/certs/relay.crt")`));
+    assert.ok(read("app.qrc").includes("<file>certs/relay.crt</file>"));
+    assert.doesNotMatch(read("certs/relay.crt"), /PRIVATE/);
+    const cert = new (require("node:crypto").X509Certificate)(read("certs/relay.crt"));
+    assert.ok(Date.parse(cert.validTo) > Date.now() + 365 * 86400e3, "the certificate runs out within a year");
+});

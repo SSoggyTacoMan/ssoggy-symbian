@@ -5,6 +5,7 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import com.nokia.extras 1.1
 import "js/api.js" as Api
+import "js/config.js" as Config
 import "js/cache.js" as Store
 import "js/format.js" as Format
 import "js/lists.js" as Lists
@@ -29,6 +30,7 @@ PageStackWindow {
     property variant kids: []
     property variant capabilities: []
     property bool demo: false
+    property bool openRelay: false          // the public one: this phone signs in to Magister by itself
     property bool sessionLoaded: false
     property string sessionError: ""
     property int lastEventId: 0
@@ -36,6 +38,7 @@ PageStackWindow {
     property bool relayOffline: false
     property int dataRev: 0
     property bool handlingAuth: false
+    property bool uncoupling: false
 
     property bool eventsRunning: false
     property int eventFails: 0
@@ -60,6 +63,7 @@ PageStackWindow {
         baseUrl = Store.get("baseUrl", "");
         deviceToken = Store.get("deviceToken", "");
         configured = baseUrl !== "" && deviceToken !== "";
+        openRelay = baseUrl !== "" && baseUrl === Config.relay;     // until the relay says so itself
         liteMode = Store.boolPref("liteMode", false);
         childId = Store.get("childId", "");
     }
@@ -165,10 +169,12 @@ PageStackWindow {
     }
 
     // ---- navigation
-    function goSetup(notice) {
+    function goSetup(notice, own) {
         stopEvents();
         pageStack.clear();
-        pageStack.push(Qt.resolvedUrl("SetupPage.qml"), { notice: notice || "" }, true);
+        var props = { notice: notice || "" };
+        if (own) props.own = true;
+        pageStack.push(Qt.resolvedUrl("SetupPage.qml"), props, true);
     }
 
     function goHome() {
@@ -221,23 +227,28 @@ PageStackWindow {
     }
 
     function handleUnpaired() {
-        if (handlingAuth) return;
+        if (handlingAuth || uncoupling) return;
         handlingAuth = true;
+        // An account nobody signed in with is removed after a day: just start again. A relay of your own stays that.
+        var own = !openRelay, notice = own || account ? Strings.unpairedNotice : "";
         clearLocalSession();
         handlingAuth = false;
         if (pageStack.currentPage && pageStack.currentPage.objectName === "setup")
-            pageStack.currentPage.notice = Strings.unpairedNotice;
+            pageStack.currentPage.notice = notice;
         else
-            goSetup(Strings.unpairedNotice);
+            goSetup(notice, own);
     }
 
     function unpairDevice() {
         var url = Api.unpairUrl(baseUrl);
         var token = deviceToken;
         stopEvents();
-        send({ method: "POST", url: url, token: token, body: {} }, function () {
+        var wasOpen = openRelay;
+        uncoupling = true;      // other answers still on their way get a 401 now
+        send({ method: "POST", url: url, token: token, body: {} }, function (status) {
+            uncoupling = false;
             clearLocalSession();
-            goSetup(Strings.unpairedByUser);
+            goSetup(wasOpen && status !== 200 && status !== 401 ? Strings.unpairedOffline : Strings.unpairedByUser);
         });
     }
 
@@ -315,6 +326,7 @@ PageStackWindow {
         // The pages start loading as soon as there is an account: everything they ask about comes first.
         capabilities = data.capabilities || [];
         demo = !!data.demo;
+        openRelay = !!data.open;
         if (!eventsPlaced && data.last_event_id !== undefined && data.last_event_id !== null)
             lastEventId = data.last_event_id;
         if (!fromCache) eventsPlaced = true;

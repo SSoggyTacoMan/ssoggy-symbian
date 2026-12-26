@@ -39,6 +39,8 @@ function joinUrl(base, path) {
 
 function healthUrl(base) { return joinUrl(base, "/api/v1/health"); }
 function pairUrl(base) { return joinUrl(base, "/api/v1/pair"); }
+function registerUrl(base) { return joinUrl(base, "/api/v1/register"); }
+function linkUrl(base) { return joinUrl(base, "/api/v1/link"); }
 function unpairUrl(base) { return joinUrl(base, "/api/v1/unpair"); }
 function sessionUrl(base) { return joinUrl(base, "/api/v1/session"); }
 function refreshUrl(base) { return joinUrl(base, "/api/v1/refresh"); }
