@@ -39,6 +39,7 @@ Item {
     property bool searching: false
     property bool starredLoaded: false
     property bool feedsLoaded: false
+    property bool fetching: false       // feeds are there, their first articles are not yet
     property int feedId: 0
     property variant presets: []
     property int presetDone: 0
@@ -60,6 +61,7 @@ Item {
 
     signal notice(string text)
     signal unpaired(string text, bool standard)    // standard: it was the built-in relay
+    signal wipeFailed                               // the relay didn't hear "erase my data"
     signal entryChanged(int entryId, bool isUnread, bool isStarred)
 
     ListModel { id: viewModel }
@@ -202,12 +204,17 @@ Item {
         }
         send("POST", "/unpair", {}, function (r) {
             if (!r.ok) {
-                notice(S.forgetFailed);
+                wipeFailed();
                 return;
             }
-            forget();
-            unpaired("", false);
+            forgetHere();
         });
+    }
+
+    // Also the way out when the relay can't be reached any more: asked for after wipeFailed.
+    function forgetHere() {
+        forget();
+        unpaired("", false);
     }
 
     // Everything of this relay goes; how the app looks stays.
@@ -229,6 +236,7 @@ Item {
             fill(name, []);
         }
         feedModel.clear();
+        fetching = false;
         presets = [];
         presetAll = newCount = 0;
         updatedAt = 0;
@@ -673,6 +681,7 @@ Item {
     // Feeds
     // ======================================================================
     function fillFeeds(feeds) {
+        fetching = U.stillFetching(feeds);
         feedModel.clear();
         for (var i = 0; i < feeds.length; i++) {
             var f = feeds[i];

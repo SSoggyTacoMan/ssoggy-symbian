@@ -147,3 +147,23 @@ test("durations and numbers", () => {
     assert.equal(F.megabytes(null), "");
     assert.equal(F.badge(1000), "999+");
 });
+
+test("links in an article get a colour that can be read on black", () => {
+    const [b] = U.blocks('Zie <a href="https://x.example/?a=1&amp;b=2"><b>dit</b> stuk</a> en <a href="https://y.example/">dat</a>.', [], "#7DB7FF");
+    assert.equal(b.text, 'Zie <a href="https://x.example/?a=1&amp;b=2"><font color="#7DB7FF"><b>dit</b> stuk</font></a> en <a href="https://y.example/"><font color="#7DB7FF">dat</font></a>.');
+});
+
+test("a new account is fetching until one feed has answered", () => {
+    assert.equal(U.stillFetching([]), false);
+    assert.equal(U.stillFetching([{ last_ok_at: null, last_error: null }, {}]), true);
+    assert.equal(U.stillFetching([{ last_ok_at: null, last_error: null }, { last_ok_at: "2026-12-26T10:00:00Z" }]), false);
+    assert.equal(U.stillFetching([{ last_error: "De site is niet bereikbaar." }]), false);
+});
+
+test("link colour and the article's own text colours are readable on the app's black", () => {
+    const T = load("theme.js");
+    const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+        .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+    for (const fg of [T.link, T.text, T.text2, T.text3, T.accent, T.red]) assert.ok(contrast(fg, T.bg) >= 4.5, fg);
+});

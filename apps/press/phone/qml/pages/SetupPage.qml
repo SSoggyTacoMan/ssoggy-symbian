@@ -32,6 +32,11 @@ Page {
     }
     // The page's properties are set after it is made.
     Timer { interval: 50; running: true; onTriggered: if (page.joinMode && page.client) page.join() }
+    // Back from switching on Wi-Fi: try again without being asked.
+    Connections {
+        target: page.client
+        onActiveChanged: if (page.client.active && page.joinMode && page.error !== "" && !page.busy) page.join()
+    }
 
     function go() {
         error = U.relayUrl(address.text) === "" ? S.fillAddress : (U.hasCode(code.text) ? "" : S.fillCode);

@@ -17,6 +17,7 @@ Read [README.md](README.md) first; [docs/PROTOCOL.md](docs/PROTOCOL.md) is the c
 - Never get around a paywall, cookie wall or `robots.txt`, and keep the honest User-Agent. The summary with a reason is the right answer.
 - Feed addresses come from the phone, so all fetching goes through `Fetcher`: it blocks private addresses on every hop. Check hosts with yarl (what aiohttp uses), not `urllib`.
 - `sanitize.py` writes its own tags and passes none through. Keep it that way: the phone shows the result as rich text.
+- Never log an exception's message (it can quote an address or a title): its type and traceback frames only.
 - Logs hold feed numbers and counts only. No addresses, titles, tokens or codes (`tests/test_redaction.py`). No reading data, tokens or `*.db` in git.
 - Preset feeds are data. Check a changed address by hand and record it with the date in `docs/VERIFY-LIVE.md`.
 - QML: Qt Quick 1.1, ES3 JavaScript (no `let`, `const`, arrows, template strings), Dutch text in `js/strings.js` only, `XMLHttpRequest` in `js/api.js` only. Remote text is `Text.PlainText`; only relay markup is rich text.

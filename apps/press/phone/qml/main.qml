@@ -16,6 +16,7 @@ PageStackWindow {
     Client {
         id: client
         onNotice: app.toast(text)
+        onWipeFailed: app.confirm(S.forgetFailed, S.forgetHereAsk, S.forgetHere, function () { client.forgetHere(); })
         onUnpaired: {
             if (app.player)
                 app.player.stop();

@@ -1,7 +1,7 @@
 # UI checklist: the phone screens item by item
 
 What "done" means for the UI. Each row was checked against the code and the desktop harness
-(`tools/uiharness/run.py --scenario all`: **36 screenshots** in `dist/ui/`, 0 QML errors).
+(`tools/uiharness/run.py --scenario all`: **41 screenshots** in `dist/ui/`, 0 QML errors).
 `tools/qt4run` also walks the screens on Qt 4.8 (10 screenshots in `dist/qt4/`). Neither
 harness is the phone: fonts, the Belle theme and Qt 4.7 differ, and **nothing here has run
 on an N8**. The hardware protocol in [HARDWARE.md](HARDWARE.md) closes that gap.
@@ -20,13 +20,18 @@ Status: **Done** (built and rendered), **Differs** (built another way, with the 
 | All user-facing text in Dutch, in `js/strings.js` only | Done | `strings.js`, guarded by `phone/tests/guards.test.js` |
 | Plain remote text (`Text.PlainText`) except relay sanitised markup in the reader | Done | `PlainText.qml`; sanitised `Text.RichText` only for reader blocks; `qmlcheck.py` + guards |
 | Lite mode ("Minder animatie", default on) gates every animation | Done | `Behavior on height` in `TodayTab.qml` gated by `!liteMode`; `check_qml.sh` fails ungated ones |
-| Touch targets ≥ 48 px, touch-friendly controls | Done | `PushButton`, `IconButton`, `SettingRow`, `TextField` rows |
+| Touch targets ≥ 48 px, touch-friendly controls | Done | `PushButton`, `IconButton`, `SettingRow`, view switch, banner, `TextField` rows |
+| Text and links readable on black (contrast ≥ 4.5:1) | Done | `theme.js`, checked in `util.test.js`; links are recoloured, Qt's own dark blue can't be read; `reader-03-end` |
 | Images have `sourceSize` + `asynchronous: true` | Done | every `Image` in QML; `check_qml.sh` fails a missing `sourceSize` |
 
 ## Screens
 
 | Screen / feature | Status | Where / screenshot |
 |---|---|---|
+| **First start** (public relay): no form; "Verbinden…", retry, and by itself again when the app comes back to front | Done | `SetupPage.qml`, `Client.join`; `join-01-no-connection`, `join-02-first-start` |
+| New account: "De eerste artikelen komen eraan" until a feed has answered, not "Je bent helemaal bij" | Done | `TodayTab.qml`, `util.stillFetching` (node test) |
+| "Wis mijn gegevens": only forgets when the relay did; with the relay unreachable it offers to clear this phone only | Done | `Client.unpair`, `main.qml`; `join-04-wipe-failed`, `join-05-wiped` |
+| Hint under the feeds that holding one renames or removes it | Done | `FeedsTab.qml`; `lists-04-feeds` |
 | **Setup / pairing**: relay address + 6-digit code, demo relay switch, `/health` probe, Dutch errors | Done | `SetupPage.qml`, `Client.pair`; `setup-01-empty`, `setup-02-wrong-code`, `setup-03-paired` |
 | Optional "Nederlandse media toevoegen" right after pairing when no feeds | Done | An empty Vandaag offers it (and "Feed toevoegen"); the Feeds tab also lists it while bundle feeds are missing; `firstrun-01-no-feeds` … `firstrun-03-bundle-added`, `lists-04-feeds` |
 | Name of this phone (shown on the relay's page), default "Nokia N8" | Done | `SetupPage.qml`, `MoreTab.qml`; `setup-01-empty` |
@@ -63,6 +68,8 @@ Status: **Done** (built and rendered), **Differs** (built another way, with the 
 Scenarios and screenshots (`dist/ui/`):
 
 - `setup`: `setup-01-empty`, `setup-02-wrong-code`, `setup-03-paired`
+- `join` (the public relay): `join-01-no-connection`, `join-02-first-start`, `join-03-more`,
+  `join-04-wipe-failed`, `join-05-wiped`
 - `firstrun` (a relay without feeds): `firstrun-01-no-feeds`, `firstrun-02-feeds-tab`,
   `firstrun-03-bundle-added`, `firstrun-04-meter`
 - `lists`: `lists-01-unread`, `lists-02-today`, `lists-03-banner`, `lists-04-feeds`,
