@@ -28,6 +28,7 @@ SECRETS = {
     "info log": "a-book-title",
     "search words": "searched-words",
     "program argument": "argument-token",
+    "user agent": "phone-user-agent",
 }
 
 
@@ -86,7 +87,7 @@ async def busy_minute(upstream_saw):
             f"http://127.0.0.1:{port}/v1/book/{SECRETS['id in the path']}/bookmark",
             params={"k": SECRETS["relay key in the URL"]},
             json={"text": SECRETS["uploaded text"]},
-            headers={"X-Relay-Key": SECRETS["relay key header"], "Cookie": "d=" + SECRETS["cookie"],
+            headers={"X-Relay-Key": SECRETS["relay key header"], "User-Agent": SECRETS["user agent"], "Cookie": "d=" + SECRETS["cookie"],
                      "Referer": "http://relay/" + SECRETS["page it came from"]})
         assert r.status == 500
     await runner.cleanup()

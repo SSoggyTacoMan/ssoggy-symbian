@@ -12,12 +12,15 @@ Page {
 
     // Verifies the entered URL *and key* by listing the library: 200 means both are good.
     // Optional overrides make the flow testable without touching the fields.
-    // The kept certificate of the address in the field, "" when there is none.
+    // The kept certificate of the last address shown, and that address: the field may have changed
+    // since, and "Forget" must remove the certificate on screen.
     property string pin: ""
+    property string pinUrl: ""
     function showPin(url) {
         if (typeof relayTrust === "undefined")
             return;
         app.trust(url);
+        pinUrl = url;
         pin = relayTrust.fingerprint();
     }
     Component.onCompleted: showPin(app.baseUrl)
@@ -89,7 +92,7 @@ Page {
                 visible: settingsPage.pin !== ""
                 text: "Forget relay certificate"
                 onClicked: {
-                    app.trust(urlField.text.replace(/\s+/g, ""));
+                    app.trust(settingsPage.pinUrl);
                     relayTrust.forget();
                     settingsPage.pin = "";
                     app.toast("Forgotten. The next connection keeps the certificate it sees.");

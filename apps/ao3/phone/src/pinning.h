@@ -2,8 +2,9 @@
 // `relayTrust` for QML: which address may be pinned, the pinned fingerprint, and forgetting it.
 //
 // Only the configured relay host:port gets this. The first time the app talks to it over HTTPS it
-// keeps the certificate's SHA-1 fingerprint, and from then on accepts only that certificate there.
-// Every other host gets normal CA validation and no exceptions. (As apps/slack/phone/pinning.h.)
+// keeps the certificate's SHA-1 fingerprint, and from then on accepts only that certificate there,
+// even one a certificate authority vouches for. Every other host gets normal CA validation and no
+// exceptions.
 
 #ifndef SYMAO3_PINNING_H
 #define SYMAO3_PINNING_H
@@ -14,6 +15,7 @@
 #include <QtDeclarative/QDeclarativeNetworkAccessManagerFactory>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QSslCertificate>
 #include <QtNetwork/QSslConfiguration>
 #include <QtNetwork/QSslError>
@@ -39,38 +41,49 @@ public:
     // The pinned fingerprint of that address, "" when none.
     Q_INVOKABLE QString fingerprint() const
     {
-        return m_host.isEmpty() ? QString() : QSettings().value(key()).toString();
+        return m_host.isEmpty() ? QString() : QSettings().value(key(m_host, m_port)).toString();
     }
     Q_INVOKABLE void forget()
     {
         if (!m_host.isEmpty())
-            QSettings().remove(key());
+            QSettings().remove(key(m_host, m_port));
         m_changed = false;
     }
     // True once the address answered with a certificate other than the pinned one.
     Q_INVOKABLE bool certificateChanged() const { return m_changed; }
 
-    // True when `cert` may be accepted for `url` although no CA vouches for it.
+    // True when requests to `url` go by the pin: the relay's address, and any address pinned before.
+    bool pins(const QUrl &url) const
+    {
+        if (url.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) != 0)
+            return false;
+        return (url.host() == m_host && url.port(443) == m_port)
+               || QSettings().contains(key(url.host(), url.port(443)));
+    }
+    void forgetMismatch() { m_changed = false; }
+
+    // True when `cert` is the one to accept for `url`, which pins() said yes to.
     bool accept(const QUrl &url, const QSslCertificate &cert)
     {
-        if (m_host.isEmpty() || cert.isNull() || url.host() != m_host || url.port(443) != m_port)
+        if (cert.isNull())
             return false;
         // Qt 4's QCryptographicHash has no SHA-256; SHA-1 is fine here because an attacker
         // would need a second preimage of this exact certificate.
         const QString got = QString::fromLatin1(
             QCryptographicHash::hash(cert.toDer(), QCryptographicHash::Sha1).toHex());
         QSettings settings;  // in the app's private directory on Symbian
-        const QString pinned = settings.value(key()).toString();
+        const QString slot = key(url.host(), url.port(443));
+        const QString pinned = settings.value(slot).toString();
         if (pinned.isEmpty())
-            settings.setValue(key(), got);
+            settings.setValue(slot, got);
         m_changed = !pinned.isEmpty() && pinned != got;
         return !m_changed;
     }
 
 private:
-    QString key() const
+    static QString key(const QString &host, int port)
     {
-        return QLatin1String("pins/") + m_host + QLatin1Char('_') + QString::number(m_port);
+        return QLatin1String("pins/") + host.toLower() + QLatin1Char('_') + QString::number(port);
     }
     QString m_host;
     int m_port;
@@ -88,11 +101,28 @@ public:
                 this, SLOT(checkPin(QNetworkReply*, QList<QSslError>)));
     }
 
+protected:
+    QNetworkReply *createRequest(Operation op, const QNetworkRequest &original, QIODevice *data)
+    {
+        QNetworkRequest request(original);
+        if (m_trust->pins(request.url())) {
+            // With no authority trusted, every new connection reports an SSL error and waits for
+            // checkPin before a byte of the request (and the relay key in it) is sent.
+            QSslConfiguration tls = request.sslConfiguration();
+            tls.setCaCertificates(QList<QSslCertificate>());
+            request.setSslConfiguration(tls);
+            request.setAttribute(QNetworkRequest::User, true);
+            m_trust->forgetMismatch();
+        }
+        return QNetworkAccessManager::createRequest(op, request, data);
+    }
+
 private slots:
     void checkPin(QNetworkReply *reply, const QList<QSslError> &)
     {
         // Refused: leave the errors in place, so Qt aborts the request.
-        if (m_trust->accept(reply->url(), reply->sslConfiguration().peerCertificate()))
+        if (reply->request().attribute(QNetworkRequest::User).toBool()
+            && m_trust->accept(reply->url(), reply->sslConfiguration().peerCertificate()))
             reply->ignoreSslErrors();
     }
 
