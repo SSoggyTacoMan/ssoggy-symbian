@@ -64,7 +64,7 @@ for its lists scenario).
 - Phone: `node --test` covers `api.js` (timeouts/errors/URLs), `cache.js` (trim, forget, queue
   persistence), `util.js` (blocks, queue, next unread, dates), and guards (ES3, strings, import
   whitelist, qrc, version/UID); `check_qml.sh` and `qmlcheck.py` cover Qt Quick 1.1 syntax rules;
-  the UI harness renders all 36 screens against the demo relay with 0 QML errors; `tools/qml4check`
+  the UI harness renders all 41 screens against the demo relay with 0 QML errors; `tools/qml4check`
   compiles the QML with Qt 4.8 (the phone has 4.7.4), and `tools/qt4run` walks the app through on
   Qt 4.8 with stand-ins for the Belle components.
 - Not proved: anything about Belle's theme/fonts, Qt 4.7 quirks, actual touch/scroll feel,
