@@ -171,6 +171,7 @@ APPS = {
     "store": ("apps/store/phone/qml", "stubs-store", "", ""),
     "ao3": ("apps/ao3/phone/qml", "stubs-ao3", "", ""),
     "press": ("apps/press/phone/qml", "stubs-press", "", ""),
+    "magister": ("apps/magister/phone/qml", "stubs-magister", "", ""),
 }
 
 

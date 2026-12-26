@@ -47,7 +47,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          all="discord slack spotify store whatsapp ao3 press"
+          all="discord slack spotify store whatsapp ao3 press magister"
           zeros=0000000000000000000000000000000000000000
           if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "$zeros" ]; then
             picked="$all"
