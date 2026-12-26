@@ -584,3 +584,11 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
 - New `tools/qt47check`: type-checks the phone C++ against the Qt 4.7.4 headers on Linux (CI:
   `phone-qt47check.yml`). Symbian-only code still needs the Windows build.
 - Evidence: the `.sis` builds in CI. Not installed or run on an N8.
+
+## 2026-12-26 — taps on files, photos and avatars did nothing
+
+- The chat row's full-size `MouseArea` sat on top of the smaller ones for attachments (D5), photos
+  (D5) and avatars (D6), so those taps never arrived. The row now hit-tests them, as it already did
+  for stickers.
+- The harness missed it because it called the functions directly. The `media` scenario now sends
+  real taps; on the old code it fails.

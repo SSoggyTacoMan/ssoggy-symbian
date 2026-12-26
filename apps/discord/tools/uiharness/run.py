@@ -476,6 +476,25 @@ class Harness:
         self.js(f"pageStack.currentPage.objectName = '{name}'")
         return self.root().findChild(QObject, name)
 
+    def tap(self, name):
+        """A real finger tap on the first on-screen item called `name` (objectName)."""
+        def walk(item):
+            yield item
+            for child in item.childItems():
+                yield from walk(child)
+        seen = []
+        for item in walk(self.root()):
+            if item.objectName() != name or not item.isVisible() or not item.width():
+                continue
+            pos = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+            if not (0 <= pos.x() < self.view.width() and 80 <= pos.y() < self.view.height() - 120):
+                seen.append((round(pos.x()), round(pos.y())))
+                continue
+            for kind, buttons in ((QEvent.MouseButtonPress, Qt.LeftButton), (QEvent.MouseButtonRelease, Qt.NoButton)):
+                QGuiApplication.sendEvent(self.view, QMouseEvent(kind, pos, pos, Qt.LeftButton, buttons, Qt.NoModifier))
+            return
+        self.log.append(f"HARNESS-ERROR nothing to tap: {name} (off screen at {seen})")
+
     def pjs(self, expr):
         p = self.page()
         if p is None:
@@ -691,24 +710,34 @@ class Harness:
             self.at(2800, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
                                                         "if(m.attachLabel.indexOf('changelog.pdf')>=0) return true} return false})()") is True,
                                              "pdf attachment row missing"))
-            self.at(3000, lambda: self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
-                                          "if(m.attachLabel.indexOf('changelog.pdf')>=0){ client.openAttachment(m.mid); return true }} return false})()"))
+            show = ("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
+                    "if(%s){ list.positionViewAtIndex(i, 2); return true }} return false})()")   # 2: ListView.End
+            self.at(3000, lambda: self.pjs(show % "m.attachLabel.indexOf('changelog.pdf')>=0"))
+            self.at(3300, lambda: self.tap("attachTap"))
             self.at(3600, lambda: self.check(len(self.native.saves) == 1 and "/attachment?" in self.native.saves[0][0]
                                              and self.native.saves[0][1] == "changelog.pdf",
-                                             "saveAttachment not called: " + str(self.native.saves)))
+                                             "tapping the file did not save it: " + str(self.native.saves)))
             self.at(4200, lambda: self.shot("02-downloading"))
-            # photo/gif still -> image viewer
-            self.at(4400, lambda: self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
-                                          "if(m.thumb!==''){ app.openImageViewer(client.mediaUrl(m.thumb)); return true }} return false})()"))
-            self.at(5200, lambda: self.check(self.js("pageStack.currentPage.objectName") == "imageviewer",
-                                             "image viewer did not open"))
+            # a tap on a photo opens the viewer
+            photo = {"name": "n8.jpg", "size": 90_000, "image": True, "w": 320, "h": 240,
+                     "thumb": "/media?s=240&u=https%3A%2F%2Fcdn.discordapp.com%2Fembed%2Favatars%2F1.png"}
+            self.at(4300, lambda: self.inject(GENERAL, 910000000000000002, "", extra={"attachments": [photo]}))
+            self.at(4600, lambda: self.pjs("jumpToEnd()"))
+            self.at(5000, lambda: (self.shot("02b-photo"), self.tap("photoTap")))
+            self.at(5400, lambda: self.check(self.js("pageStack.currentPage.objectName") == "imageviewer",
+                                             "tapping the photo did not open the viewer"))
             self.at(5400, lambda: self.shot("03-viewer"))
             self.at(5600, lambda: self.js("pageStack.pop()"))
             # pjs() above renamed the chat page, so compare depth + objectName instead of "chat"
             self.at(6000, lambda: self.check(self.js("pageStack.depth") == getattr(self, "_depth", -1)
                                              and self.js("pageStack.currentPage.objectName") != "imageviewer",
                                              "back from viewer failed: depth=" + str(self.js("pageStack.depth"))))
-            end = 6400
+            # and a tap on an avatar opens that person's profile
+            self.at(6200, lambda: self.tap("avatarTap"))
+            self.at(7000, lambda: self.check(self.js("pageStack.currentPage.objectName") == "userprofile",
+                                             "tapping an avatar did not open the profile: "
+                                             + str(self.js("pageStack.currentPage.objectName"))))
+            end = 7400
         elif s == "search":
             # D6: channel search — open from the chat scope, run a query, tap a result
             self.at(2600, lambda: self.js("app.openSearch('" + GENERAL + "', '')"))
