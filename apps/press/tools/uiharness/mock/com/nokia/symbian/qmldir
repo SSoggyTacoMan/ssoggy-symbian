@@ -1,0 +1,15 @@
+module com.nokia.symbian
+PageStackWindow 1.1 PageStackWindow.qml
+PageStack 1.1 PageStack.qml
+Page 1.1 Page.qml
+ToolBarLayout 1.1 ToolBarLayout.qml
+ToolButton 1.1 ToolButton.qml
+Button 1.1 Button.qml
+TextField 1.1 TextField.qml
+ScrollDecorator 1.1 ScrollDecorator.qml
+ContextMenu 1.1 Menu.qml
+Menu 1.1 Menu.qml
+MenuLayout 1.1 MenuLayout.qml
+MenuItem 1.1 MenuItem.qml
+QueryDialog 1.1 QueryDialog.qml
+Switch 1.1 Switch.qml
