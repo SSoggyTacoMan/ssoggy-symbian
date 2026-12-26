@@ -1,10 +1,14 @@
 #include <QApplication>
+#include <QDeclarativeContext>
+#include <QDeclarativeEngine>
 #include <QDeclarativeView>
 #include <QFile>
 #include <QUrl>
 
-// Symao3: AO3 reader for Symbian Belle. Pure QML (no context properties): networking is
-// XMLHttpRequest in qml/main.qml, persistence is QML LocalStorage in qml/js/Store.js.
+#include "pinning.h"
+
+// Symao3: AO3 reader for Symbian Belle. Networking is XMLHttpRequest in qml/main.qml, persistence
+// is QML LocalStorage in qml/js/Store.js; the only native part pins the relay's certificate.
 
 static QUrl qmlSource()
 {
@@ -29,7 +33,11 @@ int main(int argc, char *argv[])
     app.setOrganizationName(QLatin1String("Symao3"));
     app.setApplicationName(QLatin1String("Symao3"));
 
+    RelayTrust trust;
+    PinningNetworkAccessManagerFactory factory(&trust);   // outlives the view's engine
     QDeclarativeView view;
+    view.engine()->setNetworkAccessManagerFactory(&factory);
+    view.rootContext()->setContextProperty(QLatin1String("relayTrust"), &trust);
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);
     view.setSource(qmlSource());
 #ifdef Q_OS_SYMBIAN

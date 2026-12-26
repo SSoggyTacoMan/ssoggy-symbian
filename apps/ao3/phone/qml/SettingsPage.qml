@@ -9,13 +9,26 @@ Page {
 
     Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
 
-    title: "Settings"
 
     // Verifies the entered URL *and key* by listing the library: 200 means both are good.
     // Optional overrides make the flow testable without touching the fields.
+    // The kept certificate of the last address shown, and that address: the field may have changed
+    // since, and "Forget" must remove the certificate on screen.
+    property string pin: ""
+    property string pinUrl: ""
+    function showPin(url) {
+        if (typeof relayTrust === "undefined")
+            return;
+        app.trust(url);
+        pinUrl = url;
+        pin = relayTrust.fingerprint();
+    }
+    Component.onCompleted: showPin(app.baseUrl)
+
     function testConnection(urlOverride, keyOverride) {
         var base = (urlOverride !== undefined ? urlOverride : urlField.text).replace(/\s+/g, "");
         var key = keyOverride !== undefined ? keyOverride : keyField.text;
+        app.trust(base);
         var x = new XMLHttpRequest();
         x.open("GET", Api.libUrl(base), true);
         x.setRequestHeader("X-Relay-Key", key);
@@ -27,8 +40,10 @@ Page {
                 var n = p.ok && p.data && p.data.books ? p.data.books.length : 0;
                 app.toast("Relay OK — " + n + " book" + (n === 1 ? "" : "s"));
             } else {
-                app.toast(x.status === 403 ? "Relay answered, but the key is wrong" : "No answer (HTTP " + x.status + ")");
+                app.toast(x.status === 403 ? "Relay answered, but the key is wrong"
+                          : x.status === 0 ? app.errText(0, "", {ok: false}) : "No answer (HTTP " + x.status + ")");
             }
+            settingsPage.showPin(base);
         };
         x.send(null);
     }
@@ -65,6 +80,23 @@ Page {
                 font.italic: true
                 wrapMode: Text.Wrap
                 width: parent.width
+            }
+            Label {
+                visible: settingsPage.pin !== ""
+                text: "Relay certificate (SHA-1): " + settingsPage.pin.toUpperCase()
+                wrapMode: Text.WrapAnywhere
+                width: parent.width
+                color: app.subColor
+            }
+            Button {
+                visible: settingsPage.pin !== ""
+                text: "Forget relay certificate"
+                onClicked: {
+                    app.trust(settingsPage.pinUrl);
+                    relayTrust.forget();
+                    settingsPage.pin = "";
+                    app.toast("Forgotten. The next connection keeps the certificate it sees.");
+                }
             }
             Label { text: "Theme"; font.bold: true }
             Row {
