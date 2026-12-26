@@ -57,9 +57,11 @@ async def build(cfg: Config, clock=time.time) -> tuple[web.Application, str]:
         store = Store(cfg.data_dir / DATABASE, cfg.secret_key, clock)
         events = EventLog(store)
         http = Http(cfg)
-        auth = Auth(cfg, store, http, on_expired=lambda: events.publish("auth.expired"), clock=clock)
+        auth = Auth(cfg, store, http, on_expired=lambda: events.publish("auth.expired"), clock=clock,
+                    on_signed_in=lambda: relay.account_changed())
         upstream = Magister(http, auth)
-    app = make_app(Relay(cfg, store, upstream, events), Pairing(store, cfg.demo), Operator(key), auth)
+    relay = Relay(cfg, store, upstream, events)
+    app = make_app(relay, Pairing(store, cfg.demo), Operator(key), auth)
 
     # aiohttp's cleanup hooks must be coroutines; Sonar is told so
     async def close_store(_: web.Application) -> None:  # NOSONAR

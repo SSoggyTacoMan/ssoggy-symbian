@@ -26,6 +26,7 @@ from .auth import Auth
 from .config import Config
 from .errors import RelayError, bad_request
 from .pairing import CODE_TTL, SESSION_TTL, Operator, Pairing
+from .redact import place
 from .service import HOT, MAX_FILE, MAX_PAGE, PAGE, RESOURCES, Relay, too_big
 
 log = logging.getLogger("symmagister.web")
@@ -85,11 +86,11 @@ def _secure(request: web.Request) -> bool:
 
 async def _body(request: web.Request) -> dict:
     """A JSON object, or a form."""
-    if request.content_type in ("application/x-www-form-urlencoded", "multipart/form-data"):
-        return {k: v for k, v in (await request.post()).items() if isinstance(v, str)}
     try:
+        if request.content_type == "application/x-www-form-urlencoded":
+            return dict(await request.post())
         data = json.loads(await request.text() or "{}")
-    except (ValueError, RecursionError):
+    except (ValueError, LookupError, RecursionError):       # LookupError: a charset that doesn't exist
         data = None
     if not isinstance(data, dict):
         raise bad_request("De aanvraag is geen geldige JSON.", "bad_json")
@@ -144,9 +145,9 @@ async def _answer(request: web.Request, handler) -> web.StreamResponse:
         response = _error(e)
     except web.HTTPException as e:
         response = _error(RelayError(e.status, *HTTP_ERRORS.get(e.status, ("bad_request", "De aanvraag klopt niet."))))
-    except Exception:
-        log.exception("unhandled error on %s", request.match_info.route.resource.canonical
-                      if request.match_info.route.resource else "an unknown path")
+    except Exception as e:
+        log.error("unhandled error on %s: %s", request.match_info.route.resource.canonical
+                  if request.match_info.route.resource else "an unknown path", place(e))
         response = jresp({"error": {"code": "internal", "message": "Er ging iets mis op de relay."}}, 500)
     if (response.status >= 400 and not response.prepared and request.headers.get(IN_BODY) == "1"
             and response.content_type == "application/json"):       # the operator's pages are HTML
@@ -324,6 +325,11 @@ async def contacts(request: web.Request) -> web.Response:
     return jresp(await _relay(request).contacts(query))
 
 
+def _plain(text: str) -> str:
+    """Without what JSON can carry and a message can't: control characters and halves of a character."""
+    return re.sub("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]", "", text)
+
+
 async def message_send(request: web.Request) -> web.Response:
     body = await _body(request)
     nonce, to, reply_to = body.get("nonce"), body.get("to", []), body.get("reply_to")
@@ -333,7 +339,7 @@ async def message_send(request: web.Request) -> web.Response:
             or not all(isinstance(body.get(k, ""), str) for k in ("subject", "body"))):
         raise bad_request("Het bericht klopt niet.")
     return jresp(await _relay(request).send_message(
-        request[DEVICE]["id"], nonce, body.get("body", ""), to, body.get("subject", ""), reply_to))
+        request[DEVICE]["id"], nonce, _plain(body.get("body", "")), to, _plain(body.get("subject", "")), reply_to))
 
 
 async def activiteiten(request: web.Request) -> web.Response:
@@ -442,9 +448,7 @@ async def login_complete(request: web.Request, body: dict) -> tuple[str, dict]:
     if AUTH not in request.app:
         raise RelayError(409, "demo", "In de demo hoef je niet in te loggen.")
     await request.app[AUTH].complete_login(str(body.get("login_id", "")), str(body.get("redirect", "")))
-    relay = request.app[RELAY]
-    relay.account_changed()
-    return "notice", {**relay.session(), "text": "Gelukt: de relay is ingelogd bij Magister."}
+    return "notice", {**request.app[RELAY].session(), "text": "Gelukt: de relay is ingelogd bij Magister."}
 
 
 async def account_forget(request: web.Request, _: dict) -> tuple[str, dict]:  # NOSONAR
@@ -573,7 +577,6 @@ async def visitor_start(entry: Entry, opened: dict, body: dict) -> None:  # NOSO
 
 async def visitor_complete(entry: Entry, opened: dict, body: dict) -> None:
     await entry.auth.complete_login(str(body.get("login_id", "")), str(body.get("redirect", "")))
-    entry.relay.account_changed()
     # Done here: the code was for this one login.
     opened.update(account="", login=None, done="Gelukt! Je telefoon laat nu je rooster en cijfers zien. Je kunt deze pagina sluiten.")
 

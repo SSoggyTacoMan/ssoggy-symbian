@@ -40,7 +40,8 @@ static bool canShow(const QString &path)
 static QString downloadFolder()
 {
 #ifdef Q_OS_SYMBIAN
-    return QString::fromLatin1("E:/Symmagister");
+    // E: is the N8's mass memory; a phone without it (or with it handed to a computer over USB) has only C:.
+    return QString::fromLatin1(QDir(QLatin1String("E:/")).exists() ? "E:/Symmagister" : "C:/Data/Symmagister");
 #else
     return QDir::homePath() + QString::fromLatin1("/Symmagister");
 #endif

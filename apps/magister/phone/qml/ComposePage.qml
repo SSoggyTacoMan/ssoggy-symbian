@@ -56,8 +56,8 @@ Page {
     function ask() {
         error = "";
         if (replyTo === "" && chosen.length === 0) error = Strings.needRecipient;
-        else if (replyTo === "" && subjectField.text.replace(/\s/g, "") === "") error = Strings.needSubject;
-        else if (bodyField.text.replace(/\s/g, "") === "") error = Strings.needBody;
+        else if (replyTo === "" && blank(subjectField.text)) error = Strings.needSubject;
+        else if (blank(bodyField.text)) error = Strings.needBody;
         else confirm.open();
     }
 
@@ -75,7 +75,7 @@ Page {
             if (status === 200) {
                 app.toast(Strings.sent);
                 app.dataRev++;
-                app.goBack();
+                if (app.pageStack.currentPage === page) app.goBack();       // else the reader went on already
                 return;
             }
             unsure = !!err && err.code === "send_unsure";
@@ -89,7 +89,17 @@ Page {
         ask();
     }
 
-    tools: BackTools {}
+    function blank(text) { return text.replace(/\s/g, "") === ""; }
+
+    // What was typed exists only here.
+    function leave() {
+        if (busy || (blank(bodyField.text) && blank(subjectField.text))) app.goBack();
+        else discard.open();
+    }
+
+    tools: ToolBarLayout {
+        ToolButton { platformInverted: ui.light; iconSource: "toolbar-back"; onClicked: page.leave() }
+    }
 
     Rectangle { anchors.fill: parent; color: ui.page; z: -1 }
 
@@ -188,6 +198,15 @@ Page {
         }
     }
 
+    QueryDialog {
+        id: discard
+        titleText: Strings.discardTitle
+        message: Strings.discardQuestion
+        acceptButtonText: Strings.discard
+        rejectButtonText: Strings.keepWriting
+        platformInverted: ui.light
+        onAccepted: app.goBack()
+    }
     QueryDialog {
         id: confirm
         titleText: Strings.send

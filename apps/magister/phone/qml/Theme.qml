@@ -13,7 +13,7 @@ QtObject {
     property color line: light ? "#E3E7EE" : "#292D34"
     property color text: light ? "#14171C" : "#F1F3F6"
     property color sub: light ? "#5B6472" : "#A5ADB9"
-    property color faint: light ? "#8A93A1" : "#727B88"
+    property color faint: light ? "#667080" : "#838C99"
 
     property color accent: light ? "#1F55C4" : "#9CBCFF"
     property color accentFill: light ? "#DBE6FF" : "#22335A"

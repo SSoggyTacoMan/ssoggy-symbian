@@ -33,6 +33,10 @@ Page {
 
     // The public relay: this phone gets its own account there.
     function join() {
+        if (app.configured && app.baseUrl === Config.relay) {       // it still has one; a new one would lose the login
+            app.leaveSetup();
+            return;
+        }
         error = "";
         busy = true;
         app.send({ method: "POST", url: Api.registerUrl(Config.relay), body: { name: "Symmagister" }, timeout: Api.TIMEOUT_MS },
@@ -175,9 +179,8 @@ Page {
                     text: Strings.publicRelay
                     onClicked: {
                         setupPage.error = "";
-                        if (app.configured && app.openRelay) { app.leaveSetup(); return; }      // it still has an account there
                         setupPage.own = false;
-                        if (!app.configured) setupPage.join();
+                        if (!app.configured || app.baseUrl === Config.relay) setupPage.join();
                     }
                 }
             }

@@ -308,13 +308,13 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until(f"app.pageStack.currentPage && app.pageStack.currentPage.objectName === '{objectname}'",
                        label=objectname + " page")
 
-        def dialog(self):
-            """Press the accept button of the confirm dialog that is open."""
+        def dialog(self, press: str = "accept"):
+            """Press a button of the confirm dialog that is open: "accept" or "reject"."""
             found = [o for o in self.view.contentItem().findChildren(QObject)
                      if "QueryDialog" in o.metaObject().className() and o.property("visible")]
             self.check(len(found) == 1, f"one open dialog, got {len(found)}")
             if found:
-                self.js("accept()", found[0])
+                self.js(press + "()", found[0])
 
         # ------------------------------------------------------------- scenarios
         def setup(self):
@@ -492,6 +492,10 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.js("app.loadSession(function () {})")
             self.until("app.relayOffline", label="the relay counts as away", timeout=20000)
             self.shot("02-today-offline")
+            self.js("app.manualRefresh()")
+            self.check(self.js("app.refreshing"), "a refresh is under way")
+            self.until("!app.refreshing", label="and it ends", timeout=20000)
+            self.check("Geen antwoord" in str(self.js("banner.text")), "says that it failed")
             self.relay.send_signal(signal.SIGCONT)
             # at worst: a poll that was already held (32 s watchdog), a retry 2 s later, and another held one
             self.until("!app.relayOffline", label="back without a tap", timeout=90000)
@@ -594,6 +598,11 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.current("compose")
             self.on("page", "bodyField.text = 'Ik neem mijn pas mee.'")
             self.shot("03-reply")
+            self.on("page", "leave()")
+            self.shot("03b-discard")
+            self.dialog("reject")               # keep writing
+            self.current("compose")
+            self.check(self.on("page", "bodyField.text") == "Ik neem mijn pas mee.", "nothing typed is lost")
             self.on("page", "ask()")
             self.dialog()
             self.current("message")

@@ -39,6 +39,7 @@ PageStackWindow {
     property int dataRev: 0
     property bool handlingAuth: false
     property bool uncoupling: false
+    property bool refreshing: false
 
     property bool eventsRunning: false
     property int eventFails: 0
@@ -163,9 +164,9 @@ PageStackWindow {
     onInFrontChanged: {
         if (!inFront || !wasAway) return;
         wasAway = false;
-        if (!configured || !sessionLoaded) return;
+        if (!configured) return;
         loadSession(function () {});
-        dataRev++;
+        if (sessionLoaded) dataRev++;
     }
 
     // ---- navigation
@@ -304,11 +305,12 @@ PageStackWindow {
     }
 
     function manualRefresh() {
-        if (!configured) return;
+        if (!configured || refreshing) return;
+        refreshing = true;
         postJson(Api.refreshUrl(baseUrl), {}, function (status, data, err) {
+            refreshing = false;
             dataRev++;
-            if (status === 200) toast("Bijgewerkt.");
-            else toast(Strings.error(err));
+            toast(status === 200 && data ? Strings.refreshed(data.failed) : Strings.error(err));
         });
     }
 
@@ -355,6 +357,7 @@ PageStackWindow {
             applySession(cached, true);
             hadCache = true;
         }
+        if (!sessionLoaded) sessionError = "";      // shows that it is being tried again
         var oldName = account && account.name ? account.name : "";
         var oldSchool = account && account.school ? account.school : "";
         getJson(Api.sessionUrl(baseUrl), function (status, data, err) {

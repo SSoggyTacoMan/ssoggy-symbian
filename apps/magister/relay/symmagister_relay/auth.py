@@ -101,18 +101,24 @@ def parse_paste(pasted: str) -> tuple[str, str | None]:
 class Auth:
     """The login in progress and the token of the signed-in account."""
 
-    def __init__(self, config: Config, store: Store, http: Http, on_expired=lambda: None, clock=time.time):
+    def __init__(self, config: Config, store: Store, http: Http, on_expired=lambda: None, clock=time.time,
+                 on_signed_in=lambda: None):
         self.config = config
         self.store = store
         self.http = http
         self.on_expired = on_expired
+        self.on_signed_in = on_signed_in
         self.clock = clock
         self._refreshing: asyncio.Task | None = None
+        self._completing: dict[str, asyncio.Task] = {}
+        self._completed = ""                    # the login that was finished last
 
     async def close(self) -> None:
         # A refresh may already have used up the old refresh token: let it save the new one.
-        if self._refreshing:
-            await asyncio.wait({self._refreshing}, timeout=15)
+        # The same goes for a login: its code works once.
+        busy = {*self._completing.values(), *([self._refreshing] if self._refreshing else [])}
+        if busy:
+            await asyncio.wait(busy, timeout=15)
 
     # ---------------------------------------------------------------- signing in
     def start_login(self, school: str = "", username: str = "") -> dict:
@@ -148,6 +154,17 @@ class Auth:
             self.store.kv_delete(key)
 
     async def complete_login(self, login_id: str, pasted: str) -> None:
+        """Finish a login. Clicking twice makes the browser drop its first request, but the code in the address works
+        once: so the login is its own task, and the second click joins it."""
+        if login_id and login_id == self._completed:
+            return
+        task = self._completing.get(login_id)
+        if task is None:
+            task = self._completing[login_id] = asyncio.get_running_loop().create_task(self._complete(login_id, pasted))
+            task.add_done_callback(lambda t: (self._completing.pop(login_id, None), t.cancelled() or t.exception()))
+        await asyncio.shield(task)
+
+    async def _complete(self, login_id: str, pasted: str) -> None:
         pending = self._pending(login_id)
         if pending is None:
             raise login_error("Deze inlogpoging is verlopen. Begin opnieuw.", "login_expired")
@@ -167,7 +184,9 @@ class Auth:
         self.store.save_account(tenant=urlsplit(base).netloc, api_base=base, person_id=profile["person_id"],
                                 person_name=profile["name"], children=profile["children"],
                                 permissions=profile["permissions"], **tokens)
+        self._completed = login_id
         log.info("signed in to Magister")
+        self.on_signed_in()
 
     async def _discover(self, token: str) -> str:
         status, data = await self.http.send(

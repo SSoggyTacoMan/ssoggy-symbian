@@ -17,9 +17,10 @@ from datetime import date, datetime, timedelta
 
 from . import normalize
 from .config import Config
-from .errors import RelayError, bad_request, no_account, not_allowed, not_found, unavailable, upstream_timeout
+from .errors import RelayError, bad_request, no_account, not_allowed, not_found, unavailable, upstream_changed, upstream_timeout
 from .events import EventLog, grade_changes, new_messages, schedule_changes
 from .magister import load_profile, relative
+from .redact import place
 from .store import Store
 
 log = logging.getLogger("symmagister.service")
@@ -168,7 +169,13 @@ class Relay:
 
     async def _fetch(self, key: str, fetch: Callable, changed: Callable | None) -> dict:
         epoch = self._epoch
-        payload = await fetch()
+        try:
+            payload = await fetch()
+        except RelayError:
+            raise
+        except Exception as e:          # an answer in a shape nobody foresaw: the phone keeps what it had
+            log.error("an answer from Magister couldn't be read: %s", place(e))
+            raise upstream_changed() from None
         # Not always false (Sonar thinks so): signing in or out changes _epoch while we wait.
         if epoch != self._epoch:  # NOSONAR
             raise unavailable()
@@ -725,9 +732,9 @@ class Relay:
             return (await self.messages(force=True, limit=limit))["stale"]
         fetch = {"schedule": self.schedule, "grades": self.grades, "assignments": self.assignments,
                  "studies": self.study_guides, "activities": self.activities, "absences": self.absences}[resource]
-        stale = False
+        stale, deadline = False, Deadline(limit)        # one for all children: the phone waits no longer for two
         for child in [c["id"] for c in self._account()["children"]] or [None]:
-            stale = (await fetch(child=child, force=True, limit=limit))["stale"] or stale
+            stale = (await fetch(child=child, force=True, limit=deadline.left()))["stale"] or stale
         return stale
 
     async def poll_once(self) -> bool:

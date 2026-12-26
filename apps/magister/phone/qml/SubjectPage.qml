@@ -219,7 +219,7 @@ Page {
                     sub: page.gradeNote(modelData)
                     value: Format.gradeValue(modelData.value)
                     valueTone: modelData.sufficient === false ? "bad" : ""
-                    opacity: modelData.counts === false ? 0.55 : 1
+                    opacity: modelData.counts === false ? 0.7 : 1
                     tappable: false
                     first: index === 0
                     last: index === page.gradeRows.length - 1

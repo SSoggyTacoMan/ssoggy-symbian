@@ -1,14 +1,17 @@
 """Optional Sentry error, trace and log reporting for the Symmagister relay.
 
-Stricter than the other relays: this one handles a pupil's grades, messages and tokens, so
-the SDK's automatic collection of bodies, query strings, headers, SQL and local variables is
-off, and whatever text is left goes through `redact`.
+Sentry is someone else's computer, so it is told less than the log file: what broke, where and on
+which route, never what a request carried, which school it was about or whose numbers were in an
+address. The SDK collects bodies, headers, query strings and local variables unless told not to, and
+those hold grades, messages and tokens. `tests/test_observability.py` checks what is really sent.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import re
+from typing import Any
 
 from .redact import redact
 
@@ -19,7 +22,8 @@ except ImportError:  # optional in test/CI environments without the dependency
     sentry_sdk = None
     LoggingIntegration = None
 
-DATA_COLLECTION = {
+# What the SDK may collect by itself. Anything left out here defaults to "collect it".
+_COLLECT = {
     "user_info": False,
     "cookies": {"mode": "off"},
     "http_headers": {"request": {"mode": "off"}},
@@ -28,6 +32,65 @@ DATA_COLLECTION = {
     "database_query_data": False,
     "stack_frame_variables": False,
 }
+
+# The SDK adds this to every log and span by itself, past the header setting above.
+_CLIENT = "user_agent.original"
+
+# Ids and versions Sentry needs as they are; a redaction pattern could take one for a secret.
+_VERBATIM = {"event_id", "trace_id", "span_id", "parent_span_id", "release", "sentry.release", "sdk", "modules"}
+
+_URL_QUERY = re.compile(r"(\b(?:https?|wss?)://[^\s?#\"'<>]+)[?#][^\s\"'<>]*")
+_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+# IPv6, shortened with "::" or written out. Not a time (12:30:45) or a slice ([::-1]).
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6}::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?"
+                   r"|(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}"
+                   r"|(?<![\w\])]\[)::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})(?![\w:])")
+
+# A school's own address, and the numbers of people, grades and messages in a path.
+_SCHOOL = re.compile(r"\b(?!accounts\.)[a-z0-9-]+\.magister\.net\b", re.I)
+_ID = re.compile(r"(?<=/)\d+(?![\w.])")
+
+
+def scrub(value: Any, key: str = "") -> Any:
+    """`value` with every string in it redacted like a log line, plus addresses and URL queries."""
+    if key in _VERBATIM:
+        return value
+    if isinstance(value, str):
+        text = _URL_QUERY.sub(r"\1?[query]", redact(value))
+        return _IPV6.sub("[ip]", _IPV4.sub("[ip]", _ID.sub("{n}", _SCHOOL.sub("[school].magister.net", text))))
+    if isinstance(value, dict):
+        return {k: scrub(v, k) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub(v) for v in value]
+    return value
+
+
+def _before_send(event: dict, _hint: dict) -> dict:
+    event = scrub(event)
+    # The path carries ids and one-time codes; `transaction` already names the route.
+    (event.get("request") or {}).pop("url", None)
+    for error in (event.get("exception") or {}).get("values") or []:
+        error.pop("value", None)        # an exception can quote a name or a grade; its type and place are enough
+    return event
+
+
+def _before_send_log(entry: dict, _hint: dict) -> dict:
+    # Every argument is repeated on its own, where no pattern can tell a key from a word. The body
+    # has them too, with the text around them.
+    entry["attributes"] = {k: v for k, v in entry["attributes"].items() if not k.startswith("sentry.message.parameter.") and k != _CLIENT}
+    return scrub(entry)
+
+
+def _before_send_span(span: dict, _hint: dict) -> dict:
+    try:
+        name, attributes = scrub(span["name"]), scrub(span.get("attributes") or {})
+        attributes.pop(_CLIENT, None)
+        if str(attributes.get("sentry.op")).endswith(".server"):
+            attributes.pop("url.full", None)
+            attributes.pop("url.path", None)
+    except Exception:  # noqa: BLE001 - if this raised, the SDK would send the span unscrubbed
+        name, attributes = "[scrub failed]", {}
+    return {**span, "name": name, "attributes": attributes}
 
 
 def _env_float(name: str, default: float) -> float:
@@ -43,17 +106,6 @@ def _env_float(name: str, default: float) -> float:
     return value
 
 
-def scrub(value, _hint=None):
-    """Redact every string in a Sentry event, breadcrumb or log record."""
-    if isinstance(value, str):
-        return redact(value)
-    if isinstance(value, dict):
-        return {k: scrub(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [scrub(v) for v in value]
-    return value
-
-
 def init_sentry() -> bool:
     """Initialize Sentry from SENTRY_* environment variables when configured."""
     dsn = os.getenv("SENTRY_DSN", "").strip()
@@ -66,15 +118,16 @@ def init_sentry() -> bool:
         dsn=dsn,
         environment=environment,
         release=os.getenv("SENTRY_RELEASE", "").strip() or None,
-        data_collection=DATA_COLLECTION,
-        max_request_body_size="never",
-        before_send=scrub,
-        before_breadcrumb=scrub,
-        before_send_log=scrub,
+        data_collection=_COLLECT,
+        before_send=_before_send,
+        before_send_log=_before_send_log,
+        before_send_span=_before_send_span,
         traces_sample_rate=_env_float(
             "SENTRY_TRACES_SAMPLE_RATE", 1.0 if local else 0.1
         ),
-        # SDK 3 makes issues of logged errors only when told to, and the middleware logs what it catches.
-        integrations=[LoggingIntegration(event_level=logging.ERROR)],
+        # No `sentry-trace`/`baggage` headers on upstream requests: those servers aren't ours to trace.
+        trace_propagation_targets=[],
+        # Warnings and errors are what a report needs.
+        integrations=[LoggingIntegration(level=logging.WARNING, breadcrumb_level=logging.WARNING, event_level=logging.ERROR)],
     )
     return True

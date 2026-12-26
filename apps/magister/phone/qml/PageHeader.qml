@@ -1,5 +1,6 @@
 import QtQuick 1.1
 import "js/format.js" as Format
+import "js/strings.js" as Strings
 
 // The top of every page: a title, one line below it, and icon buttons on the right. While the data on
 // screen is old, that line says so.
@@ -29,7 +30,7 @@ Item {
         x: ui.margin
         y: 40
         width: parent.width - ui.margin * 2
-        text: bar.stale ? Format.staleLabel(bar.updatedAt) : bar.sub
+        text: app.refreshing && (bar.stale || bar.sub !== "") ? Strings.refreshing : (bar.stale ? Format.staleLabel(bar.updatedAt) : bar.sub)
         color: bar.stale ? ui.warn : ui.sub
         font.pixelSize: ui.small
     }

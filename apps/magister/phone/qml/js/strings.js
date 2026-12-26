@@ -12,6 +12,13 @@ var tabMessages = "Berichten";
 var tabMore = "Meer";
 var refresh = "Verversen";
 var refreshAll = "Alles verversen";
+var refreshing = "Verversen…";
+
+// What to say after a refresh. `failed` is {list: {code, message}}: what Magister had no new answer for.
+function refreshed(failed) {
+    for (var name in failed) return failed[name].code === "stale" ? "Magister gaf geen nieuw antwoord. Je ziet de vorige gegevens." : error(failed[name]);
+    return "Bijgewerkt.";
+}
 var retry = "Opnieuw proberen";
 var download = "Downloaden";
 var search = "Zoeken";
@@ -166,14 +173,14 @@ var settingsTitle = "Instellingen";
 var liteMode = "Lite modus";
 var liteHint = "Minder animaties (aanbevolen op de N8)";
 var aboutTitle = "Over";
-var aboutBody = "Symmagister voor Nokia N8. Niet verbonden aan Iddink of Sanoma.";
+var aboutBody = "Vrije software (GPL-3.0). Niet verbonden aan Magister, Iddink of Sanoma.";
 var aboutVersion = "Versie ";
 var unpairTitle = "Dit apparaat ontkoppelen?";
 var unpairBody = "De telefoon vergeet de koppeling en alle bewaarde gegevens. Je kunt daarna opnieuw koppelen.";
 var unpairBodyOpen = "Alles van jou op de relay en op deze telefoon wordt gewist. Je kunt daarna opnieuw beginnen.";
 var unpairButton = "Ontkoppel";
 var quitApp = "App afsluiten";
-var attachmentsFolder = "Bijlagen worden opgeslagen in E:\\Symmagister.";
+var attachmentsFolder = "Bijlagen staan in de map Symmagister op je telefoon.";
 
 // ---- school lists (studiewijzers, opdrachten, activiteiten, verzuim)
 var schoolTitle = "School";
@@ -215,6 +222,10 @@ var replySubjectHint = "Onderwerp (leeg: RE: …)";
 var bodyHint = "Je bericht";
 var send = "Versturen";
 var sendQuestion = "Dit bericht versturen?";
+var discardTitle = "Bericht weggooien?";
+var discardQuestion = "Wat je hebt getypt, wordt niet bewaard.";
+var discard = "Weggooien";
+var keepWriting = "Verder schrijven";
 var sent = "Bericht verstuurd.";
 var sendAgain = "Toch opnieuw sturen";
 var needRecipient = "Kies minstens één ontvanger.";

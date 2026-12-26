@@ -66,7 +66,7 @@ Item {
 
         Item {
             anchors.fill: parent
-            opacity: root.over || root.off ? 0.5 : 1
+            opacity: root.over || root.off ? 0.7 : 1
 
             Box {
                 x: 11

@@ -1,12 +1,10 @@
 """No credentials, and no school data, in the logs. Plan §6.7 and §6.8 item 9."""
 
-import json
 import logging
 
 import pytest
 
 from symmagister_relay import redact
-from symmagister_relay.observability import DATA_COLLECTION, init_sentry, scrub
 
 from .conftest import KEY, OPERATOR, SECRET
 from .test_api import settle
@@ -110,46 +108,3 @@ async def test_nothing_private_is_logged(fresh, caplog, clock):
               "Kuipers", "geheim", "Uitleguur", "samenvatting", "Berlijn", "veerconstante", "Gouden"]
     for private in secrets + school:
         assert private not in text, private
-
-
-# ---------------------------------------------------------------- Sentry
-def test_sentry_is_off_without_a_dsn(monkeypatch):
-    monkeypatch.delenv("SENTRY_DSN", raising=False)
-    assert init_sentry() is False
-
-
-def test_sentry_gets_no_bodies_queries_or_variables(monkeypatch):
-    """A real SDK client with a transport that keeps what would have been sent."""
-    sentry_sdk = pytest.importorskip("sentry_sdk")
-    sent = []
-
-    class Keep(sentry_sdk.transport.Transport):
-        def capture_envelope(self, envelope):
-            sent.append(envelope)
-
-    real = sentry_sdk.init
-    monkeypatch.setattr(sentry_sdk, "init", lambda **kw: real(**kw, transport=Keep))
-    monkeypatch.setenv("SENTRY_DSN", "https://key@sentry.example/1")
-    assert init_sentry() is True
-    grade = "".join(["8,", "25"])       # a local variable. Source lines are sent along, so it isn't written out here.
-    secret = "refresh_token=" + "x" * 30
-    try:
-        try:
-            raise RuntimeError(f"{secret} {len(grade)}")
-        except RuntimeError:
-            logging.getLogger("symmagister.test").exception("failed with %s", secret)
-        sentry_sdk.flush()
-        body = b"".join(e.serialize() for e in sent)
-        assert b"RuntimeError" in body and b"x" * 30 not in body and grade.encode() not in body
-        event = next(i.payload.json for e in sent for i in e.items if i.type == "event")
-        frames = event["exception"]["values"][0]["stacktrace"]["frames"]
-        assert all("vars" not in f for f in frames)
-    finally:
-        sentry_sdk.get_client().close(timeout=0)
-        real(dsn=None)
-
-
-def test_scrub_and_settings():
-    assert scrub({"a": ["code=GEHEIM", 5, None], "b": ("x",)}) == {"a": [f"code={redact.REDACTED}", 5, None], "b": ["x"]}
-    assert DATA_COLLECTION["http_bodies"] == [] and DATA_COLLECTION["stack_frame_variables"] is False
-    json.dumps(DATA_COLLECTION)
