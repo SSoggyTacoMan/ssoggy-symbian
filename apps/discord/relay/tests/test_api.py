@@ -1089,7 +1089,8 @@ async def test_a_tag_that_is_gone_posts_nothing(env):
 
 
 async def test_a_send_and_a_new_thread_never_share_a_nonce_record(env):
-    client, *_ = env
+    client, relay, _ = env
+    relay.bucket = TokenBucket(burst=9, interval=60)
     sent = await client.post("/messages", headers=H, json={"channel": GENERAL, "content": "hi", "nonce": "same"})
     assert "message" in await sent.json()
     made = await client.post("/thread/new", headers=H,
