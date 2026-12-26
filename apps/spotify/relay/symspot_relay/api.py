@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import ClientError, web
 
-from . import API_VERSION, __version__, art, diag, qr, quality, shapes
+from . import API_VERSION, __version__, art, card, diag, health, qr, quality, shapes, wordlyrics
 from .accounts import show_code
 from .audio import BYTES_PER_SECOND, CHANNELS, SAMPLE_RATE, AudioHub, StreamClosed
 from .commands import CommandError
@@ -26,7 +26,7 @@ from .images import clamp_size, is_allowed_image_url, resize_to_jpeg
 from .lyrics import LyricsUnavailable, Query
 from .replay import PERIODS as REPLAY_PERIODS
 from .setup import is_local
-from .webapi import ApiError
+from .webapi import ApiError, error_body, phone_error
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +44,16 @@ def _with_bitrate(codec: list[str], bitrate: list[str]) -> list[str]:
         return codec
     i = codec.index("-b:a")
     return [*codec[:i], *bitrate, *codec[i + 2:]]
+
+
+def card_response(cards: card.CardShelf, request: web.Request) -> web.Response:
+    """A lyrics card for whoever has its address: another phone can't pair just to see it."""
+    jpeg = cards.get(request.match_info["id"])
+    if jpeg is None:
+        raise web.HTTPNotFound(text="This card is gone. Make it again on the phone.")
+    return web.Response(body=jpeg, content_type="image/jpeg", headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": 'inline; filename="lyrics.jpg"', "Referrer-Policy": "no-referrer"})
 
 
 def _is_remote(request: web.Request) -> bool:
@@ -64,6 +74,9 @@ TTL = {
     "albums": 120,
     "artists": 300,
     "search": 120,
+    "shows": 300,
+    # Short: resume points move while you listen.
+    "show": 60,
     # Short: a song just played should be on the list when the page opens.
     "history": 30,
 }
@@ -78,9 +91,20 @@ class UpstreamError(Exception):
     pass
 
 
+# How long an expired answer is kept for when Spotify fails (S5), and how many.
+STALE_KEEP_S = 24 * 3600
+STALE_MAX = 200
+# A copy Spotify says is unchanged is used again only this long after it was fetched:
+# the picture addresses in it expire within a day.
+REVALIDATE_MAX_S = 6 * 3600
+
+
 @dataclass
 class TtlCache:
     entries: dict[str, tuple[float, Any]] = field(default_factory=dict)
+    # Last good answer per key, with its wall-clock time, served (marked
+    # stale) when Spotify is out of quota or unreachable. Bounded.
+    last_good: dict[str, tuple[float, Any]] = field(default_factory=dict)
 
     def get(self, key: str) -> Any | None:
         hit = self.entries.get(key)
@@ -88,7 +112,7 @@ class TtlCache:
             return hit[1]
         return None
 
-    def put(self, key: str, ttl: float, value: Any) -> None:
+    def put(self, key: str, ttl: float, value: Any, fetched: float | None = None) -> None:
         now = time.monotonic()
         if len(self.entries) >= 300:
             self.entries = {k: v for k, v in self.entries.items() if v[0] > now}
@@ -97,9 +121,71 @@ class TtlCache:
                 for k, _ in sorted(self.entries.items(), key=lambda kv: kv[1][0])[: len(self.entries) - 299]:
                     del self.entries[k]
         self.entries[key] = (now + ttl, value)
+        self.last_good.pop(key, None)  # re-insert: newest last, oldest dropped first
+        self.last_good[key] = (fetched or time.time(), value)
+        while len(self.last_good) > STALE_MAX:
+            self.last_good.pop(next(iter(self.last_good)))
+
+    def stale(self, key: str) -> tuple[float, Any] | None:
+        """The last good answer for `key` if it is under STALE_KEEP_S old."""
+        hit = self.last_good.get(key)
+        if hit and time.time() - hit[0] < STALE_KEEP_S:
+            return hit
+        return None
 
     def clear(self) -> None:
+        # A change the phone made (save, playlist edit): old copies are wrong now.
         self.entries.clear()
+        self.last_good.clear()
+
+
+def _stale_or_error(cache: TtlCache, key: str, exc: ApiError) -> web.Response:
+    """When Spotify fails for a reason that will pass, answer with the last
+    good copy and say how old it is; otherwise the error."""
+    code, _ = phone_error(exc)
+    hit = cache.stale(key) if code in _STALE_OK else None
+    if hit is None:
+        return _error(exc)
+    saved_at, body = hit
+    if isinstance(body, dict):
+        body = dict(body, stale=True, saved_ms=int(saved_at * 1000), stale_reason=code)
+    return web.json_response(body, headers={"Cache-Control": "no-store"})
+
+
+def _cache_key(request: web.Request) -> str:
+    """Path and query without `fresh`, so a forced reload refreshes the same
+    copy a normal load reads."""
+    # The first value of a repeated name is the one the handlers read.
+    rest = sorted((k, request.query[k]) for k in set(request.query) if k != "fresh")
+    return request.path + "?" + "&".join(f"{k}={v}" for k, v in rest)
+
+
+async def _same_playlist(request: web.Request, a, old: Any) -> bool:
+    """True when the playlist's snapshot_id is still the one in `old`."""
+    snap = old.get("snapshot_id") if isinstance(old, dict) else None
+    # Where you stopped in an episode moves without the playlist changing.
+    if not snap or any("resume_ms" in item for item in old.get("items") or []):
+        return False
+    return await a.api.playlist_snapshot(_spotify_id(request)) == snap
+
+
+async def _revalidated(cache: TtlCache, key: str, kind: str, request, revalidate) -> Any | None:
+    """An expired copy that Spotify says is unchanged, put back for another
+    TTL; None when there is none, it changed, or the check failed. A limit is
+    raised: asking for the whole list then would only repeat it."""
+    hit = cache.stale(key)
+    if hit is None or time.time() - hit[0] > REVALIDATE_MAX_S:
+        return None
+    try:
+        same = await revalidate(request, request[ACCOUNT_KEY], hit[1])
+    except ApiError as exc:
+        if phone_error(exc)[0] in ("rate_limited", "quota_exceeded"):
+            raise
+        return None  # the full fetch decides (and may serve the stale copy)
+    if not same:
+        return None
+    cache.put(key, TTL[kind], hit[1], fetched=hit[0])
+    return hit[1]
 
 
 def token_of(request: web.Request) -> str | None:
@@ -137,15 +223,14 @@ def _spotify_id(request: web.Request) -> str:
 
 
 def _error(exc: ApiError) -> web.Response:
-    if exc.status == 401:
-        code, status = "not_signed_in", 503
-    elif exc.status == 429:
-        code, status = "rate_limited", 503
-    elif exc.status == 404:
-        code, status = "not_found", 404
-    else:
-        code, status = "spotify_error", 502
-    return web.json_response({"error": code, "message": exc.message}, status=status)
+    _, status = phone_error(exc)
+    headers = {"Retry-After": str(round(exc.retry_after))} if exc.retry_after is not None else None
+    return web.json_response(error_body(exc), status=status, headers=headers)
+
+
+# Errors after which an older copy is better than nothing (S5): Spotify is
+# slow, out of quota or unreachable. Not after "not found" or "signed out".
+_STALE_OK = {"rate_limited", "quota_exceeded", "spotify_unreachable", "spotify_error"}
 
 
 class PhoneApi:
@@ -162,6 +247,8 @@ class PhoneApi:
         # Upstream searches per account: 1 per 2 s (cache hits are free). A
         # search-as-you-type loop with unique prefixes must not hammer the API.
         self.search_limit = diag.RateLimits(count=1, window=2.0)
+        self.tools = health.ToolVersions()
+        self.canaries: dict[str, health.Canary] = {}
 
     def add_to(self, app: web.Application) -> None:
         r = app.router
@@ -176,7 +263,11 @@ class PhoneApi:
         r.add_get("/v1/playlists", self.browse("playlists", lambda q, a: a.api.my_playlists(_offset(q))))
         r.add_get(
             "/v1/playlist/{id}",
-            self.browse("playlist", lambda q, a: a.api.playlist(_spotify_id(q), _offset(q))),
+            self.browse(
+                "playlist",
+                lambda q, a: a.api.playlist(_spotify_id(q), _offset(q)),
+                revalidate=_same_playlist,
+            ),
         )
         r.add_get("/v1/album/{id}", self.browse("album", lambda q, a: a.api.album(_spotify_id(q))))
         r.add_get("/v1/artist/{id}", self.browse("artist", lambda q, a: a.api.artist(_spotify_id(q))))
@@ -186,19 +277,29 @@ class PhoneApi:
             "/v1/artists",
             self.browse("artists", lambda q, a: a.api.followed_artists(q.query.get("after") or None)),
         )
+        r.add_get("/v1/shows", self.browse("shows", lambda q, a: a.api.saved_shows(_offset(q))))
+        r.add_get("/v1/show/{id}", self.browse("show", lambda q, a: a.api.show(_spotify_id(q), _offset(q))))
         r.add_get("/v1/search", self.search)
         r.add_get("/v1/devices", self.devices)
         r.add_get("/v1/queue", self.queue)
         r.add_get("/v1/saved", self.saved)
         r.add_get("/v1/img", self.image)
         r.add_get("/v1/lyrics/{id}", self.lyrics)
+        r.add_get("/v1/lyrics-sources", self.lyrics_sources)
+        r.add_post("/v1/lyrics-sources", self.lyrics_sources_set)
         r.add_get("/v1/mesh", self.mesh)
+        r.add_get("/v1/pick", self.pick)
         r.add_get("/v1/palette", self.palette)
         r.add_get("/v1/header", self.header)
         r.add_get("/v1/history", self.browse("history", lambda q, a: a.api.history()))
         r.add_get("/v1/replay", self.replay)
         r.add_get("/v1/stream", self.stream)
         r.add_post("/v1/diag", self.diag_report)
+        r.add_post("/v1/lyrics-card", self.lyrics_card)
+        r.add_get("/v1/lyrics-card/{id}/qr", self.lyrics_card_qr)
+        r.add_get("/card/{id}", self.card_image)
+        r.add_get("/v1/scrobble/status", self.scrobble_status)
+        r.add_get("/v1/status", self.status)
         r.add_get("/v1/quality", self.quality_get)
         r.add_post("/v1/quality", self.quality_set)
         r.add_post("/internal/event", self.librespot_event)
@@ -217,6 +318,36 @@ class PhoneApi:
                 # What this connection negotiated, for the phone test (S6).
                 "tls": _tls_of(request),
             }
+        )
+
+    async def status(self, request: web.Request) -> web.Response:
+        """Relay health for a paired phone (S5): tools, limits, disk, canary."""
+        a = request[ACCOUNT_KEY]
+        c = self.s.config
+        librespot_v, ffmpeg_v = await asyncio.gather(
+            self.tools.version("librespot", c.librespot), self.tools.version("ffmpeg", c.ffmpeg)
+        )
+        device = a.hub.state.get("device") or {}
+        playing_here = bool(a.hub.state.get("playing") and device.get("is_phone"))
+        canary = self.canaries.setdefault(a.id, health.Canary()).check(
+            installed=bool(c.librespot) and bool(librespot_v),
+            status=a.librespot.status,
+            playing_here=playing_here,
+            flowing=a.audio.flowing,
+            last_audio=a.audio.last_data,
+        )
+        return web.json_response(
+            {
+                "version": __version__,
+                "api": API_VERSION,
+                **health.runtime(),
+                "tools": {"librespot": librespot_v, "ffmpeg": ffmpeg_v},
+                "canary": canary,
+                "quota": health.quota_hint(a.api.last_limited_ms, a.api.last_limited_reason, a.api.calls),
+                "disk_free_mb": health.free_mb(c.cache_dir),
+                "signed_in": a.auth.signed_in,
+            },
+            headers={"Cache-Control": "no-store"},
         )
 
     async def pair_request(self, request: web.Request) -> web.Response:
@@ -316,18 +447,20 @@ class PhoneApi:
         return web.json_response(result)
 
     # --- browse ------------------------------------------------------------
-    def browse(self, kind: str, fetch):
+    def browse(self, kind: str, fetch, revalidate=None):
         async def handler(request: web.Request) -> web.Response:
-            key = f"{request.path}?{request.query_string}"
             fresh = request.query.get("fresh") == "1"
+            key = _cache_key(request)
             a = request[ACCOUNT_KEY]
-            body = None if fresh else a.cache.get(key.replace("&fresh=1", ""))
-            if body is None:
-                try:
+            body = None if fresh else a.cache.get(key)
+            try:
+                if body is None and not fresh and revalidate is not None:
+                    body = await _revalidated(a.cache, key, kind, request, revalidate)
+                if body is None:
                     body = await fetch(request, a)
-                except ApiError as exc:
-                    return _error(exc)
-                a.cache.put(key.replace("&fresh=1", ""), TTL[kind], body)
+                    a.cache.put(key, TTL[kind], body)
+            except ApiError as exc:
+                return _stale_or_error(a.cache, key, exc)
             return web.json_response(body)
 
         return handler
@@ -335,7 +468,7 @@ class PhoneApi:
     async def search(self, request: web.Request) -> web.Response:
         q = request.query.get("q", "").strip()[:100]
         kind = request.query.get("type", "all")
-        if kind not in ("all", "track", "album", "artist", "playlist"):
+        if kind not in ("all", "track", "album", "artist", "playlist", "show"):
             raise web.HTTPBadRequest(text="bad type")
         if not q:
             return web.json_response({"query": "", "offset": 0})
@@ -353,7 +486,7 @@ class PhoneApi:
             try:
                 body = await a.api.search(q, kind, _offset(request))
             except ApiError as exc:
-                return _error(exc)
+                return _stale_or_error(a.cache, key, exc)
             a.cache.put(key, TTL["search"], body)
         return web.json_response(body)
 
@@ -426,23 +559,27 @@ class PhoneApi:
         return web.json_response(body, headers={"Cache-Control": "no-store"})
 
     # --- lyrics ------------------------------------------------------------
-    async def lyrics(self, request: web.Request) -> web.Response:
-        track_id = _spotify_id(request)
-        a = request[ACCOUNT_KEY]
+    async def _track(self, a, track_id: str) -> dict[str, Any]:
+        """The song playing now is already known; anything else is one Web API call."""
+        track = a.hub.state.get("track") or {}
+        if track.get("id") != track_id:
+            track = shapes.track(await a.api.get(f"/tracks/{track_id}")) or {}
+        return track
 
+    async def _lyrics_of(self, a, track_id: str) -> dict[str, Any]:
         async def query() -> Query | None:
-            # The song playing now is already known; anything else is one
-            # Web API call (only made when the lyrics aren't cached).
-            track = a.hub.state.get("track") or {}
-            if track.get("id") != track_id:
-                track = shapes.track(await a.api.get(f"/tracks/{track_id}")) or {}
+            track = await self._track(a, track_id)   # only when the lyrics aren't cached
             if not track.get("name"):
                 return None
             return Query(track["name"], track.get("artists", ""), track.get("album", ""),
-                         int(track.get("ms") or 0))
+                         int(track.get("ms") or 0), track.get("artist", ""))
 
+        chosen = [s for s, on in a.lyrics_choice.ordered(self.s.lyrics.sources) if on]
+        return await self.s.lyrics.get(track_id, query, chosen)
+
+    async def lyrics(self, request: web.Request) -> web.Response:
         try:
-            body = await self.s.lyrics.get(track_id, query)
+            body = await self._lyrics_of(request[ACCOUNT_KEY], _spotify_id(request))
         except ApiError as exc:
             return _error(exc)
         except LyricsUnavailable:
@@ -450,8 +587,81 @@ class PhoneApi:
                 {"error": "lyrics_unavailable", "message": "The lyrics service didn't answer."},
                 status=502,
             )
-        # Lyrics for a track never change; the phone may keep them a day.
-        return web.json_response(body, headers={"Cache-Control": "private, max-age=86400"})
+        if request.query.get("words") != "1":
+            body = wordlyrics.without_words(body)
+        # Lyrics for a track never change, but which source answers is a setting: the
+        # phone may keep them a day, unless there is a choice to change its mind about.
+        keep = "no-store" if len(self.s.lyrics.sources) > 1 else "private, max-age=86400"
+        return web.json_response(body, headers={"Cache-Control": keep})
+
+    async def lyrics_card(self, request: web.Request) -> web.Response:
+        """`{"id": track, "lines": [index, ...]}` -> a picture of those lines, kept an hour."""
+        a = request[ACCOUNT_KEY]
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        body = body if isinstance(body, dict) else {}
+        track_id, picked = body.get("id"), body.get("lines")
+        if not isinstance(track_id, str) or not SPOTIFY_ID.match(track_id) or not isinstance(picked, list) \
+                or not 1 <= len(picked) <= card.MAX_LINES or not all(type(i) is int for i in picked):
+            raise web.HTTPBadRequest(text=f"id, and 1 to {card.MAX_LINES} line numbers")
+        try:
+            track = await self._track(a, track_id)
+            lines = (await self._lyrics_of(a, track_id))["lines"]
+            words = [lines[i]["x"] for i in sorted(set(picked)) if 0 <= i < len(lines) and lines[i].get("x")]
+            if not words or not track.get("img"):
+                raise web.HTTPBadRequest(text="no words there")
+            jpeg = await asyncio.to_thread(card.draw_card, await self._cover(track["img"], 640), track["img"],
+                                           track["name"], track["artists"], words)
+        except ApiError as exc:
+            return _error(exc)
+        except LyricsUnavailable:
+            return web.json_response(
+                {"error": "lyrics_unavailable", "message": "The lyrics service didn't answer."}, status=502)
+        except card.NoFont:
+            return web.json_response(
+                {"error": "no_font", "message": "The relay has no font for these letters."}, status=422)
+        card_id = self.s.cards.put(jpeg)
+        return web.json_response({"id": card_id, "url": self._card_url(request, card_id), "expires_s": card.KEEP_S})
+
+    def _card_url(self, request: web.Request, card_id: str) -> str:
+        """Where another phone opens the card: the public site, or this relay's plain HTTP
+        port (its HTTPS certificate is one only the N8 trusts)."""
+        c = self.s.config
+        base = c.public_url or f"http://{request.url.host}:{c.port}"
+        return f"{base}/card/{card_id}"
+
+    async def lyrics_card_qr(self, request: web.Request) -> web.Response:
+        card_id = request.match_info["id"]
+        if self.s.cards.get(card_id) is None:
+            raise web.HTTPNotFound()
+        body = await asyncio.to_thread(qr.png, self._card_url(request, card_id), 240)
+        return web.Response(body=body, content_type="image/png", headers={"Cache-Control": "no-store"})
+
+    async def card_image(self, request: web.Request) -> web.Response:
+        return card_response(self.s.cards, request)
+
+    async def lyrics_sources(self, request: web.Request) -> web.Response:
+        rows = request[ACCOUNT_KEY].lyrics_choice.ordered(self.s.lyrics.sources)
+        return web.json_response({"sources": [
+            {"name": s.name, "label": s.label, "detail": s.detail, "words": s.word_timed, "on": on} for s, on in rows
+        ]}, headers={"Cache-Control": "no-store"})
+
+    async def lyrics_sources_set(self, request: web.Request) -> web.Response:
+        """`{"sources": [{"name", "on"}]}`, all of them, in the order to ask them."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        rows = body.get("sources") if isinstance(body, dict) else None
+        known = {s.name for s in self.s.lyrics.sources}
+        if not isinstance(rows, list) or not all(
+            isinstance(r, dict) and isinstance(r.get("on"), bool) for r in rows
+        ) or sorted(str(r.get("name")) for r in rows) != sorted(known):
+            raise web.HTTPBadRequest(text="every source once, each with a name and on")
+        request[ACCOUNT_KEY].lyrics_choice.save([r["name"] for r in rows], [r["name"] for r in rows if not r["on"]])
+        return await self.lyrics_sources(request)
 
     # --- covers ------------------------------------------------------------
     async def _cover(self, url: str, size: int) -> bytes:
@@ -499,6 +709,26 @@ class PhoneApi:
             cover = await self._cover(url, art.MESH_PX)
             try:
                 body = await asyncio.to_thread(art.mesh_jpeg, cover, art.seed_of(url), width, height)
+            except Exception:  # noqa: BLE001 - Pillow raises many types for a bad image
+                raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
+            self.art.put(key, body)
+        return web.Response(
+            body=body, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"}
+        )
+
+    async def pick(self, request: web.Request) -> web.Response:
+        """A Home "Top picks" card's picture (art.pick_jpeg)."""
+        url = request.query.get("u", "")
+        try:
+            width, height = int(request.query.get("w", "200")), int(request.query.get("h", "268"))
+        except ValueError:
+            raise web.HTTPBadRequest(text="w and h must be numbers") from None
+        key = f"pick:{width}x{height}:{url}"
+        body = self.art.get(key)
+        if body is None:
+            cover = await self._cover(url, 300)
+            try:
+                body = await asyncio.to_thread(art.pick_jpeg, cover, width, height)
             except Exception:  # noqa: BLE001 - Pillow raises many types for a bad image
                 raise web.HTTPBadGateway(text="upstream sent an unreadable image") from None
             self.art.put(key, body)
@@ -640,6 +870,10 @@ class PhoneApi:
             await proc.wait()
 
     # --- phone test reports (phone/TESTING.md) --------------------------------
+    async def scrobble_status(self, request: web.Request) -> web.Response:
+        rows = request[ACCOUNT_KEY].scrobbler.status()
+        return web.json_response({"services": rows}, headers={"Cache-Control": "no-store"})
+
     # --- streaming quality (quality.py) ------------------------------------------
     async def quality_get(self, request: web.Request) -> web.Response:
         a = request[ACCOUNT_KEY]

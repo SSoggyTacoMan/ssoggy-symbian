@@ -677,6 +677,44 @@ Page {
                     ListItem {
                         width: parent.width
                         onClicked: {
+                            var on = !page.client.compactMessages;
+                            page.client.compactMessages = on;
+                            page.client.setSetting("compactMessages", on ? "1" : "0");
+                            page.app.toast((on ? "Compact" : "Cozy") + " messages (applies on next start)");
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "Messages: " + (page.client && page.client.compactMessages ? "Compact" : "Cozy")
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            role: "SubTitle"
+                            width: parent.width
+                            text: "Compact drops the avatars; tap a name for the profile"
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
+                        onClicked: {
+                            var on = !page.client.clock12;
+                            page.client.clock12 = on;
+                            page.client.setSetting("clock12", on ? "1" : "0");
+                            page.app.toast((on ? "12-hour" : "24-hour") + " clock (applies on next start)");
+                        }
+                        ListItemText {
+                            anchors.left: parent.paddingItem.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "Title"
+                            width: parent.width
+                            text: "Clock: " + (page.client && page.client.clock12 ? "12-hour" : "24-hour")
+                        }
+                    }
+                    ListItem {
+                        width: parent.width
+                        onClicked: {
                             var on = !page.client.liteMode;
                             page.client.liteMode = on;
                             page.client.setSetting("liteMode", on ? "1" : "0");

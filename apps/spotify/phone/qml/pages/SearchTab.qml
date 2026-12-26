@@ -83,7 +83,8 @@ Item {
         {title: "Songs", type: "track", key: "tracks", more: "See all songs"},
         {title: "Artists", type: "artist", key: "artists", more: "See all artists"},
         {title: "Albums", type: "album", key: "albums", more: "See all albums"},
-        {title: "Playlists", type: "playlist", key: "playlists", more: "See all playlists"}
+        {title: "Playlists", type: "playlist", key: "playlists", more: "See all playlists"},
+        {title: "Podcasts", type: "show", key: "shows", more: "See all podcasts"}
     ]
 
     function search() {

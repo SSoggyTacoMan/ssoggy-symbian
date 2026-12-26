@@ -3,6 +3,7 @@ FocusScope {
     id: f
     property alias text: edit.text
     property alias cursorPosition: edit.cursorPosition
+    property alias readOnly: edit.readOnly
     property string placeholderText: ""
     property int inputMethodHints: 0
     property alias wrapMode: edit.wrapMode

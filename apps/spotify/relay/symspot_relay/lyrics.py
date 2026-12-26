@@ -11,7 +11,8 @@ The phone gets a small, flat shape it can put straight into a ListView:
      "lines": [{"t": 0, "gap": 1}, {"t": 12340, "x": "First line"}, ...]}
 
 `t` is when the line starts, in song milliseconds. A `gap` row is an
-instrumental break. Unsynced lyrics have `synced: false` and no `t`.
+instrumental break. Unsynced lyrics have `synced: false` and no `t`. Word-timed
+sources (`wordlyrics.py`) add `w`, `right` and `bg` to a line.
 """
 
 from __future__ import annotations
@@ -29,6 +30,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from aiohttp import ClientError, ClientSession
+
+from .store import JsonStore
 
 log = logging.getLogger(__name__)
 
@@ -151,9 +154,9 @@ def clean_title(title: str) -> str:
     return cleaned or title.strip()
 
 
-def first_artist(artists: str) -> str:
-    # The phone's track shape joins artists with ", ".
-    return artists.split(", ")[0].strip() if artists else ""
+def first_artist(track: dict[str, Any]) -> str:
+    """The first artist of a `shapes.track`, which joins their names with ", "."""
+    return track.get("artist") or (track.get("artists") or "").split(", ")[0].strip()
 
 
 # --- sources ------------------------------------------------------------------
@@ -163,6 +166,11 @@ class Query:
     artists: str
     album: str
     duration_ms: int
+    artist: str = ""  # the first one, if `artists` doesn't start with it and a ", "
+
+    @property
+    def first_artist(self) -> str:
+        return first_artist({"artist": self.artist, "artists": self.artists})
 
 
 @dataclass
@@ -172,9 +180,16 @@ class Found:
     plain: list[Obj] | None = None
     instrumental: bool = False
 
+    @property
+    def word_timed(self) -> bool:
+        return any("w" in line for line in self.synced or ())
+
 
 class Source(Protocol):
-    name: str
+    name: str        # in the answer, the cache and the settings
+    label: str       # for people
+    detail: str
+    word_timed: bool  # can it say when each word is sung?
 
     async def find(self, q: Query) -> Found | None:
         """Lyrics for `q`; None if this source has none.
@@ -192,6 +207,9 @@ class LrcLib:
     """
 
     name = "lrclib"
+    label = "LRCLIB"
+    detail = "Whole lines, open data"
+    word_timed = False
 
     def __init__(self, base: str, session: Callable[[], ClientSession | None]) -> None:
         self.base = base.rstrip("/")
@@ -215,7 +233,7 @@ class LrcLib:
 
     async def find(self, q: Query) -> Found | None:
         title = clean_title(q.title)
-        artist = first_artist(q.artists)
+        artist = q.first_artist
         seconds = round(q.duration_ms / 1000)
         hit: Obj | None = None
         if title and artist and seconds:
@@ -281,28 +299,34 @@ async def ask_all(sources: list[Source], q: Query) -> Found | None:
     pending ahead of it. Asked one after another, each miss would cost its own
     round trip before the next was even tried.
 
-    Synced lyrics win; failing that, plain ones from the highest-priority
-    source that had them; then "instrumental". If nobody had anything and
-    any source failed, raises LyricsUnavailable so the miss isn't cached.
+    Word-timed lyrics win; then line-timed ones, then plain ones, each from the
+    highest-priority source that had them; then "instrumental". If nobody had
+    anything and any source failed, raises LyricsUnavailable so the miss isn't
+    cached.
     """
     tasks = [asyncio.ensure_future(s.find(q)) for s in sources]
     answers: list[Found | None] = []
     failed = False
     try:
-        for task in tasks:
+        for i, task in enumerate(tasks):
             try:
                 found = await task
             except (TimeoutError, ClientError, LyricsUnavailable, ValueError) as exc:
                 log.info("lyrics source failed: %s", exc)
                 failed = True
                 found = None
-            if found is not None and found.synced:
-                return found
             answers.append(found)
+            if found is not None and found.word_timed:
+                return found
+            # Lines are the best there will be once nobody left can time words.
+            if any(a is not None and a.synced for a in answers) \
+                    and not any(getattr(s, "word_timed", False) for s in sources[i + 1:]):
+                break
     finally:
         for task in tasks:
             task.cancel()
-    for want in ("plain", "instrumental"):
+        await asyncio.gather(*tasks, return_exceptions=True)
+    for want in ("synced", "plain", "instrumental"):
         for found in answers:
             if found is not None and getattr(found, want):
                 return found
@@ -330,7 +354,8 @@ def shape(track_id: str, found: Found | None) -> Obj:
 
 class LyricsCache:
     """One JSON file per track. Hits are kept for good (lyrics don't change);
-    a miss is kept for MISS_TTL_S. Bounded: past MAX_FILES the oldest files
+    a miss is kept for MISS_TTL_S, and either only answers for the sources that
+    were asked (`asked`): switching one on asks again. Bounded: past MAX_FILES the oldest files
     are deleted (LRU by mtime), so the cache cannot grow forever."""
 
     MAX_FILES = 5000
@@ -358,12 +383,14 @@ class LyricsCache:
                 pass
         return removed
 
-    def get(self, track_id: str) -> Obj | None:
+    def get(self, track_id: str, asked: str = "lrclib") -> Obj | None:
         try:
             entry = json.loads(self._path(track_id).read_text())
         except (OSError, ValueError):
             return None
-        if not isinstance(entry, dict) or not isinstance(entry.get("body"), dict):
+        # Files from before there was a choice were all LRCLIB's.
+        if not isinstance(entry, dict) or not isinstance(entry.get("body"), dict) \
+                or entry.get("asked", "lrclib") != asked:
             return None
         body = entry["body"]
         is_miss = not body.get("lines") and not body.get("instrumental")
@@ -371,12 +398,12 @@ class LyricsCache:
             return None
         return entry["body"]
 
-    def put(self, track_id: str, body: Obj) -> None:
+    def put(self, track_id: str, body: Obj, asked: str = "lrclib") -> None:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)  # cached lyrics files
         fd, tmp = tempfile.mkstemp(dir=self.root, suffix=".tmp")
         try:
             with os.fdopen(fd, "w") as f:
-                json.dump({"at": time.time(), "body": body}, f, ensure_ascii=False)
+                json.dump({"at": time.time(), "asked": asked, "body": body}, f, ensure_ascii=False)
             os.replace(tmp, self._path(track_id))
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
@@ -386,28 +413,59 @@ class LyricsCache:
             self.trim()
 
 
+class LyricsChoice:
+    """Which of the relay's sources one account asks, and in what order (lyrics.json).
+    Everything the relay offers is on until it is switched off."""
+
+    def __init__(self, store: JsonStore) -> None:
+        self.store = store
+
+    def ordered(self, sources: list[Source]) -> list[tuple[Source, bool]]:
+        """Every source, in this account's order, with whether it is on. One the relay
+        gained since the order was saved comes after the ones before it by default."""
+        saved = self.store.load()
+        order = saved.get("order") if isinstance(saved.get("order"), list) else []
+        off = saved.get("off") if isinstance(saved.get("off"), list) else []
+        by_name = {s.name: s for s in sources}
+        result = [by_name[n] for n in dict.fromkeys(n for n in order if isinstance(n, str)) if n in by_name]
+        for i, source in enumerate(sources):
+            if source not in result:
+                before = next((s for s in reversed(sources[:i]) if s in result), None)
+                result.insert(result.index(before) + 1 if before else 0, source)
+        return [(s, s.name not in off) for s in result]
+
+    def save(self, order: list[str], off: list[str]) -> None:
+        self.store.save({"order": order, "off": off})
+
+
 class Lyrics:
     """Cached lookups, with requests for the same track sharing one lookup."""
 
     def __init__(self, cache: LyricsCache, sources: list[Source]) -> None:
         self.cache = cache
         self.sources = sources
-        self._inflight: dict[str, asyncio.Future[Obj]] = {}
+        self._inflight: dict[tuple[str, str], asyncio.Future[Obj]] = {}
 
-    async def get(self, track_id: str, query: Callable[[], Awaitable[Query | None]]) -> Obj:
-        cached = await asyncio.to_thread(self.cache.get, track_id)
+    async def get(self, track_id: str, query: Callable[[], Awaitable[Query | None]],
+                  sources: list[Source] | None = None) -> Obj:
+        if sources is None:
+            sources = self.sources
+        asked = ",".join(s.name for s in sources)
+        cached = await asyncio.to_thread(self.cache.get, track_id, asked)
         if cached is not None:
             return cached
-        pending = self._inflight.get(track_id)
+        key = (track_id, asked)
+        pending = self._inflight.get(key)
         if pending is not None:
             return await asyncio.shield(pending)
         fut: asyncio.Future[Obj] = asyncio.get_running_loop().create_future()
-        self._inflight[track_id] = fut
+        self._inflight[key] = fut
         try:
-            q = await query()
-            found = await ask_all(self.sources, q) if q is not None else None
+            q = await query() if sources else None
+            found = await ask_all(sources, q) if q is not None else None
             body = shape(track_id, found)
-            await asyncio.to_thread(self.cache.put, track_id, body)
+            if sources:
+                await asyncio.to_thread(self.cache.put, track_id, body, asked)
             fut.set_result(body)
             return body
         except BaseException as exc:
@@ -415,4 +473,4 @@ class Lyrics:
             fut.exception()  # mark retrieved: nobody else may be waiting
             raise
         finally:
-            del self._inflight[track_id]
+            del self._inflight[key]

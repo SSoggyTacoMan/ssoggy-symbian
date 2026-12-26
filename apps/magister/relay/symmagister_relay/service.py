@@ -17,9 +17,10 @@ from datetime import date, datetime, timedelta
 
 from . import normalize
 from .config import Config
-from .errors import RelayError, bad_request, no_account, not_allowed, not_found, unavailable, upstream_timeout
+from .errors import RelayError, bad_request, no_account, not_allowed, not_found, unavailable, upstream_changed, upstream_timeout
 from .events import EventLog, grade_changes, new_messages, schedule_changes
 from .magister import load_profile, relative
+from .redact import place
 from .store import Store
 
 log = logging.getLogger("symmagister.service")
@@ -137,6 +138,7 @@ class Relay:
                 "state": account["state"], "children": account["children"]},
             "capabilities": self.capabilities(),
             "demo": self.config.demo,
+            "open": self.config.open,
             "last_event_id": self.store.event_bounds()[1],
             "now": normalize.iso(self.now()),
         }
@@ -167,7 +169,13 @@ class Relay:
 
     async def _fetch(self, key: str, fetch: Callable, changed: Callable | None) -> dict:
         epoch = self._epoch
-        payload = await fetch()
+        try:
+            payload = await fetch()
+        except RelayError:
+            raise
+        except Exception as e:          # an answer in a shape nobody foresaw: the phone keeps what it had
+            log.error("an answer from Magister couldn't be read: %s", place(e))
+            raise upstream_changed() from None
         # Not always false (Sonar thinks so): signing in or out changes _epoch while we wait.
         if epoch != self._epoch:  # NOSONAR
             raise unavailable()
@@ -317,7 +325,7 @@ class Relay:
         if self._fills.get(key) is task:
             del self._fills[key]
         if not task.cancelled() and task.exception():
-            log.error("fetching grade weights failed", exc_info=task.exception())
+            log.error("fetching grade weights failed: %s", place(task.exception()))
 
     # ---------------------------------------------------------------- messages
     async def messages(self, folder: str | None = None, query: str = "", skip: int = 0, count: int = PAGE,
@@ -513,8 +521,10 @@ class Relay:
             self._rewrite(f"message:{person}:{message_id}", {**opened[0], "unread": False})
 
     def _rewrite(self, key: str, payload: dict) -> None:
-        """Correct a cached answer; it stays as old as it was."""
-        self.store.cache_put(key, payload, self.store.cache_get(key)[1])
+        """Correct a cached answer; it stays as old as it was. One that made room for others meanwhile stays away."""
+        kept = self.store.cache_get(key)
+        if kept:
+            self.store.cache_put(key, payload, kept[1])
 
     async def attachment(self, message_id: str, attachment_id: str):
         """(attachment, an open download). The size cap is checked again while streaming."""
@@ -724,9 +734,9 @@ class Relay:
             return (await self.messages(force=True, limit=limit))["stale"]
         fetch = {"schedule": self.schedule, "grades": self.grades, "assignments": self.assignments,
                  "studies": self.study_guides, "activities": self.activities, "absences": self.absences}[resource]
-        stale = False
+        stale, deadline = False, Deadline(limit)        # one for all children: the phone waits no longer for two
         for child in [c["id"] for c in self._account()["children"]] or [None]:
-            stale = (await fetch(child=child, force=True, limit=limit))["stale"] or stale
+            stale = (await fetch(child=child, force=True, limit=deadline.left()))["stale"] or stale
         return stale
 
     async def poll_once(self) -> bool:
@@ -757,8 +767,8 @@ class Relay:
             await asyncio.sleep(self.config.poll_seconds)
             try:
                 await self.poll_once()
-            except Exception:
-                log.exception("background refresh failed")
+            except Exception as e:
+                log.error("background refresh failed: %s", place(e))
 
 
 def send_unsure() -> RelayError:

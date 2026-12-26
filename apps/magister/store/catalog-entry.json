@@ -1,0 +1,23 @@
+{
+  "id": "symmagister",
+  "name": "Symmagister",
+  "uid3": "0xE5A03101",
+  "workflow": "magister-build-sis.yml",
+  "artifact": "Symmagister-sis",
+  "sisFile": "Symmagister.sis",
+  "extras": [
+    {
+      "src": "LICENSE.txt",
+      "as": "symmagister-LICENSE.txt"
+    },
+    {
+      "src": "NOTICE.txt",
+      "as": "symmagister-NOTICE.txt"
+    }
+  ],
+  "minFirmware": "Symbian Belle (Nokia N8, E7, ...)",
+  "paths": [
+    "apps/magister/phone"
+  ],
+  "versionFrom": "apps/magister/phone/Symmagister.pro"
+}

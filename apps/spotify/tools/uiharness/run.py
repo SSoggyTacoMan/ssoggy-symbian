@@ -62,6 +62,10 @@ def prepare_qml(dst: Path, relay_host: str) -> Path:
             t, n = re.subn(r'var defaultRelay = "[^"]*";', f"var defaultRelay = {json.dumps(relay_host)};", t)
             if not n:
                 raise RuntimeError("config.js has no defaultRelay line to rewrite; refusing to load the real relay")
+        if f.suffix == ".js" and "openDatabaseSync(" in t:
+            # Qt 4.7 has LocalStorage as a global; Qt 6 needs the module (js/snapshot.js).
+            t = t.replace(".pragma library", ".pragma library\n.import QtQuick.LocalStorage 2.15 as Sql", 1)
+            t = t.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
         return t
 
     return prepare_qml_tree(ROOT / "phone" / "qml", dst, patch)
@@ -162,6 +166,11 @@ class Relay(QObject):
     @Slot(result=bool)
     def pinMismatch(self):
         return False
+
+    @Slot(result=str)
+    def upgradedPin(self):
+        # Stand-in for relaynet's SHA-1 to SHA-256 pin upgrade (S9): nothing to move.
+        return ""
 
     @Slot(str)
     def setPairingTarget(self, base):
@@ -391,6 +400,11 @@ class Harness(HarnessBase):
         self.view.setSource(QUrl.fromLocalFile(str(main)))
         self.view.show()
 
+    def at_top(self, name):
+        """Whether the list called `name` shows the top of its header."""
+        v = self.root().findChild(QObject, name)
+        return v is not None and v.property("contentY") <= v.property("originY") + 1
+
     def pjs(self, expr):
         """Evaluate in the current page's scope (its ids and functions)."""
         self._n = getattr(self, "_n", 0) + 1
@@ -470,14 +484,33 @@ class Harness(HarnessBase):
             step(1500, lambda: self.shot("02-search"))
             step(100, lambda: self.pjs("tabs.currentTab = libraryTab"))
             step(1500, lambda: self.shot("03-library"))
+            step(0, lambda: self.check(self.at_top("libraryList"), "Library starts below its first rows"))
             step(0, lambda: self.check(self.pjs("libraryTab.visible && !homeTab.visible"),
                                        f"library tab shown (lib {self.pjs('libraryTab.visible')}, home {self.pjs('homeTab.visible')})"))
             step(100, lambda: self.pjs("tabs.currentTab = homeTab"))
             step(100, go("Collection", {"kind": "playlist", "uri": mine["uri"], "name": mine["name"], "img": ""}))
             step(1800, lambda: self.shot("04-playlist"))
+            step(100, lambda: self.js("window.pageStack.push(Qt.resolvedUrl('pages/ReorderPage.qml'), "
+                                      f"{{store: appStore, playlistId: {json.dumps(mine['id'])}, name: {json.dumps(mine['name'])}}})"))
+            step(2000, lambda: self.pjs("(grab.at = 2 * rowHeight + 5, dragFrom = dragAt = 0, dragTo(grab.at))"))
+            step(200, lambda: self.shot("04b-reorder-dragging"))
+            step(100, lambda: self.pjs("drop()"))
+            step(1500, lambda: self.check(self.pjs("changed && saving === 0 && feed.model.get(2).pos === 2 && feed.model.get(0).pos === 0"),
+                                         "a dragged song is saved and the places follow"))
+            step(0, lambda: self.shot("04c-reorder-saved"))
+            step(100, lambda: self.js(POP_PAGE))
+            step(600, lambda: self.pjs("trackMenu.show(feed.model.get(0))"))
+            step(500, lambda: self.shot("04d-song-menu"))
+            step(100, lambda: self.pjs("trackMenu.close()"))
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("Collection", {"kind": "album", "uri": album["uri"], "name": album["name"], "img": ""}))
             step(1800, lambda: self.shot("05-album"))
+            step(100, lambda: self.js(POP_PAGE))
+            show = demo._show()
+            step(200, go("Collection", {"kind": "show", "uri": show["uri"], "name": show["name"], "img": ""}))
+            step(1800, lambda: self.shot("05b-podcast"))
+            step(0, lambda: self.check(self.pjs("feed.model.count") == 3,
+                                       "podcast page lists its three episodes"))
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("Artist", {"uri": artist["uri"], "name": artist["name"], "img": ""}))
             step(1800, lambda: self.shot("06-artist"))
@@ -486,6 +519,22 @@ class Harness(HarnessBase):
             step(1800, lambda: self.shot("07-now-playing"))
             step(100, lambda: self.js("appStore.command('pause', {})"))
             step(1500, lambda: self.shot("08-now-playing-paused"))
+            step(100, lambda: self.js("appStore.command('seek', {ms: 7000})"))
+            step(100, lambda: self.pjs("lyricsMode = true"))
+            step(1500, lambda: self.check(self.pjs("lyricsModel.source") == "betterlyrics" and self.pjs("lyricsModel.duet"),
+                                          f"word-timed duet loaded (source {self.pjs('lyricsModel.source')})"))
+            step(0, lambda: self.shot("08b-lyrics-duet"))
+            step(100, lambda: self.js("appStore.setLyricsLarge(true)"))
+            step(600, lambda: self.shot("08b2-lyrics-large"))
+            step(100, lambda: self.js("appStore.setLyricsLarge(false)"))
+            step(100, lambda: self.pjs("trackMenu.lyricsRequested()"))
+            step(600, lambda: self.pjs("(toggle(1), toggle(2))"))
+            step(200, lambda: self.shot("08c-lyrics-card-lines"))
+            step(100, lambda: self.pjs("make()"))
+            step(2500, lambda: self.check(self.pjs("cardId !== '' && url.indexOf('/card/') > 0"), "the relay made a lyrics card"))
+            step(300, lambda: self.shot("08d-lyrics-card-code"))
+            step(100, lambda: self.js(POP_PAGE))
+            step(100, lambda: self.pjs("lyricsMode = false"))
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("Queue", {}))
             step(1500, lambda: self.shot("09-queue"))
@@ -509,9 +558,27 @@ class Harness(HarnessBase):
                                        "quality Low asks for MP3 128"))
             step(100, lambda: self.js("appStore.setQuality('low')"))
             step(100, lambda: self.pjs("liteSwitch.checked = true"))
+            step(100, lambda: self.js("window.pageStack.push(Qt.resolvedUrl('pages/LyricsSourcesPage.qml'), {store: appStore})"))
+            step(1000, lambda: self.shot("11c-lyrics-sources"))
+            step(100, lambda: self.pjs("toggle(0)"))
+            step(1500, lambda: self.check(self.pjs("sources[0].on") is False and self.js("appStore.lyricsSourcesRev") == 1,
+                                         "a lyrics source switched off is saved"))
+            step(100, lambda: self.pjs("save(Util.movedUp(sources, 3))"))
+            step(1500, lambda: self.check(self.pjs("sources[2].name") == "lrclib", "a lyrics source moved up is saved"))
+            step(0, lambda: self.shot("11d-lyrics-sources-changed"))
             step(100, lambda: self.js(POP_PAGE))
+            step(400, lambda: self.js(POP_PAGE))
             step(200, go("Replay", {}))
             step(1800, lambda: self.shot("12-replay"))
+            step(100, lambda: self.js("window.pageStack.push(Qt.resolvedUrl('pages/ReplayStoriesPage.qml'), {store: appStore, "
+                                      "summary: window.pageStack.currentPage.summary})"))
+            step(1200, lambda: self.shot("12b-replay-story"))
+            step(100, lambda: self.pjs("step(1)"))
+            step(800, lambda: self.shot("12c-replay-story-song"))
+            step(100, lambda: self.pjs("at = cards.length - 1"))
+            step(500, lambda: self.shot("12d-replay-story-list"))
+            step(100, lambda: self.pjs("step(1)"))
+            step(500, lambda: self.check(self.js("window.pageStack.currentPage.objectName") == "Replay", "a tap past the last card goes back"))
             step(100, lambda: self.js(POP_PAGE))
             step(200, go("List", {"title": "Recently played", "path": "/v1/history"}))
             step(1500, lambda: self.shot("13-history"))
@@ -534,6 +601,17 @@ class Harness(HarnessBase):
             step(100, lambda: self.js("relay.base = 'http://127.0.0.1:9'"))
             step(4000, lambda: self.shot("02-relay-unreachable"))
             step(0, lambda: self.check(not self.js("appStore.connected"), "store notices the relay is gone"))
+            # Home was saved on the phone while online (S5): offline it shows that copy and says so.
+            step(100, lambda: self.pjs("homeTab.load(false)"))
+            step(2500, lambda: self.shot("03-home-saved-copy"))
+            step(0, lambda: self.check("showing what was" in str(self.pjs("homeTab.note")),
+                                       f"home keeps its rows offline (note: {self.pjs('homeTab.note')!r}, error: {self.pjs('homeTab.error')!r})"))
+            # As after a restart with no relay: nothing on screen, the copy saved on the phone shows.
+            step(100, lambda: self.pjs("homeTab.loadedOnce = false; homeTab.sections = []; homeTab.note = ''; homeTab.load(false)"))
+            step(2500, lambda: self.shot("04-home-saved-on-phone"))
+            step(0, lambda: self.check("saved at" in str(self.pjs("homeTab.note"))
+                                       and self.pjs("homeTab.sections.length") > 0,
+                                       f"cold offline start shows the phone's saved copy (note: {self.pjs('homeTab.note')!r})"))
         return self._run_steps(t[0] + 500)
 
 

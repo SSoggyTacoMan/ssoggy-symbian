@@ -118,7 +118,10 @@ def when(value: object) -> datetime | None:
         offset = timedelta(hours=int(zone[1:3]), minutes=int(zone[-2:])) * (-1 if zone[0] == "-" else 1)
     if abs(offset) >= timedelta(hours=24):
         return None
-    return moment.replace(tzinfo=timezone(offset)).astimezone(AMSTERDAM)
+    try:
+        return moment.replace(tzinfo=timezone(offset)).astimezone(AMSTERDAM)
+    except OverflowError:       # .NET's last moment, 9999-12-31T23:59:59Z, means "never" too
+        return None
 
 
 def iso(moment: datetime | None) -> str | None:

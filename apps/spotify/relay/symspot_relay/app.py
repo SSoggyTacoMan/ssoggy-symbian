@@ -27,25 +27,29 @@ from .api import (
     PhoneApi,
     TtlCache,
     UpstreamError,
+    card_response,
     require_pairing,
     token_of,
 )
 from .audio import AudioHub
 from .auth import SpotifyAuth
+from .card import CardShelf
 from .commands import Commands
 from .config import Config
 from .discovery import start_discovery
 from .images import MAX_SOURCE_BYTES, ImageCache
 from .librespot import Librespot
-from .lyrics import LrcLib, Lyrics, LyricsCache
+from .lyrics import LrcLib, Lyrics, LyricsCache, LyricsChoice, Source
 from .pairing import Pairing
 from .quality import QualitySettings, QualityStore
 from .replay import ReplayLog
+from .scrobble import Scrobbler
 from .setup import SetupRoutes
 from .sleep import SleepTimer
 from .state import PlayerSync, StateHub
 from .store import JsonStore
 from .webapi import WebApi
+from .wordlyrics import BetterLyrics, BiniLyrics, LyricsPlus
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +71,7 @@ class Account:
         self.audio = AudioHub()
         self.quality = QualityStore(JsonStore(config.config_dir / "quality.json"))
         self.apply_quality(self.quality.get())
+        self.lyrics_choice = LyricsChoice(JsonStore(config.config_dir / "lyrics.json"))
         self.librespot = Librespot(
             config, self.audio, self.hub, self.sync, f"http://127.0.0.1:{config.port}/internal/event"
         )
@@ -75,6 +80,8 @@ class Account:
         self.commands.sleep = self.sleep
         # Listening history for the Replay page (replay.py).
         self.replay = ReplayLog(config.config_dir / "replay", self.api)
+        self.scrobbler = Scrobbler(self.hub, JsonStore(config.config_dir / "scrobble.json"),
+                                   JsonStore(config.config_dir / "scrobble-queue.json"), config, get_session)
         self.cache = TtlCache()  # browse results for the phone
         self.running = False
 
@@ -85,12 +92,14 @@ class Account:
         self.sync.start()
         self.librespot.start()
         self.replay.start()
+        self.scrobbler.start()
         self.running = True
 
     async def stop(self) -> None:
         # Puts back any volume a fade took away, and ends the timer's task.
         await self.sleep.cancel()
         if self.running:
+            await self.scrobbler.stop()
             await self.replay.stop()
             await self.librespot.stop()
             await self.sync.stop()
@@ -108,10 +117,12 @@ class Services:
     accounts: Accounts = field(init=False)
     images: ImageCache = field(init=False)
     lyrics: Lyrics = field(init=False)
+    cards: CardShelf = field(init=False, default_factory=CardShelf)
     live: dict[str, Account] = field(init=False, default_factory=dict)
     # The HTTPS certificate's files and SHA-1 fingerprint (empty without TLS).
     tls_files: tuple[Path, Path] | None = field(init=False, default=None)
     tls_fingerprint: str = field(init=False, default="")
+    tls_fingerprint_sha1: str = field(init=False, default="")
     _started: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
@@ -119,18 +130,30 @@ class Services:
         if c.tls_port:
             self.tls_files = tls.ensure_certificate(c.tls_dir)
             self.tls_fingerprint = tls.fingerprint(self.tls_files[0])
+            self.tls_fingerprint_sha1 = tls.fingerprint_sha1(self.tls_files[0])
         self.pairing = Pairing(JsonStore(c.config_dir / "phones.json"))
         self.accounts = Accounts(JsonStore(c.config_dir / "accounts.json"), c.max_accounts)
         if not c.public_url:
             self.accounts.ensure_main()
         self.images = ImageCache(c.cache_dir / "img", c.image_cache_bytes)
-        self.lyrics = Lyrics(
-            LyricsCache(c.cache_dir / "lyrics"), [LrcLib(c.lrclib_base, lambda: self.session)]
-        )
+        self.lyrics = Lyrics(LyricsCache(c.cache_dir / "lyrics"), self._lyrics_sources())
         if self.fetch is None:
             self.fetch = self._fetch_image
         for account_id in self.accounts.all():
             self._load(account_id)
+
+    def _lyrics_sources(self) -> list[Source]:
+        c = self.config
+
+        def session() -> ClientSession | None:
+            return self.session
+
+        sources: list[Source] = [LrcLib(c.lrclib_base, session)]
+        if c.word_lyrics:
+            # BitChord's order: the one that matches the recording, then the steadiest host.
+            sources[:0] = [BiniLyrics(c.binilyrics_base, session), BetterLyrics(c.betterlyrics_base, session),
+                           LyricsPlus(c.lyricsplus_mirrors, session)]
+        return sources
 
     # --- accounts -------------------------------------------------------------
     @property
@@ -318,9 +341,14 @@ def create_public_app(services: Services) -> web.Application:
 
     Served on 127.0.0.1:`public_port` behind nginx, which adds the real
     certificate. It has none of the phone API, so nothing else is exposed
-    there. It shares the relay's services (and its lifecycle).
+    there but lyrics cards, by an address that can't be guessed. It shares the relay's services (and its lifecycle).
     """
     app = web.Application(client_max_size=64 * 1024)  # the site is public: bound every body
     app[SERVICES_KEY] = services
+
+    async def card_image(request: web.Request) -> web.Response:
+        return card_response(services.cards, request)
+
+    app.router.add_get("/card/{id}", card_image)
     SetupRoutes(services, public=True).add_to(app)
     return app

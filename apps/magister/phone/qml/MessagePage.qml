@@ -69,7 +69,8 @@ Page {
                 app.messageMarkedRead(messageId);
             } else {
                 readAttempted = false;
-                readError = Strings.error(err);
+                // a school that doesn't let an app mark messages: nothing to do about it, so nothing to say
+                readError = err && err.code === "not_allowed" ? "" : Strings.error(err);
             }
         });
     }
@@ -80,122 +81,89 @@ Page {
 
     function dateLine() {
         if (!doc) return "";
-        var when = app.nowIso ? Format.formatMessageDate(doc.date, app.nowIso) : Format.formatDateShort(Format.isoDate(doc.date));
-        return Strings.fromLabel + ": " + (doc.from || "") + " · " + when;
-    }
-
-    function recipientsLine() {
-        if (!doc) return "";
-        var parts = [];
-        if (doc.to && doc.to.length > 0) parts.push(Strings.toLabel + ": " + doc.to.join(", "));
-        if (doc.cc && doc.cc.length > 0) parts.push("CC: " + doc.cc.join(", "));
-        return parts.join("\n");
+        var parts = [app.nowIso ? Format.formatMessageDate(doc.date, app.nowIso) : Format.formatDateShort(Format.isoDate(doc.date))];
+        if (doc.to && doc.to.length > 0) parts.push(Strings.toWord + doc.to.join(", "));
+        if (doc.cc && doc.cc.length > 0) parts.push("cc " + doc.cc.join(", "));
+        return parts.join("  \u00b7  ");
     }
 
     Component.onCompleted: load()
 
     property string title: doc ? doc.subject : Strings.messagesTitle
-    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }
+    Rectangle { anchors.fill: parent; color: ui.page; z: -1 }
 
     tools: ToolBarLayout {
+        ToolButton { platformInverted: ui.light; iconSource: "toolbar-back"; onClicked: app.goBack() }
         ToolButton {
-            iconSource: "toolbar-back"
-            onClicked: app.goBack()
+            visible: !!page.doc && app.hasCapability("compose")
+            platformInverted: ui.light
+            iconSource: Qt.resolvedUrl("icons/bar-reply-" + (ui.light ? "k" : "w") + ".png")
+            onClicked: page.reply()
         }
     }
+
+    function reply() { app.openPage("ComposePage.qml", { replyTo: messageId, replyName: doc.from }); }
 
     Flickable {
         anchors.fill: parent
         contentWidth: width
-        contentHeight: col.height + 28
+        contentHeight: col.height + 24
         clip: true
 
         Column {
             id: col
             width: parent.width
-            spacing: 8
+            y: 12
+            spacing: 14
 
-            StaleBar {
-                show: page.stale
-                text: Format.staleLabel(page.updatedAt)
-            }
-
-            Text {
-                x: 12
-                width: parent.width - 24
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.doc ? (page.doc.subject || "") : (page.loading ? Strings.loading : Strings.messagesTitle)
-                color: app.textColor
-                font.pixelSize: 20
+            Par {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                visible: !!page.doc
+                text: page.doc ? page.doc.subject || "" : ""
+                font.pixelSize: ui.title
                 font.bold: true
             }
-            Text {
-                x: 12
-                width: parent.width - 24
+            Item {
+                width: parent.width
+                height: Math.max(44, who.height)
                 visible: !!page.doc
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.dateLine()
-                color: app.subColor
-                font.pixelSize: 12
+                Avatar { x: ui.margin; width: 44; name: page.doc ? page.doc.from || "" : ""; strong: true }
+                Column {
+                    id: who
+                    x: 68
+                    width: parent.width - x - ui.margin
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Txt { width: parent.width; text: page.doc ? page.doc.from || "" : ""; font.bold: true }
+                    Par { width: parent.width; lines: 3; text: page.dateLine(); color: ui.sub; font.pixelSize: ui.small }
+                }
             }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: text !== ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.recipientsLine()
-                color: app.subColor
-                font.pixelSize: 11
-            }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: page.readError !== ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.readError
-                color: app.testColor
-                font.pixelSize: 12
-            }
-            Chip {
-                x: 12
-                visible: !!page.doc && page.unread
-                preferredWidth: 190
-                text: page.readBusy ? Strings.loading : Strings.markRead
+            Notice {
+                tone: page.readError !== "" ? "bad" : "warn"
+                text: page.readError !== "" ? page.readError : (page.stale ? Format.staleLabel(page.updatedAt, app.nowIso) : "")
+                tappable: page.readError !== ""
                 onClicked: page.markRead()
             }
-            Chip {
-                x: 12
-                visible: !!page.doc && app.hasCapability("compose")
-                preferredWidth: 190
-                text: Strings.reply
-                onClicked: app.openPage("ComposePage.qml", { replyTo: page.messageId, replyName: page.doc.from })
-            }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: page.error !== "" && !page.doc
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.error
-                color: app.testColor
-                font.pixelSize: 13
-            }
+            Rectangle { x: ui.margin; width: parent.width - 2 * ui.margin; height: 1; visible: !!page.doc; color: ui.line }
 
-            MarkupBlock {
-                doc: page.doc
-                onSave: page.save(attachment)
-            }
+            MarkupBlock { doc: page.doc; onSave: page.save(attachment) }
         }
     }
 
+    EmptyState {
+        y: 120
+        visible: page.error !== "" && !page.doc
+        icon: "warn"
+        title: Strings.notLoaded
+        text: page.error
+        action: Strings.retry
+        onClicked: page.load()
+    }
     BusyIndicator {
         anchors.centerIn: parent
+        platformInverted: ui.light
         visible: page.loading && !page.doc
         running: visible
-        z: 5
     }
 }

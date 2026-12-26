@@ -36,6 +36,12 @@ def redact(text: object) -> str:
     return s
 
 
+def place(error: BaseException) -> str:
+    """"KeyError at normalize.py:121, service.py:171". An exception's own text can quote a name or a grade; this can't."""
+    frames = traceback.extract_tb(error.__traceback__)[::-1]
+    return f"{type(error).__name__} at " + ", ".join(f"{f.filename.replace(chr(92), '/').rsplit('/', 1)[-1]}:{f.lineno}" for f in frames[:6])
+
+
 class RedactFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         try:

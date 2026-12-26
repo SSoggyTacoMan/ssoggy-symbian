@@ -24,7 +24,7 @@ def _code_routes() -> set[str]:
 def _phone_paths() -> set[str]:
     out = set()
     for f in sorted(PHONE.rglob("*")):
-        if f.suffix not in (".qml", ".js") or "3rdparty" in f.parts:
+        if f.suffix not in (".qml", ".js") or "3rdparty" in f.parts or f.name.startswith("test_"):
             continue
         src = f.read_text(encoding="utf-8")
         out.update(m.group(1) for m in re.finditer(r'"(/v1/[a-z0-9_{}/]*)"', src))

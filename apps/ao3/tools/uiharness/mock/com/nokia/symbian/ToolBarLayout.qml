@@ -3,5 +3,6 @@ import QtQuick 2.15
 Row {
     anchors.fill: parent
     property int shown: { var n = 0; for (var i = 0; i < children.length; i++) if (children[i].visible) n++; return n; }
-    spacing: shown > 1 ? (width - shown * 60) / (shown - 1) : 0
+    property real used: { var w = 0; for (var i = 0; i < children.length; i++) if (children[i].visible) w += children[i].width; return w; }
+    spacing: shown > 1 ? (width - used) / (shown - 1) : 0
 }

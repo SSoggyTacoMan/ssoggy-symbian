@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -73,6 +74,12 @@ class Config:
     poll_seconds: int = 600
     ttl: dict[str, int] = field(default_factory=lambda: dict(TTL))
     demo: bool = False
+    # The public relay (accounts.py): phones make their own account, without a code.
+    open: bool = False
+    public_url: str = ""          # where a computer signs in, as the phone shows it: symmagister.example.com
+    max_accounts: int = 100
+    register_per_day: int = 10    # new accounts per address; a school shares one
+    idle_days: int = 90           # longer than a summer holiday
 
     @classmethod
     def from_env(cls, env_file: Path | None = None) -> Config:
@@ -90,6 +97,11 @@ class Config:
             redirect_uri=env("MAGISTER_REDIRECT_URI") or cls.redirect_uri,
             scopes=env("MAGISTER_SCOPES") or cls.scopes,
             fake_upstream=env("SYMMAGISTER_FAKE_UPSTREAM", "").strip().rstrip("/"),
+            open=_env_bool("SYMMAGISTER_OPEN"),
+            public_url=env("SYMMAGISTER_PUBLIC_URL", "").strip().rstrip("/"),
+            max_accounts=_env_int("SYMMAGISTER_MAX_ACCOUNTS", cls.max_accounts),
+            register_per_day=_env_int("SYMMAGISTER_REGISTER_PER_DAY", cls.register_per_day),
+            idle_days=max(1, _env_int("SYMMAGISTER_IDLE_DAYS", cls.idle_days)),
             poll_seconds=max(60, _env_int("SYMMAGISTER_POLL_SECONDS", cls.poll_seconds)),
         )
         if env("SYMMAGISTER_CACHE_TTL"):      # debugging: one TTL for everything
@@ -115,6 +127,16 @@ class Config:
         for name, value in (("SYMMAGISTER_SECRET_KEY", self.secret_key), ("SYMMAGISTER_RELAY_KEY", self.relay_key)):
             if value and len(value) < MIN_KEY:
                 return f"{name} must be at least {MIN_KEY} characters (e.g. `openssl rand -hex 24`)."
+        if self.open:
+            if self.demo:
+                return "SYMMAGISTER_OPEN and --demo don't go together."
+            if not hasattr(sqlite3.Connection, "deserialize"):
+                return "SYMMAGISTER_OPEN needs Python 3.11 or newer."
+            if not self.public_url:
+                return "SYMMAGISTER_OPEN needs SYMMAGISTER_PUBLIC_URL: the address people open on a computer to sign in."
+            if not self.loopback:
+                return "SYMMAGISTER_OPEN only listens on 127.0.0.1, behind a proxy with HTTPS (see deploy/README.md)."
+            return None
         if self.demo or self.secret_key or self.allow_plaintext or self.loopback:
             return None
         return (

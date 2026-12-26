@@ -151,8 +151,11 @@ Page {
     }
 
     // ================================================================== Home
+    TopKeeper { id: homeTop; view: homeList }
+
     ListView {
         id: homeList
+        objectName: "homeList"
         anchors.top: header.bottom
         anchors.topMargin: homePull.busy ? homePull.height : 0     // the spinner sits in the gap
         anchors.bottom: parent.bottom
@@ -164,6 +167,7 @@ Page {
 
         header: Column {
             width: homeList.width
+            onHeightChanged: homeTop.settle()
             Item { width: parent.width; height: 6 }
             HomeShortcut {
                 icon: "images/thread.png"

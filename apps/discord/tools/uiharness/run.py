@@ -438,6 +438,8 @@ class Harness:
 
     def settings_for(self, scenario: str) -> dict:
         """kv rows the app would already have saved. setup/login/error get a fresh phone."""
+        if scenario == "compact":
+            return dict(self.settings_for("chat"), compactMessages="1", clock12="1")
         if scenario == "setup":
             return {}
         if scenario == "login":
@@ -475,6 +477,25 @@ class Harness:
         name = f"harness-page-{self._n}"
         self.js(f"pageStack.currentPage.objectName = '{name}'")
         return self.root().findChild(QObject, name)
+
+    def tap(self, name):
+        """A real finger tap on the first on-screen item called `name` (objectName)."""
+        def walk(item):
+            yield item
+            for child in item.childItems():
+                yield from walk(child)
+        seen = []
+        for item in walk(self.root()):
+            if item.objectName() != name or not item.isVisible() or not item.width():
+                continue
+            pos = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+            if not (0 <= pos.x() < self.view.width() and 80 <= pos.y() < self.view.height() - 120):
+                seen.append((round(pos.x()), round(pos.y())))
+                continue
+            for kind, buttons in ((QEvent.MouseButtonPress, Qt.LeftButton), (QEvent.MouseButtonRelease, Qt.NoButton)):
+                QGuiApplication.sendEvent(self.view, QMouseEvent(kind, pos, pos, Qt.LeftButton, buttons, Qt.NoModifier))
+            return
+        self.log.append(f"HARNESS-ERROR nothing to tap: {name} (off screen at {seen})")
 
     def pjs(self, expr):
         p = self.page()
@@ -623,8 +644,23 @@ class Harness:
             # long-press menu on the last message
             self.at(6400, lambda: self.pjs("openMenu(client.messageModel.count - 1)"))
             self.at(7000, lambda: self.shot("05-message-menu"))
-            self.at(7200, lambda: self.pjs("msgMenu.close()"))
+            self.at(7200, lambda: self.pjs("actions.menu.close()"))
             end = 7600
+            if s == "chat":
+                # every path behind the menu runs: a name that no longer resolves fails the run
+                self.at(7600, lambda: self.pjs("(function(){openMenu(client.messageModel.count - 1); actions.menu.close(); "
+                                               "actions.openReactions()})()"))
+                self.at(8000, lambda: self.shot("06-reactions"))
+                self.at(8200, lambda: self.pjs("actions.openServerEmojis(client.currentChannel, actions.menu.mid)"))
+                self.at(8800, lambda: self.shot("06b-server-emoji"))
+                self.at(9000, lambda: self.pjs("actions.openForward()"))
+                self.at(9400, lambda: self.shot("07-forward"))
+                self.at(9600, lambda: self.pjs("openQuick(actions.menu.mid)"))
+                self.at(10000, lambda: self.shot("08-quick-reply"))
+                self.at(10200, lambda: self.pjs("mention('Aino Virtanen', '910000000000000001')"))
+                self.at(10400, lambda: self.check(self.pjs("composer.text").endswith("<@910000000000000001> "),
+                                                  "mention did not reach the composer: " + str(self.pjs("composer.text"))))
+                end = 10800
         elif s == "thread":
             # D4: active threads show as rows under their parent; opening one is a normal chat
             self.at(2200, lambda: self.js("app.openGuild('920000000000000001')"))
@@ -643,7 +679,10 @@ class Harness:
                                                          " if(m.body==='reply in thread' && m.mine) return true} return false})()") is True,
                                               "thread reply did not land"))
             self.at(8400, lambda: self.shot("03-thread-replied"))
-            end = 8800
+            # the rows survive the channel list being rebuilt
+            self.at(8600, lambda: self.js("client.openGuild('920000000000000001')"))
+            self.at(9000, lambda: self.check(self.pjs(thread_row) >= 0, "thread row gone after a rebuild"))
+            end = 9200
         elif s == "forum":
             # D4: forum channel opens a post list; a post opens like a channel
             self.at(2200, lambda: self.js("app.openGuild('920000000000000001')"))
@@ -661,7 +700,28 @@ class Harness:
             self.at(8600, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat", "post chat did not open"))
             self.at(8800, lambda: self.check(self.js("client.messageModel.count") == 8, "post messages not loaded: " + str(self.js("client.messageModel.count"))))
             self.at(9000, lambda: self.shot("02-post-chat"))
-            end = 9400
+            # a new post from the phone opens as its own chat
+            self.at(9200, lambda: self.js("app.openNewThread('930000000000000015', '', '', '')"))
+            self.at(10200, lambda: self.pjs("(function(){name.text='Harness post'; body.text='made in the harness'})()"))
+            self.at(10600, lambda: self.shot("03-new-post"))
+            self.at(10800, lambda: self.pjs("create()"))
+            self.at(12600, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat"
+                                              and self.js("client.messageModel.count") == 1, "new post did not open"))
+            self.at(12800, lambda: self.shot("04-new-post-chat"))
+            # and a thread started on a message in #general
+            self.at(13000, lambda: self.js(f"app.openChat('{GENERAL}')"))
+            self.at(15000, lambda: self.pjs("openMenu(client.messageModel.count - 1)"))
+            self.at(15600, lambda: self.check(self.pjs("actions.menu.canThread") is True, "no Start thread on a message"))
+            self.at(15800, lambda: self.shot("05-message-menu"))
+            self.at(16000, lambda: self.pjs("(function(){var m = actions.menu; m.close(); page.app.openNewThread("
+                                            "page.client.currentChannel, m.mid, '', m.body)})()"))
+            self.at(16800, lambda: self.pjs("(function(){if(name.text==='') name.text='Side talk'})()"))
+            self.at(17000, lambda: self.shot("06-new-thread"))
+            self.at(17200, lambda: self.pjs("create()"))
+            self.at(19000, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat"
+                                              and self.js("client.currentChannelPrefix") == "\u2514", "new thread did not open"))
+            self.at(19200, lambda: self.shot("07-new-thread-chat"))
+            end = 19600
         elif s == "media":
             # D5: tap the PDF attachment -> saveAttachment to Downloads; tap a photo -> viewer
             self.at(2600, lambda: (self.shot("01-chat"),
@@ -670,24 +730,43 @@ class Harness:
             self.at(2800, lambda: self.check(self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
                                                         "if(m.attachLabel.indexOf('changelog.pdf')>=0) return true} return false})()") is True,
                                              "pdf attachment row missing"))
-            self.at(3000, lambda: self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
-                                          "if(m.attachLabel.indexOf('changelog.pdf')>=0){ client.openAttachment(m.mid); return true }} return false})()"))
+            show = ("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
+                    "if(%s){ list.positionViewAtIndex(i, 2); return true }} return false})()")   # 2: ListView.End
+            self.at(3000, lambda: self.pjs(show % "m.attachLabel.indexOf('changelog.pdf')>=0"))
+            self.at(3300, lambda: self.tap("attachTap"))
             self.at(3600, lambda: self.check(len(self.native.saves) == 1 and "/attachment?" in self.native.saves[0][0]
                                              and self.native.saves[0][1] == "changelog.pdf",
-                                             "saveAttachment not called: " + str(self.native.saves)))
+                                             "tapping the file did not save it: " + str(self.native.saves)))
             self.at(4200, lambda: self.shot("02-downloading"))
-            # photo/gif still -> image viewer
-            self.at(4400, lambda: self.pjs("(function(){for(var i=0;i<client.messageModel.count;i++){var m=client.messageModel.get(i);"
-                                          "if(m.thumb!==''){ app.openImageViewer(client.mediaUrl(m.thumb)); return true }} return false})()"))
-            self.at(5200, lambda: self.check(self.js("pageStack.currentPage.objectName") == "imageviewer",
-                                             "image viewer did not open"))
+            # a tap on a photo opens the viewer
+            photo = {"name": "n8.jpg", "size": 90_000, "image": True, "w": 320, "h": 240,
+                     "thumb": "/media?s=240&u=https%3A%2F%2Fcdn.discordapp.com%2Fembed%2Favatars%2F1.png"}
+            self.at(4300, lambda: self.inject(GENERAL, 910000000000000002, "", extra={"attachments": [photo]}))
+            self.at(4600, lambda: self.pjs("jumpToEnd()"))
+            self.at(5000, lambda: (self.shot("02b-photo"), self.tap("photoTap")))
+            self.at(5400, lambda: self.check(self.js("pageStack.currentPage.objectName") == "imageviewer",
+                                             "tapping the photo did not open the viewer"))
             self.at(5400, lambda: self.shot("03-viewer"))
             self.at(5600, lambda: self.js("pageStack.pop()"))
             # pjs() above renamed the chat page, so compare depth + objectName instead of "chat"
             self.at(6000, lambda: self.check(self.js("pageStack.depth") == getattr(self, "_depth", -1)
                                              and self.js("pageStack.currentPage.objectName") != "imageviewer",
                                              "back from viewer failed: depth=" + str(self.js("pageStack.depth"))))
-            end = 6400
+            # and a tap on an avatar opens that person's profile
+            self.at(6200, lambda: self.tap("avatarTap"))
+            self.at(7000, lambda: self.check(self.js("pageStack.currentPage.objectName") == "userprofile",
+                                             "tapping an avatar did not open the profile: "
+                                             + str(self.js("pageStack.currentPage.objectName"))))
+            end = 7400
+        elif s == "compact":
+            # D9: compact rows without avatars, 12-hour times; a tap on a name opens the profile
+            self.at(2600, lambda: self.check(self.js("pageStack.currentPage.objectName") == "chat", "chat did not open"))
+            self.at(2800, lambda: self.shot("01-compact-chat"))
+            self.at(3200, lambda: self.tap("nameTap"))
+            self.at(4000, lambda: self.check(self.js("pageStack.currentPage.objectName") == "userprofile",
+                                             "tapping a name did not open the profile"))
+            self.at(4200, lambda: self.shot("02-profile"))
+            end = 4600
         elif s == "search":
             # D6: channel search — open from the chat scope, run a query, tap a result
             self.at(2600, lambda: self.js("app.openSearch('" + GENERAL + "', '')"))
@@ -824,7 +903,7 @@ class Harness:
 SCENARIOS = ["setup", "login", "home", "channels", "chat", "chat-long", "pins",
              "photo-picker", "gif-picker", "settings", "offline", "error",
              "trust-dialog", "device-check", "thread", "forum", "media",
-             "search", "profile"]
+             "search", "profile", "compact"]
 
 
 def main():

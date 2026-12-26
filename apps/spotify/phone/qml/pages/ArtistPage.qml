@@ -102,6 +102,8 @@ Page {
         Behavior on color { enabled: !page.store.liteMode; ColorAnimation { duration: 300 } }
     }
 
+    TopKeeper { id: keeper; view: list }
+
     ListView {
         id: list
         anchors.fill: parent
@@ -112,6 +114,7 @@ Page {
 
         header: Column {
             width: list.width
+            onHeightChanged: keeper.settle()
             spacing: platformStyle.paddingMedium
 
             // A photo a little taller than wide (BitChord's ARTIST_PHOTO_RATIO

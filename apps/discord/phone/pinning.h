@@ -22,6 +22,7 @@
 
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QSettings>
+#include <QtCore/QStringList>
 #include <QtDeclarative/QDeclarativeNetworkAccessManagerFactory>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -32,6 +33,10 @@
 
 #include "native/native.h"
 #include "native/racrypto.h"
+
+// One name of a certificate: Qt 4.7 (the N8) gives a QString, Qt 4.8 and later a list.
+static inline QString certNames(const QString &one) { return one; }
+static inline QString certNames(const QStringList &many) { return many.join(QLatin1String(", ")); }
 
 class PinningNetworkAccessManager : public QNetworkAccessManager
 {
@@ -88,15 +93,15 @@ private slots:
         } else if (pinned.isEmpty()) {
             // First contact: no silent trust. The request fails for now; the trust dialog
             // (Native::pendingCertInfo / certificateSeen) decides whether this cert is pinned.
-            const QString cn = cert.subjectInfo(QSslCertificate::CommonName).join(QLatin1String(", "));
-            const QString issuer = cert.issuerInfo(QSslCertificate::CommonName).join(QLatin1String(", "));
+            const QString cn = certNames(cert.subjectInfo(QSslCertificate::CommonName));
+            const QString issuer = certNames(cert.issuerInfo(QSslCertificate::CommonName));
             Native::noteCertSeen(url.host(), url.port(443), cn, issuer,
                                  sha256.toLatin1(), QLatin1String("new"));
         } else {
             // A different certificate than the pinned one: fail, and let the UI say why.
             Native::notePinMismatch(url.host(), url.port(443));
-            const QString cn = cert.subjectInfo(QSslCertificate::CommonName).join(QLatin1String(", "));
-            const QString issuer = cert.issuerInfo(QSslCertificate::CommonName).join(QLatin1String(", "));
+            const QString cn = certNames(cert.subjectInfo(QSslCertificate::CommonName));
+            const QString issuer = certNames(cert.issuerInfo(QSslCertificate::CommonName));
             Native::noteCertSeen(url.host(), url.port(443), cn, issuer,
                                  sha256.toLatin1(), QLatin1String("changed"));
         }

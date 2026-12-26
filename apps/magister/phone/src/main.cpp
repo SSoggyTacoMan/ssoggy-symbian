@@ -3,8 +3,11 @@
 #include <QDeclarativeEngine>
 #include <QDeclarativeView>
 #include <QFile>
+#include <QScopedPointer>
 #include <QUrl>
 #include "attachmentsaver.h"
+#include "relaytrust.h"
+#include "version.h"
 
 // Symmagister: Magister for Symbian Belle. Nearly all of the app is QML/JS; this shell only
 // boots the view and exposes the attachment downloader (binary save needs Qt C++, not XHR).
@@ -31,10 +34,14 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     QApplication::setOrganizationName(QLatin1String("Symmagister"));
     QApplication::setApplicationName(QLatin1String("Symmagister"));
-    QApplication::setApplicationVersion(QLatin1String("0.1.0"));
+    QApplication::setApplicationVersion(QLatin1String(SYMMAGISTER_VERSION));
 
-    AttachmentSaver saver;
+    // Declared before what uses them. The public relay's certificate is built into the app.
+    RelayNetworkFactory network(QLatin1String("symmagister.ssoggy.com"), QLatin1String(":/certs/relay.crt"));
+    QScopedPointer<QNetworkAccessManager> downloads(network.create(0));
+    AttachmentSaver saver(downloads.data());
     QDeclarativeView view;
+    view.engine()->setNetworkAccessManagerFactory(&network);
     QObject::connect(view.engine(), SIGNAL(quit()), &app, SLOT(quit()));
     view.rootContext()->setContextProperty(QLatin1String("downloader"), &saver);
     view.rootContext()->setContextProperty(QLatin1String("appVersion"), QApplication::applicationVersion());

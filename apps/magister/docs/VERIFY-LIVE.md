@@ -37,13 +37,16 @@ export SYMMAGISTER_DATA_DIR=$(mktemp -d)          # thrown away afterwards
 4. Leave it running for over an hour with a `get messages` now and then: R1-R3.
 5. "Account verwijderen", stop the relay, delete `$SYMMAGISTER_DATA_DIR`.
 
+On the public relay the same goes with the app itself, or without a phone: `POST /api/v1/register`, `POST /api/v1/link`, and
+the code on <https://symmagister.ssoggy.com>. Do the run above first: its log is on your own screen.
+
 ## Signing in
 
 | # | What | Where | Status | If it's wrong |
 |---|---|---|---|---|
 | L1 | The authorize address with `client_id=M6LOAPP`, `response_type=code id_token`, PKCE S256 works in a normal browser | `auth.authorize_url` | from source | No login at all |
 | L2 | `acr_values=tenant:<school>.magister.net` + `prompt=select_account` picks the school; without it you can still choose one. `login_hint` fills in the name (Discipulus only sends it together with a school) | `auth.authorize_url` | from source | Drop the parameter that hurts |
-| L3 | The browser ends on `m6loapp://oauth2redirect/#code=…&state=…` and **the address can be copied**. Which browsers show it? | `auth.parse_paste`, `pages._login` | guess | The page needs other instructions, e.g. the network tab, or a small helper app for the scheme |
+| L3 | The browser is sent to `m6loapp://oauth2redirect/#code=…&state=…` and **the address can be copied from the Console**: Chrome and Edge write `Failed to launch 'm6loapp://…'`, Firefox `Prevented navigation to “m6loapp://…”`. The address bar of Chrome keeps the login page's own address (tried with a redirect of our own) | `auth.parse_paste`, `pages._login` | from other projects that sign in this way; not tried with Magister | The page needs other instructions: the Network tab is on it as the second way |
 | L4 | The code matches `[A-Za-z0-9._~-]{16,512}` | `auth.CODE` | guess | "Hier staat geen inlogcode in" on a good paste |
 | L5 | `/connect/token` answers `access_token, refresh_token, expires_in` | `auth._token` | from source | |
 | L6 | `host-meta.json?rel=magister-api`: `links[0].href` is the school. **The plan says `https://<school>.magister.net/`, but Discipulus appends paths directly to it, which suggests it ends in `/api`.** The relay takes only the host, so both work | `magister.Http.api_base` | from source (contradictory) | |
@@ -54,6 +57,7 @@ export SYMMAGISTER_DATA_DIR=$(mktemp -d)          # thrown away afterwards
 | # | What | Where | Status | If it's wrong |
 |---|---|---|---|---|
 | R1 | A refresh gives a new refresh token (the relay handles both) | `auth._refresh` | open | |
+| R5 | Uncoupling a phone or "Account verwijderen" only forgets the tokens here. Does Magister have an address to end the session there (OpenID's `revocation_endpoint`)? | | open | The session at Magister lives until it runs out |
 | R2 | How long a refresh token lives; what a password change does | | open | More frequent logins; say so in the README |
 | R3 | An early-expired token gives an error with the text `SecurityToken Expired` (the relay also refreshes on any 401) | `magister._call` | from source | |
 | R4 | Two refreshes at once void each other (the relay never does that) | `auth.refresh` | open | |

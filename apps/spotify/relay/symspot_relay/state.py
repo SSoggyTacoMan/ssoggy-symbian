@@ -15,7 +15,7 @@ import time
 from typing import Any
 
 from . import shapes
-from .webapi import ApiError, WebApi
+from .webapi import ApiError, WebApi, backoff_seconds, phone_error
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +95,10 @@ class PlayerSync:
         self.n8_name = n8_name
         self._nudge = asyncio.Event()
         self._task: asyncio.Task | None = None
+        # After a 429 the poller waits this long (monotonic time) before the
+        # next timed poll: Spotify's Retry-After, or longer when the quota is
+        # used up (S5). A command's nudge still polls at once.
+        self.backoff_until = 0.0
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="player-sync")
@@ -112,11 +116,19 @@ class PlayerSync:
         self._nudge.set()
 
     def interval(self) -> float:
+        wait = self.backoff_until - time.monotonic()
         if not self.hub.state["signed_in"]:
-            return 10.0
-        if not self.hub.watched:
-            return 20.0
-        return 2.0 if self.hub.state["playing"] else 5.0
+            base = 10.0
+        elif not self.hub.watched:
+            base = 20.0
+        elif self.hub.state["playing"] and not (self.hub.state.get("device") or {}).get("is_phone"):
+            base = 2.0
+        else:
+            # Paused, or playing on the phone: librespot's events already
+            # report play, pause, seek and song changes, so a slower poll
+            # spends less of the account's Web API quota.
+            base = 5.0
+        return max(base, wait)
 
     async def _run(self) -> None:
         while True:
@@ -142,10 +154,12 @@ class PlayerSync:
             body = await self.api.player()
         except ApiError as exc:
             if exc.status == 401:
-                await self.hub.update(signed_in=False, error="not_signed_in")
+                await self.hub.update(signed_in=False, error=phone_error(exc)[0])
             elif exc.status == 429:
-                await self.hub.update(error="rate_limited")
+                self.backoff_until = time.monotonic() + backoff_seconds(exc)
+                await self.hub.update(error=phone_error(exc)[0])
             return
+        self.backoff_until = 0.0
         await self.apply(body)
 
     async def apply(self, body: dict[str, Any] | None) -> None:

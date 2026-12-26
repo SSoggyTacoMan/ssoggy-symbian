@@ -2188,3 +2188,119 @@ test("renderMsg highlight policy end-to-end: reply-to-mine and role ping highlig
     assert.deepEqual(msgs.map((m) => m.highlight), [false, true, true, false],
                      "own msg never, reply-to-mine yes, role ping on my role yes, @everyone no");
 });
+
+test("/thread/new: a forum post and a thread on a message, send-limited and de-duplicated", () => {
+    const FORUM = "300000000000000099";
+    const posted = [];
+    const d = boot({ routes: [(r) => {
+        if (r.method !== "POST" || !/\/threads(\?use_nested_fields=true)?$/.test(r.url)) return undefined;
+        posted.push(r);
+        return [201, JSON.stringify({ id: "93500000000000002" + posted.length, type: 11, name: r.body.name,
+            parent_id: r.url.indexOf(FORUM) >= 0 ? FORUM : GENERAL, guild_id: GUILD,
+            applied_tags: r.body.applied_tags || [], thread_metadata: { archived: false, locked: false } })];
+    }] });
+    d.dispatch("CHANNEL_CREATE", { id: FORUM, type: 15, name: "releases", guild_id: GUILD, position: 9,
+                                   available_tags: [{ id: "960000000000000002", name: "bug" }] });
+    const post = { channel: FORUM, name: "  A   new post ", content: "hello", tag: "960000000000000002", nonce: "p1" };
+    let r = d.run("POST", "/thread/new", post);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.thread.kind, "forum_post");
+    assert.equal(r.data.thread.name, "A new post");
+    assert.deepEqual(posted[0].body.applied_tags, ["960000000000000002"]);
+    assert.equal(posted[0].body.message.content, "hello");
+    assert.equal(d.run("POST", "/thread/new", post).data.thread.id, r.data.thread.id);
+    assert.equal(posted.length, 1, "a resent request does not post twice");
+    assert.equal(d.run("POST", "/thread/new", { channel: FORUM, name: "x", content: " " }).data.error, "empty_message");
+    assert.equal(d.run("POST", "/thread/new", { channel: FORUM, content: "x" }).data.error, "missing_param");
+    assert.equal(d.run("POST", "/thread/new", { channel: GENERAL, name: "x" }).data.error, "missing_param");
+    assert.equal(d.run("POST", "/thread/new", { channel: GENERAL, name: "x", message: "1" }).data.error, "unknown_message");
+    assert.equal(d.run("POST", "/thread/new", { channel: DM, name: "x", message: "1" }).data.error, "bad_channel");
+    const mid = snow(Date.UTC(2026, 11, 3, 12), 1);
+    d.dispatch("MESSAGE_CREATE", msg(mid, GENERAL, BOB, "about pentaband", { guild_id: GUILD }));
+    d.ctx.bucket.tokens = 1;
+    r = d.run("POST", "/thread/new", { channel: GENERAL, message: mid, name: "Side talk" });
+    assert.equal(r.data.thread.kind, "thread");
+    assert.ok(posted[1].url.endsWith("/channels/" + GENERAL + "/messages/" + mid + "/threads"));
+    d.ctx.bucket.tokens = 0;
+    d.ctx.bucket.updated = d.env.now();
+    assert.equal(d.run("POST", "/thread/new", { channel: GENERAL, message: mid, name: "More" }).status, 429);
+});
+
+test("unread-from holds against the read state Discord still reports", () => {
+    const d = boot();
+    const id = snow(Date.UTC(2026, 11, 3, 12, 5), 0);
+    d.dispatch("MESSAGE_CREATE", msg(id, GENERAL, BOB, "newest", { guild_id: GUILD }));
+    d.dispatch("MESSAGE_ACK", { channel_id: GENERAL, message_id: id });
+    for (let i = 0; i < 2; i++) {
+        assert.equal(d.run("POST", "/unread-from", { channel: GENERAL }).data.has_unread, true);
+        assert.equal(d.run("POST", "/read", { channel: GENERAL }).data.has_unread, false);
+        d.env.advance(3100);
+    }
+});
+
+function forumBoot(status) {
+    const FORUM = "300000000000000099";
+    const posted = [];
+    const d = boot({ routes: [(r) => {
+        if (r.method !== "POST" || !/\/threads\?use_nested_fields=true$/.test(r.url)) return undefined;
+        posted.push(r.body);
+        if (status() !== 201) return [status(), "{}"];
+        return [201, JSON.stringify({ id: "93500000000000003" + posted.length, type: 11, name: r.body.name,
+            parent_id: FORUM, guild_id: GUILD, thread_metadata: {} })];
+    }] });
+    d.dispatch("CHANNEL_CREATE", { id: FORUM, type: 15, name: "releases", guild_id: GUILD, position: 9 });
+    const post = (extra) => {
+        d.ctx.bucket.tokens = 3;
+        return d.run("POST", "/thread/new", Object.assign({ channel: FORUM, name: "x", content: "y" }, extra));
+    };
+    return { posted, post, d, FORUM };
+}
+
+test("/thread/new: an unanswered post is not made twice, a refused one can be retried", () => {
+    for (const [status, code, tries] of [[503, "unconfirmed", 1], [0, "unconfirmed", 1], [400, "discord_error", 2]]) {
+        const { posted, post } = forumBoot(() => status);
+        assert.equal(post({ nonce: "n" }).data.error, code, String(status));
+        assert.equal(post({ nonce: "n" }).data.error, code, String(status));
+        assert.equal(posted.length, tries, String(status));
+    }
+});
+
+test("/thread/new: lengths count characters like the relay, the whole nonce counts, unknown tags are refused", () => {
+    const { posted, post, d } = forumBoot(() => 201);
+    assert.equal(post({ content: "a".repeat(1999) + "\u{1F600}" }).status, 200);
+    assert.equal(post({ content: "a".repeat(2000) + "\u{1F600}" }).data.error, "too_long");
+    post({ name: "a".repeat(99) + "\u{1F600}\u{1F600}" });
+    assert.equal(posted[1].name, "a".repeat(99) + "\u{1F600}");
+    post({ nonce: "n".repeat(25) + "1" });
+    post({ nonce: "n".repeat(25) + "2" });
+    assert.equal(posted.length, 4);
+    assert.equal(post({ tag: "1" }).data.error, "unknown_tag");
+    assert.equal(posted.length, 4);
+    // a send's nonce is not a thread's
+    d.req("POST", "/messages", { channel: GENERAL, content: "hi", nonce: "same" });
+    assert.equal(post({ nonce: "same" }).status, 200);
+    assert.equal(posted.length, 5);
+});
+
+test("/thread/new: a repeated request gets its answer even if the tag has since gone", () => {
+    const { posted, post, d, FORUM } = forumBoot(() => 201);
+    const channel = { id: FORUM, type: 15, name: "releases", guild_id: GUILD, position: 9 };
+    d.dispatch("CHANNEL_UPDATE", Object.assign({ available_tags: [{ id: "5", name: "bug" }] }, channel));
+    assert.equal(post({ nonce: "t", tag: "5" }).status, 200);
+    d.dispatch("CHANNEL_UPDATE", Object.assign({ available_tags: [] }, channel));
+    assert.equal(post({ nonce: "t", tag: "5" }).status, 200);
+    assert.equal(posted.length, 1);
+});
+
+test("/thread/new: an unconfirmed post stays unconfirmed across a gateway reconnect", () => {
+    let status = 503;
+    const { posted, post, d } = forumBoot(() => status);
+    assert.equal(post({ nonce: "r" }).data.error, "unconfirmed");
+    status = 201;
+    const forum = d.ctx.channels["300000000000000099"];
+    d.dispatch("READY", readyPayload());        // same account, new gateway session
+    d.ctx.channels[forum.id] = forum;           // the fake READY doesn't list the forum
+    d.env.flush();
+    assert.equal(post({ nonce: "r" }).data.error, "unconfirmed");
+    assert.equal(posted.length, 1);
+});

@@ -1,6 +1,7 @@
 import asyncio
 import io
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from PIL import Image
@@ -1012,3 +1013,96 @@ async def test_every_response_carries_nosniff(env):
     assert r.status == 401 and r.headers["X-Content-Type-Options"] == "nosniff"
     r = await client.get("/no-such-route", headers=H)  # 404 raised as HTTPException inside
     assert r.status == 404 and r.headers["X-Content-Type-Options"] == "nosniff"
+
+
+FORUM = "930000000000000015"
+
+
+async def test_new_forum_post_and_thread_on_a_message(env):
+    client, relay, backend = env
+    r = await client.post("/thread/new", headers=H, json={
+        "channel": FORUM, "name": "  A   new post ", "content": "hello", "tag": "960000000000000002", "nonce": "n1"})
+    assert r.status == 200
+    row = (await r.json())["thread"]
+    assert row["kind"] == "forum_post" and row["name"] == "A new post" and row["parent"] == FORUM
+    assert [t["id"] for t in row["tags"]] == ["960000000000000002"]
+    page = await (await client.get(f"/messages?channel={row['id']}", headers=H)).json()
+    assert [m["text"] for m in page["messages"]] == ["hello"]
+    # A resent request answers with the same post instead of making a second one.
+    again = await client.post("/thread/new", headers=H, json={
+        "channel": FORUM, "name": "A new post", "content": "hello", "nonce": "n1"})
+    assert (await again.json())["thread"]["id"] == row["id"]
+    mid = (await (await client.get(f"/messages?channel={GENERAL}", headers=H)).json())["messages"][-1]["id"]
+    r = await client.post("/thread/new", headers=H, json={"channel": GENERAL, "message": mid, "name": "Side talk"})
+    assert r.status == 200
+    row = (await r.json())["thread"]
+    assert row["kind"] == "thread" and row["parent"] == GENERAL
+    # The send budget (burst 2 here) covers new posts and threads.
+    r = await client.post("/thread/new", headers=H, json={"channel": GENERAL, "message": mid, "name": "More"})
+    assert r.status == 429
+
+
+@pytest.mark.parametrize(("body", "status", "error"), [
+    ({"channel": FORUM, "content": "x"}, 400, "missing_param"),
+    ({"channel": FORUM, "name": "x", "content": "  "}, 400, "empty_message"),
+    ({"channel": FORUM, "name": "x", "content": "y" * 2001}, 400, "too_long"),
+    ({"channel": GENERAL, "name": "x"}, 400, "missing_param"),
+    ({"channel": GENERAL, "name": "x", "message": "1"}, 404, "unknown_message"),
+    ({"channel": "1", "name": "x", "content": "y"}, 404, "unknown_channel"),
+])
+async def test_new_thread_refusals(env, body, status, error):
+    client, _, _ = env
+    r = await client.post("/thread/new", headers=H, json=body)
+    assert (r.status, (await r.json())["error"]) == (status, error)
+
+
+async def test_mark_unread_holds_against_the_read_state_discord_still_reports(env, monkeypatch):
+    client, relay, backend = env
+    newest = int((await (await client.get(f"/messages?channel={GENERAL}", headers=H)).json())["messages"][-1]["id"])
+    info = backend.channel_info
+    # The library's cached read state keeps saying "read to the end" until Discord's echo arrives.
+    monkeypatch.setattr(backend, "channel_info", lambda cid: {**info(cid), "acked_id": newest})
+    for _ in range(2):
+        r = await client.post("/unread-from", headers=H, json={"channel": GENERAL})
+        assert (await r.json())["has_unread"] is True
+        r = await client.post("/read", headers=H, json={"channel": GENERAL})
+        assert (await r.json())["has_unread"] is False
+
+
+@pytest.mark.parametrize(("code", "tries"), [("unconfirmed", 1), ("discord_error", 2)])
+async def test_an_unanswered_post_is_not_made_twice(env, monkeypatch, code, tries):
+    client, _, backend = env
+    create = AsyncMock(side_effect=BackendError(502, code, "why"))
+    monkeypatch.setattr(backend, "create_post", create)
+    body = {"channel": FORUM, "name": "x", "content": "y", "nonce": "n1"}
+    for _ in range(2):
+        r = await client.post("/thread/new", headers=H, json=body)
+        assert (r.status, (await r.json())["error"]) == (502, code)
+    assert create.await_count == tries
+
+
+async def test_a_tag_that_is_gone_posts_nothing(env):
+    client, *_ = env
+    r = await client.post("/thread/new", headers=H,
+                          json={"channel": FORUM, "name": "x", "content": "y", "tag": "1"})
+    assert (r.status, (await r.json())["error"]) == (400, "unknown_tag")
+
+
+async def test_a_send_and_a_new_thread_never_share_a_nonce_record(env):
+    client, relay, _ = env
+    relay.bucket = TokenBucket(burst=9, interval=60)
+    sent = await client.post("/messages", headers=H, json={"channel": GENERAL, "content": "hi", "nonce": "same"})
+    assert "message" in await sent.json()
+    made = await client.post("/thread/new", headers=H,
+                             json={"channel": FORUM, "name": "x", "content": "y", "nonce": "same"})
+    assert (await made.json())["thread"]["name"] == "x"
+    sent = await client.post("/messages", headers=H, json={"channel": GENERAL, "content": "yo", "nonce": "thread same"})
+    assert (await sent.json())["message"]["text"] == "yo"
+
+
+async def test_a_new_session_forgets_the_old_accounts_rewind(env):
+    client, relay, _ = env
+    await client.post("/unread-from", headers=H, json={"channel": GENERAL})
+    assert relay._rewound
+    relay.reset_session()
+    assert not relay._rewound

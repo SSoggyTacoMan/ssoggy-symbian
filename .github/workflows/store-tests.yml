@@ -9,6 +9,7 @@ on:
       - "apps/discord/phone/symbiscord.pro"
       - "apps/spotify/phone/shell/project.json"
       - "apps/press/phone/Sympress.pro"
+      - "apps/ao3/phone/Symao3.pro"
       - ".github/workflows/store-*.yml"
   pull_request:
     paths:
@@ -17,6 +18,7 @@ on:
       - "apps/discord/phone/symbiscord.pro"
       - "apps/spotify/phone/shell/project.json"
       - "apps/press/phone/Sympress.pro"
+      - "apps/ao3/phone/Symao3.pro"
       - ".github/workflows/store-*.yml"
 
 permissions:

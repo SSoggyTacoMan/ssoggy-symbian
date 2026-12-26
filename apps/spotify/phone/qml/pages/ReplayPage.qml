@@ -91,6 +91,11 @@ Page {
             iconSource: "toolbar-refresh"
             onClicked: page.load(true)
         }
+        ToolButton {
+            iconSource: Qt.resolvedUrl("../images/play.png")
+            enabled: !!page.summary && page.summary.plays > 0
+            onClicked: pageStack.push(Qt.resolvedUrl("ReplayStoriesPage.qml"), {store: page.store, summary: page.summary})
+        }
     }
 
     Rectangle {

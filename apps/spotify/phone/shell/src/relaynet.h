@@ -28,9 +28,12 @@ public:
     // HTTPS: the relay's certificate is self-signed, so Qt reports errors for
     // it. Accepted only from the paired relay when it is the pinned one, or
     // from the address being paired (before there is a pin). Every other
-    // host keeps Qt's normal checks. `fingerprint` is the SHA-1 of the
-    // certificate, uppercase hex.
-    bool acceptCertificate(const QUrl &url, const QByteArray &fingerprint);
+    // host keeps Qt's normal checks. Fingerprints are uppercase hex of the
+    // certificate (DER): the pin is SHA-256 (64 digits). A pin from before
+    // S9 is SHA-1 (40 digits); it still matches, and upgradedPin() then holds
+    // the same certificate's SHA-256 so the phone can move the pin over.
+    bool acceptCertificate(const QUrl &url, const QByteArray &sha1, const QByteArray &sha256);
+    QByteArray upgradedPin() const;
     void setPairingTarget(const QUrl &url);
     QByteArray seenFingerprint(const QUrl &url) const;
     bool pinMismatch() const;
@@ -45,6 +48,7 @@ private:
     QByteArray m_pin;
     QString m_pairing;   // host:port being paired, or empty
     QHash<QString, QByteArray> m_seen;
+    QByteArray m_upgrade;
     bool m_mismatch;
 };
 
@@ -112,6 +116,8 @@ public:
     Q_INVOKABLE QString fingerprintFor(const QString &base) const;
     // The paired relay showed a different certificate than the pinned one.
     Q_INVOKABLE bool pinMismatch() const;
+    // The SHA-256 pin for the certificate an old SHA-1 pin just matched, or "".
+    Q_INVOKABLE QString upgradedPin() const;
     // Pairing with this address: accept its certificate before it is pinned.
     // "" when pairing ends.
     Q_INVOKABLE void setPairingTarget(const QString &base);

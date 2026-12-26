@@ -14,7 +14,7 @@ the phone needs the relay's URL and key in Settings.
 |---|---|---|---|---|---|---|
 | H1 | Install + launch | Install the .sis, open Symao3 | Library page loads; Settings hint shown when unconfigured | untested | | |
 | H2 | Settings + test connection | Enter relay URL + key, "Test connection" | Toast "Relay OK — N books"; wrong key says "the key is wrong" | untested | | |
-| H3 | TLS to the relay | Point at the nginx port (9448, self-signed cert) | **Open question**: stock Belle Qt 4.7 rejects the self-signed cert; Reborn CFW's TLS patch is expected to allow it. Note which | untested | | stock / Reborn |
+| H3 | TLS to the relay | Point at the nginx port (9448, self-signed cert); Test connection; open Settings again | Connects; Settings shows the kept SHA-1 fingerprint, and it matches `openssl x509 -in relay.crt -noout -fingerprint -sha1` | untested | | stock / Reborn |
 | H4 | Library list | With 2+ books uploaded via the browser /upload page | Rows show title, author, chapter/page counts, progress label; filter box narrows; sort toggles title/recent | untested | | |
 | H5 | Global in-book search | Type a word that exists inside a book, not in titles | "In all books (N)" section appears; tap a hit → reader opens at that page | untested | | |
 | H6 | Delete a book | Long-press a library row, confirm | Book gone from list and relay (DELETE), progress forgotten | untested | | |
