@@ -103,6 +103,20 @@
         "apps/press/phone"
       ],
       "versionFrom": "apps/press/phone/Sympress.pro"
+    },
+    {
+      "id": "symao3",
+      "name": "Symao3",
+      "uid3": "0xE5A03001",
+      "workflow": "ao3-build-sis.yml",
+      "artifact": "Symao3-sis",
+      "sisFile": "Symao3.sis",
+      "extras": [],
+      "minFirmware": "Symbian Belle (Nokia N8, E7, ...)",
+      "paths": [
+        "apps/ao3/phone"
+      ],
+      "versionFrom": "apps/ao3/phone/Symao3.pro"
     }
   ]
 }
