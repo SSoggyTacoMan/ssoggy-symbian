@@ -213,6 +213,20 @@ async def post_forward(request: web.Request) -> web.Response:
     return jresp({"message": msg})
 
 
+async def post_thread_new(request: web.Request) -> web.Response:
+    """A forum post ({channel, name, content, tag?}) or a thread on a message
+    ({channel, message, name}) → {thread: thread row}. Send-rate-limited."""
+    data = await _body(request)
+    return jresp(await request.app[RELAY].new_thread(
+        _body_int(data, "channel", required=True),
+        str(data.get("name", "")),
+        str(data.get("content", "")),
+        _body_int(data, "message"),
+        str(data["tag"])[:32] if data.get("tag") else None,
+        str(data["nonce"])[:64] if data.get("nonce") else None,
+    ))
+
+
 UPLOAD_MAX = 1024 * 1024        # the app sends at most ~900 KB (photos.h PHOTO_MAX_BYTES)
 UPLOAD_FIELDS = ("channel", "content", "nonce", "reply_to")
 
@@ -638,6 +652,7 @@ def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
     r.add_post("/delete", post_delete)
     r.add_post("/react", post_react)
     r.add_post("/forward", post_forward)
+    r.add_post("/thread/new", post_thread_new)
     r.add_post("/read", post_read)
     r.add_post("/unread-from", post_unread_from)
     r.add_post("/status", post_status)

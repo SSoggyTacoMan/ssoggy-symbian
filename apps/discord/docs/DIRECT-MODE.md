@@ -39,7 +39,8 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 - `Client.request(method, path, body, cb)` goes to `DirectBackend.qml` → `js/direct.js`
   instead of `XMLHttpRequest` in direct mode. Same paths, same JSON, callbacks always
   asynchronous. `/events` long-polling works the same, against an in-process event log.
-- `js/direct.js` is a port of the relay: `core.py` (unread, read markers, the
+- `js/direct.js` and its parts in `js/direct/` (helpers, render, store, discord, core, rest, gateway,
+  account, routes) are a port of the relay: `core.py` (unread, read markers, the
   synced/floor/gap history rule, nonces, `@Name` pings), `hub.py`, `ratelimit.py`,
   `highlight.py`, `render.py` and `discord_bridge.py`, plus the gateway session
   discord.py-self runs for the relay (identify as the web client, heartbeat, resume,
@@ -68,7 +69,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | Only channels you can see | Port of Discord's permission-overwrite calculation (`@everyone`, roles, member overwrites, VIEW_CHANNEL / READ_MESSAGE_HISTORY) |
 | Servers → channels → chat, categories, positions, topics, `#`/`@` prefixes | Same JSON from the in-app backend; UI unchanged |
 | Read state syncs both ways | `MESSAGE_ACK` gateway events move the marker; reading on the N8 acks on Discord. Markers kept in the app's SQLite (LocalStorage) |
-| Threads and forum channels (D4) | Same routes: `/threads` → `GET /guilds|channels/{id}/threads/{active,search,archived/public}`, `/forum` → `/channels/{id}/threads/search?sort_order&tags&offset`, `/thread/messages` → plain `/channels/{id}/messages`. `threadView` is the parity-tested port of `render.thread_view`; threads are registered locally on listing (`rememberThread`) so they open like channels. Read-listing calls get the same local bucket (burst 2, 1 per 2 s) as the relay's `read_bucket` |
+| Threads and forum channels (D4) | Same routes: `/threads` → `GET /guilds|channels/{id}/threads/{active,search,archived/public}`, `/forum` → `/channels/{id}/threads/search?sort_order&tags&offset`, `/thread/messages` → plain `/channels/{id}/messages`. `threadView` is the parity-tested port of `render.thread_view`; threads are registered locally on listing (`rememberThread`) so they open like channels. Read-listing calls get the same local bucket (burst 2, 1 per 2 s) as the relay's `read_bucket`. `/thread/new` → `POST /channels/{id}/threads?use_nested_fields=true` (forum post) or `POST /channels/{id}/messages/{mid}/threads`, send-limited |
 | Unread dots, mention counts per server/channel, "first sight counts as read" | Port of `core.py` unread logic + READY `read_state` + `last_message_id` |
 | Mention highlight, tone + vibration + banner when not in that channel | Port of `highlight.py` (same policy, parity-tested), emits `unread` with `ping` |
 | Live messages, edits, deletes | Gateway `MESSAGE_CREATE/UPDATE/DELETE` → `msg/edit/del` events |
@@ -110,7 +111,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 | GIFs: play in chat, GIF picker | Same mapping as the relay (`gifUrl`, `messageGif`, parity-tested); the small GIF is loaded straight from Tenor/Giphy/Discord by `AnimatedImage`. Picker: `GET /gifs/search`, `/gifs/trending-gifs` |
 | Voice messages | **Partly.** No Opus on the phone: recordings go out as an audio file (`voice-message.m4a`), not a voice message, and Discord's Opus voice messages can't play here (plain audio files can). Relay mode does both properly |
 
-Not in either mode: voice calls. Threads/forums landed in D4 (read + reply; creating threads/posts from the phone is not built). File attachments landed in D5 (shown as a name+size row, downloaded to `E:\\Downloads\\Symbiscord`); photos, GIFs, sticker images and custom emoji pictures render in both modes.
+Not in either mode: voice calls. Threads/forums landed in D4; starting a thread on a message and writing a forum post work in both modes. File attachments landed in D5 (shown as a name+size row, downloaded to `E:\\Downloads\\Symbiscord`); photos, GIFs, sticker images and custom emoji pictures render in both modes.
 
 ## What it took
 

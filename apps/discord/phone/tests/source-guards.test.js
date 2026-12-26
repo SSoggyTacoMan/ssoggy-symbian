@@ -22,6 +22,11 @@ for (const name of fs.readdirSync(path.join(QML, "js")).sort()) {
     if (name.endsWith(".js")) files.push(path.join("qml", "js", name));
 }
 const read = (rel) => fs.readFileSync(path.join(QML, "..", rel), "utf8");
+// direct.js and the parts it Qt.include()s share one scope: some guards read them as one.
+const DIRECT = [path.join("qml", "js", "direct.js")].concat(
+    fs.readdirSync(path.join(QML, "js", "direct")).sort().map((n) => path.join("qml", "js", "direct", n)));
+files.push(...DIRECT.slice(1));
+const directSource = () => DIRECT.map(read).join("\n");
 
 // Replace comments, string literals, template literals and regex literals with spaces so
 // only real code is scanned. A "/" is a regex when the previous significant token cannot
@@ -87,8 +92,8 @@ test("QML and JS parse as ES3 (Qt 4.7 JavaScriptCore)", () => {
 test("no duplicate top-level names in the .pragma library js files", () => {
     // A redefinition silently replaces the earlier binding; direct.js is the file the
     // app's own CLAUDE.md warns about (a second B64 helper broke an unrelated test once).
-    for (const rel of files.filter((f) => f.endsWith(".js"))) {
-        const code = stripNonCode(read(rel));
+    for (const rel of files.filter((f) => f.endsWith(".js") && DIRECT.indexOf(f) < 0).concat("direct.js + parts")) {
+        const code = stripNonCode(rel === "direct.js + parts" ? directSource() : read(rel));
         const names = [];
         for (const m of code.matchAll(/^(?:function|var)\s+([A-Za-z_$][\w$]*)/gm)) names.push(m[1]);
         const seen = new Set(), dupes = new Set();
@@ -103,7 +108,7 @@ test("every qml file is listed in symbiscord.qrc and vice versa", () => {
     const qrc = fs.readFileSync(path.join(QML, "..", "symbiscord.qrc"), "utf8");
     const listed = new Set([...qrc.matchAll(/<file>([^<]+)<\/file>/g)].map((m) => m[1]));
     const onDisk = [];
-    for (const dir of ["", "js", "icons", "sounds", "emoji"]) {
+    for (const dir of ["", "js", "js/direct", "icons", "sounds", "emoji"]) {
         const d = path.join(QML, dir);
         for (const name of fs.readdirSync(d)) {
             if (/\.(qml|js|png|wav)$/.test(name)) onDisk.push(path.posix.join("qml", dir, name));
@@ -155,7 +160,7 @@ test("every relay route is answered by direct.js (or on the DIRECT-MODE allowlis
     for (const m of api.matchAll(/add_(?:get|post)\("([^"]+)"/g)) {
         routes.add((m[0].includes("add_get") ? "GET " : "POST ") + m[1]);
     }
-    const direct = read(path.join("qml", "js", "direct.js"));
+    const direct = directSource();
     const handled = new Set();
     for (const m of direct.matchAll(/case "((?:GET|POST) \/[^"]+)"/g)) handled.add(m[1]);
     const missing = [...routes].filter((r) => !handled.has(r) && !PARITY_ALLOWLIST.has(r)).sort();

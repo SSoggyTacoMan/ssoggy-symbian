@@ -726,6 +726,36 @@ class Bridge:
             raise BackendError(502, "discord_error", str(e.text or e)[:200])
         return [t for t in (data.get("threads") or []) if isinstance(t, dict)]
 
+    async def create_thread(self, channel_id: int, message_id: int, name: str) -> dict:
+        """The official client's "Create Thread" on a message (POST .../messages/{id}/threads)."""
+        ch = self._channel(channel_id)
+        try:
+            return await self.client.http.start_thread_with_message(
+                ch.id, message_id, name=name, auto_archive_duration=1440, location="Message")
+        except discord.Forbidden:
+            raise BackendError(403, "forbidden", "you can't start threads here")
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+
+    async def create_post(self, channel_id: int, name: str, content: str, tag: str | None) -> dict:
+        ch = self._channel(channel_id)
+        if not isinstance(ch, discord.ForumChannel):
+            raise BackendError(404, "unknown_channel")
+        try:
+            made = await ch.create_thread(
+                name=name, content=content,
+                applied_tags=[t for t in ch.available_tags if str(t.id) == tag],
+                allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True),
+            )
+        except discord.Forbidden:
+            raise BackendError(403, "forbidden", "you can't post here")
+        except discord.HTTPException as e:
+            raise BackendError(502, "discord_error", str(e.text or e)[:200])
+        t = made.thread
+        return {"id": str(t.id), "name": t.name, "type": 11, "parent_id": ch.id, "guild_id": ch.guild.id,
+                "message_count": 0, "member_count": 1, "last_message_id": str(made.message.id),
+                "applied_tags": [tag] if tag else [], "thread_metadata": {}}
+
     async def forum_posts(self, channel_id: int, sort: int, tag: str | None, cursor: int) -> dict:
         """A forum channel's posts: GET /channels/{id}/threads/search with sort_order
         (0 = latest activity, 1 = creation date), optional tags filter, offset paging.

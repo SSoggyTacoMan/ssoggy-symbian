@@ -137,6 +137,27 @@ class DemoBackend:
         forum["kind"] = "forum"
         forum["tags"] = self.FORUM_TAGS
 
+    async def create_thread(self, channel_id: int, message_id: int, name: str) -> dict:
+        return self._new_thread(channel_id, name, None, [])
+
+    async def create_post(self, channel_id: int, name: str, content: str, tag: str | None) -> dict:
+        return self._new_thread(channel_id, name, content, [tag] if tag else [])
+
+    def _new_thread(self, parent: int, name: str, content: str | None, tags: list[str]) -> dict:
+        tid = int(snowflake(time.time()))
+        post = self._channels[parent]["kind"] == "forum"
+        self._channels[tid] = {
+            "id": str(tid), "name": name, "kind": "forum_post" if post else "thread", "parent": str(parent),
+            "category": None, "position": 0, "topic": "", "guild": str(self._channels[parent]["guild"]),
+            "last_message_id": None, "archived": False, "locked": False,
+        }
+        self._history[tid] = []
+        if content is not None:
+            self._post(tid, self._make(tid, ME_ID, content))
+        count = len(self._history[tid])
+        self.THREADS = [*self.THREADS, (tid, parent, name, False, False, count, 1, tags)]   # this run's copy
+        return next(r for r in self._thread_raws(parent=parent) if r["id"] == str(tid))
+
     def _thread_raws(self, parent: int | None = None, archived: bool = False,
                      posts: bool = True) -> list[dict]:
         """Raw Discord thread channel dicts (core applies render.thread_view itself)."""

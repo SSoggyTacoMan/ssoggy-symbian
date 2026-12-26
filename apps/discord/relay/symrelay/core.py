@@ -109,6 +109,8 @@ class Backend(Protocol):
     async def send_voice(
         self, channel_id: int, nonce: str | None, reply_to: int | None, ogg: bytes, secs: float, waveform: str
     ) -> dict: ...
+    async def create_thread(self, channel_id: int, message_id: int, name: str) -> dict: ...  # raw channel dict
+    async def create_post(self, channel_id: int, name: str, content: str, tag: str | None) -> dict: ...  # same
 
 
 class Relay:
@@ -465,6 +467,39 @@ class Relay:
             return await backend.send_voice(channel_id, nonce, reply_to, ogg, secs, wave)
 
         return await self._once(nonce, post)
+
+    async def new_thread(self, channel_id: int, name: str, content: str, message_id: int | None,
+                         tag: str | None, nonce: str | None) -> dict:
+        """A new forum post (name, first message, at most one tag), or a thread on a message
+        of a text channel. Counted against the send limit like any message."""
+        name = " ".join((name or "").split())[:100]   # Discord's limit
+        if not name:
+            raise BackendError(400, "missing_param", "name")
+        info = self.backend.channel_info(channel_id)
+        if info is None:
+            raise BackendError(404, "unknown_channel")
+        forum = info.get("kind") == "forum"
+        if forum:
+            content = emojize((content or "").strip())
+            if not content:
+                raise BackendError(400, "empty_message")
+            if len(content) > MAX_CONTENT:
+                raise BackendError(400, "too_long", "max " + str(MAX_CONTENT) + " characters")
+
+            def post():
+                return self.backend.create_post(channel_id, name, self._expand_mentions(channel_id, content), tag)
+        else:
+            if info.get("kind") != "text":
+                raise BackendError(400, "bad_channel", "threads start in server text channels")
+            if message_id is None:
+                raise BackendError(400, "missing_param", "message")
+            msg = self.store.get(message_id)
+            if msg is None or msg.get("channel") != str(channel_id):
+                raise BackendError(404, "unknown_message")
+
+            def post():
+                return self.backend.create_thread(channel_id, message_id, name)
+        return {"thread": self._thread_row(await self._once(nonce, post), post=forum)}
 
     async def _once(self, nonce: str | None, post) -> dict:
         """Run `post()` once per nonce: a retry of a send already performed (or still being

@@ -72,6 +72,8 @@ Item {
     property bool lightTheme: false       // D9: light theme (applies at startup)
     property bool liteMode: true         // "Reduce animation" (applies at once)
     property real fontScale: 1            // D9: Small 0.9 / Normal 1 / Large 1.15 (applies at startup)
+    property bool compactMessages: false  // D9: message density (applies at startup)
+    property bool clock12: false          // D9: 12-hour clock (applies at startup)
     property int pendingRev: 0            // D9: bumps when the outbox changes; rows re-read waitingCount()
     property variant connLog: []              // D9: last 50 connection events {t, status, code} — no tokens, no text
 
@@ -268,6 +270,8 @@ Item {
         liteMode = setting("liteMode", "1") === "1";
         var fs = parseFloat(setting("fontScale", "1"));
         fontScale = (fs === 0.9 || fs === 1.15) ? fs : 1;
+        compactMessages = setting("compactMessages", "0") === "1";
+        clock12 = setting("clock12", "0") === "1";
     }
     function saveRelay(url, key) {
         url = U.trim(url);
@@ -999,6 +1003,33 @@ Item {
 
     function channelName(cid) { var c = S.channels[cid]; return c ? c.name : ""; }
     function forumChannelGuild(fid) { var c = S.channels[fid]; return c ? c.guild : ""; }
+    // Threads start on messages in a server's text channels only.
+    function canStartThread() {
+        var c = S.channels[currentChannel];
+        return !!c && c.kind === "text" && c.guild !== dmGuild;
+    }
+    // A thread on message `mid`, or (mid "") a new post in forum `cid`. cb(threadId), "" if refused.
+    // The caller keeps one nonce per form, so trying again after "No answer" can't post twice.
+    function newThread(cid, name, content, mid, tag, nonce, cb) {
+        var conn = connectionId;
+        var body = { channel: cid, name: name, nonce: nonce };
+        if (mid !== "") body.message = mid;
+        else { body.content = content; if (tag !== "") body.tag = tag; }
+        request("POST", "/thread/new", body, function (status, d) {
+            if (conn !== client.connectionId) return;
+            if (status !== 200 || !d || !d.thread) {
+                client.notice(status === 0 ? "No answer: check before trying again."
+                              : "Not created: " + (status === 429 ? "Too fast: wait a moment"
+                                : d && d.detail ? d.detail : (d && d.error ? d.error : "error " + status)) + ".");
+                cb("");
+                return;
+            }
+            var t = d.thread;
+            S.channels[t.id] = { id: t.id, name: t.name, guild: forumChannelGuild(cid), category: "",
+                                topic: "", kind: t.kind, icon: "", parent: cid };
+            cb(t.id);
+        }, 20000);
+    }
     function prefixFor(kind) {
         if (kind === "dm") return "@";
         if (kind === "group") return "";
@@ -1614,12 +1645,9 @@ Item {
         }, 10000);
     }
     // Discord's "mark as unread": the relay rewinds the read marker to just
-    // before our newest stored message and reports the resulting counts.
+    // before the newest message and reports the resulting counts.
     function markUnread(cid, cb) {
-        var last = "";
-        var list = S.msgs[cid];
-        if (list && list.count > 0) last = list.get(list.count - 1).id;
-        request("POST", "/unread-from", { channel: cid, message_id: last === "" ? null : last },
+        request("POST", "/unread-from", { channel: cid },
             function (st, d) {
                 if (st === 200 && d) applyUnread(d);
                 if (cb) cb(st === 200);

@@ -3,6 +3,19 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-25 — Sentry reports carry no private data (branch `sentry-privacy`)
+
+- **Privacy bug fixed.** The Sentry reporting added on 2026-12-18 used the SDK's defaults. With a DSN set, an error
+  sent the request body (message text), local variables, signed links from log lines and info lines to Sentry.
+  Reproduced on sentry-sdk 3.1.0 with a recording transport. `observability.py` now switches that collection off
+  and redacts what is left; `tests/test_observability.py` failed on the old code.
+- **Ban risk fixed.** The SDK also added `sentry-trace` and `baggage` headers, which no real client sends, to every
+  aiohttp request: sign-in, the token check, media downloads and uploads. discord.py-self's own API and gateway calls
+  go through curl_cffi and never had them. Switched off and tested.
+- `SENTRY_DSN` in `.env` was ignored, because Sentry started before the file was read. It works now.
+- Known gap: an unhandled handler error is a Sentry log entry, not an issue (`api.py` middleware catches it first).
+- Tests: relay 142 pytest, ruff clean. No phone or protocol change. Never tried against a real Sentry project.
+
 ## 2026-12-12 — Hygiene pass (branch `quality/continuous-all-apps`)
 
 - **Packaging bug fixed:** 8 files were missing from `phone/symbiscord.qrc` —
@@ -544,3 +557,58 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   `symbiscord.qrc`, and every png on disk / qrc entry is in `BUNDLED` (no orphans, nothing
   unpackaged). Evidence: phone 133 node tests (same count, stronger test), `node --test
   phone/tests/` green, check_qml.sh ok. README count unchanged.
+
+## 2026-12-25 — Start threads and write forum posts
+
+- "Start thread…" on a message in a server text channel, and a + button on a forum for a new
+  post (`POST /thread/new`, both modes). Counted against the send limit; one nonce per form, so
+  trying again after "No answer" can't post twice.
+- The relay uses discord.py-self's own calls (`start_thread_with_message`,
+  `ForumChannel.create_thread`), which send what the official client sends.
+- Evidence: relay 150 passed, node 134 passed, harness 19 scenarios 0 errors, qml4check clean.
+  Not tried against real Discord (docs/VERIFY-LIVE.md) or on an N8.
+
+## 2026-12-25 — direct.js split
+
+- `direct.js` (3700 lines) is now constants + start-up, `Qt.include()`ing nine parts in `js/direct/`.
+  A pure move: no code changed.
+- The Node loader runs each part as its own program, as Qt does, so a load-time dependency on a
+  later part would fail there. Evidence: node 134 passed, harness 19 scenarios 0 errors, qml4check
+  clean, and `qmlviewer` on Qt 4.8 sees every part's functions. Not run on an N8.
+
+## 2026-12-26 — the Symbian build works again
+
+- The `.sis` build on `main` had failed since 14 December. Fixed: Qt 4.7's `subjectInfo` gives a
+  `QString` (not a list); the free-RAM constant is `HALData::EMemoryRAMFree`; the `.pro` now links
+  `efsrv` and `hal`.
+- New `tools/qt47check`: type-checks the phone C++ against the Qt 4.7.4 headers on Linux (CI:
+  `phone-qt47check.yml`). Symbian-only code still needs the Windows build.
+- Evidence: the `.sis` builds in CI. Not installed or run on an N8.
+
+## 2026-12-26 — taps on files, photos and avatars did nothing
+
+- The chat row's full-size `MouseArea` sat on top of the smaller ones for attachments (D5), photos
+  (D5) and avatars (D6), so those taps never arrived. The row now hit-tests them, as it already did
+  for stickers.
+- The harness missed it because it called the functions directly. The `media` scenario now sends
+  real taps; on the old code it fails.
+
+## 2026-12-26 — compact messages and a 12-hour clock (D9)
+
+- You → Messages: Cozy / Compact (no avatars, closer rows; a tap on the name opens the profile).
+- You → Clock: 24-hour / 12-hour for message times. Times written inside a message stay as they are.
+- Both apply on the next start, like the theme and font size.
+- Evidence: node 135 passed, harness `compact` scenario, qml4check clean. Not on an N8.
+
+## 2026-12-26 — message menu split out, and four things that did nothing
+
+- Quality plan 4.4: the long-press menu, its dialogs and quick replies moved from `ChatPage.qml`
+  to `MessageMenu.qml`. `rankEmoji` (an owner decision point) moved with them.
+- "More reactions…", "Server emoji…" and "Forward to" showed **blank rows**: Belle's
+  `SelectionDialog` draws `modelData`, which only a one-role model has (checked against the SDK's
+  own QML and Qt 4.8). `NameDialog.qml` draws the name itself.
+- "Server emoji…" also threw before opening (`S.emojiOrder` was never declared), and "Mark as
+  unread" threw too (`S.msgs` does not exist). `tools/check_js_members.py` now catches that kind
+  of name for every app.
+- The forum's tag chips used a colour that does not exist and came out white.
+- Evidence: node, harness and qml4check clean. Not on an N8.
