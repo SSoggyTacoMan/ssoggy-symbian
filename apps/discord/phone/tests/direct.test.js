@@ -15,7 +15,10 @@ const vm = require("node:vm");
 const { spawnSync } = require("node:child_process");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const SRC = fs.readFileSync(path.join(ROOT, "phone/qml/js/direct.js"), "utf8").replace(/^\.pragma library/m, "");
+const readJs = (name) => fs.readFileSync(path.join(ROOT, "phone/qml/js", name), "utf8");
+// direct.js Qt.include()s its parts. Qt runs each as its own program in the shared scope, so a
+// part can't rely on another's functions being hoisted: the loader runs them one by one too.
+const SRC = readJs("direct.js").replace(/^\.pragma library/m, "");
 const EMOJI_SRC = fs.readFileSync(path.join(ROOT, "phone/qml/js/emoji.js"), "utf8").replace(/^\.pragma library/m, "");
 const PY = path.join(ROOT, "relay/.venv/bin/python");
 
@@ -40,6 +43,7 @@ function load() {
     const emoji = vm.createContext({});
     vm.runInContext(EMOJI_SRC, emoji);
     const ctx = vm.createContext({});
+    ctx.Qt = { include: (name) => vm.runInContext(readJs(name), ctx, { filename: name }) };
     vm.runInContext(SRC, ctx);
     return { ctx, emoji };
 }

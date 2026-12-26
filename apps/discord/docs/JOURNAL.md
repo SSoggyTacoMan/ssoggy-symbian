@@ -567,3 +567,11 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   `ForumChannel.create_thread`), which send what the official client sends.
 - Evidence: relay 150 passed, node 134 passed, harness 19 scenarios 0 errors, qml4check clean.
   Not tried against real Discord (docs/VERIFY-LIVE.md) or on an N8.
+
+## 2026-12-25 — direct.js split
+
+- `direct.js` (3700 lines) is now constants + start-up, `Qt.include()`ing nine parts in `js/direct/`.
+  A pure move: no code changed.
+- The Node loader runs each part as its own program, as Qt does, so a load-time dependency on a
+  later part would fail there. Evidence: node 134 passed, harness 19 scenarios 0 errors, qml4check
+  clean, and `qmlviewer` on Qt 4.8 sees every part's functions. Not run on an N8.
