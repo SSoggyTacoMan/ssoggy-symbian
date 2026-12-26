@@ -189,7 +189,15 @@ async def attachment(request: web.Request) -> web.StreamResponse:
 
 async def _stream(request: web.Request, found: dict, download) -> web.StreamResponse:
     async with download as (length, chunks):
-        if length is not None and length > MAX_FILE:
+        if length is None:
+            # Qt 4 takes a cut chunked answer for a whole one, so the phone must always be told the length first.
+            data = bytearray()
+            async for chunk in chunks:
+                data += chunk
+                if len(data) > MAX_FILE:
+                    raise too_big()
+            length, chunks = len(data), _whole(bytes(data))
+        if length > MAX_FILE:
             raise too_big()
         plain = re.sub(r"[^A-Za-z0-9._ -]", "_", found["name"])
         response = web.StreamResponse(headers={
@@ -212,6 +220,10 @@ async def _stream(request: web.Request, found: dict, download) -> web.StreamResp
             if request.transport:
                 request.transport.abort()
     return response
+
+
+async def _whole(data: bytes):
+    yield data
 
 
 async def assignments(request: web.Request) -> web.Response:

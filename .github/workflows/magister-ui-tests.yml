@@ -1,5 +1,5 @@
-# The phone's real QML on Qt 6 with Symbian stand-ins, against the demo relay. Fails on any QML error;
-# the screenshots of every screen are the artifact. It is not the phone: see apps/magister/docs/HARDWARE.md.
+# The phone's real QML against the demo relay, on Qt 4.8 and on Qt 6, with Symbian stand-ins. Fails on any
+# QML error; the screenshots of every screen are the artifacts. It is not the phone: see apps/magister/docs/HARDWARE.md.
 name: magister / UI tests
 
 on:
@@ -19,6 +19,20 @@ permissions:
   contents: read
 
 jobs:
+  # The same screens in real Qt 4 (QtQuick 1.1) plus the app's C++: what the Qt 6 harness can't see.
+  qt4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh apps/magister/tools/qt4/run.sh docker
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: magister-qt4-screenshots
+          path: apps/magister/dist/qt4/
+          if-no-files-found: warn
   ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

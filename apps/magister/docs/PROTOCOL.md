@@ -56,7 +56,7 @@ is missing here, and checks the examples below against the demo's real output.
 | GET | `/api/v1/messages?folder=&q=&skip=&limit=&since=` | Folders and one page of a folder, newest first |
 | GET | `/api/v1/messages/{id}` | One message with its body. Does **not** mark it read |
 | POST | `/api/v1/messages/{id}/read` | Mark it read in Magister → `{read: true}` |
-| GET | `/api/v1/messages/{id}/attachments/{file}` | The file itself, with a safe name in `Content-Disposition` |
+| GET | `/api/v1/messages/{id}/attachments/{file}` | The file itself, with a safe name in `Content-Disposition` and always a `Content-Length`: fewer bytes than that is a failed download |
 | POST | `/api/v1/messages` | Send or answer a message → `{sent: true}` |
 | GET | `/api/v1/contacts?q=` | Who can be written to (2 to 50 characters) |
 | GET | `/api/v1/assignments?from=&to=&child=` | Hand-in assignments by due date. Default: two weeks back and two ahead |

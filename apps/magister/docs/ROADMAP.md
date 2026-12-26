@@ -20,12 +20,13 @@
 
 ## Phase C: phone app
 
-- [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: written; the `.sis` has never been built
+- [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: written; the C++ compiles with desktop Qt 4.8, the
+  `.sis` has never been built
 - [x] C2 `api.js`, `cache.js`, `format.js`, `strings.js`
 - [~] C3 Setup page against `--demo`: rendered in the harness
 - [~] C4 Vandaag and Rooster: rendered in the harness
 - [~] C5 Cijfers and the calculator: rendered in the harness
-- [~] C6 Berichten: rendered in the harness; saving attachments (C++) has never been compiled or run
+- [~] C6 Berichten: rendered in the harness; the attachment saver (C++) is tested with desktop Qt 4.8
 - [~] C7 Offline, errors, unpairing: rendered in the harness
 - [x] C8 Harness screenshots, HARDWARE.md, UI-CHECKLIST.md, PERFORMANCE.md
 - [ ] C9 On the N8. Needs the owner

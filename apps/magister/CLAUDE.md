@@ -18,4 +18,5 @@ Magister (Dutch school portal) for a Nokia N8 through a small Python relay. Read
 - Phone requests go through `app.send`/`getJson`/`postJson`: Qt 4.7's `XMLHttpRequest` has no timeout, the app's timer is the only one (15 s, long-poll 32 s).
 - Qt 4.7's `StyledText` knows only `<b> <i> <br> <font>`: relay markup goes through `Format.styled`.
 - Don't declare `data`, `children`, `state`, `status`, `resources` or `visible` as properties (they exist already; `Page.status` belongs to the page stack). `tools/check_qml.sh` guards this.
-- Every `.qml` and `.js` file goes into `app.qrc`. Check UI changes with `relay/.venv/bin/python tools/uiharness/run.py --scenario all`.
+- Every `.qml` and `.js` file goes into `app.qrc`. Check UI changes with `relay/.venv/bin/python tools/uiharness/run.py --scenario all`, and with real Qt 4 (docker or podman) with `sh tools/qt4/run.sh`; a new screen gets lines in `tools/qt4/steps.txt`.
+- Qt 4 is stricter than the Qt 6 harness: array and object properties are copies, `property int x: { … }` doesn't parse, and bindings run the moment a property is set, so in `applySession` everything the pages read comes before `account`.

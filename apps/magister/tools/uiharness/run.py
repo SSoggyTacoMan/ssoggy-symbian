@@ -245,6 +245,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until("app.configured && app.sessionLoaded && app.account !== null", label="paired and loaded")
             self.check(self.js("app.account.name") == "Sam de Vries", "the demo pupil is shown")
             self.until("rows.length > 0", "todayPage", "today's lessons")
+            self.until("absenceText !== ''", "todayPage", "the absence line on the very first load")
             self.shot("03-paired")
 
         def main_screens(self):
@@ -320,8 +321,9 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until("app.relayOffline", label="the relay counts as away", timeout=20000)
             self.shot("02-today-offline")
             self.relay.send_signal(signal.SIGCONT)
-            self.until("!app.relayOffline", label="back without a tap", timeout=45000)
-            self.until("!stale && !loading", "todayPage", "fresh again")
+            # at worst: a poll that was already held (32 s watchdog), a retry 2 s later, and another held one
+            self.until("!app.relayOffline", label="back without a tap", timeout=90000)
+            self.until("!stale && !loading", "todayPage", "fresh again", timeout=20000)
             self.shot("03-today-back")
 
         def auth(self):

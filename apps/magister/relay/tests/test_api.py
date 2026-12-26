@@ -272,23 +272,39 @@ async def test_attachment_size_cap(live, monkeypatch):
     assert r.status == 413                                              # and so is the real one
 
 
-async def test_attachment_that_grows_past_the_cap_is_cut_off(live, monkeypatch):
-    """Without a Content-Length the cap is only known halfway: the phone must see a failure, not a short file."""
+async def test_attachment_without_a_length_is_measured_first(live, monkeypatch):
+    """The phone only trusts a download with a Content-Length: Qt 4 can't see that a chunked one was cut."""
     monkeypatch.setattr("symmagister_relay.web.MAX_FILE", 100_000)
-    sent = []
+    sent, parts = [], [2]
 
     @asynccontextmanager
-    async def growing(lane, link):
+    async def unannounced(lane, link):
         async def chunks():
-            for _ in range(50):
+            for _ in range(parts[0]):
                 sent.append(1)
                 yield b"x" * 32_000
         yield None, chunks()
-    monkeypatch.setattr(live.relay.upstream, "download", growing)
+    monkeypatch.setattr(live.relay.upstream, "download", unannounced)
+    r = await live.client.get("/api/v1/messages/9012/attachments/8101", headers=live.phone)
+    assert r.status == 200 and r.content_length == 64_000 and len(await r.read()) == 64_000
+    sent.clear()
+    parts[0] = 50
+    r = await live.client.get("/api/v1/messages/9012/attachments/8101", headers=live.phone)
+    assert r.status == 413 and (await r.json())["error"]["code"] == "too_big" and len(sent) == 4
+
+
+async def test_attachment_that_stops_halfway_is_cut_off(live, monkeypatch):
+    """With the length already promised, the only honest ending is a cut connection."""
+    @asynccontextmanager
+    async def broken(lane, link):
+        async def chunks():
+            yield b"x" * 1000
+            raise ConnectionResetError
+        yield 5000, chunks()
+    monkeypatch.setattr(live.relay.upstream, "download", broken)
     with pytest.raises(ClientError):
         r = await live.client.get("/api/v1/messages/9012/attachments/8101", headers=live.phone)
         await r.read()
-    assert len(sent) == 4
 
 
 async def test_attachment_host_down(live):

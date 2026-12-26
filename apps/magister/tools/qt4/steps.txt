@@ -1,0 +1,70 @@
+# pairing, as on a fresh install. BASE is replaced by run.sh with the demo relay's address.
+until root app.pageStack.currentPage && app.pageStack.currentPage.objectName === 'setup'
+shot 01-setup
+run page urlField.text = 'BASE'; codeField.text = '246810'; doPair()
+until root app.configured && app.sessionLoaded && app.account !== null
+until todayPage rows.length > 0 && latest.length > 0
+until todayPage nowNextObj.item && absenceText !== ''
+shot 02-today
+run root app.openTab('schedule')
+until schedulePage days.length === 7
+run schedulePage selectDay(3)
+shot 03-schedule
+run schedulePage week = true
+shot 04-week
+run root app.openTab('grades')
+until gradesPage subjects.length === 6
+run gradesPage app.openPage('SubjectPage.qml', { subjectId: subjects[2].id, year: '' })
+until page objectName === 'subject' && gradeRows.length === 3
+shot 05-subject
+run root app.goBack()
+run root app.openTab('messages')
+until messagesPage items.length === 12
+shot 06-messages
+run messagesPage app.openPage('MessagePage.qml', { messageId: '9012' })
+until page objectName === 'message' && doc && doc.attachments.length === 2 && !unread
+shot 07-message
+# the real downloader saves the picture and the app shows it
+run page save(doc.attachments[1])
+until page objectName === 'image'
+wait 1000
+shot 08-image
+run root app.goBack()
+run page app.openPage('ComposePage.qml', { replyTo: '9012', replyName: doc.from })
+until page objectName === 'compose'
+run page bodyField.text = 'Ik neem mijn pas mee.'
+run page ask()
+shot 09-confirm
+dialog
+until page objectName === 'message'
+run root app.goBack()
+run root app.openPage('InfoListPage.qml', { kind: 'assignments' })
+until page objectName === 'list' && rows.length === 4
+shot 10-assignments
+run page open('7103')
+until page objectName === 'detail'
+shot 11-assignment
+run root app.goBack()
+run root app.goBack()
+run root app.openPage('InfoListPage.qml', { kind: 'studies' })
+until page objectName === 'list' && rows.length === 2
+run page open('8201')
+until page kind === 'guide' && rows.length === 2
+run page open('82011')
+until page objectName === 'detail' && doc && doc.attachments.length === 1
+shot 12-section
+run root app.goBack()
+run root app.goBack()
+run root app.goBack()
+run root app.openPage('InfoListPage.qml', { kind: 'activities' })
+until page objectName === 'list' && rows.length === 2
+run page open('8401')
+until page objectName === 'activity' && doc && doc.elements.length === 2 && !loading
+run page ask('8501', true)
+dialog
+until page !busy && !loading && doc.elements[0].subscribed
+shot 13-signed-up
+run root app.goBack()
+run root app.goBack()
+run root app.openTab('more')
+shot 14-more

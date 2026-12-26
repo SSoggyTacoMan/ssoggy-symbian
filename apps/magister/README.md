@@ -27,7 +27,7 @@ Three different things, never one word: *compile-checked in CI*, *rendered in th
 | Part | State |
 |---|---|
 | Relay: sign-in, token refresh, pairing, timetable, grades, messages, attachments, news, demo school | Built; `pytest` green against the demo and the fake Magister. **Not tried with a real account** ([docs/VERIFY-LIVE.md](docs/VERIFY-LIVE.md)) |
-| Phone app: pairing, Vandaag, Rooster, Cijfers with calculator, Berichten with attachments, Meer | Rendered in the harness. **Not compile-checked in CI, not verified on an N8** ([docs/HARDWARE.md](docs/HARDWARE.md)) |
+| Phone app: pairing, Vandaag, Rooster, Cijfers with calculator, Berichten with attachments, Meer | Rendered in the harness (Qt 6, and Qt 4.8 with stand-ins; the C++ compiled with desktop Qt 4.8). **No `.sis` built in CI, not verified on an N8** ([docs/HARDWARE.md](docs/HARDWARE.md)) |
 | Study guides, activities with sign-up, assignments, absences, week view, writing messages | Built; `pytest` green, screens rendered in the harness. Handing in work and forwarding aren't there ([docs/ROADMAP.md](docs/ROADMAP.md)) |
 
 ## Try it without an account
@@ -67,6 +67,12 @@ relay/.venv/bin/python tools/uiharness/run.py --scenario all
 
 ```sh
 sh run-checks.sh       # from apps/magister: ruff, pytest, node tests, QML guards, UI harness
+```
+
+With docker or podman there is a closer check, the same screens in real Qt 4.8 (QtQuick 1.1) plus the app's C++:
+
+```sh
+sh tools/qt4/run.sh            # or: sh tools/qt4/run.sh podman
 ```
 
 CI runs them in `magister-tests.yml` and `magister-ui-tests.yml`. More: [docs/UI-CHECKLIST.md](docs/UI-CHECKLIST.md),

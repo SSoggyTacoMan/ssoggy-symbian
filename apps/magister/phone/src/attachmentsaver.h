@@ -8,6 +8,7 @@
 
 class QFile;
 class QNetworkReply;
+class QTimer;
 
 // Downloads one message attachment with the paired device's bearer token and saves it
 // under E:/Symmagister (Symbian) or ~/Symmagister (desktop dev). The token is never put
@@ -18,6 +19,8 @@ class AttachmentSaver : public QObject
 public:
     explicit AttachmentSaver(QObject *parent = 0);
 
+    int idleMs;         // give up after this long without a byte; Qt 4 has no request timeout of its own
+
 public slots:
     void save(const QString &url, const QString &token, const QString &fileName);
 
@@ -26,6 +29,7 @@ signals:
     void failed(const QString &message);
 
 private slots:
+    void idle();
     void readyRead();
     void finished();
 
@@ -33,6 +37,7 @@ private:
     struct Download {
         QString name;
         QFile *file;        // the .part file, once the first bytes of a 200 arrived
+        QTimer *idle;       // aborts a reply that stopped arriving
         bool broken;        // writing it failed
     };
     bool store(QNetworkReply *reply, Download &download);

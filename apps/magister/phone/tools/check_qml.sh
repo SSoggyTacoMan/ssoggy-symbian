@@ -30,6 +30,9 @@ bad=$(grep -nE '^[[:space:]]*property[[:space:]]+[A-Za-z]+[[:space:]]+(data|chil
 bad=$(grep -nE '(^|[^A-Za-z_.])(Loader|Behavior|Transition|[A-Za-z]*Animation)[[:space:]]*(\{| on )' qml/*.qml)
 [ -n "$bad" ] && say "animation or Loader:" && echo "$bad"
 
+bad=$(grep -nE '^[[:space:]]*property[[:space:]]+[A-Za-z]+[[:space:]]+[A-Za-z0-9_]+[[:space:]]*:[[:space:]]*\{' qml/*.qml)
+[ -n "$bad" ] && say "a { block } as a property's value doesn't parse in QtQuick 1.1:" && echo "$bad"
+
 # Every file the app loads is compiled into the .sis through the qrc.
 for f in qml/*.qml qml/js/*.js icons/*.svg; do
     grep -q "<file>$f</file>" app.qrc || say "$f is not in app.qrc"

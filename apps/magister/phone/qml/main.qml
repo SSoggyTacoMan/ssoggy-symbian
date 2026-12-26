@@ -270,14 +270,15 @@ PageStackWindow {
 
     function applySession(data, fromCache) {
         if (!data) return;
-        sessionLoaded = true;
-        account = data.account ? copyAccount(data.account, data.account.state) : null;
-        kids = account && account.children ? account.children : [];
+        // The pages start loading as soon as there is an account: everything they ask about comes first.
         capabilities = data.capabilities || [];
         demo = !!data.demo;
         if (data.last_event_id !== undefined && data.last_event_id !== null)
             lastEventId = data.last_event_id;
         nowIso = data.now || "";
+        kids = data.account && data.account.children ? data.account.children : [];
+        account = data.account ? copyAccount(data.account, data.account.state) : null;
+        sessionLoaded = true;
         if (childId !== "") {
             var found = false;
             for (var i = 0; i < kids.length; i++) {

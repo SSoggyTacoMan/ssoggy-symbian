@@ -6,10 +6,11 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegExp>
+#include <QTimer>
 #include <QUrl>
 
 AttachmentSaver::AttachmentSaver(QObject *parent)
-    : QObject(parent)
+    : QObject(parent), idleMs(30000)
 {
 }
 
@@ -57,14 +58,26 @@ void AttachmentSaver::save(const QString &url, const QString &token, const QStri
     QNetworkRequest request(target);
     request.setRawHeader("Authorization", QByteArray("Bearer ") + token.toUtf8());
     request.setRawHeader("Accept", "*/*");
+    request.setRawHeader("Accept-Encoding", "identity");    // so that Content-Length counts the bytes we get
     QNetworkReply *reply = m_manager.get(request);
     Download download;
     download.name = safeName(fileName);
     download.file = 0;
     download.broken = false;
+    download.idle = new QTimer(reply);
+    download.idle->setSingleShot(true);
+    connect(download.idle, SIGNAL(timeout()), this, SLOT(idle()));       // abort() is no slot in Qt 4
+    download.idle->start(idleMs);
     m_downloads.insert(reply, download);
     connect(reply, SIGNAL(readyRead()), this, SLOT(readyRead()));
     connect(reply, SIGNAL(finished()), this, SLOT(finished()));
+}
+
+void AttachmentSaver::idle()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender()->parent());
+    if (reply && m_downloads.contains(reply))
+        reply->abort();             // finished() follows and reports it
 }
 
 // Append what has arrived to the .part file. False when the phone can't write it.
@@ -89,6 +102,7 @@ void AttachmentSaver::readyRead()
     if (!reply || !m_downloads.contains(reply))
         return;
     Download &download = m_downloads[reply];
+    download.idle->start(idleMs);
     if (!download.broken && !store(reply, download)) {
         download.broken = true;
         reply->abort();             // finished() follows and reports it
@@ -101,6 +115,7 @@ void AttachmentSaver::finished()
     if (!reply || !m_downloads.contains(reply))
         return;
     Download download = m_downloads.take(reply);
+    download.idle->stop();
     reply->deleteLater();
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -108,6 +123,14 @@ void AttachmentSaver::finished()
                          && store(reply, download) && download.file;
     if (download.file)
         download.file->close();
+    // Qt 4 can report a connection that was cut halfway as a success, so count what arrived. The relay
+    // always says how long a file is.
+    const QVariant length = reply->header(QNetworkRequest::ContentLengthHeader);
+    if (arrived && (!length.isValid() || download.file->size() != length.toLongLong())) {
+        download.file->remove();
+        emit failed(QString::fromUtf8("Downloaden van de bijlage is mislukt."));
+        return;
+    }
     if (arrived) {
         const QString path = freePath(download.name);
         if (download.file->rename(path)) {
