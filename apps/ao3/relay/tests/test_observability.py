@@ -29,6 +29,7 @@ SECRETS = {
     "search words": "searched-words",
     "program argument": "argument-token",
     "user agent": "phone-user-agent",
+    "client address (IPv6, short)": "2a00::1234",
 }
 
 
@@ -69,6 +70,7 @@ async def busy_minute(upstream_saw):
         log.info("imported %s", SECRETS["info log"])
         log.warning("cover failed for https://relay.example/cover?key=%s from %s",
                     SECRETS["key in a logged link"], SECRETS["client address"])
+        log.warning("refused %s", SECRETS["client address (IPv6, short)"])
         async with ClientSession() as s:
             await s.get(f"http://127.0.0.1:{port}/search", params={"q": SECRETS["search words"]})
         program = await asyncio.create_subprocess_exec(sys.executable, "-c", "", SECRETS["program argument"])
@@ -137,3 +139,11 @@ def test_sample_rate(monkeypatch, environment, rate, expected):
     monkeypatch.setenv("SENTRY_TRACES_SAMPLE_RATE", rate)
     assert observability.init_sentry()
     assert options["traces_sample_rate"] == expected
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("from 2a00::1234 port", "from [ip] port"), ("fe80::1%wlan0", "[ip]%wlan0"), ("[2001:db8::]:443", "[[ip]]:443"),
+    ("at 12:30:45", "at 12:30:45"), ("rows[::-1]", "rows[::-1]"), ("std::string", "std::string"),
+])
+def test_addresses_are_scrubbed_and_code_is_not(text, kept):
+    assert observability.scrub(text) == kept

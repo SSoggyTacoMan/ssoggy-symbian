@@ -3,11 +3,13 @@ transport that records the envelopes instead of posting them."""
 
 import asyncio
 import logging
+import socket
 import os
 import sys
 
 import pytest
-from aiohttp import ClientSession, web
+from aiohttp import ClientSession, TCPConnector, web
+from aiohttp.abc import AbstractResolver
 
 from symrelay import observability
 from symrelay.__main__ import main
@@ -32,6 +34,9 @@ SECRETS = {
     "search words": "birthday-plans",
     "program argument": "argument-token",
     "user agent": "phone-user-agent",
+    "file name in a logged link": "holiday-in-logs",
+    "file name in a fetch": "holiday-fetched",
+    "client address (IPv6, short)": "2a00::1234",
 }
 
 
@@ -57,6 +62,16 @@ def sent(monkeypatch):
     sentry_sdk.get_global_scope().set_client(None)
 
 
+class Loopback(AbstractResolver):
+    """A file host's name, answered by the test's own server."""
+
+    async def resolve(self, host, port=0, family=socket.AF_INET):
+        return [{"hostname": host, "host": "127.0.0.1", "port": port, "family": family, "proto": 0, "flags": 0}]
+
+    async def close(self):
+        pass
+
+
 async def busy_minute(upstream_saw):
     """A phone request that calls upstream, logs, starts a program and then fails."""
     log = logging.getLogger("symrelay.test")
@@ -72,6 +87,10 @@ async def busy_minute(upstream_saw):
         log.info("signed in as %s", SECRETS["info log"])
         log.warning("media fetch failed for https://cdn.example/a.png?hm=%s from %s",
                     SECRETS["signed link in a log line"], SECRETS["client address"])
+        log.warning("refused %s", SECRETS["client address (IPv6, short)"])
+        log.warning("media fetch failed for https://cdn.discordapp.com/attachments/1/%s.png: 404", SECRETS["file name in a logged link"])
+        async with ClientSession(connector=TCPConnector(resolver=Loopback())) as s:
+            await s.get(f"http://cdn.discordapp.com:{port}/attachments/1/{SECRETS['file name in a fetch']}.png")
         async with ClientSession() as s:
             await s.get(f"http://127.0.0.1:{port}/api/search", params={"content": SECRETS["search words"]})
         program = await asyncio.create_subprocess_exec(sys.executable, "-c", "", SECRETS["program argument"])
@@ -79,6 +98,7 @@ async def busy_minute(upstream_saw):
         raise RuntimeError(f"refused, sent Authorization: {SECRETS['token in an exception']}", len(body), len(kept))
 
     app = web.Application()
+    app.router.add_get("/attachments/{a}/{b}", upstream)
     app.router.add_get("/api/search", upstream)
     app.router.add_post("/channels/{id}/messages", send_message)
     runner = web.AppRunner(app)
@@ -153,3 +173,11 @@ def test_the_dsn_may_be_in_the_env_file(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["symrelay", "--demo", "--env", str(tmp_path / ".env")])
     main()
     assert seen == ["https://public@sentry.invalid/1"]
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("from 2a00::1234 port", "from [ip] port"), ("fe80::1%wlan0", "[ip]%wlan0"), ("[2001:db8::]:443", "[[ip]]:443"),
+    ("at 12:30:45", "at 12:30:45"), ("rows[::-1]", "rows[::-1]"), ("std::string", "std::string"),
+])
+def test_addresses_are_scrubbed_and_code_is_not(text, kept):
+    assert observability.scrub(text) == kept

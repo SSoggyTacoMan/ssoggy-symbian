@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI, Request
 
 from belle_relay import observability
+from belle_relay.openwa import OpenWA, OpenWAError
 
 sentry_sdk = pytest.importorskip("sentry_sdk")
 Transport = pytest.importorskip("sentry_sdk.transport").Transport
@@ -34,6 +35,9 @@ SECRETS = {
     "search words": "birthday-plans",
     "program argument": "argument-file-name",
     "user agent": "phone-user-agent",
+    "picture path on WhatsApp's servers": "profile-picture-path",
+    "gateway answer": "gateway-echoed-text",
+    "client address (IPv6, short)": "2a00::1234",
 }
 
 
@@ -78,9 +82,20 @@ async def busy_minute(gateway_saw):
         log.warning("picture of %s@c.us failed: https://pps.example/v/a.jpg?oh=%s from %s and %s",
                     SECRETS["phone number in a log line"], SECRETS["signed link in a log line"],
                     SECRETS["client address"], SECRETS["client address (IPv6)"])
+        log.warning("refused %s", SECRETS["client address (IPv6, short)"])
         async with httpx.AsyncClient(transport=httpx.MockTransport(gateway)) as openwa:
             await openwa.get(f"http://openwa/api/chats/{SECRETS['phone number in the gateway path']}%40c.us/messages",
                              params={"q": SECRETS["search words"]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(gateway)) as cdn:
+            await cdn.get(f"https://pps.whatsapp.net/v/{SECRETS['picture path on WhatsApp\'s servers']}.jpg")
+        refusing = OpenWA("http://openwa/api", "gateway-key", transport=httpx.MockTransport(
+            lambda _: httpx.Response(500, text=SECRETS["gateway answer"])))
+        try:
+            await refusing._req("POST", "/sessions/s/messages/send-text")
+        except OpenWAError as e:
+            log.warning("send failed: %s", e)
+        finally:
+            await refusing.close()
         subprocess.run([sys.executable, "-c", "", SECRETS["program argument"]], check=True)
         raise RuntimeError(f"no chat {SECRETS['phone number in an exception']}@c.us", len(body), len(kept))
 
@@ -147,3 +162,11 @@ def test_sample_rate(monkeypatch, environment, rate, expected):
     monkeypatch.setenv("SENTRY_TRACES_SAMPLE_RATE", rate)
     assert observability.init_sentry()
     assert options["traces_sample_rate"] == expected
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("from 2a00::1234 port", "from [ip] port"), ("fe80::1%wlan0", "[ip]%wlan0"), ("[2001:db8::]:443", "[[ip]]:443"),
+    ("at 12:30:45", "at 12:30:45"), ("rows[::-1]", "rows[::-1]"), ("std::string", "std::string"),
+])
+def test_addresses_are_scrubbed_and_code_is_not(text, kept):
+    assert observability.scrub(text) == kept
