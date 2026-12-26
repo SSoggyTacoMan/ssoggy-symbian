@@ -162,7 +162,7 @@ async def serve(config: Config, fetch=None, prepare=None, *, discovery: bool = T
             runners.append(public)
             # Loopback only: nginx in front adds the real certificate.
             await web.TCPSite(public, "127.0.0.1", config.public_port).start()
-        print_banner(config, services.tls_fingerprint)
+        print_banner(config, services.tls_fingerprint, services.tls_fingerprint_sha1)
 
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
@@ -174,7 +174,7 @@ async def serve(config: Config, fetch=None, prepare=None, *, discovery: bool = T
             await r.cleanup()
 
 
-def print_banner(config: Config, fingerprint: str) -> None:
+def print_banner(config: Config, fingerprint: str, old_fingerprint: str = "") -> None:
     addrs = lan_addresses()
     phone = f"https://{{}}:{config.tls_port}" if fingerprint else f"http://{{}}:{config.port}"
     lines = [
@@ -186,6 +186,8 @@ def print_banner(config: Config, fingerprint: str) -> None:
     lines += [f"                         or {phone.format(a)}" for a in addrs[1:3]]
     if fingerprint:
         lines.append(f"  Relay key (phone shows it): {tls.short_fingerprint(fingerprint)}")
+        if old_fingerprint:
+            lines.append(f"  (older Symspot builds show: {tls.short_fingerprint(old_fingerprint)})")
     if config.public_url:
         lines.append(f"  Setup site (any computer):  {config.public_url}")
         lines.append(f"  Anyone can make an account there (up to {config.max_accounts}).")

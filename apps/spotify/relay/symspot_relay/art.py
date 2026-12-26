@@ -241,6 +241,32 @@ class Lru:
             self.items.popitem(last=False)
 
 
+# --- Home's "Top picks" cards ----------------------------------------------------------
+# From BitChord's TopPicksShelf.kt: a tall card, the cover on top and its own colours,
+# blurred, behind the words at the foot. The phone draws one flat image and two lines.
+PICK_DARKEN = 0.45
+
+
+def pick_jpeg(cover: bytes, width: int, height: int) -> bytes:
+    """The cover at full width; under it, the cover's bottom mirrored, blurred and darkened."""
+    width = max(MIN_OUT, min(MAX_OUT, width))
+    height = max(width, min(MAX_OUT, height))
+    top = _open_rgb(cover, width)
+    img = Image.new("RGB", (width, height))
+    img.paste(top, (0, 0))
+    img.paste(top.transpose(Image.Transpose.FLIP_TOP_BOTTOM), (0, width))
+    soft = img.filter(ImageFilter.GaussianBlur(max(1, width / 12)))
+    soft = Image.blend(soft, Image.new("RGB", soft.size), PICK_DARKEN)
+    # Sharp down to three quarters of the cover, all blur from its bottom edge on.
+    start, span = width * 0.75, max(1.0, width * 0.25)
+    column = Image.new("L", (1, height))
+    for y in range(height):
+        column.putpixel((0, y), round(255 * smoother_step((y - start) / span)))
+    out = io.BytesIO()
+    Image.composite(soft, img, column.resize((width, height))).save(out, "JPEG", quality=88, optimize=True, progressive=False)
+    return out.getvalue()
+
+
 # --- header: the cover dissolving into the page --------------------------------
 # A release or artist page opens on the picture at the page's full width,
 # its foot dissolving into the page's own colour (BitChord's full-bleed
