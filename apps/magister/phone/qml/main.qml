@@ -34,7 +34,8 @@ PageStackWindow {
     property bool sessionLoaded: false
     property string sessionError: ""
     property int lastEventId: 0
-    property string nowIso: ""
+    property variant nowFrom: null          // {now, got}: the relay's clock, and when it said so
+    property string nowIso: ""              // that clock by now, moved on once a day: "vandaag" has to stay true
     property bool relayOffline: false
     property int dataRev: 0
     property bool handlingAuth: false
@@ -332,7 +333,8 @@ PageStackWindow {
         if (!eventsPlaced && data.last_event_id !== undefined && data.last_event_id !== null)
             lastEventId = data.last_event_id;
         if (!fromCache) eventsPlaced = true;
-        nowIso = data.now || "";
+        nowFrom = { now: data.now || "", got: data.got || "" };
+        moveClock();
         kids = data.account && data.account.children ? data.account.children : [];
         account = data.account ? copyAccount(data.account, data.account.state) : null;
         sessionLoaded = true;
@@ -348,6 +350,23 @@ PageStackWindow {
         }
         if (!fromCache)
             Store.setJsonBounded("cache:session", data, Store.CACHE_LIMIT_SESSION);
+    }
+
+    function now() {
+        return nowFrom ? Format.clockAt(nowFrom, new Date().getTime()) || nowFrom.now : "";
+    }
+
+    function moveClock() {
+        var at = now();
+        if (Format.isoDate(at) !== Format.isoDate(nowIso)) nowIso = at;
+    }
+
+    Timer {
+        interval: 60000
+        repeat: true
+        triggeredOnStart: true
+        running: app.inFront && app.sessionLoaded
+        onTriggered: app.moveClock()
     }
 
     function loadSession(done) {
@@ -366,7 +385,7 @@ PageStackWindow {
                 var newSchool = data.account && data.account.school ? data.account.school : "";
                 if (oldName !== "" && (oldName !== newName || oldSchool !== newSchool))
                     Store.clearCache();
-                applySession(data, false);
+                applySession(Api.received(data), false);
                 sessionError = "";
                 relayOffline = false;
                 if (oldName !== "" && (oldName !== newName || oldSchool !== newSchool))

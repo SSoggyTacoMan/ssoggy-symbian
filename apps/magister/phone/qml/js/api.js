@@ -400,6 +400,9 @@ function averageOf(subject) {
     return NaN;
 }
 
+// A fail, as it is shown and as a report rounds it: to one decimal. False for NaN.
+function fails(average) { return Math.round(average * 10) / 10 < 5.5; }
+
 // All that Cijfers shows about its subjects: {id, name, average, last}, and the overall picture.
 function subjectRows(gradesData) {
     var out = [], subjects = gradesData && gradesData.subjects ? gradesData.subjects : [];
@@ -420,7 +423,7 @@ function overall(rows) {
         if (isNaN(rows[i].average)) continue;
         sum += rows[i].average;
         n++;
-        if (rows[i].average < 5.5) low++;
+        if (fails(rows[i].average)) low++;
     }
     return { average: n > 0 ? sum / n : NaN, subjects: n, low: low };
 }

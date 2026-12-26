@@ -59,6 +59,9 @@ test("activities and absences", () => {
     assert.equal(L.absenceLine(data, "2026-12-12"), "Verzuim vandaag: Verzuim 09:00 (ongeoorloofd)");
     assert.equal(L.absenceLine(data, "2026-12-16"), "");
     assert.equal(L.absenceLine(null, "2026-12-15"), "");
+    const ill = [8, 9, 10].map((h) => ({ type: "sick", start: `2026-12-15T${h < 10 ? "0" : ""}${h}:30:00+01:00`, allowed: true }));
+    const late = { type: "late", start: "2026-12-15T13:05:00+01:00", allowed: false };
+    assert.equal(L.absenceLine({ items: [...ill, late] }, "2026-12-15"), "Verzuim vandaag: Ziek, 3 lessen, Te laat 13:05 (ongeoorloofd)");
     assert.deepEqual(plain(L.rows("absences", null, NOW)), []);
 });
 

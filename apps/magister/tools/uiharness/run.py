@@ -720,6 +720,9 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.check(self.on("todayPage", "clock.substring(0, 13)") == "2026-12-15T16", "six hours on")
             self.check(self.on("todayPage", "!nowNextObj.isNow && nowNextObj.item.start.substring(0, 10)") == "2026-12-16",
                        "the next lesson is tomorrow's")
+            self.js("app.nowFrom = { now: '2026-12-15T10:00:00+01:00', got: '' + (new Date().getTime() - %d) }; app.moveClock()" % (24 * 3600000))
+            self.check(self.js("app.nowIso.substring(0, 10)") == "2026-12-16", "and what came yesterday says so")
+            self.check("gisteren" in str(self.on("todayPage", "Format.staleLabel(updatedAt, app.nowIso)")), "also when it was fetched")
             self.on("todayPage", old % (24 * 3600000))
             self.check(self.on("todayPage", "day.date") == "2026-12-16", "yesterday's answer shows today")
             self.check(self.on("todayPage", "asked") == asked, "and the relay wasn't asked for it")

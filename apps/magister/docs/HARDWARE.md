@@ -3,12 +3,12 @@
 The owner fills the **N8 result** column; agents never mark a row pass. Status words are exact: *compile-checked in CI*
 (the `.sis` build), *rendered in the harness* (Qt 6 on a desktop), *verified on an N8*.
 
-As of 2026-12-26 **no row has been run on an N8**. Use package 0.1.2 or newer: in 0.1.1 the tabs can't be
-tapped and most relay errors read "Geen antwoord van de relay". The phone app is rendered on a desktop only: Qt 6 (`tools/uiharness`) and Qt 4.8 (`tools/qt4`), both with stand-ins
+As of 2026-12-26 **no row has been run on an N8**. Use the newest package, 0.1.4 or later: older ones
+don't know the public relay, and in 0.1.1 the tabs can't be tapped. The phone app is rendered on a desktop only: Qt 6 (`tools/uiharness`) and Qt 4.8 (`tools/qt4`), both with stand-ins
 for the Belle components; CI runs both.
 
-To test: take the artifact of the newest `magister / Build .sis` run on `main`, install `Symmagister.sis`, start the relay with `--demo` (code `246810`) on the same
-Wi-Fi. Repeat the rows that show school data with the real account once `VERIFY-LIVE.md` is done.
+To test: take the artifact of the newest `magister / Build .sis` run on `main`, install `Symmagister.sis`. H30 is the way people will start.
+For the rest without an account: start the relay with `--demo` on the same Wi-Fi, "Eigen relay gebruiken", code `246810`. Repeat the rows that show school data with the real account once `VERIFY-LIVE.md` is done.
 
 Build: `________`  Firmware: `________`  Date: `________`
 
@@ -44,3 +44,5 @@ Build: `________`  Firmware: `________`  Date: `________`
 | H26 | Picture | Download an image attachment | Shown in the app without running out of memory; one over 3 megapixels opens in the gallery | untested |
 | H27 | Background | Send the app to the background for a minute, bring it back | It loads again by itself; news from meanwhile shows once | untested |
 | H28 | Leaving | Meer → App afsluiten. Then, with the relay off and no saved data: Andere relay, then back | The app closes; back leaves the setup page, still paired | untested |
+| H31 | Back while writing | Type a message, press back | Asks first; "Behouden" keeps the text | untested |
+| H32 | Version | Meer, bottom | The version of the package that was installed, not 0.1.0 | untested |

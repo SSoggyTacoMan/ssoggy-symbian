@@ -54,6 +54,9 @@ test("stale and updated labels", () => {
     assert.equal(F.updatedLabel(""), "bijgewerkt");
     assert.equal(F.staleLabel("2026-12-15T10:00:00+01:00"), "offline — bijgewerkt om 10:00");
     assert.equal(F.staleLabel(""), "offline — oude gegevens");
+    assert.equal(F.updatedLabel("2026-12-15T10:00:00+01:00", "2026-12-15T23:00:00"), "bijgewerkt om 10:00");
+    assert.equal(F.staleLabel("2026-12-15T10:00:00+01:00", "2026-12-16T08:00:00"), "offline — bijgewerkt gisteren 10:00");
+    assert.equal(F.staleLabel("2026-12-15T10:00:00+01:00", "2026-12-20T08:00:00"), "offline — bijgewerkt 15 dec");
 });
 
 test("grades, averages, weights and input numbers use a comma", () => {
@@ -62,6 +65,9 @@ test("grades, averages, weights and input numbers use a comma", () => {
     assert.equal(F.gradeValue(null), "—");
     assert.equal(F.formatAverage(6.6), "6,6");
     assert.equal(F.formatAverage(6.65), "6,7");
+    assert.equal(F.formatNeeded(7.04), "7,1");
+    assert.equal(F.formatNeeded(7), "7,0");
+    assert.equal(F.formatNeeded((6 * 3 - 11) / 1), "7,0");
     assert.equal(F.formatAverage(null), "—");
     assert.equal(F.formatWeight(3), "3");
     assert.equal(F.formatWeight(2.5), "2,5");

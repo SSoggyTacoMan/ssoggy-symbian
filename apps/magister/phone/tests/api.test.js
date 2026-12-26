@@ -361,3 +361,7 @@ test("all text can be read: WCAG contrast of 4.5 on what it is drawn on, in both
         }
     }
 });
+
+test("a fail is what is shown as one: 5,46 reads 5,5", () => {
+    assert.deepEqual([5.44, 5.46, 5.5, NaN].map((v) => API.fails(v)), [true, false, false, false]);
+});

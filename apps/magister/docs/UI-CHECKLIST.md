@@ -13,7 +13,9 @@ scenario asserts or what was seen in its screenshots; "N8" is the owner's, see [
 | Meer | account, theme, animations, uncouple button | yes (`main`, `look`; the confirm dialog and uncoupling in `setup`) | no |
 | Light theme | the five tabs and a message | yes (`look`) | no |
 | A lesson | time, room, teacher, all of the homework | yes (`look`) | no |
-| Offline | stale banner with cached data | yes (`offline`) | no |
+| Offline | stale banner with cached data and its day, a failed refresh says so | yes (`offline`, `background`) | no |
+| Public relay | first start without a choice, code, signed in, own relay and back, uncoupled, account removed | yes (`open`) | no |
+| Contrast | text on everything it is drawn on, both themes, 4.5 or more | yes (`phone/tests/api.test.js`) | no |
 | Login ran out / phone removed | banner; back to setup, cache gone | yes (`auth`; `needs_login` is injected into the app) | no |
 | Parent with two children | child switcher; late answers and an absent relay never show the other child's data | yes (`parent`) | no |
 | School switched things off | no tab, no lines on Vandaag, no "offline" banner; also when it happens while the app is open | yes (`rights`) | no |
@@ -25,7 +27,7 @@ scenario asserts or what was seen in its screenshots; "N8" is the owner's, see [
 | Opdrachten, Verzuim | list, statuses, feedback; absence line on Vandaag | yes (`school`) | no |
 | Studiewijzers | list, parts, a part's text, links and file | yes (`school`) | no |
 | Activiteiten | list, parts, confirm, sign up and off | yes (`school`) | no |
-| Writing | reply, new message, recipient search, confirm, shows in Verzonden | yes (`write`; "niet zeker of verstuurd" in `unsure`) | no |
+| Writing | reply, new message, recipient search, confirm, shows in Verzonden, back asks first | yes (`write`; "niet zeker of verstuurd" in `unsure`) | no |
 
 Rules for every screen: 360x640, tap targets of 44 px or more, single-line labels elide, all text Dutch, no horizontal
 scrolling except the year, folder and child chips.

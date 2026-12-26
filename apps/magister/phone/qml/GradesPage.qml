@@ -141,7 +141,7 @@ Item {
         id: header
         title: Strings.tabGrades
         sub: page.weightsPending ? Strings.weightsPending
-             : (page.years.length > 1 ? Format.updatedLabel(page.updatedAt) : page.yearLabel())
+             : (page.years.length > 1 ? Format.updatedLabel(page.updatedAt, app.nowIso) : page.yearLabel())
         stale: page.stale || app.relayOffline
         updatedAt: page.updatedAt
         IconButton { icon: "refresh"; onClicked: app.manualRefresh() }
@@ -213,7 +213,7 @@ Item {
                     title: modelData.name
                     sub: page.lastText(modelData)
                     value: page.averageText(modelData)
-                    valueTone: modelData.average < 5.5 ? "bad" : ""
+                    valueTone: Api.fails(modelData.average) ? "bad" : ""
                     chevron: true
                     first: index === 0
                     last: index === page.shown.length - 1

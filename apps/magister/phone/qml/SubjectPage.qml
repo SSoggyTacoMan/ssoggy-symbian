@@ -91,7 +91,7 @@ Page {
             neededText = Strings.calcImpossibleLow;
             neededState = "good";
         } else {
-            neededText = Format.formatAverage(r.value);
+            neededText = Format.formatNeeded(r.value);
             neededState = "ok";
         }
         var p = Api.projectedAverage(s, whatIf, weight);
@@ -178,7 +178,7 @@ Page {
                             anchors.verticalCenter: parent.verticalCenter
                             text: isNaN(page.average) ? "\u2013" : Format.formatAverage(page.average)
                             elide: Text.ElideNone
-                            color: page.average < 5.5 ? ui.bad : ui.text
+                            color: Api.fails(page.average) ? ui.bad : ui.text
                             font.pixelSize: ui.huge
                             font.bold: true
                         }

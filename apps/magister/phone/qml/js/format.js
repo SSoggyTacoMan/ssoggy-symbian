@@ -193,9 +193,11 @@ function formatMessageDate(iso, nowIso) {
 }
 
 // "bijgewerkt om 10:00" / "bijgewerkt"
-function updatedLabel(updatedAt) {
+// Not today (by `nowIso`): "bijgewerkt gisteren 10:00", "bijgewerkt 15 dec".
+function updatedLabel(updatedAt, nowIso) {
     var t = formatTime(updatedAt);
-    return t ? "bijgewerkt om " + t : "bijgewerkt";
+    if (!t) return "bijgewerkt";
+    return "bijgewerkt " + (nowIso && isoDate(nowIso) !== isoDate(updatedAt) ? formatMessageDate(updatedAt, nowIso) : "om " + t);
 }
 
 // The banner for news that arrived together: the one thing that happened, or how much of each.
@@ -223,9 +225,8 @@ function newsText(events) {
 }
 
 // "offline — bijgewerkt om 10:00" or "offline — oude gegevens"
-function staleLabel(updatedAt) {
-    var t = formatTime(updatedAt);
-    return t ? "offline — bijgewerkt om " + t : "offline — oude gegevens";
+function staleLabel(updatedAt, nowIso) {
+    return "offline — " + (formatTime(updatedAt) ? updatedLabel(updatedAt, nowIso) : "oude gegevens");
 }
 
 // "7,5" (server sends "7.5" or a letter like "V")
@@ -239,6 +240,11 @@ function gradeValue(value) {
 function formatAverage(n) {
     if (n === null || n === undefined || isNaN(n)) return "—";
     return (Math.round(n * 10) / 10).toFixed(1).replace(".", ",");
+}
+
+// The grade that is needed, rounded up: rounding it down would name one that is just too low.
+function formatNeeded(n) {
+    return formatAverage(Math.ceil(n * 10 - 1e-6) / 10);
 }
 
 function formatWeight(w) {

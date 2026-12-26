@@ -141,7 +141,7 @@ Page {
             }
             Notice {
                 tone: page.readError !== "" ? "bad" : "warn"
-                text: page.readError !== "" ? page.readError : (page.stale ? Format.staleLabel(page.updatedAt) : "")
+                text: page.readError !== "" ? page.readError : (page.stale ? Format.staleLabel(page.updatedAt, app.nowIso) : "")
                 tappable: page.readError !== ""
                 onClicked: page.markRead()
             }

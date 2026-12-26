@@ -30,7 +30,7 @@ Item {
         x: ui.margin
         y: 40
         width: parent.width - ui.margin * 2
-        text: app.refreshing && (bar.stale || bar.sub !== "") ? Strings.refreshing : (bar.stale ? Format.staleLabel(bar.updatedAt) : bar.sub)
+        text: app.refreshing && (bar.stale || bar.sub !== "") ? Strings.refreshing : (bar.stale ? Format.staleLabel(bar.updatedAt, app.nowIso) : bar.sub)
         color: bar.stale ? ui.warn : ui.sub
         font.pixelSize: ui.small
     }

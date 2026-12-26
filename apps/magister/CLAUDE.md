@@ -31,4 +31,6 @@ Magister (Dutch school portal) for a Nokia N8 through a small Python relay. Read
 - Looks: colours, text sizes, margins and card corners come from `Theme.qml` (`ui.…`). Only the inner shape of one component (a badge, an avatar, a chart) may have its own numbers, in that component. Two left edges: `ui.margin` for cards and titles, plus `ui.pad` inside a card. Colour means something (accent = now, chosen or tappable; bad = test or fail; warn = changed or old; good = done), the rest is grey. No text under 14 px except tab labels.
 - Build pages from `PageHeader`, `Section`, `ListRow`, `Notice`, `EmptyState`, `Btn`, `Chip`, `Tag`, `Txt`. Icons: add a line to `tools/icons.py` and run it.
 - Don't name a property `on…` with a capital (it reads as a signal handler) or `left`, `right`, `top`, `bottom` (anchors).
+- An exception's text can quote a name or a grade: log `redact.place(e)`, never the exception or `exc_info`.
+- `store/` is ready for Symstore but not listed; keep its texts true (`tests/test_listing.py`).
 - Look at both `dist/ui/` and `dist/qt4/` after a change: eliding, `font.bold: undefined` and long words differ in Qt 4.

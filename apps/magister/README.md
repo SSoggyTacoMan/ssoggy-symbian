@@ -57,7 +57,7 @@ The whole API is in [docs/PROTOCOL.md](docs/PROTOCOL.md). Running it for real: [
 ## The phone app
 
 Build: run the `magister / Build .sis` workflow (`.github/workflows/magister-build-sis.yml`) and install the artifact; it
-needs Qt Quick Components, which Belle has. It is not in Symstore.
+needs Qt Quick Components, which Belle has. It is not in Symstore yet: [store/README.md](store/README.md).
 
 For a relay of your own: tap "Eigen relay gebruiken" and enter its address (`http://192.168.x.y:8787`) and the six-digit code from the relay page.
 
