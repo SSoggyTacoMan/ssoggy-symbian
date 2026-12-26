@@ -15,6 +15,7 @@ import logging
 import re
 import secrets
 import time
+import traceback
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
@@ -42,13 +43,15 @@ ARTICLE_WAIT = 12      # the phone gives up after 15 s: send what we have before
 MAX_IDS = 500
 MAX_STREAMS = 8        # podcasts passed on at once, on the public relay
 ACCOUNT_STREAMS = 2    # and for one account
+MAX_EPISODE_SECONDS = 4 * 3600     # on the public relay: no stream holds its place for ever
 AUDIO_HEADERS = ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")
 
 
 def problem(status: int, code: str, message: str) -> web.HTTPException:
     """An error answer: {"error": {code, message}}, the message in Dutch for the phone's screen."""
     kind = {400: web.HTTPBadRequest, 401: web.HTTPUnauthorized, 403: web.HTTPForbidden, 404: web.HTTPNotFound,
-            429: web.HTTPTooManyRequests, 502: web.HTTPBadGateway}[status]
+            429: web.HTTPTooManyRequests, 500: web.HTTPInternalServerError,
+            502: web.HTTPBadGateway}[status]
     return kind(text=web.json_response({"error": {"code": code, "message": message}}).text, content_type="application/json")
 
 
@@ -184,6 +187,9 @@ async def safe_errors(request: web.Request, handler):
         raise
     except FetchError as e:
         raise problem(400, e.code, str(e)) from None
+    except Exception as e:  # noqa: BLE001 - its message can quote an address or a title: log the type and the place only
+        log.error("a request failed: %s\n%s", type(e).__name__, "".join(traceback.format_tb(e.__traceback__)))
+        raise problem(500, "server", "De relay had een fout.") from None
 
 
 # ---- handlers
@@ -348,7 +354,7 @@ async def mark_many(request: web.Request) -> web.Response:
             raise problem(400, "bad_request", "Ongeldige aanvraag.")
         return after_change(request, store.set_read(data["ids"], read))
     view, before = data.get("view"), None
-    if view not in ("today", "unread", "feed") or (view == "feed" and "feed" not in data):
+    if view not in ("today", "unread", "feed") or (view == "feed" and "feed" not in data) or not 0 <= data.get("feed", 0) < 2**53:
         raise problem(400, "bad_request", "Onbekende weergave.")
     if data.get("before"):
         try:
@@ -419,8 +425,9 @@ async def audio(request: web.Request) -> web.StreamResponse:
             out.content_type = entry["enclosure_type"]
         await out.prepare(request)
         with contextlib.suppress(ConnectionError, ClientError, TimeoutError, FetchError):  # either side may hang up
-            async for chunk in source.content.iter_chunked(32768):
-                await out.write(chunk)
+            async with asyncio.timeout(MAX_EPISODE_SECONDS if relay.account else None):
+                async for chunk in source.content.iter_chunked(32768):
+                    await out.write(chunk)
         return out
 
 
@@ -484,7 +491,10 @@ def make_app(config: Config, store: Store | None = None, fetcher: Fetcher | None
 
     async def expire_daily() -> None:
         while True:
-            await accounts.expire()
+            try:
+                await accounts.expire()
+            except Exception as e:  # noqa: BLE001 - tomorrow is another chance
+                log.error("the cleanup failed: %s", type(e).__name__)
             await asyncio.sleep(86400)
 
     async def life(_: web.Application):

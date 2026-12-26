@@ -28,6 +28,7 @@ TOTAL_TIMEOUT = 20
 IDLE_TIMEOUT = 30     # a long download ends when nothing arrives for this long
 MAX_ROBOTS_BYTES = 500_000
 ROBOTS_TTL = 24 * 3600
+MAX_ROBOTS_SITES = 500
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
@@ -241,5 +242,7 @@ class Fetcher:
                 rules = None
             if rules is None:
                 ttl = 600
+            if len(self._robots) >= MAX_ROBOTS_SITES:
+                self._robots.pop(next(iter(self._robots)))
             self._robots[site] = (time.monotonic() + ttl, rules)
         return rules is not None and rules.allows(url)

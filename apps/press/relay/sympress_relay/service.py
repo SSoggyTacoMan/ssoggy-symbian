@@ -15,6 +15,7 @@ from . import extract, feeds, images, presets
 from .config import Config
 from .events import Events
 from .fetcher import FetchError, Fetcher
+from .sanitize import MAX_URL
 from .store import Store
 
 log = logging.getLogger("sympress")
@@ -72,8 +73,14 @@ class Relay:
         task = self._running.get(key)
         if task is None:
             task = self._running[key] = asyncio.ensure_future(work())
-            task.add_done_callback(lambda _: self._running.pop(key, None))
+            task.add_done_callback(lambda done: self._finished(key, done))
         return await asyncio.shield(task)
+
+    def _finished(self, key: tuple, task: asyncio.Task) -> None:
+        self._running.pop(key, None)
+        # Looked at here, or asyncio logs it with its message when nobody waits any more: that can quote an address.
+        if not task.cancelled() and task.exception():
+            log.error("a fetch failed: %s", type(task.exception()).__name__)
 
     def counts_changed(self, by: int | None = None) -> None:
         self.events.add("counts.changed", by=by, counts=self.store.counts())
@@ -82,6 +89,8 @@ class Relay:
     async def add_feed(self, url: str) -> tuple[int, bool]:
         """Subscribe to a feed, or to the feed a web page points to. Returns (id, is it new)."""
         url = url.strip()
+        if len(url) > MAX_URL:
+            raise FetchError("bad_url", "Dit adres is te lang.")
         if url and "://" not in url:
             url = "https://" + url
         for step in range(2):

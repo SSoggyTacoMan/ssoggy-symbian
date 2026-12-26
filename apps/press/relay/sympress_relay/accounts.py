@@ -9,7 +9,10 @@ from __future__ import annotations
 import logging
 import re
 import secrets
+import shutil
+import sqlite3
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from .config import Config
 from .service import Relay
@@ -19,6 +22,8 @@ log = logging.getLogger("sympress")
 
 DAY = 86400
 UNUSED_DAYS = 1      # registered and never used
+GRACE = 10 * 60      # a full relay takes a never used account away after this long
+SWEEP_EVERY = 60     # and looks for one at most this often
 NAME = re.compile(r"[0-9a-f]{16}")
 
 
@@ -38,9 +43,11 @@ class Accounts:
         self.loaded: dict[str, Relay] = {}
         self._going: set[str] = set()                # being deleted: nothing may open them again
         self._asked: dict[str, list[float]] = {}     # address -> times of its registrations, in memory only
+        self._swept = 0.0
 
     def _load(self, account: str) -> Relay:
-        relay = self.loaded[account] = self.open_relay(Store(self.folder / f"{account}.db", self.clock), account)
+        store = Store(self.folder / f"{account}.db", self.clock, self.config.account_picture_mb * 1_000_000)
+        relay = self.loaded[account] = self.open_relay(store, account)
         if self.background:
             relay.spawn(relay.run_ticks())
         return relay
@@ -60,7 +67,9 @@ class Accounts:
         self._asked = {a: kept for a, times in self._asked.items() if (kept := [t for t in times if t > now - DAY])}
         if len(self._asked.get(address, [])) >= self.config.register_per_day:
             raise Refused(429, "too_many", "Te veel nieuwe accounts vanaf dit adres. Probeer het morgen weer.")
-        if sum(1 for _ in self.folder.glob("*.db")) >= self.config.max_accounts:
+        if self._count() >= self.config.max_accounts:
+            await self._make_room()
+        if self._count() >= self.config.max_accounts or shutil.disk_usage(self.folder).free < self.config.min_free_mb * 1_000_000:
             raise Refused(403, "full", "Deze relay zit vol. Probeer het later weer.")
         self._asked.setdefault(address, []).append(now)
         account = secrets.token_hex(8)
@@ -94,19 +103,44 @@ class Accounts:
         if relay.retired and not relay.users:
             relay.store.close()
 
-    async def expire(self) -> int:
-        """Remove accounts nobody uses any more. Returns how many."""
-        now, gone = self.clock(), 0
-        for path in sorted(self.folder.glob("*.db")):
-            relay = self.loaded.get(path.stem)
+    def _count(self) -> int:
+        return sum(1 for _ in self.folder.glob("*.db"))
+
+    def _used(self, path: Path) -> tuple[float, float] | None:
+        """(last request, made) of an account; 0 for never. None when its database can't be read."""
+        relay = self.loaded.get(path.stem)
+        try:
             store = relay.store if relay else Store(path, self.clock)
-            seen = max((d["last_seen_at"] or 0 for d in store.devices()), default=0)
-            made = min((d["created_at"] for d in store.devices()), default=0)
+            devices = store.devices()
             if not relay:
                 store.close()
-            if (seen and seen < now - self.config.idle_days * DAY) or (not seen and made < now - UNUSED_DAYS * DAY):
+        except sqlite3.Error as e:
+            log.error("an account can't be read: %s", type(e).__name__)
+            return None
+        return (max((d["last_seen_at"] or 0 for d in devices), default=0), min((d["created_at"] for d in devices), default=0))
+
+    async def _remove_if(self, unwanted: Callable[[float, float], bool]) -> int:
+        gone = 0
+        for path in sorted(self.folder.glob("*.db")):
+            used = self._used(path)
+            if used and unwanted(*used):
                 await self.delete(path.stem)
                 gone += 1
+        return gone
+
+    async def _make_room(self) -> None:
+        """Signing up without using it must not keep others out until the daily cleanup."""
+        now = self.clock()
+        if now - self._swept < SWEEP_EVERY:
+            return
+        self._swept = now
+        await self._remove_if(lambda seen, made: not seen and made < now - GRACE)
+
+    async def expire(self) -> int:
+        """Remove accounts nobody uses any more. Returns how many."""
+        now = self.clock()
+        idle, unused = now - self.config.idle_days * DAY, now - UNUSED_DAYS * DAY
+        gone = await self._remove_if(lambda seen, made: seen < idle if seen else made < unused)
         if gone:
             log.info("%d idle accounts removed", gone)
         return gone
