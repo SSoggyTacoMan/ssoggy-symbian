@@ -105,7 +105,7 @@ column.
 - **No deploy workflow**; `relay/deploy/` has the systemd unit and an optional nginx TLS block,
   neither applied anywhere.
 - **TLS to a relay**: whether the N8/Qt 4.7 accepts a self-signed certificate is untested; see
-  [relay/deploy/README.md](relay/deploy/README.md) and the H3 row in HARDWARE.md.
+  [relay/deploy/README.md](relay/deploy/README.md) and the H5 row in HARDWARE.md.
 - Folder/tag support, swipe actions, custom smart folders and push notifications are not built
   (the plan puts them in v1.2 or marks them unnecessary on the N8).
 

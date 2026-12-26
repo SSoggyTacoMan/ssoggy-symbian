@@ -332,7 +332,7 @@ class Harness(HarnessBase):
         self.pair()
         self.until("toast gone", lambda: not self.sees("Gekoppeld met"), 5000)
         self.shot("01-unread")
-        self.check("status line", self.sees("bijgewerkt om "))
+        self.until("status line", lambda: self.sees("bijgewerkt om "), 25000)    # after the first refresh
         unread = self.client("unread")
         self.tap_item(next(i for i in self.items() if i.property("text") == "Vandaag" and 78 < self.spot(i).y() < 122))
         self.until("today view", lambda: self.client("view") == "today" and not self.client("loading"))
