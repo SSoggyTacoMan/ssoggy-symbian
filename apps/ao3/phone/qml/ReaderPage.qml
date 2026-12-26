@@ -146,7 +146,6 @@ Page {
         });
     }
 
-    title: current ? current.title : "Reading"
 
     Flickable {
         id: flick
@@ -235,7 +234,8 @@ Page {
                     id: searchField
                     width: parent.width - searchGo.width - parent.spacing
                     placeholderText: "Search in this book"
-                    onAccepted: readerPage.search(text)
+                    Keys.onReturnPressed: readerPage.search(text)
+                    Keys.onEnterPressed: readerPage.search(text)
                 }
                 Button {
                     id: searchGo

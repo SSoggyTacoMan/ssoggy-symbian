@@ -9,7 +9,6 @@ Page {
 
     Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
 
-    title: "Settings"
 
     // Verifies the entered URL *and key* by listing the library: 200 means both are good.
     // Optional overrides make the flow testable without touching the fields.
