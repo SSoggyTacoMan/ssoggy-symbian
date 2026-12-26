@@ -44,7 +44,8 @@ _URL_QUERY = re.compile(r"(\b(?:https?|wss?)://[^\s?#\"'<>]+)[?#][^\s\"'<>]*")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # IPv6, shortened with "::" or written out. Not a time (12:30:45) or a slice ([::-1]).
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6}::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?"
-                   r"|(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4})(?![\w:])")
+                   r"|(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}"
+                   r"|(?<![\w\])]\[)::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})(?![\w:])")
 
 
 def redact(text: str) -> str:

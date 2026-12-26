@@ -181,6 +181,7 @@ def test_the_dsn_may_be_in_the_env_file(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("text, kept", [
     ("from 2a00::1234 port", "from [ip] port"), ("fe80::1%wlan0", "[ip]%wlan0"), ("[2001:db8::]:443", "[[ip]]:443"),
+    ("from ::1", "from [ip]"), ("[::1]:8080", "[[ip]]:8080"), ("::ffff:10.0.0.1", "[ip][ip]"), ("rows[::2]", "rows[::2]"),
     ("at 12:30:45", "at 12:30:45"), ("rows[::-1]", "rows[::-1]"), ("std::string", "std::string"),
 ])
 def test_addresses_are_scrubbed_and_code_is_not(text, kept):
