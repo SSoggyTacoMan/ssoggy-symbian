@@ -1,0 +1,59 @@
+# Relay and phone checks for Sympress: pytest (no internet), relay lint, phone JS unit tests,
+# the Qt Quick 1.1 structural guard and the shared qmlcheck guards. The desktop UI harness runs
+# in press-ui-tests.yml, and Qt 4.8 QML compilation in phone-qml4check.yml (press is in its
+# matrix). The .sis build is press-build-sis.yml (Windows, artifact only).
+name: press / tests
+
+on:
+  push:
+    paths:
+      - "apps/press/**"
+      - ".github/workflows/press-tests.yml"
+  pull_request:
+    paths:
+      - "apps/press/**"
+      - ".github/workflows/press-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/press/relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: "pip install -q --only-binary=:all: uv==0.13.8"
+      - name: Install locked dependencies
+        run: uv sync --frozen --no-build --no-install-project --extra dev
+      - name: Lint
+        run: |
+          uv run --no-sync --no-build ruff check sympress_relay tests
+          uv run --no-sync --no-build python -m compileall -q sympress_relay tests
+      - name: Tests
+        run: uv run --no-sync --no-build pytest -q
+
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/press
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: JS tests
+        run: node --test 'phone/tests/*.test.js'
+      - name: QML structure (Qt Quick 1.1 imports, ES3 only, qrc complete, guards)
+        run: sh phone/tools/check_qml.sh
+      - name: Shared qmlcheck guards (ES5+/ES6, remote-text PlainText, remote-image sourceSize)
+        run: python3 ../spotify/phone/tools/qmlcheck.py phone/qml
