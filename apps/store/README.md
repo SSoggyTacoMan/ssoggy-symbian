@@ -1,7 +1,7 @@
 # Symstore
 
-An on-phone store for our Symbian apps. One manager app lists Symchat, Symspot and Symbiscord (and
-itself), shows which are installed and which have updates, downloads the `.sis` from GitHub, checks its
+An on-phone store for our Symbian apps. One manager app lists Symchat, Symspot, Symbiscord, Symbslack and
+Sympress (and itself), shows which are installed and which have updates, downloads the `.sis` from GitHub, checks its
 SHA-256 and hands it to the phone's own installer. Nokia Store closed in 2013; this is a catalog file, a
 client that diffs versions, and the system installer.
 
@@ -17,13 +17,13 @@ Symstore > Settings > **Test this phone**, which runs every step of a real insta
 |---|---|
 | `Symstore.sis` | the manager (sideload this once, everything else installs from inside it) |
 | `Symstore-full.sis` | the manager with a signed copy of the apps below inside it, for a phone with no network (added a few minutes after the release, see "Bundled copy") |
-| `Symchat.sis`, `symspot.sis`, `Symbiscord.sis` | the apps, byte-for-byte what their build workflows produced |
+| `Symchat.sis`, `symspot.sis`, `Symbiscord.sis`, `Symbslack.sis`, `Sympress.sis` | the apps, byte-for-byte what their build workflows produced |
 | `catalog.json` | what the manager reads: id, name, UID3, version, build counter, size, sha256, changelog |
 | `catalog.json.sig` | Ed25519 signature of `catalog.json` (see "Signing the catalog") |
 | `symspot-LICENSE.txt`, `symspot-NOTICE.txt` | Symspot is GPL-3.0; its licence files travel with it |
 
 ```
-whatsapp-/spotify-/discord-/store-build-sis.yml     each builds its .sis, uploads it (+ meta.json) as a workflow artifact
+whatsapp-/spotify-/discord-/slack-/press-/store-build-sis.yml     each builds its .sis, uploads it (+ meta.json) as a workflow artifact
         |  workflow_run (a build on main succeeded)
         v
 store-release.yml  ->  tools/collect.sh   newest artifact per app, the previous store release, old per-app releases

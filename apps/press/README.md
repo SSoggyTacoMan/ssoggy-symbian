@@ -20,25 +20,25 @@ on Qt 6 by the desktop UI harness. Those are three different levels of done:
 
 | Area | Relay tests | Phone checks (local) | Compile-checked in CI | Rendered in the harness | Verified on an N8 |
 |---|---|---|---|---|---|
-| First day (no feeds), bundle from Vandaag | pytest (preset install idempotent, demo) | node + checks | QML only (PR #60) | `firstrun-01-no-feeds` … `firstrun-03-bundle-added` | untested |
-| Frame-rate meter | none (phone only) | check_qml (off by default) | QML only (PR #60) | `firstrun-04-meter` | untested |
-| Pairing / setup | pytest (TTL, single use, 5-try lockout, `/health`, demo) | node (`api`, `guards`) + check_qml/qmlcheck | QML only (PR #60) | `setup-01-empty`, `setup-02-wrong-code`, `setup-03-paired` | untested |
-| Today / unread / today views | pytest (filters, cursor, counts) | node (`util`, `api`) + checks | QML only (PR #60) | `lists-01-unread`, `lists-02-today`, `lists-15-nothing-left` | untested |
-| Feeds, add/rename/remove, presets | pytest (CRUD, discovery, preset install idempotent) | node + checks | QML only (PR #60) | `lists-04-feeds` … `lists-09-one-feed` | untested |
-| Reader (extraction, sanitiser, images) | pytest (trafilatura, readability, paywall fallback, 30k cap) | node + checks | QML only (PR #60) | `reader-01-top` … `reader-08-summary` | untested |
-| Podcast enclosure | pytest (audio range, demo) | node + checks | QML only (PR #60) | `reader-09-podcast` | untested |
-| Starred / next unread | pytest (star transitions, starred view) | node + checks | QML only (PR #60) | `lists-10-starred`, `reader-07-next` | untested |
-| Search (FTS5) | pytest | node + checks | QML only (PR #60) | `lists-13-search` | untested |
-| Long-poll events + banner | pytest (wake, timeout, cleanup, shutdown) | node + checks | QML only (PR #60) | `lists-03-banner` | untested |
-| Offline cache + pending read queue | phone cache tested in node (real SQLite) | node (`cache`, `util`) + checks | QML only (PR #60) | `offline-01-list` … `offline-05-disconnected-by-relay` | untested |
-| Settings / OPML hint / disconnect | pytest (OPML round-trip, admin, unpair) | node + checks | QML only (PR #60) | `lists-11-more`, `lists-12-more-below` | untested |
+| First day (no feeds), bundle from Vandaag | pytest (preset install idempotent, demo) | node + checks | QML + `.sis` | `firstrun-01-no-feeds` … `firstrun-03-bundle-added` | untested |
+| Frame-rate meter | none (phone only) | check_qml (off by default) | QML + `.sis` | `firstrun-04-meter` | untested |
+| Pairing / setup | pytest (TTL, single use, 5-try lockout, `/health`, demo) | node (`api`, `guards`) + check_qml/qmlcheck | QML + `.sis` | `setup-01-empty`, `setup-02-wrong-code`, `setup-03-paired` | untested |
+| Today / unread / today views | pytest (filters, cursor, counts) | node (`util`, `api`) + checks | QML + `.sis` | `lists-01-unread`, `lists-02-today`, `lists-15-nothing-left` | untested |
+| Feeds, add/rename/remove, presets | pytest (CRUD, discovery, preset install idempotent) | node + checks | QML + `.sis` | `lists-04-feeds` … `lists-09-one-feed` | untested |
+| Reader (extraction, sanitiser, images) | pytest (trafilatura, readability, paywall fallback, 30k cap) | node + checks | QML + `.sis` | `reader-01-top` … `reader-08-summary` | untested |
+| Podcast enclosure | pytest (audio range, demo) | node + checks | QML + `.sis` | `reader-09-podcast` | untested |
+| Starred / next unread | pytest (star transitions, starred view) | node + checks | QML + `.sis` | `lists-10-starred`, `reader-07-next` | untested |
+| Search (FTS5) | pytest | node + checks | QML + `.sis` | `lists-13-search` | untested |
+| Long-poll events + banner | pytest (wake, timeout, cleanup, shutdown) | node + checks | QML + `.sis` | `lists-03-banner` | untested |
+| Offline cache + pending read queue | phone cache tested in node (real SQLite) | node (`cache`, `util`) + checks | QML + `.sis` | `offline-01-list` … `offline-05-disconnected-by-relay` | untested |
+| Settings / OPML hint / disconnect | pytest (OPML round-trip, admin, unpair) | node + checks | QML + `.sis` | `lists-11-more`, `lists-12-more-below` | untested |
 
-`QML only` means CI compiled the QML with Qt 4.8 on
-[PR #60](https://github.com/SSoggyTacoMan/ssoggy-symbian/pull/60) (and `press / tests` and
-`press / ui-tests` run there). The C++ is compiled by the `.sis` build (`press-build-sis.yml`),
-which has not run. The Qt 4.8 `qml4check` and `tools/qt4run` also pass locally
-(Podman). The Qt 4.8 engine is the closest to the phone's, but it is not the phone. The hardware
-protocol is [docs/HARDWARE.md](docs/HARDWARE.md); only the owner fills in its N8 column.
+`QML + .sis` means CI compiled the QML with Qt 4.8 and built the whole app into a `.sis`
+with the Symbian SDK (`press-build-sis.yml`, first built from
+[PR #60](https://github.com/SSoggyTacoMan/ssoggy-symbian/pull/60)). The Qt 4.8 `qml4check` and
+`tools/qt4run` also pass locally (Podman). The Qt 4.8 engine is the closest to the phone's, but it
+is not the phone. The hardware protocol is [docs/HARDWARE.md](docs/HARDWARE.md); only the owner
+fills in its N8 column.
 
 ## Layout
 
@@ -65,10 +65,11 @@ protocol is [docs/HARDWARE.md](docs/HARDWARE.md); only the owner fills in its N8
    tests, `check_qml.sh`, shared `qmlcheck`, and the UI harness when PySide6 is installed).
 3. **UI on a computer**: add `PySide6-Essentials` to `relay/.venv`, then
    `relay/.venv/bin/python tools/uiharness/run.py --scenario all` and open `dist/ui/`.
-4. **On the N8**: install the `.sis` from the `press / Build .sis` workflow artifact (self-signed,
-   test UID `0xE59E5501`), open Sympress, enter the relay's address and the 6-digit code (or
-   switch on "Dit is een demo-relay" with code `123456`). After pairing, the Feeds tab offers
-   the Dutch media bundle when no feeds are installed.
+4. **On the N8**: install Sympress from [Symstore](../store/README.md), or the `.sis` from the
+   `press / Build .sis` workflow artifact (self-signed, test UID `0xE59E5501`). Open Sympress,
+   enter the relay's address and the 6-digit code (or switch on "Dit is een demo-relay" with code
+   `123456`). After pairing, the Feeds tab offers the Dutch media bundle when no feeds are
+   installed. The store does not ship a relay: run your own (step 1).
 
 ## Relay and phone in short
 
@@ -96,9 +97,8 @@ protocol is [docs/HARDWARE.md](docs/HARDWARE.md); only the owner fills in its N8
 
 - **Nothing has run on an N8.** Layout, Belle theme/fonts, heap, start time and battery still
   need the owner's hardware pass; [docs/HARDWARE.md](docs/HARDWARE.md) has the protocol/table.
-- **No `.sis` build yet**: `press-build-sis.yml` runs on `main` (after a merge of PR #60) or by
-  hand. The `.sis` is artifact-only and not in `store-release.yml`; Symstore has no `sympress`
-  catalog entry until the owner approves a release.
+- **In the store before a phone test**: Symstore lists Sympress, and `store-release.yml`
+  publishes each `press-build-sis.yml` build from `main`.
 - **No deploy workflow**; `relay/deploy/` has the systemd unit and an optional nginx TLS block,
   neither applied anywhere.
 - **TLS to a relay**: whether the N8/Qt 4.7 accepts a self-signed certificate is untested; see
