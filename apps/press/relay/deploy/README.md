@@ -15,8 +15,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now sympress-relay
 curl -s http://127.0.0.1:8790/api/v1/health
 ```
 
-Settings go in `/srv/sympress/relay.env` (mode 600), one `NAME=value` per line; see [../README.md](../README.md). The first
-pairing code is in `journalctl -u sympress-relay`; after that, use the relay's page.
+Settings go in `/srv/sympress/relay.env` (mode 600), one `NAME=value` per line; see [../README.md](../README.md). Make the
+pairing code on the relay's page (`http://<server's address>:8790/`); the service doesn't print it, so it stays out of the journal.
 
 Back up `/srv/sympress/data/sympress.db`. Copy it with `sqlite3 sympress.db ".backup copy.db"` while the relay runs.
 

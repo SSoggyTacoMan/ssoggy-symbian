@@ -27,7 +27,7 @@ readability fallback, feed summary fallback with reason).
   cursor paging, bulk read, events long-poll with shutdown wake-up, OPML import/export, preset
   bundle install, admin page + pairing codes/devices/revoke, demo mode with ~40 made-up Dutch
   entries, images and a podcast.
-- Tests: **130 passed** (`pytest -q`, no network), ruff clean, redaction sweep, compileall.
+- Tests: **149 passed** (`pytest -q`, no network), ruff clean, redaction sweep, compileall.
 - Live Gate B recorded in [VERIFY-LIVE.md](VERIFY-LIVE.md): the 11-feed bundle installed in one
   go (480 entries, no errors), two articles per feed opened with pictures, a podcast fetched
   through the relay, search answered.
@@ -75,13 +75,23 @@ readability fallback, feed summary fallback with reason).
     only elides single lines; the walk fails on cut-off text);
   - a binding loop when "Volgende ongelezen" replaced the article.
 
+- 2026-12-26: a CodeRabbit pass on the code of PR #60 (its automatic PR review skips more than 100
+  files) led to these fixes, each with a test:
+  - disconnecting while a read mark was being sent left the queue stuck after pairing again;
+  - a page read slowly could overwrite newer feed text, or fail with an error if the feed was removed;
+  - a removed feed's number could be given to a new feed;
+  - without a relay key, a web page elsewhere could read the pairing page through DNS rebinding;
+  - a stalled podcast download was never ended, and a page sent compressed hid its paywall flag;
+  - a relay running as a service printed pairing codes into the journal; error reports and nginx's
+    error log could quote addresses.
+
 **Gate C (pending):** the phone's `.sis` build and the N8 pass need the owner: run the
 workflows, then fill in HARDWARE.md (cold start ≤ 3.5 s, heap ≤ 20 MB, battery, TLS question).
 
 ## Pending / blocked on the owner
 
-1. **Push / CI runs** — workflows are written but not run (no push/PR without the owner).
-   `press-tests.yml` (relay pytest + phone node tests + QML guards), `press-ui-tests.yml`
+1. **PR #60** — pushed with the owner's go-ahead on 2026-12-26; merging is the owner's call and
+   builds the `.sis` on `main`. `press-tests.yml` (relay pytest + phone node tests + QML guards), `press-ui-tests.yml`
    (PySide6 harness + screenshots), `press-build-sis.yml` (Windows Qt SDK, artifact-only,
    not in `store-release.yml`). Also `press` in the shared `phone-qml4check.yml` matrix.
 2. **First N8 pass** — install `Sympress.sis`, pair with a real relay, read 3 Dutch feeds

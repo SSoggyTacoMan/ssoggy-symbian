@@ -66,3 +66,25 @@ def test_error_reports_hold_no_reading_data(monkeypatch):
     data = seen["data_collection"]
     assert not data["user_info"] and not data["stack_frame_variables"] and data["http_bodies"] == []
     assert data["url_query_params"] == data["cookies"] == data["http_headers"]["request"] == {"mode": "off"}
+
+
+def test_the_pairing_code_is_only_printed_to_a_person():
+    from sympress_relay.__main__ import pairing_hint
+    from sympress_relay.pairing import Pairing
+
+    pairing = Pairing(lambda: 0)
+    shown = pairing_hint(pairing, demo=False, terminal=True)
+    assert pairing.current() in shown
+    pairing = Pairing(lambda: 0)
+    hint = pairing_hint(pairing, demo=False, terminal=False)
+    assert not pairing.current() and not re.search(r"\d{6}", hint)
+    assert "123456" in pairing_hint(Pairing(lambda: 0, fixed="123456"), demo=True, terminal=False)
+
+
+def test_error_reports_carry_no_messages():
+    from sympress_relay.observability import _without_messages
+
+    event = {"exception": {"values": [{"type": "ValueError", "value": "https://geheim.example/a"}]},
+             "logentry": {"message": "background work failed: %s"}}
+    assert _without_messages(event, None) == {"exception": {"values": [{"type": "ValueError"}]},
+                                             "logentry": {"message": "background work failed: %s"}}

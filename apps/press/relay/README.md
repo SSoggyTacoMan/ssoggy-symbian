@@ -12,10 +12,12 @@ uv sync --python 3.13 --frozen --no-install-project
 .venv/bin/python -m sympress_relay --demo     # made-up feeds, no network, code 123456
 ```
 
-The first start prints a pairing code. Later you make one on the relay's page, `http://<this computer>:8790/`: a code works once
+The first start in a terminal prints a pairing code (a service doesn't: its output is kept in the journal). Later you make one on the relay's page, `http://<this computer>:8790/`: a code works once
 and for 5 minutes. On that page you also see the feeds, disconnect phones, and import or export an OPML file.
 
-Everyone on your network can open that page. Set `SYMPRESS_RELAY_KEY` to ask for a password first (any user name). **Never
+Everyone on your network can open that page. Set `SYMPRESS_RELAY_KEY` to ask for a password first (any user name). Without
+a key, open it by IP address or a local name (`nas`, `nas.local`): other names are refused, so a web page elsewhere can't
+read it through your browser. **Never
 forward the port on your router**: the connection is plain HTTP. Use a VPN, or the TLS proxy in [deploy/](deploy/README.md).
 
 ## Settings

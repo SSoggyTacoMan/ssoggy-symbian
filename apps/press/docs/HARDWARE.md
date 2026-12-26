@@ -12,8 +12,8 @@ artifact (self-signed, test UID 0xE59E5501), Symbian Belle (N8, Reborn CFW). Rel
 ([../relay/README.md](../relay/README.md)); the phone needs the relay's address and the 6-digit
 pairing code from the relay's page (`http://<host>:8790/`), or `--demo` mode with code `123456`.
 
-Before starting, note the relay's first start prints the pairing code; later codes are made on
-the relay page and work once for 5 minutes. A phone counts as "in use" for background refresh
+Before starting, note the relay's first start in a terminal prints the pairing code; later codes (and the
+first one when the relay runs as a service) are made on the relay page and work once for 5 minutes. A phone counts as "in use" for background refresh
 for 15 minutes after its last request.
 
 | # | Test | Steps | Expected | N8 result | Date | Firmware |

@@ -4,10 +4,12 @@
 #   docker run --rm --network host -v "$PWD:/src" -w /src ubuntu:18.04 sh apps/press/tools/qt4run/run.sh
 # RELAY sets another address. Screenshots and the log go to apps/press/dist/qt4/.
 set -eu
-if ! command -v qmake-qt4 >/dev/null 2>&1; then
+# All of them, also when another check (tools/qml4check) already installed part of Qt in this container.
+packages="libqt4-dev libqt4-declarative libqt4-sql-sqlite libssl1.0.0 qt4-qmake g++ make xvfb xauth fonts-dejavu-core tzdata"
+if ! dpkg -s $packages >/dev/null 2>&1; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends libqt4-dev libqt4-declarative libqt4-sql-sqlite libssl1.0.0 qt4-qmake g++ make xvfb xauth fonts-dejavu-core tzdata >/dev/null
+    apt-get install -y -qq --no-install-recommends $packages >/dev/null
 fi
 export TZ=Europe/Amsterdam    # the phone is in the Netherlands, and "today" depends on it
 root=$PWD

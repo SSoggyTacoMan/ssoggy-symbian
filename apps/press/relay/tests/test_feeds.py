@@ -150,3 +150,10 @@ async def test_retention(client, sites, clock):
     assert store.prune(60, 300) == 2
     left = {e["title"] for e in store.entries("feed", feed_id)}
     assert "Oud 0" in left and "Oud 1" not in left and len(left) == 5
+
+
+async def test_a_removed_feeds_number_is_not_used_again(client, sites):
+    first, _ = await client.relay.add_feed(sites.base + "/rss")
+    client.store.delete_feed(first)
+    second, _ = await client.relay.add_feed(sites.base + "/atom")
+    assert second > first

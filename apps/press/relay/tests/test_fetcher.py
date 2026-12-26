@@ -115,3 +115,20 @@ async def test_robots_fetch(fetcher, sites):
 async def test_robots_missing_or_broken(fetcher, sites, status, allowed):
     sites.status["/robots.txt"] = status
     assert await fetcher.robots_allow(sites.base + "/artikel/verboden") is allowed
+
+
+@pytest.mark.parametrize("url", ["http://0x7f000001/", "http://017700000001/", "http://0x7f.0.0.1/", "http://127.0.1/"])
+async def test_legacy_number_hosts_stay_out(url):
+    fetcher = Fetcher()
+    assert await code_of(fetcher.get(url, 10)) in ("blocked", "bad_url")
+    await fetcher.close()
+
+
+async def test_stream_ends_when_the_site_goes_quiet(sites):
+    fetcher = Fetcher(allow_private=True, idle_timeout=0.2)
+    began = time.monotonic()
+    with pytest.raises(FetchError) as e:
+        async with fetcher.stream(sites.base + "/traag") as resp:
+            await resp.read()
+    assert e.value.code == "timeout" and time.monotonic() - began < 2
+    await fetcher.close()

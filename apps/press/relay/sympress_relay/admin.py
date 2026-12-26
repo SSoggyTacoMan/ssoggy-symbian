@@ -5,10 +5,13 @@ from __future__ import annotations
 import base64
 import binascii
 import hmac
+import ipaddress
 import secrets
+import socket
 from html import escape
 
 from aiohttp import web
+from yarl import URL
 
 from . import __version__, opml
 from .pairing import Pairing
@@ -20,6 +23,21 @@ table{border-collapse:collapse;width:100%}td{border-top:1px solid #ddd;padding:.
 .err{color:#a30000}button{font:inherit;padding:.3rem .8rem}form{display:inline}.note{background:#eef4ff;padding:.6rem .8rem}"""
 HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"}
+LOCAL_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localhost")
+
+
+def local_name(host: str) -> bool:
+    """An address, or a name only your own network knows. A web page elsewhere can point its own name at
+    the relay and then read this page (DNS rebinding), so without a relay key other names are refused."""
+    try:
+        name = (URL("http://" + host).host or "").rstrip(".").lower()
+    except ValueError:
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return bool(name) and ("." not in name or name.endswith(LOCAL_SUFFIXES) or name == socket.getfqdn().lower())
 
 
 def add_admin(app: web.Application, relay: Relay, pairing: Pairing) -> None:
@@ -28,6 +46,8 @@ def add_admin(app: web.Application, relay: Relay, pairing: Pairing) -> None:
 
     def check_key(request: web.Request) -> None:
         if not key:
+            if not local_name(request.host):
+                raise web.HTTPForbidden(text="Open deze pagina met het IP-adres van de relay, of stel SYMPRESS_RELAY_KEY in.")
             return
         kind, _, given = request.headers.get("Authorization", "").partition(" ")
         try:
@@ -69,7 +89,8 @@ def add_admin(app: web.Application, relay: Relay, pairing: Pairing) -> None:
             raise web.HTTPForbidden(text="Deze pagina is verlopen. Laad hem opnieuw.")
         return data
 
-    async def show(request: web.Request) -> web.Response:
+    # aiohttp handlers must be coroutines even when nothing is awaited (hence NOSONAR)
+    async def show(request: web.Request) -> web.Response:  # NOSONAR
         check_key(request)
         return page()
 
@@ -84,7 +105,7 @@ def add_admin(app: web.Application, relay: Relay, pairing: Pairing) -> None:
             relay.store.revoke_device(int(data["id"]))
         raise web.HTTPSeeOther("/")
 
-    async def download(request: web.Request) -> web.Response:
+    async def download(request: web.Request) -> web.Response:  # NOSONAR
         check_key(request)
         return web.Response(body=opml.export(relay.store.feeds()), content_type="text/x-opml", charset="utf-8",
                             headers={"Content-Disposition": 'attachment; filename="sympress.opml"', "Cache-Control": "no-store"})

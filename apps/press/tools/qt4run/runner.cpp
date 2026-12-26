@@ -54,6 +54,7 @@ void Harness::open(const QUrl &url)
 
 void Harness::done()
 {
+    m_finished = true;
     QCoreApplication::exit(g_failures ? 1 : 0);
 }
 
@@ -96,6 +97,8 @@ int main(int argc, char **argv)
     }
     QTimer::singleShot(150000, &app, SLOT(quit()));    // a stuck run ends
     int code = app.exec();
+    if (!harness.finished())
+        harness.fail(QLatin1String("the run did not finish"));
     delete drive;
     return g_failures ? 1 : code;
 }

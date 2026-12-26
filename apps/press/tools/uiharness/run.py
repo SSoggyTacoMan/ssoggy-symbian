@@ -296,6 +296,20 @@ class Harness(HarnessBase):
         self.check("still paired after a restart, list there at once", self.client("viewModel.count") > 20)
         self.check("the device keeps its name", self.client("deviceName") == "Testtoestel")
 
+        # Disconnect while a read mark is on its way: the next pairing must still send its own.
+        self.client("setRead(client.viewModel.get(0).eid, true)")
+        self.client("flushQueue()")
+        self.client("unpair()")
+        self.on_page("setup")
+        self.type("192.168.1.10:8790", f"127.0.0.1:{self.relay.port}")
+        self.type("6 cijfers", "123456")
+        self.tap("Koppel")
+        self.on_page("home")
+        self.until("list again", lambda: self.client("viewModel.count") > 20 and not self.client("loading"))
+        entry = int(self.client("viewModel.get(0).eid"))
+        self.client(f"setRead({entry}, true)")
+        self.until("a read mark still reaches the relay", lambda: self.ask(f"/entries/{entry}")["read"], 5000)
+
     def run_firstrun(self):
         """A relay as it is on the first day: no feeds."""
         setup = {"Authorization": "Bearer " + self.post("/pair", {"code": "123456", "name": "opzet"})["device_token"]}

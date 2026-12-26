@@ -153,7 +153,8 @@ async def safe_errors(request: web.Request, handler):
 
 
 # ---- handlers
-async def health(request: web.Request) -> web.Response:
+# aiohttp handlers must be coroutines even when nothing is awaited (hence NOSONAR)
+async def health(request: web.Request) -> web.Response:  # NOSONAR
     return answer({"ok": True, "version": __version__, "demo": request.app[RELAY].config.demo})
 
 
@@ -170,12 +171,12 @@ async def pair(request: web.Request) -> web.Response:
     return answer({"device_token": token, "relay_name": relay.config.relay_name})
 
 
-async def unpair(request: web.Request) -> web.Response:
+async def unpair(request: web.Request) -> web.Response:  # NOSONAR
     request.app[RELAY].store.revoke_device(request["device"])
     return answer({"ok": True})
 
 
-async def session(request: web.Request) -> web.Response:
+async def session(request: web.Request) -> web.Response:  # NOSONAR
     relay = request.app[RELAY]
     have = {f["url"] for f in relay.store.feeds()}
     return answer({
@@ -185,7 +186,7 @@ async def session(request: web.Request) -> web.Response:
                     for p in relay.presets.values()]})
 
 
-async def list_feeds(request: web.Request) -> web.Response:
+async def list_feeds(request: web.Request) -> web.Response:  # NOSONAR
     return answer([feed_row(request, f) for f in request.app[RELAY].store.feeds()])
 
 
@@ -208,7 +209,7 @@ async def change_feed(request: web.Request) -> web.Response:
     return answer(one_feed(request, feed_id))
 
 
-async def delete_feed(request: web.Request) -> web.Response:
+async def delete_feed(request: web.Request) -> web.Response:  # NOSONAR
     relay, feed_id = request.app[RELAY], path_id(request)
     one_feed(request, feed_id)
     relay.store.delete_feed(feed_id)
@@ -224,7 +225,7 @@ async def refresh(request: web.Request) -> web.Response:
     return answer({"started": request.app[RELAY].start_refresh(ids)})
 
 
-async def install_preset(request: web.Request) -> web.Response:
+async def install_preset(request: web.Request) -> web.Response:  # NOSONAR
     relay = request.app[RELAY]
     preset = relay.presets.get(request.match_info["name"])
     if preset is None:
@@ -234,7 +235,7 @@ async def install_preset(request: web.Request) -> web.Response:
     return answer({"added": len(added), "skipped": skipped, "ids": added})
 
 
-async def list_entries(request: web.Request) -> web.Response:
+async def list_entries(request: web.Request) -> web.Response:  # NOSONAR
     store = request.app[RELAY].store
     view = request.query.get("view", "unread")
     if view not in ("today", "unread", "starred", "feed"):
@@ -326,7 +327,7 @@ async def entry_image(request: web.Request) -> web.Response:
     return picture_response(row, 7 * 86400)
 
 
-async def icon(request: web.Request) -> web.Response:
+async def icon(request: web.Request) -> web.Response:  # NOSONAR
     row = request.app[RELAY].store.image(request.match_info["hash"], images.ICON)
     if row is None:
         raise problem(404, "no_image", "Geen pictogram.")
@@ -367,7 +368,7 @@ async def events(request: web.Request) -> web.Response:
     return answer({"events": found, "last_id": found[-1]["id"]})
 
 
-async def export_opml(request: web.Request) -> web.Response:
+async def export_opml(request: web.Request) -> web.Response:  # NOSONAR
     return web.Response(body=opml.export(request.app[RELAY].store.feeds()), content_type="text/x-opml", charset="utf-8",
                         headers={"Content-Disposition": 'attachment; filename="sympress.opml"', "Cache-Control": "no-store"})
 
@@ -383,7 +384,7 @@ async def import_opml(request: web.Request) -> web.Response:
     return answer({"added": len(added), "skipped": skipped})
 
 
-async def search(request: web.Request) -> web.Response:
+async def search(request: web.Request) -> web.Response:  # NOSONAR
     words = re.findall(r"\w+", request.query.get("q", "")[:200])
     if not words:
         raise problem(400, "bad_request", "Typ een zoekwoord.")
@@ -410,7 +411,7 @@ def make_app(config: Config, store: Store | None = None, fetcher: Fetcher | None
         if own_store:
             store.close()
 
-    async def shutdown(_: web.Application):
+    async def shutdown(_: web.Application):  # NOSONAR
         relay.events.close()
 
     app.cleanup_ctx.append(life)

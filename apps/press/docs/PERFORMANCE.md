@@ -56,7 +56,7 @@ N8 run (rows H22–H24 in [HARDWARE.md](HARDWARE.md)).
 - `node --test phone/tests/*.test.js` — JS logic, cache trimming with a real SQLite, guards.
 - `relay/.venv/bin/python tools/uiharness/run.py --scenario all` — renders every screen on Qt 6
   against the demo relay and fails on any QML error (screenshots in `dist/ui/`).
-- Relay: `cd relay && .venv/bin/python -m pytest -q` (130 passed on 2026-12-26).
+- Relay: `cd relay && .venv/bin/python -m pytest -q` (149 passed on 2026-12-26).
 
 ## Measuring on the phone
 

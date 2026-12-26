@@ -343,3 +343,15 @@ def test_database_is_private(tmp_path):
     from sympress_relay.store import Store
     Store(tmp_path / "d" / "s.db").close()
     assert (tmp_path / "d" / "s.db").stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(("host", "status"), [
+    ("192.168.1.10:8790", 200), ("[fd00::2]:8790", 200), ("localhost:8790", 200), ("nas:8790", 200), ("nas.local", 200),
+    ("nas.home.arpa", 200), ("evil.example", 403), ("192.168.1.10.evil.example:8790", 403)])
+async def test_admin_page_refuses_foreign_host_names(client, host, status):
+    """Without a relay key, a web page that points its own name at the relay (DNS rebinding) must not read the code."""
+    client.pairing.new_code()
+    resp = await client.get("/", headers={"Host": host})
+    assert resp.status == status
+    assert (client.pairing.current() in await resp.text()) is (status == 200)
+    assert (await client.post("/admin/code", headers={"Host": host}, data={"csrf": "x"})).status == 403

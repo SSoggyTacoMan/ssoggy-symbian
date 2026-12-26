@@ -23,7 +23,7 @@ MAX_EVENTS = 500
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS feeds(
-  id INTEGER PRIMARY KEY, url TEXT UNIQUE NOT NULL, site_url TEXT, title TEXT, custom_title TEXT,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT UNIQUE NOT NULL, site_url TEXT, title TEXT, custom_title TEXT,
   icon_hash TEXT, icon_checked_at INTEGER, category TEXT, enabled INTEGER NOT NULL DEFAULT 1,
   etag TEXT, last_modified TEXT, last_fetched_at INTEGER, last_ok_at INTEGER, last_parsed_at INTEGER,
   last_error TEXT, error_count INTEGER NOT NULL DEFAULT 0, next_fetch_after INTEGER NOT NULL DEFAULT 0,
@@ -190,20 +190,23 @@ class Store:
         self.db.execute("INSERT INTO entries_fts(rowid, title, summary, body) SELECT id, title, summary, ? FROM entries WHERE id = ?",
                         (content.text, entry_id))
 
-    def set_page_content(self, entry_id: int, content, image_url: str | None) -> None:
+    # Reading a page takes a while. `content_key` is the entry as it was then: when the entry has
+    # changed or gone meanwhile, the page is dropped.
+    def set_page_content(self, entry_id: int, content_key: str, content, image_url: str | None) -> None:
         with self.db:
-            self._put_content(entry_id, content, "page", partial=False, extracted_at=self.now())
-            self.db.execute("UPDATE entries SET has_full = 1, image_url = COALESCE(image_url, ?) WHERE id = ?",
-                            (image_url, entry_id))
+            if self.db.execute("UPDATE entries SET has_full = 1, image_url = COALESCE(image_url, ?) WHERE id = ? AND content_key = ?",
+                               (image_url, entry_id, content_key)).rowcount:
+                self._put_content(entry_id, content, "page", partial=False, extracted_at=self.now())
 
-    def set_partial(self, entry_id: int, reason: str) -> None:
+    def set_partial(self, entry_id: int, content_key: str, reason: str) -> None:
         """The article page gave nothing usable: keep the feed's text and remember why."""
-        self.write("UPDATE contents SET partial = 1, reason = ?, extracted_at = ? WHERE entry_id = ?",
-                   reason, self.now(), entry_id)
+        self.write("""UPDATE contents SET partial = 1, reason = ?, extracted_at = ?
+                      WHERE entry_id = (SELECT id FROM entries WHERE id = ? AND content_key = ?)""",
+                   reason, self.now(), entry_id, content_key)
 
     def entry(self, entry_id: int) -> sqlite3.Row | None:
         return self.one(
-            f"""SELECT {ENTRY_COLUMNS}, f.site_url, c.markup, c.images, c.word_count, c.extracted_at, c.source, c.partial,
+            f"""SELECT {ENTRY_COLUMNS}, e.content_key, f.site_url, c.markup, c.images, c.word_count, c.extracted_at, c.source, c.partial,
                   c.reason, c.truncated
                 FROM entries e JOIN feeds f ON f.id = e.feed_id LEFT JOIN contents c ON c.entry_id = e.id WHERE e.id = ?""",
             entry_id)
@@ -314,8 +317,7 @@ class Store:
                      WHERE starred = 0 AND last_seen_at < COALESCE(last_parsed_at, 0)
                        AND (last_seen_at < ? OR place > ?))""", (cutoff, items)).rowcount
             used = {r["image_url"] for r in self.all("SELECT image_url FROM entries WHERE image_url IS NOT NULL")}
-            for r in self.all("SELECT images FROM contents WHERE images != '[]'"):
-                used.update(json.loads(r["images"]))
+            used.update(url for row in self.all("SELECT images FROM contents WHERE images != '[]'") for url in json.loads(row["images"]))
             stale = [(r["url"],) for r in self.all("SELECT url FROM image_urls") if r["url"] not in used]
             self.db.executemany("DELETE FROM image_urls WHERE url = ?", stale)
             self.db.execute("""DELETE FROM images WHERE hash NOT IN (SELECT hash FROM image_urls WHERE hash IS NOT NULL)

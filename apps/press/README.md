@@ -20,27 +20,25 @@ on Qt 6 by the desktop UI harness. Those are three different levels of done:
 
 | Area | Relay tests | Phone checks (local) | Compile-checked in CI | Rendered in the harness | Verified on an N8 |
 |---|---|---|---|---|---|
-| First day (no feeds), bundle from Vandaag | pytest (preset install idempotent, demo) | node + checks | workflow added, not yet run | `firstrun-01-no-feeds` … `firstrun-03-bundle-added` | untested |
-| Frame-rate meter | none (phone only) | check_qml (off by default) | workflow added, not yet run | `firstrun-04-meter` | untested |
-| Pairing / setup | pytest (TTL, single use, 5-try lockout, `/health`, demo) | node (`api`, `guards`) + check_qml/qmlcheck | workflow added, not yet run | `setup-01-empty`, `setup-02-wrong-code`, `setup-03-paired` | untested |
-| Today / unread / today views | pytest (filters, cursor, counts) | node (`util`, `api`) + checks | workflow added, not yet run | `lists-01-unread`, `lists-02-today`, `lists-15-nothing-left` | untested |
-| Feeds, add/rename/remove, presets | pytest (CRUD, discovery, preset install idempotent) | node + checks | workflow added, not yet run | `lists-04-feeds` … `lists-09-one-feed` | untested |
-| Reader (extraction, sanitiser, images) | pytest (trafilatura, readability, paywall fallback, 30k cap) | node + checks | workflow added, not yet run | `reader-01-top` … `reader-08-summary` | untested |
-| Podcast enclosure | pytest (audio range, demo) | node + checks | workflow added, not yet run | `reader-09-podcast` | untested |
-| Starred / next unread | pytest (star transitions, starred view) | node + checks | workflow added, not yet run | `lists-10-starred`, `reader-07-next` | untested |
-| Search (FTS5) | pytest | node + checks | workflow added, not yet run | `lists-13-search` | untested |
-| Long-poll events + banner | pytest (wake, timeout, cleanup, shutdown) | node + checks | workflow added, not yet run | `lists-03-banner` | untested |
-| Offline cache + pending read queue | phone cache tested in node (real SQLite) | node (`cache`, `util`) + checks | workflow added, not yet run | `offline-01-list` … `offline-05-disconnected-by-relay` | untested |
-| Settings / OPML hint / disconnect | pytest (OPML round-trip, admin, unpair) | node + checks | workflow added, not yet run | `lists-11-more`, `lists-12-more-below` | untested |
+| First day (no feeds), bundle from Vandaag | pytest (preset install idempotent, demo) | node + checks | QML only (PR #60) | `firstrun-01-no-feeds` … `firstrun-03-bundle-added` | untested |
+| Frame-rate meter | none (phone only) | check_qml (off by default) | QML only (PR #60) | `firstrun-04-meter` | untested |
+| Pairing / setup | pytest (TTL, single use, 5-try lockout, `/health`, demo) | node (`api`, `guards`) + check_qml/qmlcheck | QML only (PR #60) | `setup-01-empty`, `setup-02-wrong-code`, `setup-03-paired` | untested |
+| Today / unread / today views | pytest (filters, cursor, counts) | node (`util`, `api`) + checks | QML only (PR #60) | `lists-01-unread`, `lists-02-today`, `lists-15-nothing-left` | untested |
+| Feeds, add/rename/remove, presets | pytest (CRUD, discovery, preset install idempotent) | node + checks | QML only (PR #60) | `lists-04-feeds` … `lists-09-one-feed` | untested |
+| Reader (extraction, sanitiser, images) | pytest (trafilatura, readability, paywall fallback, 30k cap) | node + checks | QML only (PR #60) | `reader-01-top` … `reader-08-summary` | untested |
+| Podcast enclosure | pytest (audio range, demo) | node + checks | QML only (PR #60) | `reader-09-podcast` | untested |
+| Starred / next unread | pytest (star transitions, starred view) | node + checks | QML only (PR #60) | `lists-10-starred`, `reader-07-next` | untested |
+| Search (FTS5) | pytest | node + checks | QML only (PR #60) | `lists-13-search` | untested |
+| Long-poll events + banner | pytest (wake, timeout, cleanup, shutdown) | node + checks | QML only (PR #60) | `lists-03-banner` | untested |
+| Offline cache + pending read queue | phone cache tested in node (real SQLite) | node (`cache`, `util`) + checks | QML only (PR #60) | `offline-01-list` … `offline-05-disconnected-by-relay` | untested |
+| Settings / OPML hint / disconnect | pytest (OPML round-trip, admin, unpair) | node + checks | QML only (PR #60) | `lists-11-more`, `lists-12-more-below` | untested |
 
-`workflow added, not yet run` means the `.github/workflows/press-*.yml` files are in the branch
-but have not run on GitHub yet (no push without the owner asking). Their steps were run in
-Linux containers on 2026-12-26 (arm64, not GitHub's x86_64 runners): relay and node checks, and
-the UI harness, all pass. [`tools/qt4run`](tools/qt4run/run.sh) also walks the whole app through
-45 steps on Qt 4.8 against the demo relay, which the Qt 6 harness can't stand in for. The Qt 4.8 `qml4check` also passes locally (Podman, Ubuntu 18.04).
-It compiles the QML with the engine closest to the phone's, but it is not CI and not the phone.
-The hardware protocol is [docs/HARDWARE.md](docs/HARDWARE.md); only the owner fills in its N8
-column.
+`QML only` means CI compiled the QML with Qt 4.8 on
+[PR #60](https://github.com/SSoggyTacoMan/ssoggy-symbian/pull/60) (and `press / tests` and
+`press / ui-tests` run there). The C++ is compiled by the `.sis` build (`press-build-sis.yml`),
+which has not run. The Qt 4.8 `qml4check` and `tools/qt4run` also pass locally
+(Podman). The Qt 4.8 engine is the closest to the phone's, but it is not the phone. The hardware
+protocol is [docs/HARDWARE.md](docs/HARDWARE.md); only the owner fills in its N8 column.
 
 ## Layout
 
@@ -60,7 +58,7 @@ column.
    uv sync --python 3.13 --frozen --no-install-project
    .venv/bin/python -m sympress_relay --demo      # http://<this computer>:8790/, code 123456
    ```
-   Without `--demo` the first start prints a pairing code, and later codes are made on
+   Without `--demo` the first start in a terminal prints a pairing code, and later codes are made on
    `http://<this computer>:8790/`. See [relay/README.md](relay/README.md) for settings and the
    optional TLS proxy.
 2. **Checks**: from the repo root, `sh apps/press/run-checks.sh` (relay pytest + ruff, phone node
@@ -98,10 +96,9 @@ column.
 
 - **Nothing has run on an N8.** Layout, Belle theme/fonts, heap, start time and battery still
   need the owner's hardware pass; [docs/HARDWARE.md](docs/HARDWARE.md) has the protocol/table.
-- **CI not run yet**: the `press-tests`, `press-ui-tests` and `press-build-sis` workflows are in
-  `.github/workflows/`, plus `press` in `phone-qml4check.yml`. No push/PR or Windows build was
-  made (owner decides). The `.sis` build is artifact-only and not in `store-release.yml`;
-  Symstore has no `sympress` catalog entry until the owner approves a release.
+- **No `.sis` build yet**: `press-build-sis.yml` runs on `main` (after a merge of PR #60) or by
+  hand. The `.sis` is artifact-only and not in `store-release.yml`; Symstore has no `sympress`
+  catalog entry until the owner approves a release.
 - **No deploy workflow**; `relay/deploy/` has the systemd unit and an optional nginx TLS block,
   neither applied anywhere.
 - **TLS to a relay**: whether the N8/Qt 4.7 accepts a self-signed certificate is untested; see
@@ -119,7 +116,7 @@ and they are not vendored in this repo. The phone app has no third-party code.
 
 ## Checks run (2026-12-26, local)
 
-- relay `pytest -q`: **130 passed**, 6 warnings; `ruff` clean.
+- relay `pytest -q`: **149 passed**, 6 warnings; `ruff` clean.
 - phone node tests: **39 passed** (api 9, cache 6, guards 8, util 16).
 - `sh phone/tools/check_qml.sh`: ok (23 QML, 8 JS files).
 - `qmlcheck.py phone/qml`: 23 QML files, 1160 scripts, OK.

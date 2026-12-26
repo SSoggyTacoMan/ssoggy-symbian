@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 
 from aiohttp import web
 
 from . import demo
 from .config import Config
 from .observability import init_sentry
+from .pairing import Pairing
 from .store import Store
 from .web import PAIRING, RELAY, make_app
 
@@ -28,6 +30,15 @@ def build(config: Config) -> web.Application:
     return app
 
 
+def pairing_hint(pairing: Pairing, demo: bool, terminal: bool) -> str:
+    """What to print at start. A real code is only for someone looking: a service's output is kept in the journal."""
+    if demo:
+        return f"Koppelcode voor de telefoon: {pairing.new_code()}"
+    if terminal:
+        return f"Koppelcode voor de telefoon: {pairing.new_code()}  (5 minuten geldig)"
+    return "Maak de koppelcode voor de telefoon op de pagina van de relay."
+
+
 def main() -> None:
     config = Config.from_env()
     ap = argparse.ArgumentParser(prog="sympress_relay", description="Sympress relay")
@@ -41,8 +52,7 @@ def main() -> None:
     app = build(config)
     print(f"Sympress-relay op http://{config.host}:{config.port}/ {'(demo)' if config.demo else f'(gegevens in {config.data_dir})'}")
     if config.demo or not app[RELAY].store.devices():
-        # Printed for whoever sits at this computer. It is not logged.
-        print(f"Koppelcode voor de telefoon: {app[PAIRING].new_code()}" + ("" if config.demo else "  (5 minuten geldig)"), flush=True)
+        print(pairing_hint(app[PAIRING], config.demo, sys.stdout.isatty()), flush=True)
     # No access log: the addresses hold entry numbers and picture signatures.
     web.run_app(app, host=config.host, port=config.port, access_log=None, print=None, shutdown_timeout=5)
 

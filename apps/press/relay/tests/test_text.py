@@ -1,5 +1,6 @@
 """Article text: sanitiser and extraction (plan 4.6, items 4 and 5)."""
 
+import gzip
 import random
 import re
 
@@ -144,3 +145,33 @@ async def test_consent_robots_reason(client, sites):
     entry_id = await entry_for(client, sites, "/artikel/naar-consent")
     assert (await client.relay.article(entry_id))["reason"] == "consent"
     assert "/consent" not in sites.hits
+
+
+def test_a_compressed_body_still_shows_its_paywall_flag():
+    with pytest.raises(extract.NoArticle) as e:
+        extract.extract(gzip.compress(page("/artikel/betaald")), BASE)
+    assert e.value.reason == "paywall"
+
+
+@pytest.mark.parametrize("meanwhile", ["delete", "change"])
+async def test_a_page_read_late_leaves_newer_things_alone(client, sites, monkeypatch, meanwhile):
+    entry_id = await entry_for(client, sites, "/artikel/pagina")
+    get = client.relay.fetcher.get
+
+    async def slow(url, *args, **kw):
+        resp = await get(url, *args, **kw)
+        if url.endswith("/artikel/pagina"):
+            if meanwhile == "delete":
+                client.store.delete_feed(client.store.feeds()[0]["id"])
+            else:
+                sites.items = sites.items.replace("De samenvatting.", "Verbeterde samenvatting.")
+                await client.relay.refresh_feed(client.store.feeds()[0]["id"])
+        return resp
+
+    monkeypatch.setattr(client.relay.fetcher, "get", slow)
+    client.relay.store.clock.now += 120
+    entry = await client.relay.article(entry_id)
+    if meanwhile == "delete":
+        assert entry is None
+    else:
+        assert (entry["source"], entry["markup"]) == ("feed", "Verbeterde samenvatting.")

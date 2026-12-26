@@ -15,7 +15,7 @@ from .sanitize import Content, http_url, sanitize
 
 MIN_TEXT = 200  # less than this is navigation or a teaser, not an article
 # schema.org's paywall flag. NRC sends it, together with text a subscriber paid for.
-PAYWALL = re.compile(rb'"isAccessibleForFree"\s*:\s*"?false', re.I)
+PAYWALL = re.compile(r'"isAccessibleForFree"\s*:\s*"?false', re.I)
 # DPG Media (nu.nl, tweakers, rtl, ad) answers with its consent page. We don't click through it.
 CONSENT = re.compile(r"consent|privacy-?gate|privacywall|cookiewall", re.I)
 
@@ -53,14 +53,16 @@ def is_consent_page(asked: str, got: str) -> bool:
 
 def extract(body: bytes, url: str, title: str | None = None, lead_image: str | None = None) -> Article:
     """Blocking and CPU-bound (about 40 ms per page): run it in a thread."""
-    if PAYWALL.search(body):
+    # Decoded first (this also unpacks a page sent compressed, up to 20 MB), so the paywall flag can't hide.
+    page = trafilatura.utils.decode_file(body)
+    if PAYWALL.search(page):
         raise NoArticle("paywall")
     try:
-        root = lxml.html.document_fromstring(trafilatura.utils.decode_file(body))
+        root = lxml.html.document_fromstring(page)
     except (lxml.etree.ParserError, ValueError):
         raise NoArticle("short") from None
     lead_image = lead_image or _og_image(root, url)
-    html = trafilatura.extract(body, url=url, output_format="html", include_formatting=True, include_links=True,
+    html = trafilatura.extract(page, url=url, output_format="html", include_formatting=True, include_links=True,
                                include_images=True, include_comments=False) or ""
     content = sanitize(html, url, title, lead_image)
     if len(content.text) < MIN_TEXT:

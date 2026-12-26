@@ -188,6 +188,8 @@ Item {
         State.queue = [];
         State.prefetch = [];
         State.failures = 0;
+        // Answers of requests still under way are dropped, so nothing else would clear these.
+        State.flushing = State.prefetching = feedLoading = searching = false;
         for (var name in State.lists) {
             State.loads[name]++;
             fill(name, []);

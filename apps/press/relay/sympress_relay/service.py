@@ -216,9 +216,9 @@ class Relay:
             # Consent pages forbid robots, so a redirect to one is refused before it is fetched.
             reason = "consent" if e.code == "robots" and extract.is_consent_page(entry["url"], e.url) else e.code
         else:
-            self.store.set_page_content(entry["id"], article.content, article.image_url)
+            self.store.set_page_content(entry["id"], entry["content_key"], article.content, article.image_url)
             return
-        self.store.set_partial(entry["id"], reason)
+        self.store.set_partial(entry["id"], entry["content_key"], reason)
 
     # ---- pictures
     async def picture(self, entry_id: int, n: int, width: int):

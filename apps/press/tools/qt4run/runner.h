@@ -11,8 +11,9 @@ class Harness : public QObject
     Q_OBJECT
     Q_PROPERTY(QStringList opened READ opened)
 public:
-    Harness(QDeclarativeView *view, const QString &work) : m_view(view), m_work(work) {}
+    Harness(QDeclarativeView *view, const QString &work) : m_view(view), m_work(work), m_finished(false) {}
     QStringList opened() const { return m_opened; }
+    bool finished() const { return m_finished; }    // Drive.qml got to its end
 
 public slots:
     void log(const QString &text);
@@ -25,5 +26,6 @@ private:
     QDeclarativeView *m_view;
     QString m_work;
     QStringList m_opened;
+    bool m_finished;
 };
 #endif
