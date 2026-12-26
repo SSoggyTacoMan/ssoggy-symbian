@@ -599,3 +599,16 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
 - You → Clock: 24-hour / 12-hour for message times. Times written inside a message stay as they are.
 - Both apply on the next start, like the theme and font size.
 - Evidence: node 135 passed, harness `compact` scenario, qml4check clean. Not on an N8.
+
+## 2026-12-26 — message menu split out, and four things that did nothing
+
+- Quality plan 4.4: the long-press menu, its dialogs and quick replies moved from `ChatPage.qml`
+  to `MessageMenu.qml`. `rankEmoji` (an owner decision point) moved with them.
+- "More reactions…", "Server emoji…" and "Forward to" showed **blank rows**: Belle's
+  `SelectionDialog` draws `modelData`, which only a one-role model has (checked against the SDK's
+  own QML and Qt 4.8). `NameDialog.qml` draws the name itself.
+- "Server emoji…" also threw before opening (`S.emojiOrder` was never declared), and "Mark as
+  unread" threw too (`S.msgs` does not exist). `tools/check_js_members.py` now catches that kind
+  of name for every app.
+- The forum's tag chips used a colour that does not exist and came out white.
+- Evidence: node, harness and qml4check clean. Not on an N8.

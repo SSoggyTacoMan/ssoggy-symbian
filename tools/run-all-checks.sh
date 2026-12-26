@@ -45,6 +45,7 @@ done
 for app in ao3 slack discord; do
     run "$app check_qml" sh -c "cd apps/$app/phone && sh tools/check_qml.sh"
 done
+run "js members (all apps)" python3 tools/check_js_members.py
 run "spotify qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/spotify/phone/qml
 run "whatsapp qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/whatsapp/client/app/qml
 run "store qmlcheck" python3 apps/spotify/phone/tools/qmlcheck.py apps/store/phone/qml

@@ -88,7 +88,7 @@ fails CI on any QML error — that is "rendered", not hardware.
 - `mute.js pingAllowed(channelMuted, guildMuted, isDm)`: whether an @you in a muted server still
   makes a sound (default: no, muted means silent; Discord's own default lets it through, but on
   the phone server pings are only ever @you, so that would make muting a server do nothing).
-- `ChatPage.rankEmoji(uses, defaults, guild, max)`: which five emoji the reaction bar offers
+- `MessageMenu.rankEmoji(uses, defaults, guild, max)`: which five emoji the reaction bar offers
   (default: your most used, ties by most recent, then 👍 ❤️ 😂 😮 😢).
 - `Client.rankChats(rows)`: the order of the Chats tab (default: pings, then unread, then most
   recent activity, then Discord's DM order). `Client.chatOpensMax` / `chatOpenDays` (6 / 7):

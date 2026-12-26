@@ -48,7 +48,7 @@ test("every bundled picture exists, and is listed in the .qrc", () => {
 
 test("the bar's default reactions are all bundled", () => {
     const { eb, ep } = load();
-    const chat = fs.readFileSync(path.join(ROOT, "phone/qml/ChatPage.qml"), "utf8");
+    const chat = fs.readFileSync(path.join(ROOT, "phone/qml/MessageMenu.qml"), "utf8");
     const block = /property variant quickReactions: \[([\s\S]*?)\n    \]/.exec(chat)[1];
     const keys = [...block.matchAll(/\["((?:\\u[0-9A-F]{4})+)"/g)].map((m) => JSON.parse('"' + m[1] + '"'));
     assert.ok(keys.length >= 5);

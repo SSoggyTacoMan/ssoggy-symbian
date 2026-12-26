@@ -1645,12 +1645,9 @@ Item {
         }, 10000);
     }
     // Discord's "mark as unread": the relay rewinds the read marker to just
-    // before our newest stored message and reports the resulting counts.
+    // before the newest message and reports the resulting counts.
     function markUnread(cid, cb) {
-        var last = "";
-        var list = S.msgs[cid];
-        if (list && list.count > 0) last = list.get(list.count - 1).id;
-        request("POST", "/unread-from", { channel: cid, message_id: last === "" ? null : last },
+        request("POST", "/unread-from", { channel: cid },
             function (st, d) {
                 if (st === 200 && d) applyUnread(d);
                 if (cb) cb(st === 200);

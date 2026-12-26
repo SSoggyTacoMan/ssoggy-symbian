@@ -7,6 +7,13 @@ Item {
     property int selectedIndex: -1
     signal accepted(int index)
     signal rejected
+    // As on Belle: rows show modelData unless the app brings its own delegate.
+    property Component delegate: Rectangle {
+        width: parent.width; height: 48; color: ma.pressed ? "#335577" : "transparent"
+        Text { anchors.verticalCenter: parent.verticalCenter; x: 12; text: modelData; color: "white"; font.pixelSize: 18 }
+        MouseArea { id: ma; anchors.fill: parent; onClicked: { d.selectedIndex = index; d.accept() } }
+    }
+    function accept() { close(); accepted(selectedIndex) }
     visible: false; z: 3000
     function open() { var r = d; while (r.parent) r = r.parent; parent = r; anchors.fill = r; visible = true }
     function close() { visible = false }
@@ -16,11 +23,7 @@ Item {
             Text { visible: d.titleText !== ""; text: d.titleText; color: "#A6A6A6"; font.pixelSize: 16; x: 12; height: 28 }
             Repeater {
                 model: d.model
-                Rectangle {
-                    width: col.width; height: 48; color: ma.pressed ? "#335577" : "transparent"
-                    Text { anchors.verticalCenter: parent.verticalCenter; x: 12; text: modelData; color: "white"; font.pixelSize: 18 }
-                    MouseArea { id: ma; anchors.fill: parent; onClicked: { d.selectedIndex = index; d.close(); d.accepted(index) } }
-                }
+                delegate: d.delegate
             }
             Rectangle { width: col.width; height: 48; color: ma2.pressed ? "#335577" : "transparent"
                 Text { anchors.verticalCenter: parent.verticalCenter; x: 12; text: "Cancel"; color: "#5EA6FF"; font.pixelSize: 18 }

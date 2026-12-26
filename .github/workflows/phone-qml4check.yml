@@ -13,6 +13,7 @@ on:
       - "apps/*/phone/qml/**"
       - "apps/whatsapp/client/app/qml/**"
       - "tools/qml4check/**"
+      - "tools/check_js_members.py"
       - ".github/workflows/phone-qml4check.yml"
   push:
     branches: [main, quality/continuous-all-apps]
@@ -20,6 +21,7 @@ on:
       - "apps/*/phone/qml/**"
       - "apps/whatsapp/client/app/qml/**"
       - "tools/qml4check/**"
+      - "tools/check_js_members.py"
       - ".github/workflows/phone-qml4check.yml"
 
 permissions:
@@ -68,6 +70,16 @@ jobs:
           json=$(printf '%s\n' "${arr[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')
           echo "apps=$json" >> "$GITHUB_OUTPUT"
           echo "Checking: $json"
+
+  js-members:
+    name: Names used from .js files exist
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/check_js_members.py
 
   qml4check:
     needs: plan

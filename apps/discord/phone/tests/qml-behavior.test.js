@@ -200,9 +200,9 @@ test("reaction bar ranks by frequency then recency, fills with defaults and filt
         }),
         mediaUrl: (url) => { media.push(url); return "proxied:" + url; },
     };
-    const page = { client };
-    const ctx = methods("ChatPage.qml", "rankEmoji emojiSource fillReactBar", {
-        EB: lib("emojibar.js"), EP: lib("emojipics.js"), client, page, barModel,
+    const chat = { client };
+    const ctx = methods("MessageMenu.qml", "rankEmoji emojiSource fillReactBar", {
+        EB: lib("emojibar.js"), EP: lib("emojipics.js"), chat, barModel,
         quickReactions: [["❤️"], ["👍"], ["😂"], ["😮"]],
     });
     ctx.fillReactBar(JSON.stringify([{ key: "🦑", me: true }, { key: "👍", me: false }]));
@@ -223,14 +223,14 @@ test("reaction bar ranks by frequency then recency, fills with defaults and filt
 test("tapping a reaction adds or removes it, but a menu from another chat cannot react", () => {
     const calls = [];
     const msgMenu = { cid: "10", mid: "42", close: () => calls.push("close") };
-    const page = {
+    const chat = {
         client: { currentChannel: "10", react: (...args) => calls.push(args) },
         app: { tap: () => calls.push("tap") },
     };
-    const ctx = methods("ChatPage.qml", "reactFromBar", { page, msgMenu });
+    const ctx = methods("MessageMenu.qml", "reactFromBar", { chat, msgMenu });
     ctx.reactFromBar("👍", false);
     ctx.reactFromBar("👍", true);
-    page.client.currentChannel = "20";
+    chat.client.currentChannel = "20";
     ctx.reactFromBar("👍", false);
 
     assert.deepEqual(calls, ["close", ["10", "42", "👍", true], "tap",
@@ -805,4 +805,15 @@ test("D9 density and clock: compact flag, 12-hour times", () => {
     U.setClock12(true);
     assert.deepEqual([U.clock(at(0, 5)), U.clock(at(9, 30)), U.clock(at(12, 0)), U.clock(at(23, 59))],
         ["12:05 am", "9:30 am", "12:00 pm", "11:59 pm"]);
+});
+
+test("Mark as unread asks the relay, which picks the newest message", () => {
+    const calls = [], done = [];
+    const ctx = methods("Client.qml", "markUnread", {
+        request: (method, path, body, cb) => { calls.push([method, path, body]); cb(200, { unread: 1 }); },
+        applyUnread: (d) => calls.push(d.unread),
+    });
+    ctx.markUnread("10", (ok) => done.push(ok));
+    assert.equal(JSON.stringify(calls), '[["POST","/unread-from",{"channel":"10"}],1]');
+    assert.deepEqual(done, [true]);
 });

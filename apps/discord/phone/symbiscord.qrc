@@ -24,6 +24,8 @@
         <file>qml/DeviceCheckPage.qml</file>
         <file>qml/DiagnosticsPage.qml</file>
         <file>qml/ForumPage.qml</file>
+        <file>qml/MessageMenu.qml</file>
+        <file>qml/NameDialog.qml</file>
         <file>qml/NewThreadPage.qml</file>
         <file>qml/ImageViewerPage.qml</file>
         <file>qml/SearchPage.qml</file>

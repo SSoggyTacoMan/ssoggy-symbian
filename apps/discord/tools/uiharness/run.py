@@ -644,8 +644,23 @@ class Harness:
             # long-press menu on the last message
             self.at(6400, lambda: self.pjs("openMenu(client.messageModel.count - 1)"))
             self.at(7000, lambda: self.shot("05-message-menu"))
-            self.at(7200, lambda: self.pjs("msgMenu.close()"))
+            self.at(7200, lambda: self.pjs("actions.menu.close()"))
             end = 7600
+            if s == "chat":
+                # every path behind the menu runs: a name that no longer resolves fails the run
+                self.at(7600, lambda: self.pjs("(function(){openMenu(client.messageModel.count - 1); actions.menu.close(); "
+                                               "actions.openReactions()})()"))
+                self.at(8000, lambda: self.shot("06-reactions"))
+                self.at(8200, lambda: self.pjs("actions.openServerEmojis(client.currentChannel, actions.menu.mid)"))
+                self.at(8800, lambda: self.shot("06b-server-emoji"))
+                self.at(9000, lambda: self.pjs("actions.openForward()"))
+                self.at(9400, lambda: self.shot("07-forward"))
+                self.at(9600, lambda: self.pjs("openQuick(actions.menu.mid)"))
+                self.at(10000, lambda: self.shot("08-quick-reply"))
+                self.at(10200, lambda: self.pjs("mention('Aino Virtanen', '910000000000000001')"))
+                self.at(10400, lambda: self.check(self.pjs("composer.text").endswith("<@910000000000000001> "),
+                                                  "mention did not reach the composer: " + str(self.pjs("composer.text"))))
+                end = 10800
         elif s == "thread":
             # D4: active threads show as rows under their parent; opening one is a normal chat
             self.at(2200, lambda: self.js("app.openGuild('920000000000000001')"))
@@ -693,10 +708,10 @@ class Harness:
             # and a thread started on a message in #general
             self.at(13000, lambda: self.js(f"app.openChat('{GENERAL}')"))
             self.at(15000, lambda: self.pjs("openMenu(client.messageModel.count - 1)"))
-            self.at(15600, lambda: self.check(self.pjs("msgMenu.canThread") is True, "no Start thread on a message"))
+            self.at(15600, lambda: self.check(self.pjs("actions.menu.canThread") is True, "no Start thread on a message"))
             self.at(15800, lambda: self.shot("05-message-menu"))
-            self.at(16000, lambda: self.pjs("(function(){msgMenu.close(); page.app.openNewThread("
-                                            "page.client.currentChannel, msgMenu.mid, '', msgMenu.body)})()"))
+            self.at(16000, lambda: self.pjs("(function(){var m = actions.menu; m.close(); page.app.openNewThread("
+                                            "page.client.currentChannel, m.mid, '', m.body)})()"))
             self.at(16800, lambda: self.pjs("(function(){if(name.text==='') name.text='Side talk'})()"))
             self.at(17000, lambda: self.shot("06-new-thread"))
             self.at(17200, lambda: self.pjs("create()"))
