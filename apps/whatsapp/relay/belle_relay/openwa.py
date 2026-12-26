@@ -9,6 +9,8 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from . import redact
+
 HOOK_EVENTS = [
     "message.received",
     "message.sent",
@@ -26,6 +28,7 @@ CHAT_STATES = ("typing", "recording", "paused")
 
 
 log = logging.getLogger("belle.openwa")
+redact.install_log_mask(log)  # a gateway answer can quote a number or a key
 
 
 class MediaTooBig(Exception):
