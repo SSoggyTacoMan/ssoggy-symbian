@@ -41,14 +41,15 @@ Page {
     function load() {
         if (!app.configured) return;
         error = "";
-        var cached = Store.getJson(cacheKey(), null);
+        var key = cacheKey();
+        var cached = Store.getJson(key, null);
         if (cached) applyData(cached);
         loading = true;
         app.getJson(Api.gradesUrl(app.baseUrl, year, app.childId), function (status, d, err) {
             loading = false;
             if (status === 200 && d) {
                 applyData(d);
-                Store.setJsonBounded(cacheKey(), d, Store.CACHE_LIMIT_GRADES);
+                Store.setJsonBounded(key, d, Store.CACHE_LIMIT_GRADES);
                 if (year === "" && d.selected_year)
                     Store.setJsonBounded("cache:grades:" + app.childKey() + ":" + d.selected_year, d, Store.CACHE_LIMIT_GRADES);
                 error = "";

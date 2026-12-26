@@ -96,6 +96,18 @@ function isoEpoch(iso) {
     return m[7] === "+" ? ms - off : ms + off;
 }
 
+// The relay's time by now, "2026-12-15T10:05:00": `now` in its answer plus the time since that answer came in.
+// Only the difference between two readings of the phone's clock counts, so that clock may be wrong. "" if unknown.
+function clockAt(schedule, ms) {
+    var got = schedule && schedule.now ? parseInt(schedule.got, 10) : NaN;
+    if (isNaN(got) || ms < got) return "";
+    var p = dateParts(schedule.now), at = schedule.now;
+    var t = new Date(Date.UTC(p.y, p.m - 1, p.d, parseInt(at.substring(11, 13), 10), parseInt(at.substring(14, 16), 10),
+                              parseInt(at.substring(17, 19), 10)) + ms - got);
+    return t.getUTCFullYear() + "-" + pad2(t.getUTCMonth() + 1) + "-" + pad2(t.getUTCDate()) + "T" +
+           pad2(t.getUTCHours()) + ":" + pad2(t.getUTCMinutes()) + ":" + pad2(t.getUTCSeconds());
+}
+
 // "3 uur geleden", "12 min geleden", "gisteren", "15 dec"
 function formatRelative(iso, nowIso) {
     var a = isoEpoch(iso), b = isoEpoch(nowIso);
@@ -129,6 +141,30 @@ function formatMessageDate(iso, nowIso) {
 function updatedLabel(updatedAt) {
     var t = formatTime(updatedAt);
     return t ? "bijgewerkt om " + t : "bijgewerkt";
+}
+
+// The banner for news that arrived together: the one thing that happened, or how much of each.
+function newsText(events) {
+    var n = { "message.new": 0, "grade.new": 0, "grade.changed": 0, "schedule.changed": 0 };
+    var one = "", total = 0;
+    for (var i = 0; i < events.length; i++) {
+        var type = events[i].type, d = events[i].data || {};
+        if (n[type] === undefined || d.reason === "weights") continue;      // our own fetching of weights is no news
+        n[type]++;
+        total++;
+        if (type === "message.new") one = "Nieuw bericht: " + trimText(d.subject || "", 50);
+        else if (type === "grade.new") one = "Nieuw cijfer: " + (d.subject || "") + (gradeValue(d.value) !== "—" ? " " + gradeValue(d.value) : "");
+        else if (type === "grade.changed") one = "Cijfer gewijzigd: " + (d.subject || "");
+        else one = "Rooster gewijzigd";
+    }
+    if (total < 2) return one;
+    var parts = [];
+    if (n["message.new"]) parts.push(n["message.new"] + (n["message.new"] === 1 ? " nieuw bericht" : " nieuwe berichten"));
+    if (n["grade.new"]) parts.push(n["grade.new"] + (n["grade.new"] === 1 ? " nieuw cijfer" : " nieuwe cijfers"));
+    if (n["grade.changed"]) parts.push(n["grade.changed"] + (n["grade.changed"] === 1 ? " cijfer gewijzigd" : " cijfers gewijzigd"));
+    if (n["schedule.changed"]) parts.push("rooster gewijzigd");
+    var text = parts.join(", ");
+    return text.charAt(0).toUpperCase() + text.substring(1);
 }
 
 // "offline — bijgewerkt om 10:00" or "offline — oude gegevens"

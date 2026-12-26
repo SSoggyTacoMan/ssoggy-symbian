@@ -1,10 +1,16 @@
 # pairing, as on a fresh install. BASE is replaced by run.sh with the demo relay's address.
 until root app.pageStack.currentPage && app.pageStack.currentPage.objectName === 'setup'
 shot 01-setup
-run page urlField.text = 'BASE'; codeField.text = '246810'; doPair()
+# errors must keep their status and text: Qt 4 hides them unless the relay puts them in the body
+run page urlField.text = 'BASE'; codeField.text = '000000'; doPair()
+until page error.indexOf('246810') > 0 && !busy
+run page codeField.text = '246810'; doPair()
 until root app.configured && app.sessionLoaded && app.account !== null
+run root app.getJson(app.baseUrl + '/api/v1/contacts?q=a', function (s, d, e) { app.sessionError = s + ' ' + e.message; })
+until root app.sessionError.indexOf('400 Zoek') === 0
+run root app.sessionError = ''
 until todayPage rows.length > 0 && latest.length > 0
-until todayPage nowNextObj.item && absenceText !== ''
+until todayPage nowNextObj.item && absenceText !== '' && clock.length === 19 && day.date === today
 shot 02-today
 run root app.openTab('schedule')
 until schedulePage days.length === 7
@@ -47,7 +53,7 @@ shot 11-assignment
 run root app.goBack()
 run root app.goBack()
 run root app.openPage('InfoListPage.qml', { kind: 'studies' })
-until page objectName === 'list' && rows.length === 2
+until page objectName === 'list' && rows.length === 3
 run page open('8201')
 until page kind === 'guide' && rows.length === 2
 run page open('82011')

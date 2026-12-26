@@ -13,6 +13,7 @@ Item {
     property bool loaded: false
     property bool refreshed: false
     property bool loading: false
+    property int asked: 0               // which round of requests is the latest; older answers are dropped
     property variant scheduleData: null
     property variant gradesData: null
     property variant messagesData: null
@@ -24,8 +25,10 @@ Item {
     property string gradesError: ""
     property string messagesError: ""
 
-    property variant day: Api.todayDay(scheduleData)
-    property variant nowNextObj: Api.nowNext(scheduleData)
+    property string clock: ""            // the relay's time by now; moves on without asking the relay
+    property string today: clock.substring(0, 10)
+    property variant day: Api.todayDay(scheduleData, today)
+    property variant nowNextObj: Api.nowNext(scheduleData, clock)
     property variant rows: Api.scheduleRows(day)
     property variant latest: Api.latestGrades(gradesData, 3)
     property int unread: Api.totalUnread(messagesData ? messagesData.folders : [])
@@ -35,10 +38,16 @@ Item {
     function gradesKey() { return "cache:grades:" + app.childKey() + ":current"; }
     function messagesKey() { return "cache:messages:list:" + app.childKey() + ":default:"; }
 
+    function showSchedule(schedule) {
+        clock = Format.clockAt(schedule, new Date().getTime());
+        scheduleData = schedule;
+    }
+
     function loadCache() {
-        scheduleData = Store.getJson(scheduleKey(), null);
+        showSchedule(Store.getJson(scheduleKey(), null));
         gradesData = Store.getJson(gradesKey(), null);
         messagesData = Store.getJson(messagesKey(), null);
+        absenceData = null;
         computeMeta(false);
     }
 
@@ -59,10 +68,12 @@ Item {
         if (!app.configured) return;
         refreshed = true;
         loading = true;
-        absenceData = null;
+        var mine = asked + 1;
+        asked = mine;
+        var scheduleAt = scheduleKey(), gradesAt = gradesKey(), messagesAt = messagesKey();
         if (app.hasCapability("absences")) {
             app.getJson(Api.absencesUrl(app.baseUrl, "", "", app.childId), function (status, data) {
-                if (status === 200 && data) absenceData = data;       // a line that is missing is not an error here
+                if (mine === asked) absenceData = status === 200 ? data : null;      // no line is not an error here
             });
         }
         var pending = 3;
@@ -77,9 +88,10 @@ Item {
         }
 
         app.getJson(Api.scheduleUrl(app.baseUrl, "", "", app.childId), function (status, data, err) {
+            if (mine !== asked) return;
             if (status === 200 && data) {
-                scheduleData = data;
-                Store.setJsonBounded(scheduleKey(), data, Store.CACHE_LIMIT_SCHEDULE);
+                showSchedule(Api.received(data));
+                Store.setJsonBounded(scheduleAt, data, Store.CACHE_LIMIT_SCHEDULE);
                 scheduleError = "";
             } else {
                 failed = true;
@@ -88,9 +100,10 @@ Item {
             oneDone();
         });
         app.getJson(Api.gradesUrl(app.baseUrl, "", app.childId), function (status, data, err) {
+            if (mine !== asked) return;
             if (status === 200 && data) {
                 gradesData = data;
-                Store.setJsonBounded(gradesKey(), data, Store.CACHE_LIMIT_GRADES);
+                Store.setJsonBounded(gradesAt, data, Store.CACHE_LIMIT_GRADES);
                 gradesError = "";
             } else {
                 failed = true;
@@ -99,9 +112,10 @@ Item {
             oneDone();
         });
         app.getJson(Api.messagesUrl(app.baseUrl, "", "", 0, Api.MESSAGES_PAGE), function (status, data, err) {
+            if (mine !== asked) return;
             if (status === 200 && data) {
                 messagesData = data;
-                Store.setJsonBounded(messagesKey(), data, Store.CACHE_LIMIT_MESSAGES);
+                Store.setJsonBounded(messagesAt, data, Store.CACHE_LIMIT_MESSAGES);
                 messagesError = "";
             } else {
                 failed = true;
@@ -159,6 +173,20 @@ Item {
         onMessageMarkedRead: page.markReadLocally(id)
     }
 
+    // "Nu" and "Volgende les" move on while somebody is looking; a new day is asked for once.
+    function tick() {
+        var was = today;
+        clock = Format.clockAt(scheduleData, new Date().getTime());
+        if (was !== "" && today !== was) refresh();
+    }
+    Timer {
+        interval: 30000
+        repeat: true
+        triggeredOnStart: true
+        running: page.active && app.inFront
+        onTriggered: page.tick()
+    }
+
     onActiveChanged: {
         if (active) {
             if (!loaded) loadCache();
@@ -189,10 +217,10 @@ Item {
 
             Text {
                 x: 10
-                visible: page.loading
+                visible: page.loading || !page.stale
                 textFormat: Text.PlainText
-                text: Strings.loading
-                color: app.accentLight
+                text: page.loading ? Strings.loading : Format.updatedLabel(page.updatedAt)
+                color: page.loading ? app.accentLight : app.subColor
                 font.pixelSize: 11
             }
 
@@ -218,7 +246,8 @@ Item {
                         text: page.nowNextObj.item
                               ? (page.nowNextObj.isNow ? Strings.now : Strings.nextLesson)
                               : (page.scheduleError !== "" && !page.scheduleData ? Strings.noCurrentLesson
-                                 : (page.day && page.day.known ? Strings.noMoreToday : Strings.loading))
+                                 : (page.day && page.day.known ? Strings.noMoreToday
+                                    : (page.loading ? Strings.loading : Strings.noCurrentLesson)))
                         color: app.accentLight
                         font.pixelSize: 12
                         font.bold: true

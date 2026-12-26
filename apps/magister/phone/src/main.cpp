@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QDeclarativeContext>
+#include <QDeclarativeEngine>
 #include <QDeclarativeView>
 #include <QFile>
 #include <QUrl>
@@ -34,6 +35,7 @@ int main(int argc, char *argv[])
 
     AttachmentSaver saver;
     QDeclarativeView view;
+    QObject::connect(view.engine(), SIGNAL(quit()), &app, SLOT(quit()));
     view.rootContext()->setContextProperty(QLatin1String("downloader"), &saver);
     view.rootContext()->setContextProperty(QLatin1String("appVersion"), app.applicationVersion());
     view.setResizeMode(QDeclarativeView::SizeRootObjectToView);

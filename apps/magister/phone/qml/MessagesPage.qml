@@ -13,6 +13,7 @@ Item {
     property bool refreshed: false
     property bool loading: false
     property bool loadingMore: false
+    property int asked: 0
     property variant folders: []
     property variant items: []
     property string folderId: ""
@@ -66,7 +67,11 @@ Item {
         var reqFolder = requestedFolder;
         var reqQuery = query;
         var key = cacheKey(reqFolder, reqQuery);
+        var mine = asked + 1;
+        asked = mine;
+        loadingMore = false;
         app.getJson(Api.messagesUrl(app.baseUrl, reqFolder, reqQuery, 0, Api.MESSAGES_PAGE), function (status, data, err) {
+            if (mine !== asked) return;
             loading = false;
             loaded = true;
             if (status === 200 && data) {
@@ -125,8 +130,10 @@ Item {
         loadingMore = true;
         moreError = "";
         var skip = items.length;
+        var mine = asked;
         var reqFolder = folderId !== "" ? folderId : requestedFolder;
         app.getJson(Api.messagesUrl(app.baseUrl, reqFolder, query, skip, Api.MESSAGES_PAGE), function (status, data, err) {
+            if (mine !== asked) return;         // another folder or search is on screen by now
             loadingMore = false;
             if (status === 200 && data) {
                 var merged = items.slice();

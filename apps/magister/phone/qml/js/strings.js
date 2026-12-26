@@ -13,8 +13,6 @@ var tabMore = "Meer";
 var refresh = "Verversen";
 var refreshAll = "Alles verversen";
 var retry = "Opnieuw proberen";
-var back = "Terug";
-var save = "Opslaan";
 var download = "Downloaden";
 var search = "Zoeken";
 var clear = "Wissen";
@@ -25,9 +23,6 @@ var loading = "Laden…";
 var busy = "Bezig…";
 
 // ---- banners and errors
-var updatedPrefix = "bijgewerkt om ";
-var stalePrefix = "offline — ";
-var staleNoTime = "offline — oude gegevens";
 var authExpired = "Opnieuw inloggen nodig op de relay";
 var globalOffline = "Geen verbinding met de relay — oude gegevens";
 var unpairedNotice = "Deze telefoon is niet meer gekoppeld. Koppel opnieuw.";
@@ -84,23 +79,19 @@ var setupCodeHint = "6 cijfers";
 var setupDemo = "Demo-relay (code 246810)";
 var setupPair = "Koppelen";
 var setupHelp = "Open op je computer de relay-pagina, vraag daar een koppelcode aan en typ die hier. De relay moet op hetzelfde wifi-netwerk staan.";
-var setupHealthOk = "Relay gevonden. Koppelen…";
 var setupPairing = "Bezig met koppelen…";
 var setupHealthFailed = "Dit adres lijkt geen Symmagister-relay. Controleer het adres.";
 
 // ---- today and schedule
 var now = "Nu";
-var next = "Straks";
 var nextLesson = "Volgende les";
 var noCurrentLesson = "Geen les nu";
-var freeDay = "Vrije dag";
 var noLessons = "Geen lessen";
 var noMoreToday = "Geen lessen meer vandaag";
 var nextSchoolDay = "Volgende lesdag →";
 var unknownDay = "Deze dag kon niet worden opgehaald.";
 var breakWord = "Pauze";
 var allDay = "hele dag";
-var lesson = "Les";
 var testWord = "Toets";
 var homework = "Huiswerk";
 var changed = "Gewijzigd";
@@ -118,13 +109,11 @@ function unreadCount(n) {
 }
 
 // ---- grades
-var gradesTitle = "Cijfers";
 var noSubjects = "Nog geen vakken";
 var noGradesForSubject = "Nog geen cijfers voor dit vak";
 var weightedAverage = "Gewogen gemiddelde";
 var unweightedAverage = "Ongewogen gemiddelde";
 var magisterAverage = "Magister-gemiddelde";
-var averageUnknown = "nog niet bekend";
 var weightsPending = "Gewichten worden nog opgehaald…";
 var weightsNeeded = "Gewichten laden nog; rekenen kan zodra ze er zijn.";
 var calcTitle = "Wat heb ik nodig?";
@@ -143,18 +132,14 @@ var countsNot = "telt niet mee";
 var catchUp = "Inhalen";
 var exempt = "Vrijstelling";
 var retake = "Herkansing";
-var periodPrefix = "Periode ";
 
 // ---- messages
 var messagesTitle = "Berichten";
-var noMessages = "Geen berichten";
 var noMessagesInFolder = "Geen berichten in deze map.";
 var searchPlaceholder = "Zoek in berichten";
 var searchTooShort = "Typ minimaal 2 tekens.";
-var foldersLabel = "Mappen";
 var attachments = "Bijlagen";
 var links = "Links";
-var readFailed = "Markeren als gelezen mislukt.";
 var truncatedBody = "Dit bericht is ingekort.";
 var downloadedAt = "Opgeslagen: ";
 var downloadFailed = "Opslaan mislukt: ";
@@ -164,9 +149,7 @@ var fromLabel = "Van";
 var toLabel = "Aan";
 
 // ---- more / settings
-var moreTitle = "Meer";
 var accountTitle = "Account";
-var accountName = "Naam";
 var accountSchool = "School";
 var accountState = "Status";
 var accountOk = "Ingelogd";
@@ -186,6 +169,7 @@ var aboutVersion = "Versie ";
 var unpairTitle = "Dit apparaat ontkoppelen?";
 var unpairBody = "De telefoon vergeet het apparaat-token en alle bewaarde gegevens. Je kunt daarna opnieuw koppelen.";
 var unpairButton = "Ontkoppel";
+var quitApp = "App afsluiten";
 var attachmentsFolder = "Bijlagen worden opgeslagen in E:\\Symmagister.";
 
 // ---- school lists (studiewijzers, opdrachten, activiteiten, verzuim)

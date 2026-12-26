@@ -12,7 +12,7 @@ class QTimer;
 
 // Downloads one message attachment with the paired device's bearer token and saves it
 // under E:/Symmagister (Symbian) or ~/Symmagister (desktop dev). The token is never put
-// in the URL. QML gets `saved(path)` or `failed(message)` signals.
+// in the URL. QML gets `saved(path, picture)` or `failed(message)` signals.
 class AttachmentSaver : public QObject
 {
     Q_OBJECT
@@ -25,7 +25,8 @@ public slots:
     void save(const QString &url, const QString &token, const QString &fileName);
 
 signals:
-    void saved(const QString &path);
+    // picture: an image this app can show itself; anything else is for another app to open.
+    void saved(const QString &path, bool picture);
     void failed(const QString &message);
 
 private slots:

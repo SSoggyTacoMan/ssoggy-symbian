@@ -3,9 +3,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegExp>
+#include <QSize>
 #include <QTimer>
 #include <QUrl>
 
@@ -25,6 +27,14 @@ static QString safeName(const QString &fileName)
     if (name.length() > 80)
         name = name.right(80);      // the end keeps the extension
     return name;
+}
+
+// Decoding takes 4 bytes a pixel and the app's heap is 32 MB: 12 MB for one picture is the limit. Only the
+// header is read here, and it decides what the file is, not its name.
+static bool canShow(const QString &path)
+{
+    const QSize size = QImageReader(path).size();
+    return size.isValid() && qint64(size.width()) * size.height() <= 3000000;
 }
 
 static QString downloadFolder()
@@ -134,7 +144,7 @@ void AttachmentSaver::finished()
     if (arrived) {
         const QString path = freePath(download.name);
         if (download.file->rename(path)) {
-            emit saved(path);
+            emit saved(path, canShow(path));
             return;
         }
     }

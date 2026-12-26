@@ -14,6 +14,7 @@ Page {
     property variant contacts: []
     property variant chosen: []          // [{id, name}]
     property bool searched: false
+    property int asked: 0
     property bool busy: false
     property bool unsure: false
     property string error: ""
@@ -26,7 +27,10 @@ Page {
             return;
         }
         error = "";
+        var mine = asked + 1;
+        asked = mine;
         app.getJson(Api.contactsUrl(app.baseUrl, q), function (status, data, err) {
+            if (mine !== asked) return;
             searched = true;
             if (status === 200 && data) contacts = data.items;
             else error = Strings.error(err);
@@ -35,6 +39,7 @@ Page {
 
     function choose(id, name) {
         if (!Lists.find(chosen, id)) chosen = chosen.concat([{ id: id, name: name }]);
+        asked = asked + 1;
         contacts = [];
         searched = false;
         searchField.text = "";

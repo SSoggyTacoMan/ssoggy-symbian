@@ -180,6 +180,17 @@ test("todayDay, nowNext and scheduleRows merge items and breaks in clock order",
     assert.equal(API.nowNext(schedule).isNow, true);
     assert.equal(API.nowNext(schedule).item.id, "a");
     assert.equal(API.nowNext({ days: [], next_id: "" }).item, null);
+    // by the clock: now, between two lessons, after the last one, a cancelled one, another day
+    const at = (clock) => { const c = API.nowNext(schedule, clock); return [c.item && c.item.id, c.isNow]; };
+    assert.deepEqual(at("2026-12-15T09:19:59"), ["a", true]);
+    assert.deepEqual(at("2026-12-15T09:20:00"), ["b", false]);
+    assert.deepEqual(at("2026-12-15T10:30:00"), ["b", true]);
+    assert.deepEqual(at("2026-12-15T11:20:00"), [null, false]);
+    const cancelled = { days: [{ items: [{ id: "x", status: "cancelled", start: "2026-12-15T08:30:00+01:00", end: "2026-12-15T09:20:00+01:00" }] }] };
+    assert.equal(API.nowNext(cancelled, "2026-12-15T09:00:00").item, null);
+    assert.equal(API.todayDay(schedule, "2026-12-16").date, "2026-12-16");
+    assert.deepEqual(plain(API.todayDay(schedule, "2026-12-30")), { date: "2026-12-30", is_today: true, known: false, items: [], breaks: [] });
+    assert.equal(typeof API.received({}).got, "string");
     const rows = API.scheduleRows(schedule.days[0]);
     assert.deepEqual(plain(rows.map((r) => r.rowType === "break" ? "break" : r.item.id)), ["a", "break", "b"]);
     assert.deepEqual(plain(API.scheduleRows(schedule.days[1])), []);
@@ -238,4 +249,43 @@ test("totalUnread sums folders and linkIsSafe only allows http(s)/mailto", () =>
     assert.equal(API.linkIsSafe("javascript:alert(1)"), false);
     assert.equal(API.linkIsSafe("file:///etc/passwd"), false);
     assert.equal(API.linkIsSafe("data:text/html,x"), false);
+});
+
+test("a request that is called off is aborted and never answers", () => {
+    const calls = [];
+    let cancelled = 0;
+    const off = XHRAPI.request({ url: "http://relay/api/v1/events", longpoll: true, later: () => () => { cancelled++; } },
+        (status) => calls.push(status));
+    const x = FakeXHR.last;
+    x.abort = () => { x.aborted = (x.aborted || 0) + 1; x.respond(0, ""); };
+    off();
+    off();
+    assert.deepEqual([x.aborted, cancelled, calls.length], [1, 1, 0]);
+    const late = XHRAPI.request({ url: "http://relay/x" }, (status) => calls.push(status));
+    const y = FakeXHR.last;
+    y.abort = () => { y.aborted = true; };
+    y.respond(204, "");
+    late();
+    assert.deepEqual([calls.length, y.aborted], [1, undefined]);
+});
+
+test("an error inside a 200 is an error, with the relay's own words", () => {
+    const calls = [];
+    XHRAPI.request({ url: "http://relay/x" }, (status, data, err) => calls.push({ status, data, err }));
+    const x = FakeXHR.last;
+    assert.equal(x.headers["X-Status-In-Body"], "1");
+    x.respond(200, '{"status":503,"error":{"code":"rate_limited","message":"Even wachten.","retry_after":7}}');
+    assert.deepEqual(plain(calls[0]), { status: 503, data: null, err: { code: "rate_limited", message: "Even wachten.", retry_after: 7 } });
+    XHRAPI.request({ url: "http://relay/y" }, (status, data, err) => calls.push({ status, data, err }));
+    FakeXHR.last.respond(200, '{"status":"ok","items":[]}');
+    assert.equal(calls[1].err, null);
+});
+
+test("a request that fails at once leaves nothing to call off", () => {
+    const calls = [];
+    const open = FakeXHR.prototype.open;
+    FakeXHR.prototype.open = () => { throw new Error("bad url"); };
+    const off = XHRAPI.request({ url: "x" }, (status, data, err) => calls.push(err.code));
+    FakeXHR.prototype.open = open;
+    assert.deepEqual([calls.length, calls[0], off], [1, "bad_url", null]);
 });
