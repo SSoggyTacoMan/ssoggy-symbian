@@ -26,7 +26,7 @@ Item {
 
     Timer {
         id: timer
-        interval: 0
+        interval: 1   // 0 fires inside restart() on Qt 4, laying out once per row
         onTriggered: keeper.view.positionViewAtBeginning()
     }
 }
