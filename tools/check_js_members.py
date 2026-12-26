@@ -22,7 +22,8 @@ def declared(js: Path, seen=()) -> set:
 
 REPO = Path(__file__).resolve().parent.parent
 APPS = ["ao3/phone/qml", "discord/phone/qml", "slack/phone/qml", "spotify/phone/qml",
-        "store/phone/qml", "whatsapp/client/app/qml"]
+        "store/phone/qml", "whatsapp/client/app/qml",
+        "press/phone/qml", "magister/phone/qml"]
 bad = 0
 for root in [Path(a) for a in sys.argv[1:]] or [REPO / "apps" / a for a in APPS]:
     for f in sorted([*root.rglob("*.qml"), *root.rglob("*.js")]):

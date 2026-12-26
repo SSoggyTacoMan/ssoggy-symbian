@@ -6,7 +6,7 @@
 #
 # Run in ubuntu:18.04 from the repository root:
 #   docker run --rm -v "$PWD:/src" -w /src ubuntu:18.04 sh tools/qt47check/run.sh [app...]
-# Apps: ao3 discord slack spotify store whatsapp (default: all).
+# Apps: ao3 discord slack spotify store whatsapp press magister (default: all).
 set -eu
 
 if ! command -v g++ >/dev/null 2>&1 || ! command -v wget >/dev/null 2>&1; then
@@ -39,7 +39,7 @@ for m in QtMobility QtMultimediaKit QtFeedback QtSystemInfo; do inc="$inc -isyst
 moc=$(mktemp -d)
 trap 'rm -rf "$moc"' EXIT
 
-apps=${*:-ao3 discord slack spotify store whatsapp}
+apps=${*:-ao3 discord slack spotify store whatsapp press magister}
 status=0
 for app in $apps; do
     case $app in
@@ -51,6 +51,8 @@ for app in $apps; do
         spotify)  root=apps/spotify/phone/shell; srcs="$root/src/*.cpp"; own="-I$root/src" ;;
         store)    root=apps/store/phone; srcs="$root/src/*.cpp"; own="-I$root/src" ;;
         whatsapp) root=apps/whatsapp/client/app; srcs="$root/src/*.cpp"; own="-I$root/src" ;;
+        press)    root=apps/press/phone; srcs="$root/src/*.cpp"; own="-I$root/src" ;;
+        magister) root=apps/magister/phone; srcs="$root/src/*.cpp"; own="-I$root/src" ;;
         *) echo "unknown app $app"; exit 2 ;;
     esac
     echo "=== $app"
