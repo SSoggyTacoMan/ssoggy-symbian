@@ -3,8 +3,8 @@
 The owner fills the **N8 result** column; agents never mark a row pass. Status words are exact: *compile-checked in CI*
 (the `.sis` build), *rendered in the harness* (Qt 6 on a desktop), *verified on an N8*.
 
-As of 2026-12-26 **no row has been run on an N8**. CI built the first `.sis` (0.1.1, `78cc97f3`), but don't judge rows H3, H13
-and H16 by it: it shows most relay errors as "Geen antwoord van de relay". Use a build from after that. The phone app is rendered on a desktop only: Qt 6 (`tools/uiharness`) and Qt 4.8 (`tools/qt4`), both with stand-ins
+As of 2026-12-26 **no row has been run on an N8**. Use package 0.1.2 or newer: in 0.1.1 the tabs can't be
+tapped and most relay errors read "Geen antwoord van de relay". The phone app is rendered on a desktop only: Qt 6 (`tools/uiharness`) and Qt 4.8 (`tools/qt4`), both with stand-ins
 for the Belle components; CI runs both.
 
 To test: take the artifact of the newest `magister / Build .sis` run on `main`, install `Symmagister.sis`, start the relay with `--demo` (code `246810`) on the same
@@ -31,7 +31,8 @@ Build: `________`  Firmware: `________`  Date: `________`
 | H15 | News | Keep the app open; press "Nieuws maken" on the demo's relay page (or wait for real news) | One banner within seconds; Vandaag shows it | untested |
 | H16 | Removed phone | Remove the phone on the relay page, press Verversen | Back at setup with the reason; no cached data | untested |
 | H17 | Ontkoppel | Meer → Ontkoppel | Confirm dialog, then setup | untested |
-| H18 | Page changes | Lite mode on and off, open and close a subject | On: no slide. Off: slides | untested |
+| H18 | Animations | Switch tabs, open and close a subject; Meer → Animaties off, again | Smooth with them on (else they go off by default); no movement with them off | untested |
+| H29 | Reading it | Vandaag and Rooster at arm's length, outside; then the light theme | Subject, time and room are readable at a glance | untested |
 | H19 | Memory | Use for 10 minutes, check free RAM | No crash, heap within 32 MB | untested |
 | H20 | Battery | 30 minutes in the foreground on the long-poll | Note the percentage used | untested |
 | H21 | School lists | Meer → Opdrachten, Studiewijzers, Activiteiten, Verzuim | Each loads; back returns to Meer | untested |

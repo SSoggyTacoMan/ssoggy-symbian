@@ -10,7 +10,9 @@ scenario asserts or what was seen in its screenshots; "N8" is the owner's, see [
 | Rooster | week strip, changed lesson, empty day, next school day | yes (`main`) | no |
 | Cijfers | years, averages, subject, calculator, bad input | yes (`main`) | no |
 | Berichten | inbox, search, message, links, attachments, mark read | yes (`main`) | no |
-| Meer | account, Lite mode, uncouple button | yes (`main`; the confirm dialog and uncoupling in `setup`) | no |
+| Meer | account, theme, animations, uncouple button | yes (`main`, `look`; the confirm dialog and uncoupling in `setup`) | no |
+| Light theme | the five tabs and a message | yes (`look`) | no |
+| A lesson | time, room, teacher, all of the homework | yes (`look`) | no |
 | Offline | stale banner with cached data | yes (`offline`) | no |
 | Login ran out / phone removed | banner; back to setup, cache gone | yes (`auth`; `needs_login` is injected into the app) | no |
 | Parent with two children | child switcher; late answers and an absent relay never show the other child's data | yes (`parent`) | no |

@@ -10,6 +10,7 @@ from .errors import RelayError
 from .store import Store
 
 MAX_WAITERS = 32         # open long-polls; a phone has one, plus one it gave up on
+SETTLE = 0.4             # seconds: the lists are fetched side by side, so news comes in twos and threes
 
 
 class EventLog:
@@ -43,11 +44,15 @@ class EventLog:
             raise RelayError(429, "busy", "Te veel open verbindingen. Probeer het zo opnieuw.", retry_after=5)
         deadline = time.monotonic() + timeout
         self.waiters += 1
+        waited = False
         try:
             while True:
                 changed = self._changed
                 check()
                 events = self.store.events_after(since)
+                if events and waited:           # what follows at once goes along: one banner on the phone, not three
+                    await asyncio.sleep(SETTLE)
+                    events = self.store.events_after(since)
                 if events:
                     return {"events": events, "last_id": events[-1]["id"]}
                 remaining = deadline - time.monotonic()
@@ -55,6 +60,7 @@ class EventLog:
                     return None
                 try:
                     await asyncio.wait_for(changed.wait(), remaining)
+                    waited = True
                 except asyncio.TimeoutError:
                     return None
         finally:

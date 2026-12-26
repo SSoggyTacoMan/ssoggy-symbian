@@ -52,8 +52,8 @@ Page {
 
     function stateText(e) {
         var parts = [];
-        if (e.subscribed) parts.push(e.required ? Strings.signUpRequired : Strings.signedUp);
-        else if (!e.can_subscribe) parts.push(Strings.signUpClosed);
+        if (e.subscribed && e.required) parts.push(Strings.signUpRequired);
+        else if (!e.subscribed && !e.can_subscribe) parts.push(Strings.signUpClosed);
         if (e.max_participants > 0) parts.push(Strings.places(e.places));
         if (e.end) parts.push("t/m " + Lists.day(e.end));
         return parts.join(" · ");
@@ -62,81 +62,77 @@ Page {
     Component.onCompleted: load()
     tools: BackTools {}
 
-    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }
-
-    BackHeader { id: header; text: page.heading }
+    Rectangle { anchors.fill: parent; color: ui.page; z: -1 }
 
     Flickable {
-        anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors.fill: parent
         contentWidth: width
-        contentHeight: col.height + 28
+        contentHeight: col.height + 24
         clip: true
 
         Column {
             id: col
+            y: 12
             width: parent.width
-            spacing: 8
+            spacing: 12
 
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: page.error !== ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.error
-                color: app.testColor
-                font.pixelSize: 13
+            Par {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                text: page.heading
+                font.pixelSize: ui.title
+                font.bold: true
             }
+            Notice { tone: "bad"; text: page.doc ? page.error : "" }
             MarkupBlock {
-                doc: page.doc ? { body_markup: page.doc.description_markup, links: page.doc.links, truncated: page.doc.truncated } : null
+                doc: page.doc ? { body_markup: page.doc.description_markup, links: page.doc.links, truncated: page.doc.truncated,
+                                  attachments: [] } : null
             }
             Repeater {
-                model: page.doc && page.doc.elements ? page.doc.elements : []
-                delegate: Rectangle {
-                    x: 8
-                    width: col.width - 16
-                    height: part.height + 20
-                    radius: 6
-                    color: app.cardColor
-                    border.width: 1
-                    border.color: modelData.subscribed ? app.successColor : app.borderColor
-
+                model: page.doc ? page.doc.elements : []
+                delegate: Box {
+                    x: ui.margin
+                    width: col.width - 2 * ui.margin
+                    height: part.height + 28
+                    radius: ui.radius
+                    color: ui.card
                     Column {
                         id: part
-                        x: 10
-                        y: 10
-                        width: parent.width - 20
-                        spacing: 6
-                        Text {
+                        x: ui.pad
+                        y: 14
+                        width: parent.width - 2 * ui.pad
+                        spacing: 8
+                        Item {
                             width: parent.width
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            text: modelData.title
-                            color: app.textColor
-                            font.pixelSize: 14
-                            font.bold: true
+                            height: Math.max(24, name.height)
+                            Par {
+                                id: name
+                                width: parent.width - state_.width - 8
+                                text: modelData.title
+                                font.pixelSize: ui.strong
+                                font.bold: true
+                            }
+                            Tag {
+                                id: state_
+                                anchors.right: parent.right
+                                text: modelData.subscribed ? Strings.signedUp : ""
+                                tone: "good"
+                            }
                         }
                         Text {
                             width: parent.width
                             visible: text !== ""
                             textFormat: Text.StyledText
                             wrapMode: Text.Wrap
-                            text: Format.styled(modelData.description_markup, "#7CB6F0")
-                            color: app.textColor
-                            font.pixelSize: 12
+                            text: Format.styled(modelData.description_markup, ui.light ? "#1F55C4" : "#9CBCFF")
+                            color: ui.text
+                            font.pixelSize: ui.small
                         }
-                        Text {
-                            width: parent.width
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            text: page.stateText(modelData)
-                            color: modelData.subscribed ? app.successColor : app.subColor
-                            font.pixelSize: 11
-                        }
-                        Chip {
+                        Par { width: parent.width; visible: text !== ""; text: page.stateText(modelData); color: ui.sub; font.pixelSize: ui.small }
+                        Btn {
                             visible: modelData.subscribed ? !modelData.required : !!modelData.can_subscribe
-                            preferredWidth: 140
-                            strong: !modelData.subscribed
+                            enabled: !page.busy
+                            primary: !modelData.subscribed
                             text: modelData.subscribed ? Strings.signOff : Strings.signUp
                             onClicked: page.ask(modelData.id, !modelData.subscribed)
                         }
@@ -146,8 +142,18 @@ Page {
         }
     }
 
+    EmptyState {
+        y: 130
+        visible: page.error !== "" && !page.doc
+        icon: "warn"
+        title: Strings.notLoaded
+        text: page.error
+        action: Strings.retry
+        onClicked: page.load()
+    }
     BusyIndicator {
         anchors.centerIn: parent
+        platformInverted: ui.light
         visible: page.busy || (page.loading && !page.doc)
         running: visible
     }
@@ -158,6 +164,7 @@ Page {
         message: page.pendingSubscribe ? Strings.signUpQuestion : Strings.signOffQuestion
         acceptButtonText: page.pendingSubscribe ? Strings.signUp : Strings.signOff
         rejectButtonText: Strings.cancel
+        platformInverted: ui.light
         onAccepted: page.change()
     }
 }

@@ -194,3 +194,14 @@ def test_a_message_that_moved_up_after_a_delete_is_not_new():
     assert [x["id"] for x in new_messages(old, [m(6, 16), m(5, 15), m(4, 14)])] == ["6"]
     assert new_messages(old, [m(7, 16, unread=False)]) == []
     assert len(new_messages([], [m(1, 1)])) == 1
+
+
+async def test_news_that_comes_close_together_is_one_answer(demo):
+    waiting = asyncio.create_task(demo.get("/events?timeout=20"))
+    await asyncio.sleep(0.1)
+    demo.relay.events.publish("message.new", subject="a")
+    await asyncio.sleep(0.1)
+    demo.relay.events.publish("grade.new", subject="b")
+    answer = await waiting
+    assert [e["type"] for e in answer["events"]] == ["message.new", "grade.new"]
+    assert answer["last_id"] == answer["events"][-1]["id"]

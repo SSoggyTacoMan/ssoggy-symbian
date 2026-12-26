@@ -14,7 +14,7 @@ Magister (Dutch school portal) for a Nokia N8 through a small Python relay. Read
 - A new route needs a row and an example in `docs/PROTOCOL.md`; `tests/test_protocol_doc.py` compares both with the code and the demo's answers.
 - Error `message`s are Dutch and shown on the phone as they are.
 - The relay is for the home network. Never tell anyone to forward its port.
-- Phone: Qt Quick 1.1 and ES3 JavaScript, no animations or `Loader`, 360x640, Lite mode on by default, all texts Dutch, heap cap `EPOCHEAPSIZE 0x40000 0x2000000`. Say "compile-checked", "rendered in the harness" or "verified on an N8", never just "works".
+- Phone: Qt Quick 1.1 and ES3 JavaScript, no `Loader`, every animation off in Lite mode (Meer → Animaties; the line says `gated by liteMode`), 360x640, all texts Dutch, heap cap `EPOCHEAPSIZE 0x40000 0x2000000`. Say "compile-checked", "rendered in the harness" or "verified on an N8", never just "works".
 - Phone requests go through `app.send`/`getJson`/`postJson`: Qt 4.7's `XMLHttpRequest` has no timeout, the app's timer is the only one (15 s, long-poll 32 s).
 - Qt 4's `XMLHttpRequest` hides the status and text of most error answers, so the phone sends `X-Status-In-Body: 1` and `api.js` unpacks them. The Qt 6 harness can't show this; `tools/qt4` does.
 - An answer can arrive after the user moved on: take the cache key before asking, and drop answers to anything but the latest question (`asked` in the pages).
@@ -24,3 +24,7 @@ Magister (Dutch school portal) for a Nokia N8 through a small Python relay. Read
 - Don't declare `data`, `children`, `state`, `status`, `resources` or `visible` as properties (they exist already; `Page.status` belongs to the page stack). `tools/check_qml.sh` guards this.
 - Every `.qml` and `.js` file goes into `app.qrc`. Check UI changes with `relay/.venv/bin/python tools/uiharness/run.py --scenario all`, and with real Qt 4 (docker or podman) with `sh tools/qt4/run.sh`; a new screen gets lines in `tools/qt4/steps.txt`.
 - Qt 4 is stricter than the Qt 6 harness: array and object properties are copies, `property int x: { … }` doesn't parse, and bindings run the moment a property is set, so in `applySession` everything the pages read comes before `account`.
+- Looks: every colour and size comes from `Theme.qml` (`ui.…`), never a number of your own. Two left edges: `ui.margin` for cards and titles, plus `ui.pad` inside a card. Colour means something (accent = now, chosen or tappable; bad = test or fail; warn = changed or old; good = done), the rest is grey. No text under 14 px except tab labels.
+- Build pages from `PageHeader`, `Section`, `ListRow`, `Notice`, `EmptyState`, `Btn`, `Chip`, `Tag`, `Txt`. Icons: add a line to `tools/icons.py` and run it.
+- Don't name a property `on…` with a capital (it reads as a signal handler) or `left`, `right`, `top`, `bottom` (anchors).
+- Look at both `dist/ui/` and `dist/qt4/` after a change: eliding, `font.bold: undefined` and long words differ in Qt 4.

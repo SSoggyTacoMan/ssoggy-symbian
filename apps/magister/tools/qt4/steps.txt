@@ -12,7 +12,19 @@ run root app.sessionError = ''
 until todayPage rows.length > 0 && latest.length > 0
 until todayPage nowNextObj.item && absenceText !== '' && clock.length === 19 && day.date === today
 shot 02-today
-until page tools.children[1].width >= 44 && tools.children[4].width >= 44
+until page tools.children[0].width === 360 && tools.children[0].each >= 44
+# a line that is too long is cut off with dots, also in Qt 4
+run root app.pageStack.push('file:///src/apps/magister/tools/qt4/Probe.qml')
+until page objectName === 'probe' && good
+run root app.goBack()
+run todayPage app.openLesson(rows[0].item)
+until page objectName === 'detail' && facts.length === 3 && tags.length === 1
+shot 02b-lesson
+run root app.goBack()
+run root app.setLight(true)
+wait 300
+shot 02c-light
+run root app.setLight(false)
 run root app.openTab('schedule')
 until schedulePage days.length === 7
 run schedulePage selectDay(3)
@@ -28,9 +40,15 @@ until gradesPage subjects.length === 6
 run gradesPage app.openPage('SubjectPage.qml', { subjectId: subjects[2].id, year: '' })
 until page objectName === 'subject' && gradeRows.length === 3
 shot 05-subject
+run page targetField.bump(0.1)
+until page targetField.text === '7,1' && neededState !== '' && points.length === 3
 run root app.goBack()
 run root app.openTab('messages')
 until messagesPage items.length === 12
+run messagesPage toggleSearch(); searchField.text = 'museum'; doSearch()
+until messagesPage items.length === 1 && !loading
+run messagesPage toggleSearch()
+until messagesPage items.length === 12 && query === '' && !loading
 run messagesPage selectFolder('3')
 until messagesPage items.length === 25 && !loading
 run messagesPage msgList.contentY = 900; loadMore()

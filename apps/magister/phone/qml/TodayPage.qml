@@ -35,7 +35,7 @@ Item {
     property variant rows: Api.scheduleRows(day)
     property variant latest: Api.latestGrades(gradesData, 3)
     property int unread: Api.totalUnread(messagesData ? messagesData.folders : [])
-    property variant latestMessage: messagesData && messagesData.items && messagesData.items.length > 0 ? messagesData.items[0] : null
+    property variant unreadItems: Lists.unread(messagesData ? messagesData.items : [], 3)
 
     function scheduleKey() { return "cache:schedule:" + app.childKey(); }
     function gradesKey() { return "cache:grades:" + app.childKey() + ":current"; }
@@ -215,311 +215,253 @@ Item {
         if (active) refresh();
     }
 
+    function heroLabel() {
+        var it = nowNextObj.item;
+        if (it) return nowNextObj.isNow ? Strings.now : Strings.nextLesson;
+        if (day && day.known) return rows.length > 0 ? Strings.noMoreToday : Strings.noLessonsToday;
+        return loading ? Strings.loading : Strings.noCurrentLesson;
+    }
+    function heroAside() {
+        var it = nowNextObj.item;
+        if (!it) return "";
+        if (!nowNextObj.isNow) return Format.startsIn(clock, it.start);
+        return clock !== "" ? "nog " + Format.duration(Format.minutesBetween(clock, it.end)) : "tot " + Format.formatTime(it.end);
+    }
+    function heroDone() {
+        var it = nowNextObj.item;
+        if (!it || !nowNextObj.isNow || clock === "") return 0;
+        return Math.max(0.02, Math.min(1, Format.minutesBetween(it.start, clock) / Format.minutesBetween(it.start, it.end)));
+    }
+
+    PageHeader {
+        id: header
+        title: Strings.tabToday
+        sub: page.day ? Format.formatDateLong(page.day.date) : ""
+        stale: page.stale || app.relayOffline
+        updatedAt: page.updatedAt
+        IconButton { icon: "refresh"; onClicked: app.manualRefresh() }
+    }
+
     Flickable {
-        anchors.fill: parent
+        anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         contentWidth: width
-        contentHeight: col.height + 28
+        contentHeight: col.height + 20
         clip: true
 
         Column {
             id: col
             width: parent.width
-            spacing: 8
+            spacing: ui.gap
 
-            StaleBar {
-                show: page.stale
-                text: Format.staleLabel(page.updatedAt)
-            }
-
-            Text {
-                x: 10
-                visible: page.loading || !page.stale
-                textFormat: Text.PlainText
-                text: page.loading ? Strings.loading : Format.updatedLabel(page.updatedAt)
-                color: page.loading ? app.accentLight : app.subColor
-                font.pixelSize: 11
-            }
-
-            Text {
-                x: 10
-                width: parent.width - 20
+            EmptyState {
                 visible: !page.canSchedule && !page.canGrades && !page.canMessages
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: Strings.nothingAllowed
-                color: app.subColor
-                font.pixelSize: 13
+                icon: "calendar"
+                title: Strings.nothingAllowed
             }
 
-            // ---- now / next card
-            Rectangle {
-                x: 8
+            // ---- now or next: the one thing to see at a glance
+            Box {
+                id: hero
+                property variant it: page.nowNextObj.item
+                property bool isNow: page.nowNextObj.isNow
+                x: ui.margin
                 visible: page.canSchedule
-                width: parent.width - 16
-                height: nowCol.height + 24
-                radius: 8
-                color: app.cardColor
-                border.width: 1
-                border.color: app.accent
+                width: parent.width - 2 * ui.margin
+                height: heroCol.height + 28
+                radius: ui.radius
+                color: heroArea.pressed ? ui.pressed : (isNow ? ui.accentFill : ui.card)
 
                 Column {
-                    id: nowCol
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
-                    spacing: 4
+                    id: heroCol
+                    x: ui.pad
+                    y: 13
+                    width: parent.width - 2 * ui.pad
+                    spacing: 6
 
-                    Text {
-                        textFormat: Text.PlainText
-                        text: page.nowNextObj.item
-                              ? (page.nowNextObj.isNow ? Strings.now : Strings.nextLesson)
-                              : (page.scheduleError !== "" && !page.scheduleData ? Strings.noCurrentLesson
-                                 : (page.day && page.day.known ? Strings.noMoreToday
-                                    : (page.loading ? Strings.loading : Strings.noCurrentLesson)))
-                        color: app.accentLight
-                        font.pixelSize: 12
+                    Item {
+                        width: parent.width
+                        height: 20
+                        Txt {
+                            width: parent.width - aside.width - 8
+                            text: page.heroLabel()
+                            color: hero.isNow ? ui.accent : ui.sub
+                            font.pixelSize: ui.small
+                            font.bold: true
+                        }
+                        Txt {
+                            id: aside
+                            anchors.right: parent.right
+                            text: page.heroAside()
+                            elide: Text.ElideNone
+                            color: hero.isNow ? ui.accent : ui.sub
+                            font.pixelSize: ui.small
+                            font.bold: hero.isNow
+                        }
+                    }
+                    Txt {
+                        width: parent.width
+                        visible: text !== ""
+                        text: hero.it ? hero.it.title || "" : ""
+                        font.pixelSize: 28
                         font.bold: true
                     }
-                    Text {
+                    Row {
+                        visible: !!hero.it
                         width: parent.width
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        visible: text !== ""
-                        text: page.nowNextObj.item ? (page.nowNextObj.item.title || "") : ""
-                        color: app.textColor
-                        font.pixelSize: 20
-                        font.bold: true
+                        height: 24
+                        spacing: 14
+                        Fact { width: 150; icon: "clock"; text: hero.it ? Format.formatTimeRange(hero.it.start, hero.it.end) : "" }
+                        Fact { width: parent.width - 164; icon: "pin"; text: hero.it ? hero.it.location || "" : "" }
                     }
-                    Text {
+                    Box {
+                        visible: hero.isNow && page.clock !== ""
                         width: parent.width
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        visible: text !== ""
-                        text: page.nowNextObj.item
-                              ? Format.formatTimeRange(page.nowNextObj.item.start, page.nowNextObj.item.end)
-                                + (page.nowNextObj.item.location ? " · " + page.nowNextObj.item.location : "")
-                                + (page.nowNextObj.item.teachers && page.nowNextObj.item.teachers.length > 0
-                                   ? " · " + page.nowNextObj.item.teachers.join(", ") : "")
-                              : ""
-                        color: app.subColor
-                        font.pixelSize: 13
+                        height: 5
+                        radius: 2
+                        color: ui.page
+                        Box { width: parent.width * page.heroDone(); height: parent.height; radius: 2; color: ui.solid }
+                    }
+                    Txt {
+                        property variant after: hero.isNow ? Api.lessonAfter(page.day, hero.it) : null
+                        width: parent.width
+                        visible: !!after
+                        text: after ? Strings.then + Format.formatTime(after.start) + "  " + after.title
+                                      + (after.location ? " \u00b7 " + after.location : "") : ""
+                        color: ui.sub
+                        font.pixelSize: ui.small
                     }
                 }
-            }
-
-            Text {
-                x: 10
-                width: parent.width - 20
-                height: Math.max(44, paintedHeight)
-                verticalAlignment: Text.AlignVCenter
-                visible: page.absenceText !== ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.absenceText
-                color: app.warnColor
-                font.pixelSize: 13
                 MouseArea {
+                    id: heroArea
                     anchors.fill: parent
-                    onClicked: app.openPage("InfoListPage.qml", { kind: "absences" })
+                    enabled: !!hero.it
+                    onClicked: app.openLesson(hero.it)
                 }
             }
 
-            // ---- today's timetable
-            Text {
-                x: 10
-                visible: page.canSchedule
-                textFormat: Text.PlainText
-                text: page.day ? Format.formatDateLong(page.day.date) : Strings.todaySchedule
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
+            Notice {
+                icon: "absent"
+                text: page.absenceText
+                tappable: true
+                onClicked: app.openPage("InfoListPage.qml", { kind: "absences" })
             }
 
-            Text {
-                x: 10
-                width: parent.width - 20
+            // ---- the day
+            Section {
+                visible: page.canSchedule
+                text: Strings.lessonsTitle
+                action: Strings.wholeWeek
+                onClicked: app.openTab("schedule")
+            }
+            EmptyState {
                 visible: page.scheduleError !== "" && !page.scheduleData
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
+                icon: "warn"
+                title: Strings.notLoaded
                 text: page.scheduleError
-                color: app.testColor
-                font.pixelSize: 13
+                action: Strings.retry
+                onClicked: page.refresh()
             }
-            Text {
-                x: 10
-                width: parent.width - 20
-                visible: !!page.day && !page.day.known
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: Strings.unknownDay
-                color: app.warnColor
-                font.pixelSize: 13
+            Par {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                visible: text !== ""
+                text: !page.canSchedule || !page.day || page.rows.length > 0 ? "" : (page.day.known ? Strings.noLessons : Strings.unknownDay)
+                color: ui.sub
             }
-            Text {
-                x: 10
-                width: parent.width - 20
-                visible: !!page.day && page.day.known && page.rows.length === 0
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: Strings.noLessons
-                color: app.subColor
-                font.pixelSize: 13
-            }
-            Repeater {
-                model: page.rows
-                delegate: ScheduleRow {
-                    width: col.width
-                    row: modelData
+            Column {
+                width: parent.width
+                Repeater {
+                    model: page.rows
+                    delegate: ScheduleRow {
+                        width: col.width
+                        row: modelData
+                        clock: page.clock
+                    }
                 }
             }
 
             // ---- latest grades
-            Text {
-                x: 10
-                visible: page.canGrades
-                textFormat: Text.PlainText
-                text: Strings.latestGrades
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
+            Section { visible: page.canGrades; text: Strings.latestGrades; action: Strings.all; onClicked: app.openTab("grades") }
+            Par {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                visible: text !== ""
+                text: !page.canGrades || page.latest.length > 0 ? "" : (page.gradesData ? Strings.noGrades : page.gradesError)
+                color: ui.sub
             }
-            Text {
-                x: 10
-                width: parent.width - 20
-                visible: page.gradesError !== "" && !page.gradesData
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.gradesError
-                color: app.testColor
-                font.pixelSize: 13
-            }
-            Text {
-                x: 10
-                visible: !!page.gradesData && page.latest.length === 0
-                textFormat: Text.PlainText
-                text: Strings.noGrades
-                color: app.subColor
-                font.pixelSize: 13
-            }
-            Repeater {
-                model: page.latest
-                delegate: Rectangle {
-                    x: 8
-                    width: col.width - 16
-                    height: 58
-                    radius: 6
-                    color: app.cardColor
-                    border.color: app.borderColor
-                    border.width: 1
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: app.openTab("grades")
-                    }
-                    Text {
-                        x: 10
-                        y: 8
-                        width: parent.width - 66
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: modelData.subject || ""
-                        color: app.textColor
-                        font.pixelSize: 14
-                        font.bold: true
-                    }
-                    Text {
-                        x: 10
-                        y: 28
-                        width: parent.width - 66
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: (modelData.description || Strings.catchUp) + " · " + Format.formatDateShort(modelData.date)
-                        color: app.subColor
-                        font.pixelSize: 11
-                    }
-                    Rectangle {
-                        width: 48
-                        height: 40
-                        anchors.right: parent.right
-                        anchors.rightMargin: 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        radius: 6
-                        color: !modelData.sufficient ? "#4A1F26" : "#173D2B"
-                        Text {
-                            anchors.centerIn: parent
-                            textFormat: Text.PlainText
+            Row {
+                x: ui.margin
+                spacing: ui.gap
+                Repeater {
+                    model: page.latest
+                    delegate: Box {
+                        width: (col.width - 2 * ui.margin - 2 * ui.gap) / 3
+                        height: 96
+                        radius: ui.radius
+                        color: gradeArea.pressed ? ui.pressed : ui.card
+                        Txt {
+                            x: ui.pad
+                            y: 9
                             text: Format.gradeValue(modelData.value)
-                            color: !modelData.sufficient ? app.testColor : app.successColor
-                            font.pixelSize: 17
+                            elide: Text.ElideNone
+                            color: modelData.sufficient === false ? ui.bad : ui.text
+                            font.pixelSize: 30
                             font.bold: true
+                        }
+                        Txt { x: ui.pad; y: 47; width: parent.width - 20; text: modelData.subject || ""; font.pixelSize: ui.small }
+                        Txt {
+                            x: ui.pad
+                            y: 68
+                            width: parent.width - 20
+                            text: Format.formatDateShort(modelData.date)
+                            color: ui.sub
+                            font.pixelSize: ui.tiny
+                        }
+                        MouseArea {
+                            id: gradeArea
+                            anchors.fill: parent
+                            onClicked: app.openPage("SubjectPage.qml", { subjectId: modelData.subject_id, year: "" })
                         }
                     }
                 }
             }
-            Chip {
-                x: 8
-                preferredWidth: col.width - 16
-                visible: page.canGrades
-                text: Strings.allGrades
-                onClicked: app.openTab("grades")
+
+            // ---- messages
+            Section { visible: page.canMessages; text: Strings.tabMessages; action: Strings.all; onClicked: app.openTab("messages") }
+            Par {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                visible: text !== ""
+                text: !page.canMessages || page.unreadItems.length > 0 ? ""
+                      : (page.messagesData ? Strings.unreadCount(page.unread) : page.messagesError)
+                color: ui.sub
+            }
+            Column {
+                width: parent.width
+                Repeater {
+                    model: page.unreadItems
+                    delegate: ListRow {
+                        icon: "mail"
+                        title: modelData.subject || ""
+                        sub: modelData.from || ""
+                        chevron: true
+                        first: index === 0
+                        last: index === page.unreadItems.length - 1
+                        onClicked: app.openPage("MessagePage.qml", { messageId: modelData.id })
+                    }
+                }
             }
 
-            // ---- unread messages
-            Text {
-                x: 10
-                visible: page.canMessages
-                textFormat: Text.PlainText
-                text: Strings.tabMessages
-                color: app.textColor
-                font.pixelSize: 15
-                font.bold: true
-            }
-            Rectangle {
-                x: 8
-                width: col.width - 16
-                height: 60
-                visible: page.canMessages
-                radius: 6
-                color: app.cardColor
-                border.color: app.borderColor
-                border.width: 1
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: app.openTab("messages")
-                }
-                Text {
-                    x: 10
-                    y: 8
-                    width: parent.width - 20
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    text: page.messagesError !== "" && !page.messagesData
-                          ? page.messagesError
-                          : (page.messagesData ? Strings.unreadCount(page.unread) : Strings.loading)
-                    color: page.unread > 0 ? app.accentLight : app.subColor
-                    font.pixelSize: 14
-                    font.bold: page.unread > 0
-                }
-                Text {
-                    x: 10
-                    y: 30
-                    width: parent.width - 20
-                    visible: !!page.latestMessage
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    text: page.latestMessage ? page.latestMessage.subject || "" : ""
-                    color: app.subColor
-                    font.pixelSize: 12
-                }
+            Txt {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                height: 30
+                verticalAlignment: Text.AlignBottom
+                horizontalAlignment: Text.AlignHCenter
+                text: page.loading ? Strings.loading : Format.updatedLabel(page.updatedAt)
+                color: ui.faint
+                font.pixelSize: ui.tiny
             }
         }
-    }
-
-    BusyIndicator {
-        anchors.centerIn: parent
-        visible: page.loading && !page.scheduleData && !page.gradesData && !page.messagesData
-        running: visible
-        z: 5
     }
 }

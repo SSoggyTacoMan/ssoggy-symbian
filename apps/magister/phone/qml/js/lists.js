@@ -26,6 +26,15 @@ function join(parts) {
     return out.join(" · ");
 }
 
+// The first `n` unread messages.
+function unread(list, n) {
+    var out = [];
+    for (var i = 0; list && i < list.length && out.length < n; i++) {
+        if (list[i].unread) out.push(list[i]);
+    }
+    return out;
+}
+
 // `list` with `rows` below it, without the ones it has already.
 function append(list, rows) {
     var seen = {}, out = [], i;
@@ -64,7 +73,7 @@ function assignmentState(a, nowIso) {
 
 function assignmentRow(a, nowIso) {
     var s = assignmentState(a, nowIso);
-    return row(a.id, a.title, join([a.subject, a.due ? "inleveren " + moment(a.due) : ""]), "", s.badge, s.tone);
+    return row(a.id, a.title, join([a.subject, a.due ? "inleveren " + day(a.due) : ""]), "", s.badge, s.tone);
 }
 
 function studyRow(s) {
@@ -122,6 +131,38 @@ function absenceLine(data, date) {
     return parts.length ? "Verzuim vandaag: " + parts.join(", ") : "";
 }
 
+// Everything about one lesson, for its own page: [{icon, text}]
+function lessonFacts(it) {
+    var when = day(it.start) + (it.all_day ? ", hele dag" : ", " + time(it.start) + " \u2013 " + time(it.end));
+    return facts([["clock", when + (it.period_label ? ", uur " + it.period_label : "")], ["pin", it.location],
+                  ["person", it.teachers && it.teachers.length ? it.teachers.join(", ") : ""]]);
+}
+
+function assignmentFacts(a) {
+    return facts([["book", a.subject], ["clock", a.due ? "Inleveren v\u00f3\u00f3r " + moment(a.due) : ""],
+                  ["check", a.submitted_at ? "Ingeleverd op " + moment(a.submitted_at) : ""],
+                  ["grades", a.graded_at ? "Beoordeeld op " + moment(a.graded_at) : ""],
+                  ["person", a.teachers && a.teachers.length ? a.teachers.join(", ") : ""]]);
+}
+
+function facts(pairs) {
+    var out = [];
+    for (var i = 0; i < pairs.length; i++) {
+        if (pairs[i][1]) out.push({ icon: pairs[i][0], text: pairs[i][1] });
+    }
+    return out;
+}
+
+// The word that stands out on a lesson, and its colour; the most important one first.
+function lessonTags(it) {
+    var out = [];
+    if (it.status === "cancelled") out.push({ text: "Vervalt", tone: "" });
+    if (it.status === "changed") out.push({ text: "Gewijzigd", tone: "warn" });
+    if (it.kind === "test") out.push({ text: it.label || "Toets", tone: "bad" });
+    if (it.kind === "homework") out.push({ text: it.done ? "Huiswerk af" : "Huiswerk", tone: it.done ? "good" : "accent" });
+    return out;
+}
+
 // The whole week as one list: a header per day, then its lessons.
 function weekRows(days) {
     var out = [];
@@ -129,13 +170,14 @@ function weekRows(days) {
         var d = days[i], items = d.items || [];
         out.push({ header: true, index: i, time: "", text: day(d.date), sub: "", tone: "" });
         if (!d.known || items.length === 0) {
-            out.push({ header: false, index: i, time: "", text: d.known ? "Geen lessen" : "Niet opgehaald", sub: "", tone: "" });
+            out.push({ header: false, index: i, time: "", text: d.known ? "Geen lessen" : "Niet opgehaald", sub: "", tone: "off",
+                       first: true, last: true, id: "" });
             continue;
         }
         for (var j = 0; j < items.length; j++) {
             var it = items[j];
             out.push({ header: false, index: i, time: it.all_day ? "dag" : time(it.start), text: it.title || "",
-                       sub: it.location || "",
+                       sub: it.location || "", first: j === 0, last: j === items.length - 1, id: it.id,
                        tone: it.status === "cancelled" ? "off" : (it.kind === "test" ? "bad" : (it.status === "changed" ? "warn" : "")) });
         }
     }

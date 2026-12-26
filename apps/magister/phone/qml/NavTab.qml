@@ -1,53 +1,59 @@
 import QtQuick 1.1
-import com.nokia.symbian 1.1
 
-// One of the five tabs in Home's bottom toolbar. Width 60 x height 52 matches Belle's
-// ToolButton, so five fit in 360 px and keep a 44 px+ tap target.
+// One tab of NavBar: an icon in a pill that lights up, its name, and a number when something waits there.
 Item {
     id: tab
+    property string icon: ""
     property string label: ""
     property bool on: false
-    property bool dot: false
+    property int count: 0
+    property bool alert: false
     signal clicked
-    implicitWidth: 60           // Belle's ToolBarLayout goes by these, not by width
-    implicitHeight: 52
-    width: 60
     height: 52
 
-    Rectangle {
-        anchors.fill: parent
-        color: area.pressed ? "#1F3954" : "transparent"
+    Box {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 3
+        width: 54
+        height: 28
+        radius: 14
+        visible: tab.on || area.pressed
+        color: tab.on ? ui.accentFill : ui.pressed
     }
-    Rectangle {
-        visible: tab.on
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 3 }
-        width: 24
-        height: 3
-        radius: 1
-        color: app.accentLight
+    Icon {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 5
+        name: tab.icon
+        accent: tab.on
+        opacity: tab.on ? 1 : 0.75
     }
-    Text {
-        anchors.centerIn: parent
-        width: parent.width + 6
-        horizontalAlignment: Text.AlignHCenter
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
+    Box {
+        visible: tab.count > 0 || tab.alert
+        x: parent.width / 2 + 5
+        y: 1
+        width: tab.alert ? 10 : Math.max(18, number.paintedWidth + 9)
+        height: tab.alert ? 10 : 18
+        radius: height / 2
+        color: tab.alert ? ui.warn : ui.solid
+        Txt {
+            id: number
+            visible: !tab.alert
+            anchors.centerIn: parent
+            text: tab.count > 99 ? "99+" : tab.count
+            elide: Text.ElideNone
+            color: ui.ink
+            font.pixelSize: 12
+            font.bold: true
+        }
+    }
+    Txt {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 33
         text: tab.label
-        color: tab.on ? app.accentLight : app.subColor
-        font.pixelSize: 11
+        elide: Text.ElideNone
+        color: tab.on ? ui.accent : ui.sub
+        font.pixelSize: 13
         font.bold: tab.on
     }
-    Rectangle {
-        visible: tab.dot
-        width: 7
-        height: 7
-        radius: 3.5
-        color: app.accentLight
-        anchors { top: parent.top; topMargin: 7; right: parent.right; rightMargin: 8 }
-    }
-    MouseArea {
-        id: area
-        anchors.fill: parent
-        onClicked: tab.clicked()
-    }
+    MouseArea { id: area; anchors.fill: parent; onClicked: tab.clicked() }
 }
