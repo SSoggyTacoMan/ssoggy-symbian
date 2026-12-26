@@ -30,14 +30,14 @@ async def settle(env):
 # ---------------------------------------------------------------- the demo serves everything
 async def test_health_is_open(demo):
     r = await demo.client.get("/api/v1/health")
-    assert await r.json() == {"ok": True, "app": "symmagister-relay", "version": "0.1.0", "demo": True}
+    assert await r.json() == {"ok": True, "app": "symmagister-relay", "version": "0.1.0", "demo": True, "open": False}
     assert r.headers["X-Content-Type-Options"] == "nosniff"
 
 
 async def test_session(demo):
     assert await demo.get("/session") == {
         "account": {"name": "Sam de Vries", "school": "demo", "state": "ok", "children": []},
-        "capabilities": ALL, "demo": True, "last_event_id": 0,
+        "capabilities": ALL, "demo": True, "open": False, "last_event_id": 0,
         "now": "2026-12-15T10:00:00+01:00"}
 
 

@@ -54,7 +54,7 @@ def _form(csrf: str, action: str, inner: str, css: str = "") -> str:
             f'<input type="hidden" name="csrf" value="{_e(csrf)}">{inner}</form>')
 
 
-def _login(csrf: str, account: dict | None, pending: dict | None) -> str:
+def _login(csrf: str, account: dict | None, pending: dict | None, own: bool = True) -> str:
     if account is None:
         status = "Er is nog niemand ingelogd."
     elif account["state"] == "needs_login":
@@ -77,10 +77,33 @@ foutpagina van Magister zelf, dan klopt de school misschien niet. Dit formulier 
 <input type="text" name="school" autocomplete="off" placeholder="mijnschool"></label>
 <label>Gebruikersnaam <small>(mag leeg blijven)</small> <input type="text" name="username" autocomplete="off"></label>
 <button""" + (' class="quiet">Opnieuw beginnen' if pending else ">Inloggen bij Magister") + "</button>")
-    if account:
+    if account and own:
         html += "<p><small>Verwijderen wist de login en alle bewaarde gegevens van deze relay.</small></p>" + _form(
             csrf, "/account/forget", '<button class="quiet">Account verwijderen</button>')
     return html + "</section>"
+
+
+def join(done: str = "", error: str = "") -> str:
+    """The public relay's front page: type the code your phone shows."""
+    return _page(_box("note", done) + _box("error", error) + """<section><h2>Inloggen voor je telefoon</h2>
+<p>Open Symmagister op je telefoon. Daar staat een code van acht letters. Typ die hier.</p>
+<form method="post" action="/code"><label>Code <input type="text" name="code" autocomplete="off" autocapitalize="characters"
+spellcheck="false" maxlength="12" placeholder="BCDF-GHJK" autofocus></label><button>Verder</button></form>
+<p><small>Typ alleen een code van je <b>eigen</b> telefoon. Wie jou een code stuurt, kan daarna bij jouw cijfers en
+berichten.</small></p></section>
+<section><h2>Wat deze relay doet</h2><p>Symmagister is een app voor oude Nokia's. Die kunnen de inlogpagina van Magister niet
+openen, dus deze relay vraagt je rooster, cijfers en berichten op en geeft ze door aan je telefoon.</p>
+<ul><li>Je wachtwoord ziet de relay niet: je logt in bij Magister zelf.</li>
+<li>Je gegevens staan versleuteld op de server. De sleutel staat op je telefoon; de relay heeft hem alleen als je de app
+gebruikt, en tot twintig minuten daarna.</li>
+<li>Ontkoppel je de telefoon in de app, dan wordt alles gewist. Na 90 dagen niet gebruiken ook.</li>
+<li>Symmagister is een hobbyproject en hoort niet bij Magister of je school.</li></ul></section>""")
+
+
+def connect(session: dict, account: dict | None, phone: str) -> str:
+    """The public relay, for a browser that typed a phone's code."""
+    return _page(_box("error", session.pop("error", "")) + _box("note", f"Je logt in voor de telefoon “{phone}”.")
+                 + _login(session["csrf"], account, session.get("login"), own=False))
 
 
 def _phones(csrf: str, code: dict | None, devices: list[dict]) -> str:

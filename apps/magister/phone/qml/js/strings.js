@@ -25,12 +25,13 @@ var busy = "Bezig…";
 // ---- banners and errors
 var authExpired = "Opnieuw inloggen nodig op de relay";
 var globalOffline = "Geen verbinding met de relay — oude gegevens";
-var unpairedNotice = "Deze telefoon is niet meer gekoppeld. Koppel opnieuw.";
-var unpairedByUser = "Dit apparaat is ontkoppeld.";
+var unpairedNotice = "Deze telefoon is niet meer gekoppeld. Begin opnieuw.";
+var unpairedByUser = "Deze telefoon is ontkoppeld.";
+var unpairedOffline = "Deze telefoon is ontkoppeld, maar de relay was niet bereikbaar. Je gegevens daar kan niemand meer openen; ze worden na 90 dagen gewist.";
 var noAccountTitle = "Nog niemand ingelogd op de relay";
 var noAccountBody = "Open de relay-pagina op je computer en meld je daar aan bij Magister. Kom daarna hier terug en tik op Opnieuw proberen.";
 var sessionOfflineTitle = "De relay is niet bereikbaar";
-var sessionOfflineBody = "Controleer of de relay aan staat en of deze telefoon op hetzelfde wifi-netwerk zit.";
+var sessionOfflineBody = "Controleer je internetverbinding. Heb je een eigen relay, kijk dan of die aan staat.";
 var pairAgain = "Andere relay / opnieuw koppelen";
 var demoBadge = "Demo-school";
 
@@ -38,7 +39,7 @@ function error(err) {
     if (err && err.message) return err.message;
     var code = err && err.code ? err.code : "";
     switch (code) {
-    case "network": return "Geen antwoord van de relay. Controleer het wifi-netwerk en of de relay aan staat.";
+    case "network": return "Geen antwoord van de relay. Controleer je verbinding en probeer het opnieuw.";
     case "timeout": return "De relay antwoordde niet op tijd. Probeer het opnieuw.";
     case "bad_response": return "De relay gaf een onbegrijpelijk antwoord.";
     case "unpaired": return unpairedNotice;
@@ -168,7 +169,7 @@ var aboutTitle = "Over";
 var aboutBody = "Symmagister voor Nokia N8. Niet verbonden aan Iddink of Sanoma.";
 var aboutVersion = "Versie ";
 var unpairTitle = "Dit apparaat ontkoppelen?";
-var unpairBody = "De telefoon vergeet het apparaat-token en alle bewaarde gegevens. Je kunt daarna opnieuw koppelen.";
+var unpairBody = "Alles van jou op de relay en op deze telefoon wordt gewist. Je kunt daarna opnieuw beginnen.";
 var unpairButton = "Ontkoppel";
 var quitApp = "App afsluiten";
 var attachmentsFolder = "Bijlagen worden opgeslagen in E:\\Symmagister.";
@@ -240,3 +241,17 @@ var phoneTitle = "Deze telefoon";
 var unpairLong = "Telefoon ontkoppelen";
 function overallOf(n) { return n === 1 ? "gemiddeld over 1 vak" : "gemiddeld over " + n + " vakken"; }
 function overallLow(n) { return n === 0 ? "Alles voldoende" : (n === 1 ? "1 onvoldoende" : n + " onvoldoendes"); }
+
+// ---- the public relay: starting, and signing in on a computer
+var welcome = "Je rooster, cijfers en berichten uit Magister, op je Nokia.";
+var begin = "Beginnen";
+var ownRelay = "Ik heb een eigen relay";
+var publicRelay = "Toch de gewone relay";
+var welcomeSmall = "Een hobbyproject, niet van Magister of je school. Je gegevens gaan via een relay en staan daar versleuteld, met een sleutel die op deze telefoon staat.";
+var authExpiredOpen = "Magister wil dat je opnieuw inlogt. Tik hier.";
+var signInTitle = "Inloggen bij Magister";
+var signInWhy = "Dat gaat op een computer, want de inlogpagina van Magister werkt niet op deze telefoon.";
+var signInWhere = "1. Open op een computer";
+var signInCode = "2. Typ daar deze code";
+var signInThen = "3. Log in. Dit scherm gaat daarna vanzelf verder.";
+var signInKeep = "Laat de app open. Geef de code aan niemand anders: wie hem gebruikt, logt in voor jouw telefoon.";

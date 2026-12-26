@@ -29,6 +29,7 @@ PageStackWindow {
     property variant kids: []
     property variant capabilities: []
     property bool demo: false
+    property bool openRelay: false          // the public one: this phone signs in to Magister by itself
     property bool sessionLoaded: false
     property string sessionError: ""
     property int lastEventId: 0
@@ -235,9 +236,10 @@ PageStackWindow {
         var url = Api.unpairUrl(baseUrl);
         var token = deviceToken;
         stopEvents();
-        send({ method: "POST", url: url, token: token, body: {} }, function () {
+        var wasOpen = openRelay;
+        send({ method: "POST", url: url, token: token, body: {} }, function (status) {
             clearLocalSession();
-            goSetup(Strings.unpairedByUser);
+            goSetup(wasOpen && status !== 200 && status !== 401 ? Strings.unpairedOffline : Strings.unpairedByUser);
         });
     }
 
@@ -315,6 +317,7 @@ PageStackWindow {
         // The pages start loading as soon as there is an account: everything they ask about comes first.
         capabilities = data.capabilities || [];
         demo = !!data.demo;
+        openRelay = !!data.open;
         if (!eventsPlaced && data.last_event_id !== undefined && data.last_event_id !== null)
             lastEventId = data.last_event_id;
         if (!fromCache) eventsPlaced = true;

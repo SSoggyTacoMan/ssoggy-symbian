@@ -17,7 +17,8 @@ class AttachmentSaver : public QObject
 {
     Q_OBJECT
 public:
-    explicit AttachmentSaver(QObject *parent = 0);
+    // `manager` decides which certificates are good (relaytrust.h). It stays the caller's.
+    explicit AttachmentSaver(QNetworkAccessManager *manager, QObject *parent = 0);
 
     // Give up after this long without a byte; Qt 4 has no request timeout of its own.
     void setIdleTimeout(int ms) { m_idleMs = ms; }
@@ -45,7 +46,7 @@ private:
     bool store(QNetworkReply *reply, Download &download);
 
     int m_idleMs;
-    QNetworkAccessManager m_manager;
+    QNetworkAccessManager *m_manager;
     QHash<QNetworkReply *, Download> m_downloads;
 };
 

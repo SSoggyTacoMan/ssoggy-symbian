@@ -49,7 +49,13 @@ Page {
         id: login
         width: parent.width
         height: home.needsLogin ? loginNotice.height + 16 : 0
-        Notice { id: loginNotice; y: 8; text: home.needsLogin ? Strings.authExpired : "" }
+        Notice {
+            id: loginNotice
+            y: 8
+            text: home.needsLogin ? (app.openRelay ? Strings.authExpiredOpen : Strings.authExpired) : ""
+            tappable: app.openRelay
+            onClicked: app.openPage("SignInPage.qml", {})
+        }
     }
 
     Item {
@@ -120,12 +126,19 @@ Page {
     }
     EmptyState {
         y: 120
-        visible: home.showNoAccount
+        visible: home.showNoAccount && !app.openRelay
         icon: "person"
         title: Strings.noAccountTitle
         text: Strings.noAccountBody
         action: Strings.retry
         onClicked: app.loadSession(function () {})
+    }
+
+    SignIn {
+        objectName: "signIn"
+        anchors.fill: parent
+        visible: home.showNoAccount && app.openRelay
+        active: visible
     }
 
     tools: ToolBarLayout {

@@ -11,8 +11,8 @@
 #include <QTimer>
 #include <QUrl>
 
-AttachmentSaver::AttachmentSaver(QObject *parent)
-    : QObject(parent), m_idleMs(30000)
+AttachmentSaver::AttachmentSaver(QNetworkAccessManager *manager, QObject *parent)
+    : QObject(parent), m_idleMs(30000), m_manager(manager)
 {
 }
 
@@ -72,7 +72,7 @@ void AttachmentSaver::save(const QString &url, const QString &token, const QStri
     request.setRawHeader("Authorization", QByteArray("Bearer ") + token.toUtf8());
     request.setRawHeader("Accept", "*/*");
     request.setRawHeader("Accept-Encoding", "identity");    // so that Content-Length counts the bytes we get
-    QNetworkReply *reply = m_manager.get(request);
+    QNetworkReply *reply = m_manager->get(request);
     Download download;
     download.name = safeName(fileName);
     download.file = 0;

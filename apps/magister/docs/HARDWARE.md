@@ -16,7 +16,8 @@ Build: `________`  Firmware: `________`  Date: `________`
 |---|---|---|---|---|
 | H1 | Install | Install the `.sis` | Installs without a certificate error; icon shows | untested |
 | H2 | Cold and warm start | Start, close, start again | Setup or Vandaag within about 4 s | untested |
-| H3 | Pair, wrong code | Relay address and `000000` | Dutch error; nothing stored | untested |
+| H30 | Public relay | First start → Beginnen; type the code on a computer and sign in | No certificate error; the phone goes on by itself within seconds | untested |
+| H3 | Pair, wrong code | "Ik heb een eigen relay", relay address and `000000` | Dutch error; nothing stored | untested |
 | H4 | Pair | The right code | Vandaag with the pupil's name | untested |
 | H5 | Vandaag | Look, scroll | Current or next lesson, today's rows with start and end time, grades, unread count | untested |
 | H6 | Rooster | Tap five days, an empty one, "Volgende lesdag" | Breaks, a changed and a test lesson marked; no clipped text | untested |

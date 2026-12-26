@@ -55,11 +55,13 @@ under C7; 0.1.1 doesn't). No package has been installed on a phone.
 - [ ] Home-screen widget (a separate native Symbian task; needs the SDK and the N8)
 - [ ] On-device tuning. Needs the owner's N8
 
-## Decided by the owner (2026-12-26), not built yet
+## The public relay and Symstore (decided by the owner, 2026-12-26)
 
-- The relay runs on a1 like the other apps', open to everyone: no address or code to type. That needs a relay with an
-  account per phone; today it holds one.
-- The app goes into Symstore.
+- [~] An account per phone, no address or code to type, sign-in on a computer with a code from the phone, everything
+  encrypted with a key from the phone: tested against the fake Magister, rendered in the harness and in Qt 4.8
+- [ ] Running on a1 ([deploy/README.md](../relay/deploy/README.md))
+- [ ] The first real login on it. Needs the owner
+- [ ] The app in Symstore, after that login and a try on the N8
 
 ## Open decisions for the owner
 
@@ -68,4 +70,4 @@ under C7; 0.1.1 doesn't). No package has been installed on a phone.
   `SYMMAGISTER_ALLOW_PLAINTEXT=1`. Fine as a default?
 - The operator page always asks for the relay key (the plan made it optional). Without one, anybody on the Wi-Fi could pair
   a phone and read the grades.
-- Handing the app to others before anybody has signed in to the real Magister with it.
+- A deploy workflow for the public relay, like Sympress has. It needs a Better Stack API token on a1.

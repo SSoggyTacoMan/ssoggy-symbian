@@ -1,6 +1,7 @@
 <!DOCTYPE RCC><RCC version="1.0">
 <qresource prefix="/">
     <file>icons/symmagister.svg</file>
+    <file>certs/relay.crt</file>
     <file>qml/main.qml</file>
     <file>qml/ActivityPage.qml</file>
     <file>qml/Answer.qml</file>
@@ -34,6 +35,8 @@
     <file>qml/ScheduleRow.qml</file>
     <file>qml/Section.qml</file>
     <file>qml/SetupPage.qml</file>
+    <file>qml/SignIn.qml</file>
+    <file>qml/SignInPage.qml</file>
     <file>qml/Stepper.qml</file>
     <file>qml/SubjectPage.qml</file>
     <file>qml/Tag.qml</file>
@@ -43,6 +46,7 @@
     <file>qml/Txt.qml</file>
     <file>qml/js/api.js</file>
     <file>qml/js/cache.js</file>
+    <file>qml/js/config.js</file>
     <file>qml/js/format.js</file>
     <file>qml/js/lists.js</file>
     <file>qml/js/poll.js</file>

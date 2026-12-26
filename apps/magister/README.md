@@ -1,17 +1,17 @@
 # Symmagister
 
 [Magister](https://magister.nl) (the Dutch school portal: timetable, grades, messages) on a Nokia N8 with Symbian Belle.
-**Status: relay and phone app work against a demo school in the desktop harness. Nothing has been tried with a real
-account or on an N8, and the `.sis` has not been built yet.**
+**Status: relay and phone app work against a demo school in the desktop harness, and the `.sis` is built in CI. Nothing has
+been tried with a real account or on an N8.**
 
 Unofficial and not connected to Iddink or Sanoma. It uses the same undocumented API as Magister's own app, for your own
-account. Run it for yourself; don't offer it to others as a service.
+account.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  phone["N8: Symmagister<br/>(Qt Quick app)"] -- "home Wi-Fi<br/>HTTP + small JSON" --> relay["symmagister-relay<br/>(Python)"]
+  phone["N8: Symmagister<br/>(Qt Quick app)"] -- "small JSON" --> relay["symmagister-relay<br/>(Python)"]
   browser["Your computer's browser<br/>(only to sign in)"] -- "you sign in at Magister and<br/>paste the last address" --> relay
   relay -- "HTTPS" --> magister["accounts.magister.net<br/>&lt;school&gt;.magister.net"]
 ```
@@ -20,6 +20,10 @@ Magister's login page needs a modern browser, and its answers are big. So the re
 the data, remembers it for when Magister is away, and stays within a polite request rate. **It never sees your password**:
 you type that on Magister's own page.
 
+There are two kinds of relay. The app starts with the **public one** (`symmagister.ssoggy.com`): tap Beginnen, and type the
+code it shows on a computer to sign in. Every phone has its own account there, encrypted with a key that is on the phone
+([what the server can and can't read](relay/deploy/README.md)). Or run **your own** at home and pair with its address and a code.
+
 ## Status
 
 Three different things, never one word: *compile-checked in CI*, *rendered in the desktop harness*, *verified on an N8*.
@@ -27,6 +31,7 @@ Three different things, never one word: *compile-checked in CI*, *rendered in th
 | Part | State |
 |---|---|
 | Relay: sign-in, token refresh, pairing, timetable, grades, messages, attachments, news, demo school | Built; `pytest` green against the demo and the fake Magister. **Not tried with a real account** ([docs/VERIFY-LIVE.md](docs/VERIFY-LIVE.md)) |
+| Public relay: an account per phone, sign-in with a code, encrypted at rest | Built; `pytest` green and rendered in the harness against the fake Magister. **Not tried with a real account** |
 | Phone app: pairing, Vandaag, Rooster, Cijfers with calculator, Berichten with attachments, Meer | Rendered in the harness (Qt 6, and Qt 4.8 with stand-ins; the C++ compiled with desktop Qt 4.8). A first `.sis` was built in CI. **Not verified on an N8** ([docs/HARDWARE.md](docs/HARDWARE.md)) |
 | Study guides, activities with sign-up, assignments, absences, week view, writing messages | Built; `pytest` green, screens rendered in the harness. Handing in work and forwarding aren't there ([docs/ROADMAP.md](docs/ROADMAP.md)) |
 
@@ -54,7 +59,7 @@ The whole API is in [docs/PROTOCOL.md](docs/PROTOCOL.md). Running it for real: [
 Build: run the `magister / Build .sis` workflow (`.github/workflows/magister-build-sis.yml`) and install the artifact; it
 needs Qt Quick Components, which Belle has. It is not in Symstore.
 
-On the phone, enter the relay's address (`http://192.168.x.y:8787`) and the six-digit code from the relay page.
+For a relay of your own: tap "Ik heb een eigen relay" and enter its address (`http://192.168.x.y:8787`) and the six-digit code from the relay page.
 
 On a desktop, the harness runs the real QML against the demo relay and writes screenshots to `dist/ui/`:
 

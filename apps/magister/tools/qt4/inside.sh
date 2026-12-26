@@ -25,5 +25,8 @@ cd $app/tools/qt4
 qmake-qt4 drive.pro >/dev/null && make -s >/dev/null
 for _ in $(seq 180); do curl -sf http://127.0.0.1:8787/api/v1/health >/dev/null && break; sleep 1; done
 sed 's|BASE|http://127.0.0.1:8787|' steps.txt > /tmp/steps
+# never the real public relay
+sed -i 's|relay = "[^"]*"|relay = "http://127.0.0.1:8788"|' $app/phone/qml/js/config.js
+for _ in $(seq 60); do curl -sf http://127.0.0.1:8788/api/v1/health >/dev/null && break; sleep 1; done
 mkdir -p /tmp/shots
 HOME=/tmp/drive-home timeout 600 xvfb-run -a ./drive $app/phone/qml/main.qml /tmp/steps /tmp/shots

@@ -1,5 +1,18 @@
 # pairing, as on a fresh install. BASE is replaced by run.sh with the demo relay's address.
 until root app.pageStack.currentPage && app.pageStack.currentPage.objectName === 'setup'
+shot 00-welcome
+# the public relay: an account without a code, then the code for the computer
+run page join()
+until root app.pageStack.currentPage && app.pageStack.currentPage.objectName === 'home'
+until signIn active && code.length === 9
+shot 00b-sign-in
+run root app.openPage('SignInPage.qml', {})
+until page objectName === 'signin'
+wait 300
+run root app.goBack()
+run root app.unpairDevice()
+until root app.pageStack.currentPage && app.pageStack.currentPage.objectName === 'setup'
+run page own = true
 shot 01-setup
 # errors must keep their status and text: Qt 4 hides them unless the relay puts them in the body
 run page urlField.text = 'BASE'; codeField.text = '000000'; doPair()

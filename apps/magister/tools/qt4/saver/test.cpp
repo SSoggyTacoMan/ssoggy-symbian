@@ -40,7 +40,8 @@ static qint64 size(const QString &result) { return QFile(result.mid(6)).size(); 
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
-    AttachmentSaver saver;
+    QNetworkAccessManager network;
+    AttachmentSaver saver(&network);
     saver.setIdleTimeout(3000);
     const QString base = QString::fromLatin1("http://127.0.0.1:8099/");
     const QString folder = QDir::homePath() + QString::fromLatin1("/Symmagister");
@@ -77,7 +78,7 @@ int main(int argc, char **argv)
     r = run(saver, base + "stall", "stil.bin");
     check(r.contains("mislukt"), "a stalled download is given up: " + r);
     r = run(saver, "file:///etc/passwd", "p");
-    check(r.contains("download-adres"), "only http: " + r);
+    check(r.contains("download-adres"), "only http and https: " + r);
     QStringList left = QDir(folder).entryList(QDir::Files, QDir::Name);
     check(left.filter(".part").isEmpty() && !left.contains("half.bin") && !left.contains("stuk.bin") && !left.contains("stil.bin")
           && !left.contains("a.txt"),

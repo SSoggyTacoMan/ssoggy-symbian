@@ -13,7 +13,11 @@ Magister (Dutch school portal) for a Nokia N8 through a small Python relay. Read
 - Upstream calls go through the governor (`magister.Governor`) and lists through `service._cached`. Don't add polling, retries or loops around them.
 - A new route needs a row and an example in `docs/PROTOCOL.md`; `tests/test_protocol_doc.py` compares both with the code and the demo's answers.
 - Error `message`s are Dutch and shown on the phone as they are.
-- The relay is for the home network. Never tell anyone to forward its port.
+- A relay of your own is for the home network. Never tell anyone to forward its port.
+- The public relay (`SYMMAGISTER_OPEN=1`, `accounts.py`) holds strangers' school data. Nothing may cross between accounts or
+  reach the disk unencrypted (`tests/test_open.py`); what must survive a crash goes through a `SealedStore` method that saves.
+- `phone/certs/relay.crt` is the public relay's certificate and installed apps trust only that: release the app before
+  changing the server's. The harnesses replace the address in `phone/qml/js/config.js`, so tests never reach the real relay.
 - Phone: Qt Quick 1.1 and ES3 JavaScript, no `Loader`, every animation off in Lite mode (Meer → Animaties; the line says `gated by liteMode`), 360x640, all texts Dutch, heap cap `EPOCHEAPSIZE 0x40000 0x2000000`. Say "compile-checked", "rendered in the harness" or "verified on an N8", never just "works".
 - Phone requests go through `app.send`/`getJson`/`postJson`: Qt 4.7's `XMLHttpRequest` has no timeout, the app's timer is the only one (15 s, long-poll 32 s).
 - Qt 4's `XMLHttpRequest` hides the status and text of most error answers, so the phone sends `X-Status-In-Body: 1` and `api.js` unpacks them. The Qt 6 harness can't show this; `tools/qt4` does.
