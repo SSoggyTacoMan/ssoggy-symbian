@@ -14,6 +14,9 @@ Page {
     property int entryId: 0
     property string listName: "unread"
     property variant detail: null
+    // Is there a detail to show? Set by hand around it: on the phone a null kept in a variant reads as
+    // undefined, and a binding on it updates in no fixed order with the others that read it.
+    property bool shown: false
     property string title: ""
     property string feedTitle: ""
     property string published: ""
@@ -32,6 +35,7 @@ Page {
     function load(id) {
         var row = client.find(id);
         entryId = id;
+        shown = false;
         detail = null;
         error = "";
         tries = 0;
@@ -76,6 +80,7 @@ Page {
         if (!parts.length && d.summary)
             blocks.append({ kind: "text", text: d.summary, rich: false, image: "" });
         detail = d;
+        shown = true;
     }
 
     function openOriginal() {
@@ -135,15 +140,13 @@ Page {
                 x: T.pad; width: parent.width - 2 * T.pad
                 text: page.title
                 wrapMode: Text.WordWrap
-                elide: Text.ElideNone
                 font.pixelSize: page.size + 5
                 font.bold: true
             }
             PlainText {
                 x: T.pad; width: parent.width - 2 * T.pad
-                visible: page.detail !== null
+                visible: page.shown
                 wrapMode: Text.WordWrap
-                elide: Text.ElideNone
                 text: page.detail ? (page.detail.author ? page.detail.author + "  ·  " : "") + U.sourceNote(page.detail, S)
                                     + (page.detail.partial ? "" : "  ·  " + S.readingTime(page.detail.word_count)) : ""
                 color: T.text2
@@ -169,7 +172,7 @@ Page {
                 id: podcast
                 property variant player: page.app ? page.app.player : null
                 property bool mine: player ? player.entryId === page.entryId : false
-                visible: page.detail !== null && page.detail.enclosure ? true : false
+                visible: page.shown && page.detail.enclosure ? true : false
                 x: T.pad; width: parent.width - 2 * T.pad
                 height: visible ? 112 : 0
                 radius: 6
@@ -184,7 +187,7 @@ Page {
                 }
                 PlainText {
                     anchors { left: parent.left; leftMargin: 12; right: external.left; verticalCenter: external.verticalCenter }
-                    text: podcast.visible ? F.megabytes(page.detail.enclosure.bytes) : ""
+                    text: page.detail && page.detail.enclosure ? F.megabytes(page.detail.enclosure.bytes) : ""
                     color: T.text2
                     font.pixelSize: T.tiny
                 }
@@ -237,12 +240,11 @@ Page {
                 visible: text !== ""
                 text: page.loading && !page.detail ? S.loading : page.error
                 wrapMode: Text.WordWrap
-                elide: Text.ElideNone
                 color: T.text2
             }
             PushButton { visible: page.error !== ""; quiet: true; text: S.tryAgain; onClicked: page.fetch() }
-            PushButton { visible: page.detail !== null; quiet: true; text: S.openInBrowser; onClicked: page.openOriginal() }
-            PushButton { visible: page.detail !== null || page.error !== ""; text: S.nextUnread; onClicked: page.next() }
+            PushButton { visible: page.shown; quiet: true; text: S.openInBrowser; onClicked: page.openOriginal() }
+            PushButton { visible: page.shown || page.error !== ""; text: S.nextUnread; onClicked: page.next() }
             Item { width: 1; height: T.pad }
         }
         ScrollDecorator { flickableItem: list }

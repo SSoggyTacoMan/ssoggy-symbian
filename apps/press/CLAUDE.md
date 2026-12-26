@@ -6,6 +6,8 @@ Read [README.md](README.md) first; [docs/PROTOCOL.md](docs/PROTOCOL.md) is the c
 - Run every check with `sh apps/press/run-checks.sh`. Relay tests alone: `cd relay && .venv/bin/python -m pytest -q` (set up with `uv sync --python 3.13 --frozen --extra dev --no-install-project`).
 - UI work: `relay/.venv/bin/python tools/uiharness/run.py` renders the real QML against `sympress_relay --demo` and fails on any QML error. It is not the phone.
 - Before committing QML, compile it with Qt 4.8: `tools/qml4check/run.sh press` inside `ubuntu:18.04` (see the top of that script; Podman works). The Qt 6 harness accepts things the phone rejects.
+- After a phone change, also walk the app through on Qt 4.8: `tools/qt4run/run.sh` (same kind of container, with a fresh `--demo` relay on its network). It catches what the Qt 6 harness can't: lost XHR error answers, `null` in a variant, cut-off wrapped text.
+- Qt 4 traps: keep the status and text of an error answer from readyState 2/3 (`js/api.js`); compare `property variant` values by truth, not with `null`; never let a wrapped `Text` elide without `maximumLineCount`.
 - Every route must be in `docs/PROTOCOL.md` (tested). Change the relay, the phone's `js/api.js` and that page together.
 - Never get around a paywall, cookie wall or `robots.txt`, and keep the honest User-Agent. The summary with a reason is the right answer.
 - Feed addresses come from the phone, so all fetching goes through `Fetcher`: it blocks private addresses on every hop. Check hosts with yarl (what aiohttp uses), not `urllib`.

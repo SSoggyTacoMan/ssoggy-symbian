@@ -25,7 +25,6 @@ Rectangle {
             visible: text !== ""
             text: row.detail
             wrapMode: Text.Wrap
-            elide: Text.ElideNone
             color: T.text2
             font.pixelSize: T.tiny
         }

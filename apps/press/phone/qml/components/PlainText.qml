@@ -6,5 +6,6 @@ Text {
     textFormat: Text.PlainText
     color: T.text
     font.pixelSize: T.normal
-    elide: Text.ElideRight
+    // Only single lines elide: on the phone, eliding a wrapped text cuts it to one line.
+    elide: wrapMode === Text.NoWrap ? Text.ElideRight : Text.ElideNone
 }

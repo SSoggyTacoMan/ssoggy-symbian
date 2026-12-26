@@ -1,13 +1,15 @@
 name: press / ui-tests
 
-# Sympress's real QML on Qt 6 (PySide6) against sympress_relay --demo: loopback only, nothing
-# leaves the runner. Fails on any QML warning or error; screenshots are kept as an artifact
-# ("rendered in the UI harness", not the phone). Builds nothing, deploys nothing.
+# Sympress's real QML against sympress_relay --demo, twice: on Qt 6 (PySide6) with taps and screenshots,
+# and walked through on Qt 4.8, the closest engine to the phone's Qt 4.7.4 (tools/qt4run). Loopback only.
+# Both fail on any QML warning or error; screenshots are kept as an artifact. Neither is the phone.
+# Builds nothing to ship, deploys nothing.
 on:
   push:
     paths:
       - "apps/press/phone/qml/**"
       - "apps/press/tools/uiharness/**"
+      - "apps/press/tools/qt4run/**"
       - "tools/uiharness/**"
       - "apps/press/relay/sympress_relay/**"
       - "apps/press/relay/uv.lock"
@@ -16,6 +18,7 @@ on:
     paths:
       - "apps/press/phone/qml/**"
       - "apps/press/tools/uiharness/**"
+      - "apps/press/tools/qt4run/**"
       - "tools/uiharness/**"
       - "apps/press/relay/sympress_relay/**"
       - "apps/press/relay/uv.lock"
@@ -56,11 +59,18 @@ jobs:
           uv pip install --python .venv/bin/python --only-binary=:all: PySide6-Essentials==6.12.1
       - name: Every screen renders without QML errors
         run: .venv/bin/python ../tools/uiharness/run.py --scenario all --out ../dist/ui
+      - name: The app walks through on Qt 4.8
+        run: |
+          .venv/bin/python -m sympress_relay --demo --host 127.0.0.1 --port 8790 > "$RUNNER_TEMP/relay.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8790/api/v1/health && break; sleep 1; done
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/src" -w /src ubuntu:18.04 sh apps/press/tools/qt4run/run.sh
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: press-ui-screenshots
-          path: apps/press/dist/ui
+          path: |
+            apps/press/dist/ui
+            apps/press/dist/qt4
           if-no-files-found: ignore
           retention-days: 14

@@ -20,9 +20,16 @@ function send(opts, cb) {
         if (cb)
             cb(result(status, text, opts.texts));
     }
+    // Qt 4 loses an error answer at the end: after a 400 the status is 0 and the text gone, after a 403 or
+    // 404 the text is gone. So what was there while it came in is kept.
+    var errorStatus = 0, errorText = "";
     xhr.onreadystatechange = function () {
-        if (xhr.readyState === 4)
-            finish(xhr.status, xhr.responseText);
+        if (xhr.readyState === 4) {
+            finish(xhr.status || errorStatus, xhr.responseText || errorText);
+        } else if (xhr.readyState >= 2 && xhr.status >= 400) {
+            errorStatus = xhr.status;
+            errorText = xhr.responseText || errorText;
+        }
     };
     xhr.open(opts.method, opts.base + "/api/v1" + opts.path);
     if (opts.token)

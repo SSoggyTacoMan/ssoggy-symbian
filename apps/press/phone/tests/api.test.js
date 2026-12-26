@@ -13,7 +13,7 @@ function setup() {
     XHR.prototype.setRequestHeader = function (k, v) { this.headers[k] = v; };
     XHR.prototype.send = function (body) { this.body = body; };
     XHR.prototype.abort = function () { this.aborted = true; this.answer(0, ""); };      // Qt calls back on abort too
-    XHR.prototype.answer = function (status, text) { this.readyState = 4; this.status = status; this.responseText = text; this.onreadystatechange(); };
+    XHR.prototype.answer = function (status, text, state) { this.readyState = state || 4; this.status = status; this.responseText = text; this.onreadystatechange(); };
     const later = (ms, fn) => {
         const t = { ms, fn, live: true, cancel() { t.live = false; } };
         timers.push(t);
@@ -55,6 +55,27 @@ test("a request that hangs is cut off and reported once", () => {
     assert.deepEqual([got[0].ok, got[0].status, got[0].code, got[0].message], [false, 0, "offline", S.errOffline]);
     xhr.answer(200, "{}");
     assert.equal(got.length, 1);
+});
+
+// What Qt 4.8 does (tools/qt4run shows it): the answer to an error is only there while it comes in.
+test("an error answer survives Qt 4 losing it at the end", () => {
+    const text = '{"error":{"code":"not_a_feed","message":"Geen feed."}}';
+    for (const [status, last] of [[400, 0], [403, 403], [404, 404], [429, 429]]) {
+        const { xhr, got } = setup().go({});
+        xhr.answer(status, "", 2);
+        xhr.answer(status, text, 3);
+        xhr.answer(status, "", 3);
+        xhr.answer(last, "", 4);
+        assert.equal(got.length, 1);
+        assert.deepEqual([got[0].status, got[0].code, got[0].message], [status, "not_a_feed", "Geen feed."], String(status));
+    }
+});
+
+test("an answer that breaks off is still no connection", () => {
+    const { xhr, got } = setup().go({});
+    xhr.answer(200, '{"entr', 3);
+    xhr.answer(0, "", 4);
+    assert.deepEqual([got[0].status, got[0].code], [0, "offline"]);
 });
 
 test("aborting is silent", () => {

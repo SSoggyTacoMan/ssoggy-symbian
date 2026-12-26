@@ -36,7 +36,8 @@ on Qt 6 by the desktop UI harness. Those are three different levels of done:
 `workflow added, not yet run` means the `.github/workflows/press-*.yml` files are in the branch
 but have not run on GitHub yet (no push without the owner asking). Their steps were run in
 Linux containers on 2026-12-26 (arm64, not GitHub's x86_64 runners): relay and node checks, and
-the UI harness, all pass. The Qt 4.8 `qml4check` also passes locally (Podman, Ubuntu 18.04).
+the UI harness, all pass. [`tools/qt4run`](tools/qt4run/run.sh) also walks the whole app through
+45 steps on Qt 4.8 against the demo relay, which the Qt 6 harness can't stand in for. The Qt 4.8 `qml4check` also passes locally (Podman, Ubuntu 18.04).
 It compiles the QML with the engine closest to the phone's, but it is not CI and not the phone.
 The hardware protocol is [docs/HARDWARE.md](docs/HARDWARE.md); only the owner fills in its N8
 column.
@@ -48,6 +49,7 @@ column.
 | [`relay/`](relay/README.md) | `sympress_relay`: conditional GETs + backoff, extraction, sanitiser, image proxy, SQLite, OPML, presets, demo mode, admin page, systemd/nginx files |
 | [`phone/`](phone/) | The Symbian app: Qt Quick 1.1 QML, ES3 JS, `Sympress.pro` |
 | [`tools/uiharness/`](tools/uiharness/run.py) | Runs the phone's real QML on Qt 6 with Symbian stand-ins against the demo relay; screenshots in `dist/ui/` |
+| [`tools/qt4run/`](tools/qt4run/run.sh) | Walks the real app through on Qt 4.8 (the phone has 4.7.4); screenshots in `dist/qt4/` |
 | [`docs/`](docs/) | [Protocol v1](docs/PROTOCOL.md), [live checks](docs/VERIFY-LIVE.md), [hardware protocol](docs/HARDWARE.md), [UI checklist](docs/UI-CHECKLIST.md), [performance budget](docs/PERFORMANCE.md), [roadmap](docs/ROADMAP.md) |
 
 ## Try it
@@ -118,9 +120,12 @@ and they are not vendored in this repo. The phone app has no third-party code.
 ## Checks run (2026-12-26, local)
 
 - relay `pytest -q`: **130 passed**, 6 warnings; `ruff` clean.
-- phone node tests: **37 passed** (api 7, cache 6, guards 8, util 16).
+- phone node tests: **39 passed** (api 9, cache 6, guards 8, util 16).
 - `sh phone/tools/check_qml.sh`: ok (23 QML, 8 JS files).
 - `qmlcheck.py phone/qml`: 23 QML files, 1160 scripts, OK.
 - UI harness `--scenario all`: **36 screenshots** in `dist/ui/`, 0 QML errors.
 - `tools/qml4check/run.sh press` (Qt 4.8 in Podman): 0 compile errors. Its 4 run-time messages
   come from the check's stand-ins (no `pageStack` or `Audio` internals).
+- `tools/qt4run/run.sh` (Qt 4.8 in Podman, demo relay): 45 steps, 0 warnings from the app.
+- `main.cpp`, `Sympress.pro` and `app.qrc` build with Qt 4.8 (release and `CONFIG+=dev`); the
+  release binary has no `E:\Data` path.

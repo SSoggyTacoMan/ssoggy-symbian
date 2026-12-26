@@ -27,6 +27,8 @@ for f in $qml $js; do
     found 'property (real|int) [A-Za-z]*(At|Time|Until)\b' && say "$f: a time in a real or int property"
     [ "$f" != qml/js/api.js ] && found 'XMLHttpRequest' && say "$f: XMLHttpRequest belongs in js/api.js"
 done
+# A null kept in a `property variant` reads back as undefined on Qt 4: compare by truth, not with null.
+grep -nE '[!=]==? *null\b' $qml && say "compare with truth, not null: Qt 4 gives undefined"
 grep -nE '"PATCH"|"PUT"' $qml $js && say "Qt 4.7's XMLHttpRequest has no PATCH: use POST"
 
 # Rows are repeated a hundred times: nothing in them that loads, moves or ticks.

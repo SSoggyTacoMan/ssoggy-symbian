@@ -28,6 +28,7 @@ Rectangle {
         text: model.title
         wrapMode: Text.WordWrap
         maximumLineCount: 2
+        elide: Text.ElideRight
         color: model.unread ? T.text : T.text2
         font.pixelSize: T.normal - 1
         font.bold: model.unread
@@ -37,6 +38,7 @@ Rectangle {
         text: model.summary
         wrapMode: Text.WordWrap
         maximumLineCount: title.lineCount > 1 ? 1 : 2
+        elide: Text.ElideRight
         color: T.text3
         font.pixelSize: T.tiny + 1
     }

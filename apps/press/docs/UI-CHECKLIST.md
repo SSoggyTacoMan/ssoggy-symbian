@@ -1,8 +1,9 @@
 # UI checklist: the phone screens item by item
 
 What "done" means for the UI. Each row was checked against the code and the desktop harness
-(`tools/uiharness/run.py --scenario all`: **36 screenshots** in `dist/ui/`, 0 QML errors). The
-harness is not the phone: fonts, the Belle theme and Qt 4.7 differ, and **nothing here has run
+(`tools/uiharness/run.py --scenario all`: **36 screenshots** in `dist/ui/`, 0 QML errors).
+`tools/qt4run` also walks the screens on Qt 4.8 (10 screenshots in `dist/qt4/`). Neither
+harness is the phone: fonts, the Belle theme and Qt 4.7 differ, and **nothing here has run
 on an N8**. The hardware protocol in [HARDWARE.md](HARDWARE.md) closes that gap.
 
 Status: **Done** (built and rendered), **Differs** (built another way, with the reason),

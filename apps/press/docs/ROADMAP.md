@@ -49,7 +49,7 @@ readability fallback, feed summary fallback with reason).
 - Offline cache in QML LocalStorage (chosen in C2 over a C++ E:\ helper: no C++ code, atomic
   SQLite writes, private to the app): lists, feeds, article texts (50 / 2 MB cap), pending
   read/star queue flushed on reconnect, offline badge and queued retry loop.
-- JS tests: **37 node tests** (api 7, cache 6, guards 8, util 16); `check_qml.sh` ok (23 QML,
+- JS tests: **39 node tests** (api 9, cache 6, guards 8, util 16); `check_qml.sh` ok (23 QML,
   8 JS); shared `qmlcheck.py` OK (23 QML, 1160 scripts).
 - Desktop UI harness (`tools/uiharness/run.py`): real QML on Qt 6 with Symbian stand-ins
   against `sympress_relay --demo`: **5 scenarios, 36 screenshots** in `dist/ui/`, 0 QML errors.
@@ -64,6 +64,16 @@ readability fallback, feed summary fallback with reason).
 - 2026-12-26: `tools/qml4check` (Qt 4.8) run for the first time, in Podman. It found one QML file
   the phone's engine would likely have refused (`Prompt.qml`); fixed, now 0 errors. The steps of
   `press-tests.yml` and `press-ui-tests.yml` were run in Linux containers (arm64).
+
+- 2026-12-26: `tools/qt4run` walks the real app through 45 steps on Qt 4.8. It found four bugs
+  the Qt 6 harness had missed, all fixed and guarded:
+  - an HTTP error answer lost its text at the end, and a 400 also its status, so "this is not a
+    feed" looked like "no connection" (`js/api.js` keeps both while the answer comes in);
+  - a `null` in a `property variant` reads as `undefined`, so the reader showed its buttons and
+    podcast box before the article was there (`check_qml.sh` now refuses `null` comparisons in QML);
+  - wrapped texts were cut to one line, among them the pairing explanation and errors (`PlainText`
+    only elides single lines; the walk fails on cut-off text);
+  - a binding loop when "Volgende ongelezen" replaced the article.
 
 **Gate C (pending):** the phone's `.sis` build and the N8 pass need the owner: run the
 workflows, then fill in HARDWARE.md (cold start ≤ 3.5 s, heap ≤ 20 MB, battery, TLS question).
