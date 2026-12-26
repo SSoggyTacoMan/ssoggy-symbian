@@ -28,6 +28,7 @@ from .errors import RelayError
 from .events import EventLog
 from .magister import Http, Magister
 from .pairing import Failures
+from .redact import place
 from .sanitize import one_line
 from .service import Relay
 from .store import Store
@@ -37,6 +38,7 @@ log = logging.getLogger("symmagister")
 DAY = 86400
 IDLE = 20 * 60           # an account nobody used for this long is closed, and its key forgotten; longer than LINK_TTL
 UNUSED_DAYS = 1          # made, but nobody signed in to Magister
+EMPTY_AFTER = 3600       # such an account may go sooner when the relay is full
 LINK_TTL = 15 * 60
 ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"       # no vowels (no words) and nothing that looks like a digit
 NAME = re.compile(r"[0-9a-f]{16}")
@@ -126,6 +128,12 @@ def path_bytes(path: Path) -> bytes:
         return f.read()
 
 
+def signed_in(path: Path) -> bool:
+    """Has somebody signed in to Magister with this account? The one thing its file says openly."""
+    with open(path, "rb") as f:
+        return f.read(len(MAGIC) + 1)[-1:] == b"1"
+
+
 class SharedHttp(Http):
     """One connection pool for every account; closing an account leaves it open."""
 
@@ -168,7 +176,8 @@ class Accounts:
     # ---------------------------------------------------------------- opening and closing
     def _start(self, account: str, store: SealedStore) -> Entry:
         events = EventLog(store)
-        auth = Auth(self.config, store, self.http, on_expired=lambda: events.publish("auth.expired"), clock=self.clock)
+        auth = Auth(self.config, store, self.http, on_expired=lambda: events.publish("auth.expired"), clock=self.clock,
+                    on_signed_in=lambda: relay.account_changed())
         relay = Relay(self.config, store, Magister(self.http, auth), events)
         entry = self.loaded[account] = Entry(account, store, relay, auth, touched=time.monotonic())
         if self.background:
@@ -221,11 +230,18 @@ class Accounts:
         if entry.poller:
             entry.poller.cancel()
             await asyncio.gather(entry.poller, return_exceptions=True)
-        await entry.relay.close()
-        if entry.store.gone:
-            self._path(entry.account).unlink(missing_ok=True)
-        entry.store.save()
-        entry.store.close()
+        try:
+            await entry.relay.close()
+        except Exception as e:
+            log.error("an account didn't close well: %s", place(e))
+        try:
+            if entry.store.gone:
+                self._path(entry.account).unlink(missing_ok=True)
+            entry.store.save()
+        except OSError as e:            # a full disk: what was saved before stays
+            log.error("an account couldn't be saved: %s", place(e))
+        finally:
+            entry.store.close()
 
     def remove(self, entry: Entry) -> None:
         """The phone was uncoupled. Nobody else can reach this data, so it goes."""
@@ -243,7 +259,8 @@ class Accounts:
         self._asked = {a: kept for a, times in self._asked.items() if (kept := [t for t in times if t > now - DAY])}
         if len(self._asked.get(source, [])) >= self.config.register_per_day:
             raise RelayError(429, "too_many_accounts", "Te veel nieuwe telefoons vanaf dit netwerk. Probeer het morgen weer.")
-        if sum(1 for _ in self.folder.glob("*.sym")) >= self.config.max_accounts:
+        room = self.config.max_accounts - sum(1 for _ in self.folder.glob("*.sym"))
+        if room < 0 or (room == 0 and not self._make_room()):
             raise RelayError(403, "relay_full", "Deze relay zit vol. Probeer het later nog eens.")
         self._asked.setdefault(source, []).append(now)
         account = secrets.token_hex(8)
@@ -253,6 +270,17 @@ class Accounts:
         self._start(account, store)
         log.info("an account was made")
         return token
+
+    def _make_room(self) -> bool:
+        """Drop the oldest account that nobody signed in with, so that made-up phones can't keep the relay full."""
+        empty = [p for p in self._unopened() if not signed_in(p) and p.stat().st_mtime < self.clock() - EMPTY_AFTER]
+        if not empty:
+            return False
+        min(empty, key=lambda p: p.stat().st_mtime).unlink()
+        return True
+
+    def _unopened(self) -> list[Path]:
+        return [p for p in self.folder.glob("*.sym") if p.stem not in self.loaded and p.stem not in self._closing]
 
     # ---------------------------------------------------------------- signing in on a computer
     def link(self, entry: Entry) -> dict:
@@ -291,12 +319,8 @@ class Accounts:
     def expire(self) -> int:
         """Remove accounts nobody uses any more. Their file says when they were last used."""
         gone = 0
-        for path in self.folder.glob("*.sym"):
-            if path.stem in self.loaded or path.stem in self._closing:
-                continue
-            with open(path, "rb") as f:
-                signed_in = f.read(len(MAGIC) + 1)[-1:] == b"1"
-            days = self.config.idle_days if signed_in else UNUSED_DAYS
+        for path in self._unopened():
+            days = self.config.idle_days if signed_in(path) else UNUSED_DAYS
             if path.stat().st_mtime < self.clock() - days * DAY:
                 path.unlink()
                 gone += 1
@@ -311,8 +335,8 @@ class Accounts:
                 self.tidy()
                 if rounds % 60 == 0:
                     self.expire()
-            except Exception:
-                log.exception("keeping house failed")
+            except Exception as e:
+                log.error("keeping house failed: %s", place(e))
             rounds += 1
             await asyncio.sleep(60)
 

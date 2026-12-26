@@ -335,3 +335,33 @@ test("the built-in relay is the one whose certificate the app carries", () => {
     const cert = new (require("node:crypto").X509Certificate)(read("certs/relay.crt"));
     assert.ok(Date.parse(cert.validTo) > Date.now() + 365 * 86400e3, "the certificate runs out within a year");
 });
+
+test("a refresh only says so when there is something new", () => {
+    const S = load("strings.js");
+    assert.equal(S.refreshed({}), "Bijgewerkt.");
+    assert.equal(S.refreshed(undefined), "Bijgewerkt.");
+    assert.match(S.refreshed({ grades: { code: "stale", message: "x" } }), /geen nieuw antwoord/);
+    assert.equal(S.refreshed({ grades: { code: "rate_limited", message: "Wacht 5 s." } }), "Wacht 5 s.");
+});
+
+test("all text can be read: WCAG contrast of 4.5 on what it is drawn on, in both themes", () => {
+    const source = fs.readFileSync(path.join(__dirname, "../qml/Theme.qml"), "utf8");
+    const luminance = (hex) => [1, 3, 5].map((i) => parseInt(hex.substr(i, 2), 16) / 255)
+        .map((c) => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const pairs = ["text page", "text card", "text pressed", "sub page", "sub card", "sub quiet", "sub raised", "sub accentFill", "faint page", "faint card",
+                   "accent page", "accent card", "accent accentFill", "ink solid", "bad page", "bad card", "bad badFill", "warn page", "warn card",
+                   "warn warnFill", "good card", "good goodFill"];
+    for (const light of [true, false]) {
+        const colour = (name) => new RegExp(`property color ${name}: light \\? "(#\\w{6})" : "(#\\w{6})"`).exec(source)[light ? 1 : 2];
+        for (const pair of pairs) {
+            const [low, high] = pair.split(" ").map((name) => luminance(colour(name))).sort((a, b) => a - b);
+            const ratio = (high + 0.05) / (low + 0.05);
+            assert.ok(ratio >= 4.5, `${pair} is ${ratio.toFixed(2)} in the ${light ? "light" : "dark"} theme`);
+        }
+    }
+});
+
+test("a fail is what is shown as one: 5,46 reads 5,5", () => {
+    assert.deepEqual([5.44, 5.46, 5.5, NaN].map((v) => API.fails(v)), [true, false, false, false]);
+});

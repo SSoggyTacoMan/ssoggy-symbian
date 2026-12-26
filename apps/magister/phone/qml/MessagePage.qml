@@ -69,7 +69,8 @@ Page {
                 app.messageMarkedRead(messageId);
             } else {
                 readAttempted = false;
-                readError = Strings.error(err);
+                // a school that doesn't let an app mark messages: nothing to do about it, so nothing to say
+                readError = err && err.code === "not_allowed" ? "" : Strings.error(err);
             }
         });
     }
@@ -140,7 +141,7 @@ Page {
             }
             Notice {
                 tone: page.readError !== "" ? "bad" : "warn"
-                text: page.readError !== "" ? page.readError : (page.stale ? Format.staleLabel(page.updatedAt) : "")
+                text: page.readError !== "" ? page.readError : (page.stale ? Format.staleLabel(page.updatedAt, app.nowIso) : "")
                 tappable: page.readError !== ""
                 onClicked: page.markRead()
             }

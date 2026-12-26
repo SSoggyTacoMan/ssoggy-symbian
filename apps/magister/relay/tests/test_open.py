@@ -275,3 +275,97 @@ async def test_the_log_names_nobody(relay, fake, caplog):
     text = caplog.text
     for secret in (account(phone), code, "Sam", "Vries", "198.51.100", fake.refresh):
         assert secret not in text, secret
+
+
+async def test_made_up_phones_do_not_keep_the_relay_full(relay, fake, clock):
+    accounts = relay.app[ACCOUNTS]
+    used = await register(relay, "198.51.100.9")
+    await sign_in(relay, fake, used)
+    for n in range(3):
+        await register(relay, f"198.51.100.{n}")
+    r = await relay.post(API + "/register", json={}, headers={"X-Real-IP": "198.51.100.20"})
+    assert r.status == 403          # they are all new
+    for entry in accounts.loaded.values():
+        entry.touched = time.monotonic() - accounts_module.IDLE - 1
+    accounts.tidy()
+    await asyncio.wait(set(accounts._closing.values()))
+    clock.forward(hours=2)
+    await register(relay, "198.51.100.20")
+    await get(relay, "/session", used)
+
+
+async def test_a_double_click_signs_in_once(relay, fake):
+    phone = await register(relay)
+    await relay.post("/code", data={"code": await code_of(relay, phone)})
+    page = await (await relay.post("/login/start", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', await (await relay.get("/")).text())[1]})).text()
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page)[1]
+    login_id = re.search(r'name="login_id" value="([^"]+)"', page)[1]
+    url = re.search(r'href="([^"]+/connect/authorize[^"]+)"', page)[1].replace("&amp;", "&")
+    form = {"csrf": csrf, "login_id": login_id, "redirect": fake.browser(url)}
+    held = asyncio.Event()
+    entry = relay.app[ACCOUNTS].loaded[account(phone)]
+    discover = entry.auth._discover
+
+    async def slow(token):
+        await held.wait()
+        return await discover(token)
+
+    entry.auth._discover = slow
+    first = asyncio.create_task(relay.post("/login/complete", data=form))
+    await asyncio.sleep(0.1)
+    first.cancel()                      # what a browser does with the first click
+    second = asyncio.create_task(relay.post("/login/complete", data=form))
+    await asyncio.sleep(0.1)
+    held.set()
+    assert "Gelukt" in await (await second).text()
+    assert len(fake.token_calls) == 1
+    assert (await get(relay, "/session", phone))["account"]["name"] == "Sam de Vries"
+
+
+async def test_a_login_goes_on_when_the_browser_is_closed(relay, fake):
+    phone = await register(relay)
+    entry = relay.app[ACCOUNTS].loaded[account(phone)]
+    login = entry.auth.start_login("", "")
+    click = asyncio.create_task(entry.auth.complete_login(login["login_id"], fake.browser(login["url"])))
+    await asyncio.sleep(0)
+    click.cancel()
+    events = await get(relay, "/events?timeout=5&since=0", phone)
+    assert [e["type"] for e in events["events"]] == ["account.changed"]
+    assert (await get(relay, "/session", phone))["account"]["name"] == "Sam de Vries"
+
+
+async def test_a_full_disk_does_not_break_closing(relay, cfg, monkeypatch, caplog):
+    phone = await register(relay)
+    accounts = relay.app[ACCOUNTS]
+    entry = accounts.loaded[account(phone)]
+    monkeypatch.setattr(accounts_module.os, "replace", lambda *_: (_ for _ in ()).throw(OSError(28, "No space left")))
+    await accounts._close(entry)
+    monkeypatch.undo()
+    assert "couldn't be saved" in caplog.text
+    await get(relay, "/session", phone)         # what was saved before is still there
+
+
+async def test_a_lowered_limit_lets_nobody_in(relay, cfg, clock):
+    for n in range(3):
+        await register(relay, f"198.51.100.{n}")
+    cfg.max_accounts = 2
+    for entry in relay.app[ACCOUNTS].loaded.values():
+        entry.touched = time.monotonic() - accounts_module.IDLE - 1
+    relay.app[ACCOUNTS].tidy()
+    await asyncio.wait(set(relay.app[ACCOUNTS]._closing.values()))
+    clock.forward(hours=2)
+    r = await relay.post(API + "/register", json={}, headers={"X-Real-IP": "198.51.100.20"})
+    assert r.status == 403 and len(list(relay.app[ACCOUNTS].folder.glob("*.sym"))) == 3
+
+
+async def test_a_finished_login_is_no_pass_for_later(relay, fake):
+    phone = await register(relay)
+    entry = relay.app[ACCOUNTS].loaded[account(phone)]
+    login = entry.auth.start_login("", "")
+    paste = fake.browser(login["url"])
+    await entry.auth.complete_login(login["login_id"], paste)
+    await entry.auth.complete_login(login["login_id"], paste)          # the second click, a moment late
+    entry.store.set_state("needs_login", "invalid_grant")
+    with pytest.raises(accounts_module.RelayError) as e:
+        await entry.auth.complete_login(login["login_id"], paste)
+    assert e.value.code == "login_expired"

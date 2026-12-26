@@ -41,10 +41,11 @@ Losing or changing `SYMMAGISTER_SECRET_KEY` only means signing in again.
 ## 2. Sign in (once)
 
 Open `http://<relay>:8787/` in a computer's browser and enter the relay key. **Inloggen bij Magister** gives a link to
-Magister's own login page. After you sign in there, the browser says it can't open the page: that is right. Copy the
-address from the address bar (it starts with `m6loapp://oauth2redirect/`) and paste it into the relay page.
+Magister's own login page. Use Chrome, Edge or Firefox, and open the Console (F12) in that tab before
+you sign in. Afterwards the page seems stuck: that is right. The Console has a line with `m6loapp://oauth2redirect/`; copy
+all of it and paste it into the relay page.
 
-The relay key and that address cross your network unencrypted. On a network you don't trust, open the page on the relay's
+The relay key and that line cross your network unencrypted. On a network you don't trust, open the page on the relay's
 own machine, or through `ssh -L 8787:127.0.0.1:8787 <relay>`.
 
 ## 3. Pair a phone

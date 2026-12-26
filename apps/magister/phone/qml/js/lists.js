@@ -122,12 +122,17 @@ function find(list, id) {
 
 // Vandaag's line about today's absences; "" when there are none.
 function absenceLine(data, date) {
-    var parts = [], list = data ? data.items : null;
-    for (var i = 0; list && date && i < list.length; i++) {
+    var groups = [], parts = [], list = data ? data.items : null, i;
+    for (i = 0; list && date && i < list.length; i++) {
         var a = list[i];
-        if (a.start && a.start.substring(0, 10) === date)
-            parts.push((ABSENCE[a.type] || ABSENCE.unknown) + " " + time(a.start) + (a.allowed ? "" : " (ongeoorloofd)"));
+        if (!a.start || a.start.substring(0, 10) !== date) continue;
+        var word = ABSENCE[a.type] || ABSENCE.unknown, after = a.allowed ? "" : " (ongeoorloofd)", g = 0;
+        while (g < groups.length && (groups[g].word !== word || groups[g].after !== after)) g++;
+        if (g === groups.length) groups.push({ word: word, after: after, at: time(a.start), n: 0 });
+        groups[g].n++;
     }
+    for (i = 0; i < groups.length; i++)     // a day ill is one thing, not eight
+        parts.push(groups[i].word + (groups[i].n > 1 ? ", " + groups[i].n + " lessen" : " " + groups[i].at) + groups[i].after);
     return parts.length ? "Verzuim vandaag: " + parts.join(", ") : "";
 }
 

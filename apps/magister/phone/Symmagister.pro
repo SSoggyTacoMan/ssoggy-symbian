@@ -6,7 +6,7 @@ TARGET = Symmagister
 VERSION = 0.1.0
 QT += declarative network
 
-HEADERS += src/attachmentsaver.h src/relaytrust.h
+HEADERS += src/attachmentsaver.h src/relaytrust.h src/version.h
 SOURCES += src/main.cpp src/attachmentsaver.cpp
 RESOURCES += app.qrc
 OTHER_FILES += $$files(qml/*.qml) $$files(qml/js/*.js)

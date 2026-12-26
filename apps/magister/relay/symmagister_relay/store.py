@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS kv (
 
 KEEP_EVENTS = 500
 CACHE_DAYS = 30            # an answer nobody refreshed for this long is dropped
+MAX_CACHED = 400           # answers kept; every search is one. Grade weights don't count: those take a call each
 ACCOUNT_ID = 1             # one Magister account per relay; signing in again replaces it
 
 
@@ -235,6 +236,8 @@ class Store:
             self.db.execute("INSERT OR REPLACE INTO cache (key, payload, fetched_at) VALUES (?, ?, ?)",
                             (key, json.dumps(payload, separators=(",", ":")),
                              self.now() if fetched_at is None else fetched_at))
+            self.db.execute("DELETE FROM cache WHERE key NOT LIKE 'columns:%' AND rowid NOT IN (SELECT rowid FROM cache "
+                            "WHERE key NOT LIKE 'columns:%' ORDER BY fetched_at DESC, rowid DESC LIMIT ?)", (MAX_CACHED,))
 
     def cache_keys(self, prefix: str) -> list[str]:
         return [r[0] for r in self.db.execute("SELECT key FROM cache WHERE substr(key, 1, ?)=?",

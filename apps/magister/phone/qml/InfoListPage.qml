@@ -15,7 +15,8 @@ Page {
     property string guideId: ""
     property string heading: ""
     property variant doc: null
-    property variant rows: Lists.rows(kind, doc, app.nowIso)
+    property string at: app.now()        // the time that decides what is late; a clock that ran would reset the list
+    property variant rows: Lists.rows(kind, doc, at)
     property bool loading: false
     property bool stale: false
     property string error: ""
@@ -55,6 +56,7 @@ Page {
         app.getJson(address(), function (status, data, err) {
             loading = false;
             if (status === 200 && data) {
+                at = app.now();
                 doc = data;
                 stale = !!data.stale;
                 Store.setJsonBounded(key, data, Store.CACHE_LIMIT_MESSAGE);
@@ -87,6 +89,10 @@ Page {
         return kind === "absences" ? "check" : "book";
     }
 
+    Connections {       // another day: what was open may be late now
+        target: app
+        onNowIsoChanged: app.keepPlace(list, function () { page.at = app.now(); })
+    }
     Component.onCompleted: load()
     tools: BackTools {}
 

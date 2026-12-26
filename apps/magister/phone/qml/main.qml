@@ -34,11 +34,13 @@ PageStackWindow {
     property bool sessionLoaded: false
     property string sessionError: ""
     property int lastEventId: 0
-    property string nowIso: ""
+    property variant nowFrom: null          // {now, got}: the relay's clock, and when it said so
+    property string nowIso: ""              // that clock by now, moved on once a day: "vandaag" has to stay true
     property bool relayOffline: false
     property int dataRev: 0
     property bool handlingAuth: false
     property bool uncoupling: false
+    property bool refreshing: false
 
     property bool eventsRunning: false
     property int eventFails: 0
@@ -163,9 +165,9 @@ PageStackWindow {
     onInFrontChanged: {
         if (!inFront || !wasAway) return;
         wasAway = false;
-        if (!configured || !sessionLoaded) return;
+        if (!configured) return;
         loadSession(function () {});
-        dataRev++;
+        if (sessionLoaded) dataRev++;
     }
 
     // ---- navigation
@@ -204,6 +206,7 @@ PageStackWindow {
         sessionLoaded = false;
         sessionError = "";
         relayOffline = false;
+        refreshing = false;         // an answer for the phone as it was never comes back here
         lastEventId = 0;
         eventsPlaced = false;
         goHome();
@@ -223,6 +226,7 @@ PageStackWindow {
         lastEventId = 0;
         eventsPlaced = false;
         relayOffline = false;
+        refreshing = false;
         dataRev++;
     }
 
@@ -304,11 +308,12 @@ PageStackWindow {
     }
 
     function manualRefresh() {
-        if (!configured) return;
+        if (!configured || refreshing) return;
+        refreshing = true;
         postJson(Api.refreshUrl(baseUrl), {}, function (status, data, err) {
+            refreshing = false;
             dataRev++;
-            if (status === 200) toast("Bijgewerkt.");
-            else toast(Strings.error(err));
+            toast(status === 200 && data ? Strings.refreshed(data.failed) : Strings.error(err));
         });
     }
 
@@ -330,7 +335,8 @@ PageStackWindow {
         if (!eventsPlaced && data.last_event_id !== undefined && data.last_event_id !== null)
             lastEventId = data.last_event_id;
         if (!fromCache) eventsPlaced = true;
-        nowIso = data.now || "";
+        nowFrom = { now: data.now || "", got: data.got || "" };
+        moveClock();
         kids = data.account && data.account.children ? data.account.children : [];
         account = data.account ? copyAccount(data.account, data.account.state) : null;
         sessionLoaded = true;
@@ -348,6 +354,23 @@ PageStackWindow {
             Store.setJsonBounded("cache:session", data, Store.CACHE_LIMIT_SESSION);
     }
 
+    function now() {
+        return nowFrom ? Format.clockAt(nowFrom, new Date().getTime()) || nowFrom.now : "";
+    }
+
+    function moveClock() {
+        var at = now();
+        if (Format.isoDate(at) !== Format.isoDate(nowIso)) nowIso = at;
+    }
+
+    Timer {
+        interval: 60000
+        repeat: true
+        triggeredOnStart: true
+        running: app.inFront && app.sessionLoaded
+        onTriggered: app.moveClock()
+    }
+
     function loadSession(done) {
         var hadCache = false;
         var cached = Store.getJson("cache:session", null);
@@ -355,6 +378,7 @@ PageStackWindow {
             applySession(cached, true);
             hadCache = true;
         }
+        if (!sessionLoaded) sessionError = "";      // shows that it is being tried again
         var oldName = account && account.name ? account.name : "";
         var oldSchool = account && account.school ? account.school : "";
         getJson(Api.sessionUrl(baseUrl), function (status, data, err) {
@@ -363,7 +387,7 @@ PageStackWindow {
                 var newSchool = data.account && data.account.school ? data.account.school : "";
                 if (oldName !== "" && (oldName !== newName || oldSchool !== newSchool))
                     Store.clearCache();
-                applySession(data, false);
+                applySession(Api.received(data), false);
                 sessionError = "";
                 relayOffline = false;
                 if (oldName !== "" && (oldName !== newName || oldSchool !== newSchool))

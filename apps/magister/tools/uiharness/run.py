@@ -308,13 +308,13 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until(f"app.pageStack.currentPage && app.pageStack.currentPage.objectName === '{objectname}'",
                        label=objectname + " page")
 
-        def dialog(self):
-            """Press the accept button of the confirm dialog that is open."""
+        def dialog(self, press: str = "accept"):
+            """Press a button of the confirm dialog that is open: "accept" or "reject"."""
             found = [o for o in self.view.contentItem().findChildren(QObject)
                      if "QueryDialog" in o.metaObject().className() and o.property("visible")]
             self.check(len(found) == 1, f"one open dialog, got {len(found)}")
             if found:
-                self.js("accept()", found[0])
+                self.js(press + "()", found[0])
 
         # ------------------------------------------------------------- scenarios
         def setup(self):
@@ -366,8 +366,10 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.js("app.openPage('SignInPage.qml', {})")
             self.current("signin")
             self.js("app.goBack()")
+            self.js("app.manualRefresh()")
             self.js("app.unpairDevice()")
             self.current("setup")
+            self.check(not self.js("app.refreshing"), "a refresh that was under way doesn't block the next one")
             self.check(self.js("app.deviceToken") == "" and "ontkoppeld" in self.on("page", "notice"), "uncoupled")
             self.wait(400)
             self.check(self.on("page", "!busy && !starting") and not self.js("app.configured"), "and it stays that way")
@@ -492,6 +494,10 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.js("app.loadSession(function () {})")
             self.until("app.relayOffline", label="the relay counts as away", timeout=20000)
             self.shot("02-today-offline")
+            self.js("app.manualRefresh()")
+            self.check(self.js("app.refreshing"), "a refresh is under way")
+            self.until("!app.refreshing", label="and it ends", timeout=20000)
+            self.check("Geen antwoord" in str(self.js("banner.text")), "says that it failed")
             self.relay.send_signal(signal.SIGCONT)
             # at worst: a poll that was already held (32 s watchdog), a retry 2 s later, and another held one
             self.until("!app.relayOffline", label="back without a tap", timeout=90000)
@@ -594,6 +600,11 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.current("compose")
             self.on("page", "bodyField.text = 'Ik neem mijn pas mee.'")
             self.shot("03-reply")
+            self.on("page", "leave()")
+            self.shot("03b-discard")
+            self.dialog("reject")               # keep writing
+            self.current("compose")
+            self.check(self.on("page", "bodyField.text") == "Ik neem mijn pas mee.", "nothing typed is lost")
             self.on("page", "ask()")
             self.dialog()
             self.current("message")
@@ -711,6 +722,9 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.check(self.on("todayPage", "clock.substring(0, 13)") == "2026-12-15T16", "six hours on")
             self.check(self.on("todayPage", "!nowNextObj.isNow && nowNextObj.item.start.substring(0, 10)") == "2026-12-16",
                        "the next lesson is tomorrow's")
+            self.js("app.nowFrom = { now: '2026-12-15T10:00:00+01:00', got: '' + (new Date().getTime() - %d) }; app.moveClock()" % (24 * 3600000))
+            self.check(self.js("app.nowIso.substring(0, 10)") == "2026-12-16", "and what came yesterday says so")
+            self.check("gisteren" in str(self.on("todayPage", "Format.staleLabel(updatedAt, app.nowIso)")), "also when it was fetched")
             self.on("todayPage", old % (24 * 3600000))
             self.check(self.on("todayPage", "day.date") == "2026-12-16", "yesterday's answer shows today")
             self.check(self.on("todayPage", "asked") == asked, "and the relay wasn't asked for it")

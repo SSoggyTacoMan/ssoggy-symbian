@@ -252,7 +252,7 @@ Item {
                 Txt {
                     id: place
                     anchors { right: parent.right; rightMargin: ui.margin + ui.pad; verticalCenter: parent.verticalCenter }
-                    text: modelData.header ? "" : modelData.sub
+                    text: modelData.header ? "" : Format.trimText(modelData.sub, 14)
                     elide: Text.ElideNone
                     color: ui.sub
                     font.pixelSize: ui.small

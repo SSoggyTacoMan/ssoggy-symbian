@@ -25,7 +25,9 @@ input[type=text],input[type=password],textarea{width:100%;box-sizing:border-box;
 button,.button{font:inherit;padding:.45em 1em;border:0;border-radius:4px;background:#1d5b9b;color:#fff;cursor:pointer;
 text-decoration:none;display:inline-block}button.quiet{background:#64748b}form.row{display:inline}
 .code{font-size:2.4em;letter-spacing:.2em;font-family:monospace}.error{border-color:#b42318;color:#b42318}
-.note{border-color:#2e7d4f;color:#2e7d4f}li{margin:.4em 0}small{color:#5b6b7b}"""
+.note{border-color:#2e7d4f;color:#2e7d4f}li{margin:.4em 0}small{color:#5b6b7b}
+input[name=code]{text-transform:uppercase;letter-spacing:.1em}::placeholder{color:#5b6b7b}
+:focus-visible{outline:3px solid #f0a020;outline-offset:2px}"""
 
 
 def _e(value: object) -> str:
@@ -35,17 +37,18 @@ def _e(value: object) -> str:
 def _page(body: str) -> str:
     return (f'<!DOCTYPE html><html lang="nl"><head><meta charset="utf-8"><title>Symmagister-relay</title>'
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><style>{STYLE}</style></head>'
-            f"<body><h1>Symmagister-relay</h1>{body}</body></html>")
+            f"<body><main><h1>Symmagister-relay</h1>{body}</main></body></html>")
 
 
 def _box(css: str, text: str) -> str:
-    return f'<section class="{css}"><p>{_e(text)}</p></section>' if text else ""
+    role = "alert" if css == "error" else "status"      # a screen reader says it without being asked
+    return f'<section class="{css}" role="{role}"><p>{_e(text)}</p></section>' if text else ""
 
 
 def unlock(error: str = "") -> str:
     return _page(_box("error", error) + """<section><h2>Relaysleutel</h2>
 <p>Vul de relaysleutel in. Die staat in <code>SYMMAGISTER_RELAY_KEY</code>, of in het venster waarin de relay is gestart.</p>
-<form method="post" action="/unlock"><label>Sleutel <input type="password" name="key" autocomplete="off" autofocus></label>
+<form method="post" action="/unlock"><label>Sleutel <input type="password" name="key" autocomplete="off" required autofocus></label>
 <button>Openen</button></form></section>""")
 
 
@@ -63,16 +66,26 @@ def _login(csrf: str, account: dict | None, pending: dict | None, own: bool = Tr
         status = f"Ingelogd als {account['person_name']} ({account['tenant']})."
     html = f"<section><h2>Magister</h2><p>{_e(status)}</p>"
     if pending:
-        html += f"""<ol><li><a class="button" href="{_e(pending['url'])}" target="_blank" rel="noopener noreferrer">Open de
-inlogpagina van Magister</a> en log daar in. De relay ziet je wachtwoord niet.</li>
-<li>Daarna zegt je browser dat hij de pagina niet kan openen. <b>Dat hoort zo.</b> Het adres in de adresbalk begint nu met
-<code>m6loapp://oauth2redirect/</code>.</li><li>Kopieer dat hele adres en plak het hier:""" + _form(
+        html += f"""<p>Doe dit in Chrome, Edge of Firefox op een computer.</p>
+<ol><li><a class="button" href="{_e(pending['url'])}" target="_blank" rel="noopener noreferrer">Open de inlogpagina van
+Magister</a> Log nog niet in.</li>
+<li>Druk in dat tabblad op <b>F12</b> (op een Mac: <b>⌥ ⌘ I</b>) en kies <b>Console</b>. Typ of plak daar niets.</li>
+<li>Log in. De relay ziet je wachtwoord niet. De pagina lijkt daarna vast te zitten. <b>Dat hoort zo:</b> Magister wil zijn
+eigen app openen, en die is er niet.</li>
+<li>In de Console staat nu een regel met <code>m6loapp://oauth2redirect/</code>. Kopieer die hele regel (rechtsklik,
+Kopiëren) en plak hem hier:""" + _form(
             csrf, "/login/complete", f'<input type="hidden" name="login_id" value="{_e(pending["login_id"])}">'
-            '<label>Adres <textarea name="redirect" rows="4" autocomplete="off" spellcheck="false"></textarea></label>'
+            '<label>Regel of adres <textarea name="redirect" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" required></textarea></label>'
             "<button>Inloggen afronden</button>") + """</li></ol>
-<details><summary>Ik zie dat adres niet</summary><p>Sommige browsers laten het adres leeg of vragen om een app te openen.
-Kies dan “annuleren” en kijk in de adresbalk, of open de inlogpagina in een andere browser. Kom je op een
-foutpagina van Magister zelf, dan klopt de school misschien niet. Dit formulier werkt een kwartier.</p></details>"""
+<details><summary>Ik zie die regel niet</summary><ul>
+<li>Chrome en Edge schrijven: <code>Failed to launch 'm6loapp://…' because the scheme does not have a registered handler.</code>
+Firefox schrijft: <code>Prevented navigation to “m6loapp://…”</code>, en zet het adres soms ook in de adresbalk.</li>
+<li>Vraagt je browser om een app te openen? Kies Annuleren.</li>
+<li>Nog niets? Kies naast Console <b>Network</b> (Netwerk), zet <b>Preserve log</b> aan, en log opnieuw in via stap 1. Klik op
+het laatste verzoek en kopieer het adres achter <code>Location</code>.</li>
+<li>Kom je op een foutpagina van Magister zelf, dan klopt de school misschien niet.</li>
+<li>Gebruik geen Safari, telefoon of tablet: die laten de regel niet zien.</li></ul>
+<p>Dit formulier werkt een kwartier.</p></details><h2>Lukt het niet, of was het de verkeerde school?</h2>"""
     html += _form(csrf, "/login/start", """<label>School <small>(het deel vóór .magister.net)</small>
 <input type="text" name="school" autocomplete="off" placeholder="mijnschool"></label>
 <label>Gebruikersnaam <small>(mag leeg blijven)</small> <input type="text" name="username" autocomplete="off"></label>
@@ -88,7 +101,7 @@ def join(idle_days: int, done: str = "", error: str = "") -> str:
     return _page(_box("note", done) + _box("error", error) + f"""<section><h2>Inloggen voor je telefoon</h2>
 <p>Open Symmagister op je telefoon. Daar staat een code van acht letters. Typ die hier.</p>
 <form method="post" action="/code"><label>Code <input type="text" name="code" autocomplete="off" autocapitalize="characters"
-spellcheck="false" maxlength="12" placeholder="BCDF-GHJK" autofocus></label><button>Verder</button></form>
+spellcheck="false" maxlength="12" placeholder="BCDF-GHJK" required autofocus></label><button>Verder</button></form>
 <p><small>Typ alleen een code van je <b>eigen</b> telefoon. Wie jou een code stuurt, kan daarna bij jouw cijfers en
 berichten.</small></p></section>
 <section><h2>Wat deze relay doet</h2><p>Symmagister is een app voor oude Nokia's. Die kunnen de inlogpagina van Magister niet

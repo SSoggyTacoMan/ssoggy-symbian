@@ -40,16 +40,16 @@ static bool canShow(const QString &path)
 static QString downloadFolder()
 {
 #ifdef Q_OS_SYMBIAN
-    return QString::fromLatin1("E:/Symmagister");
+    // E: is the N8's mass memory; a phone without it (or with it handed to a computer over USB) has only C:.
+    return QString::fromLatin1(QDir(QLatin1String("E:/")).exists() ? "E:/Symmagister" : "C:/Data/Symmagister");
 #else
     return QDir::homePath() + QString::fromLatin1("/Symmagister");
 #endif
 }
 
 // "name.pdf", or "name-1.pdf" and so on when that exists already.
-static QString freePath(const QString &name)
+static QString freePath(const QDir &dir, const QString &name)
 {
-    const QDir dir(downloadFolder());
     const QFileInfo info(name);
     const QString suffix = info.suffix().isEmpty() ? QString() : QString::fromLatin1(".") + info.suffix();
     QString path = dir.filePath(name);
@@ -99,9 +99,10 @@ bool AttachmentSaver::store(QNetworkReply *reply, Download &download)
     if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
         return true;
     if (!download.file) {
-        if (!QDir().mkpath(downloadFolder()))
+        const QString folder = downloadFolder();
+        if (!QDir().mkpath(folder))
             return false;
-        download.file = new QFile(freePath(download.name + QString::fromLatin1(".part")), reply);
+        download.file = new QFile(freePath(QDir(folder), download.name + QString::fromLatin1(".part")), reply);
         if (!download.file->open(QIODevice::WriteOnly))
             return false;
     }
@@ -145,7 +146,7 @@ void AttachmentSaver::finished()
         return;
     }
     if (arrived) {
-        const QString path = freePath(download.name);
+        const QString path = freePath(QFileInfo(*download.file).dir(), download.name);
         if (download.file->rename(path)) {
             emit saved(path, canShow(path));
             return;

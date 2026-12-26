@@ -69,7 +69,7 @@ Page {
                 spacing: 6
                 Repeater { model: page.tags; delegate: Tag { text: modelData.text; tone: modelData.tone } }
             }
-            Notice { text: page.stale ? Format.staleLabel(page.doc ? page.doc.updated_at : "") : "" }
+            Notice { text: page.stale ? Format.staleLabel(page.doc ? page.doc.updated_at : "", app.nowIso) : "" }
             Box {
                 x: ui.margin
                 visible: page.facts.length > 0

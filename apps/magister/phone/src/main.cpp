@@ -7,6 +7,7 @@
 #include <QUrl>
 #include "attachmentsaver.h"
 #include "relaytrust.h"
+#include "version.h"
 
 // Symmagister: Magister for Symbian Belle. Nearly all of the app is QML/JS; this shell only
 // boots the view and exposes the attachment downloader (binary save needs Qt C++, not XHR).
@@ -33,7 +34,7 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     QApplication::setOrganizationName(QLatin1String("Symmagister"));
     QApplication::setApplicationName(QLatin1String("Symmagister"));
-    QApplication::setApplicationVersion(QLatin1String("0.1.0"));
+    QApplication::setApplicationVersion(QLatin1String(SYMMAGISTER_VERSION));
 
     // Declared before what uses them. The public relay's certificate is built into the app.
     RelayNetworkFactory network(QLatin1String("symmagister.ssoggy.com"), QLatin1String(":/certs/relay.crt"));

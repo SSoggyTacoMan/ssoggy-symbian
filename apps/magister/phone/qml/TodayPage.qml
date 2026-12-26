@@ -467,7 +467,7 @@ Item {
                 height: 30
                 verticalAlignment: Text.AlignBottom
                 horizontalAlignment: Text.AlignHCenter
-                text: page.loading ? Strings.loading : Format.updatedLabel(page.updatedAt)
+                text: page.loading ? Strings.loading : Format.updatedLabel(page.updatedAt, app.nowIso)
                 color: ui.faint
                 font.pixelSize: ui.tiny
             }

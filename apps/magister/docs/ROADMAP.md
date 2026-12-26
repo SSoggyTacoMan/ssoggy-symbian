@@ -4,8 +4,8 @@
 (`~/Symbian/SYMMAGISTER-PLAN.md`, §10).
 
 CI (first run 2026-12-26, branch `symmagister/devin`): `magister / tests` and `magister / UI tests` pass, including the
-Qt 4.8 run of the app. `magister / Build .sis` passed on `main` (`85a08ffa`, package 0.1.2, which has the fixes
-under C7; 0.1.1 doesn't). No package has been installed on a phone.
+Qt 4.8 run of the app. The newest package is 0.1.4 (`b76b73f0`: the new look, the public relay). No package has been
+installed on a phone.
 
 ## Phase A: live facts and fixtures
 
@@ -24,7 +24,7 @@ under C7; 0.1.1 doesn't). No package has been installed on a phone.
 
 ## Phase C: phone app
 
-- [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: compile-checked in CI (0.1.2); never installed
+- [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: compile-checked in CI (0.1.4); never installed
 - [x] C2 `api.js`, `cache.js`, `format.js`, `strings.js`, their node tests green in CI
 - [~] C3 Setup page against `--demo`: rendered in the harness
 - [~] C4 Vandaag and Rooster: rendered in the harness
@@ -39,7 +39,7 @@ under C7; 0.1.1 doesn't). No package has been installed on a phone.
   - "Nu" and "Vandaag" stayed at the moment of the last answer, also with saved data from yesterday
   - no way to close the app or to leave the setup page; the long-poll went on in the background
   - pictures too large for the heap were opened in the app
-- [~] New look (after 0.1.2, not in a `.sis` yet): one set of colours and sizes in `Theme.qml`, text large enough for the N8's
+- [~] New look (in 0.1.4): one set of colours and sizes in `Theme.qml`, text large enough for the N8's
   screen, a card for the lesson that is going on, the day as one block, a chart per subject, icons, a light theme, and
   a page per lesson with all of its homework. Rendered in the harness and in Qt 4.8. Found on the way: in Qt 4 a line
   with `maximumLineCount` is never cut off, so long texts ran out of their card
@@ -61,7 +61,30 @@ under C7; 0.1.1 doesn't). No package has been installed on a phone.
   encrypted with a key from the phone: tested against the fake Magister, rendered in the harness and in Qt 4.8
 - [x] Running on a1 since 2026-12-26 ([deploy/README.md](../relay/deploy/README.md)); `smoke.py` passes against it
 - [ ] The first real login on it. Needs the owner
+- [x] Everything for the Symstore entry that needs no account or phone: the catalog entry, the licence files in the build,
+  texts, privacy, questions ([store/README.md](../store/README.md)); `test_listing.py` keeps them true
 - [ ] The app in Symstore, after that login and a try on the N8
+
+## Quality pass (2026-12-26, in the first package after 0.1.4)
+
+Read through relay and app, and fed the relay odd answers and requests (`test_robust.py`). Fixed:
+
+- Relay, what a real school could trigger: the date .NET uses for "never" (`9999-12-31T23:59:59Z`) broke a whole list; an
+  answer in a shape nobody foresaw gave an error instead of the saved answer
+- Relay, signing in: a second click on "Inloggen afronden" used the code twice and said it had failed; closing the tab
+  could lose the login
+- Relay, signing in: the page said to copy the address bar, but Chrome leaves the login page's own address there. It now
+  explains the Console (F12), and takes the whole line from it
+- Relay, open to everybody: made-up phones could keep it full for a day; every search was kept; a full disk left an account
+  half closed; odd requests gave a 500
+- Relay, privacy: with Sentry on, a report could name the school, a pupil's number or text from an exception. The log now
+  has the place of an error, not its text
+- App: "Bijgewerkt." after a refresh that failed; a typed message was gone after Back; "vandaag" and "bijgewerkt om" stayed
+  a day behind; a needed grade was rounded down; 5,46 was shown as 5,5 in red; a day ill filled Vandaag with eight lines;
+  "Opnieuw proberen" showed nothing for 15 s; a search that is too short said nothing; "Andere relay" could replace a
+  working account; attachments without an E: drive; Meer showed 0.1.0 for every package
+- Readable for more people: all text has a contrast of 4.5 or more in both themes (`api.test.js`), and the relay's page
+  tells a screen reader about errors
 
 ## Open decisions for the owner
 

@@ -124,7 +124,7 @@ Item {
     function doSearch() {
         var q = Format.trimText(searchField.text, 100);
         if (q.length > 0 && q.length < 2) {
-            error = Strings.searchTooShort;
+            app.toast(Strings.searchTooShort);
             return;
         }
         query = q;

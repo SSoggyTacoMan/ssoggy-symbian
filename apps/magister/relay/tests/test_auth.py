@@ -64,6 +64,11 @@ def test_not_a_school(typed):
     REDIRECT[:40] + "\n" + REDIRECT[40:],                   # wrapped by a mail program
     REDIRECT.split("#")[1],                                 # only the end of the address
     "m6loapp%3A%2F%2Foauth2redirect%2F%23code%3D" + CODE_VALUE + "%26state%3DS0",
+    f"Failed to launch '{REDIRECT}' because the scheme does not have a registered handler.",                # Chrome, Edge
+    f"login:1 Failed to launch '{REDIRECT.split('&session')[0]}' because the scheme does not have a registered handler.",
+    f"Prevented navigation to \u201c{REDIRECT}\u201d due to an unknown protocol. login:42:7",                # Firefox
+    f"Location: {REDIRECT}",
+    REDIRECT.replace("&session_state=x", "&session_st\u2026"),                                             # shortened
 ])
 def test_paste_with_state(pasted):
     assert parse_paste(pasted) == (CODE_VALUE, "S0")
@@ -76,12 +81,20 @@ def test_paste_of_only_the_code():
 
 @pytest.mark.parametrize("pasted, code", [
     ("", "bad_paste"), ("hallo", "bad_paste"), ("https://accounts.magister.net/account/login?x=1", "bad_paste"),
+    ("Failed to launch 'm6loapp://oauth2redirect/#code=ABCDEF\u2026' because", "bad_paste"),
     ("m6loapp://oauth2redirect/", "bad_paste"), ("m6loapp://oauth2redirect/#code=<script>", "bad_paste"),
     ("m6loapp://oauth2redirect/#error=access_denied&state=S0", "login_refused")])
 def test_paste_without_a_code(pasted, code):
     with pytest.raises(RelayError) as e:
         parse_paste(pasted)
     assert e.value.code == code
+
+
+def test_a_shortened_address_loses_only_its_last_value():
+    assert parse_paste(f"m6loapp://oauth2redirect/#code={CODE_VALUE}&state=S\u2026") == (CODE_VALUE, None)
+    with pytest.raises(RelayError) as e:
+        parse_paste("m6loapp://oauth2redirect/#code=ABC\u2026")
+    assert "afgekapt" in e.value.message
 
 
 # ---------------------------------------------------------------- signing in
