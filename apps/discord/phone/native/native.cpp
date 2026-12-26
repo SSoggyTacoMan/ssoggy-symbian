@@ -293,7 +293,7 @@ qint64 Native::freeRamMb() const
 {
 #ifdef Q_OS_SYMBIAN
     TInt v = 0;
-    if (HAL::Get(HALData::EMemoryFree, v) != KErrNone)
+    if (HAL::Get(HALData::EMemoryRAMFree, v) != KErrNone)
         return -1;
     return (qint64)(v / (1024 * 1024));
 #else
