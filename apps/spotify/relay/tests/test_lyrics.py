@@ -9,7 +9,7 @@ import os
 import pytest
 from aiohttp import web
 
-from symspot_relay import lyrics
+from symspot_relay import lyrics, shapes
 from symspot_relay.lyrics import (
     MIN_GAP_MS,
     best_hit,
@@ -267,6 +267,16 @@ async def test_current_track_skips_web_api(client, auth_headers, signed_in, serv
     await client.get(f"/v1/lyrics/{TRACK7}", headers=auth_headers)
     assert not any(path.startswith("/tracks") for _, path, _ in spotify.calls)
     assert lrclib.calls[0][1] == {"track_name": "Now", "artist_name": "Band", "duration": "61"}
+
+
+async def test_an_artist_with_a_comma_in_the_name_stays_whole(client, auth_headers, signed_in, services, lrclib):
+    named = {"id": TRACK7, "uri": "spotify:track:x", "name": "Now", "duration_ms": 61_000,
+             "artists": [{"name": "Tyler, The Creator"}, {"name": "Guest"}]}
+    services.main.hub.state["track"] = shapes.track(named)
+    await client.get(f"/v1/lyrics/{TRACK7}", headers=auth_headers)
+    assert {c[1]["artist_name"] for c in lrclib.calls} == {"Tyler, The Creator"}
+    # Everyone else costs the phone no extra field.
+    assert "artist" not in shapes.track({**named, "artists": [{"name": "Band"}, {"name": "Guest"}]})
 
 
 async def test_search_fallback_picks_closest(client, auth_headers, signed_in, lrclib):
