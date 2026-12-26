@@ -4,13 +4,17 @@
 The phone has Qt Quick Components for Symbian (com.nokia.symbian, com.nokia.extras),
 QtMobility and the app's own C++ types. None of them exist on a desktop Qt 4.8, so
 check.cpp would stop at "module is not installed". This writes one QML file per type the
-app uses, declaring every property and signal handler the app's QML assigns on it, so the
-real Qt 4 QML compiler can check the app's own files: syntax, unknown local types, bad
-property assignments to built-in types, ES3-only JavaScript.
+app uses, so the real Qt 4 QML compiler can check the app's own files: syntax, unknown
+local types, bad property assignments, ES3-only JavaScript.
+
+A com.nokia.symbian or com.nokia.extras stand-in declares what Belle's component has
+(symbian_api.json), so assigning a property it lacks fails here as it would on the phone. The others declare
+whatever the app assigns on them.
 
 usage: gen_stubs.py APP   (writes dist/qml4check/stubs-APP; APP is one of APPS below)
 """
 import argparse
+import json
 import os
 import re
 from collections import defaultdict
@@ -47,19 +51,12 @@ text font color style styleColor horizontalAlignment verticalAlignment wrapMode 
 lineCount truncated lineHeight lineHeightMode paintedWidth paintedHeight smooth
 """.split())
 
-# Qt Quick Components for Symbian 1.1. Only names known here (or in the other modules below, or
-# given as the app's C++ types) get a stub: any other unknown name, a typo such as QuickTIle or a
-# component another app defines, is left for the QML compiler to report as "is not a type".
-SYMBIAN_TYPES = set("""
-ApplicationWindow BusyIndicator Button ButtonColumn ButtonRow CheckBox CommonDialog ContextMenu
-Dialog Label ListHeading ListItem ListItemText Menu MenuItem MenuLayout MultiSelectionDialog Page
-PageStack PageStackWindow Popup ProgressBar QueryDialog RadioButton ScrollBar ScrollDecorator
-SearchBox SectionScroller SelectionDialog SelectionListItem Slider StatusBar Switch TabBar
-TabBarLayout TabButton TabGroup TextArea TextField ToolBar ToolBarLayout ToolButton ToolTip Window
-""".split())
-MODULE_OF = dict.fromkeys(SYMBIAN_TYPES, "com.nokia.symbian")
-for t in "InfoBanner RatingIndicator Tumbler TumblerColumn DatePickerDialog TimePickerDialog CountBubble PageIndicator".split():
-    MODULE_OF[t] = "com.nokia.extras"
+# Only names known here (or in the other modules below, or given as the app's C++ types) get a
+# stub: any other unknown name, a typo such as QuickTIle or a component another app defines, is
+# left for the QML compiler to report as "is not a type".
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "symbian_api.json"), encoding="utf-8") as _f:
+    SYMBIAN_API = json.load(_f)
+MODULE_OF = {name: c["module"] for name, c in SYMBIAN_API.items() if c.get("module")}
 for t in "ThemeEffect HapticsEffect FileEffect".split():
     MODULE_OF[t] = "QtMobility.feedback"
 for t in "DeviceInfo NetworkInfo GeneralInfo BatteryInfo DisplayInfo StorageInfo ScreenSaver DeviceProfile".split():
@@ -248,6 +245,28 @@ def member_line(t, name, kind, props):
     return "    property %s %s" % (typ, name)
 
 
+def symbian_source(t):
+    """A stand-in with exactly the members Belle's component has, on the same built-in base."""
+    base, props, signals, functions = t, set(), set(), set()
+    while base in SYMBIAN_API:
+        c = SYMBIAN_API[base]
+        props.update(c["properties"])
+        signals.update(c["signals"])
+        functions.update(c["functions"])
+        base = c["base"]
+    base = {"FocusScopeItem": "FocusScope", "Magnifier": "Item"}.get(base, base)
+    if "font" in props:
+        base = "Text"   # so that font.pixelSize: and friends work
+    builtin = ITEM_PROPS | (TEXT_PROPS if base == "Text" else set())
+    lines = ["import QtQuick 1.1", "", base + " {"]
+    lines += ["    property variant %s" % p for p in sorted(props - builtin) if not p.startswith("_")]
+    lines += ["    signal %s" % s for s in sorted(signals)
+              if not s.startswith("_") and not (s.endswith("Changed") and s[:-7] in props | builtin)]
+    lines += ["    function %s() {}" % f for f in sorted(functions - props) if not f.startswith("_")]
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def stub_source(t, props):
     if t in text_based:
         base = "Text"
@@ -281,7 +300,7 @@ def write_module(out, mod, types, version, uses):
             q.write("%s %s %s.qml\n" % (t, version, t))
     for t in types:
         with open(os.path.join(d, t + ".qml"), "w") as f:
-            f.write(stub_source(t, uses[t]))
+            f.write(symbian_source(t) if t in SYMBIAN_API else stub_source(t, uses[t]))
 
 
 def main():

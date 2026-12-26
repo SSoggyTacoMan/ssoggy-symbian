@@ -1,0 +1,34 @@
+# Type-checks every phone app's C++ against the Qt 4.7.4 headers (tools/qt47check), the version on
+# the N8. It takes minutes on Linux, where the Symbian .sis builds need a Windows runner; code that
+# only compiles on a newer Qt fails here first.
+name: phone / Qt 4.7 C++ check
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/**/*.cpp"
+      - "apps/**/*.h"
+      - "tools/qt47check/**"
+      - ".github/workflows/phone-qt47check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/**/*.cpp"
+      - "apps/**/*.h"
+      - "tools/qt47check/**"
+      - ".github/workflows/phone-qt47check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qt47check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Type-check with the Qt 4.7.4 headers
+        run: docker run --rm -v "$PWD:/src" -w /src ubuntu:18.04 sh tools/qt47check/run.sh
