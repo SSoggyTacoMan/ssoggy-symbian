@@ -9,6 +9,7 @@
 #include "attachmentsaver.h"
 
 static int failures = 0;
+static bool picture = false;    // what the last run() said about its file
 static void check(bool ok, const QString &what)
 {
     printf("%s %s\n", ok ? "ok  " : "FAIL", qPrintable(what));
@@ -19,15 +20,16 @@ static void check(bool ok, const QString &what)
 // Returns "saved:<path>" or "failed:<message>".
 static QString run(AttachmentSaver &saver, const QString &url, const QString &name)
 {
-    QSignalSpy saved(&saver, SIGNAL(saved(QString)));
+    QSignalSpy saved(&saver, SIGNAL(saved(QString,bool)));
     QSignalSpy failed(&saver, SIGNAL(failed(QString)));
     QEventLoop loop;
-    QObject::connect(&saver, SIGNAL(saved(QString)), &loop, SLOT(quit()));
+    QObject::connect(&saver, SIGNAL(saved(QString,bool)), &loop, SLOT(quit()));
     QObject::connect(&saver, SIGNAL(failed(QString)), &loop, SLOT(quit()));
     QTimer::singleShot(10000, &loop, SLOT(quit()));
     saver.save(url, QString::fromLatin1("tok"), name);
     if (saved.isEmpty() && failed.isEmpty())
         loop.exec();
+    picture = !saved.isEmpty() && saved.at(0).at(1).toBool();
     if (!saved.isEmpty())
         return QString::fromLatin1("saved:") + saved.at(0).at(0).toString();
     return QString::fromLatin1("failed:") + (failed.isEmpty() ? QString() : failed.at(0).at(0).toString());
@@ -39,7 +41,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     AttachmentSaver saver;
-    saver.idleMs = 3000;
+    saver.setIdleTimeout(3000);
     const QString base = QString::fromLatin1("http://127.0.0.1:8099/");
     const QString folder = QDir::homePath() + QString::fromLatin1("/Symmagister");
 
@@ -51,6 +53,13 @@ int main(int argc, char **argv)
     check(r.startsWith("failed:") || size(r) == 0, "an empty file doesn't crash: " + r);
     r = run(saver, base + "big", "../../.ssh/authorized_keys");
     check(r == "saved:" + folder + "/authorized_keys", "a path in the name is ignored: " + r);
+    check(!picture, "bytes that are no image are no picture");
+    run(saver, base + "image?1200x900", "klein.png");
+    check(picture, "a small image is shown in the app");
+    run(saver, base + "image?1200x900", "vermomd.txt");
+    check(picture, "whatever its name");
+    run(saver, base + "image?6000x4000", "groot.png");
+    check(!picture, "a 24 megapixel image is left to the gallery");
     r = run(saver, base + "401", "a.txt");
     check(r.contains(QString::fromUtf8("niet meer gekoppeld")), "401: " + r);
     r = run(saver, base + "413", "a.txt");

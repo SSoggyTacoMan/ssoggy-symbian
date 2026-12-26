@@ -3,11 +3,11 @@
 The owner fills the **N8 result** column; agents never mark a row pass. Status words are exact: *compile-checked in CI*
 (the `.sis` build), *rendered in the harness* (Qt 6 on a desktop), *verified on an N8*.
 
-As of 2026-12-26 **no row has been run on an N8**, and the `.sis` has never been built: `magister-build-sis.yml` has not
-run. The phone app is rendered on a desktop only: Qt 6 (`tools/uiharness`) and Qt 4.8 (`tools/qt4`), both with stand-ins
+As of 2026-12-26 **no row has been run on an N8**. CI built the first `.sis` (0.1.1, `78cc97f3`), but don't judge rows H3, H13
+and H16 by it: it shows most relay errors as "Geen antwoord van de relay". Use a build from after that. The phone app is rendered on a desktop only: Qt 6 (`tools/uiharness`) and Qt 4.8 (`tools/qt4`), both with stand-ins
 for the Belle components; CI runs both.
 
-To test: run `magister-build-sis.yml`, install `Symmagister.sis`, start the relay with `--demo` (code `246810`) on the same
+To test: take the artifact of the newest `magister / Build .sis` run on `main`, install `Symmagister.sis`, start the relay with `--demo` (code `246810`) on the same
 Wi-Fi. Repeat the rows that show school data with the real account once `VERIFY-LIVE.md` is done.
 
 Build: `________`  Firmware: `________`  Date: `________`
@@ -21,14 +21,14 @@ Build: `________`  Firmware: `________`  Date: `________`
 | H5 | Vandaag | Look, scroll | Current or next lesson, today's rows with start and end time, grades, unread count | untested |
 | H6 | Rooster | Tap five days, an empty one, "Volgende lesdag" | Breaks, a changed and a test lesson marked; no clipped text | untested |
 | H7 | Cijfers | Open a year and a subject, type in the calculator | Averages; the virtual keyboard doesn't hide the field; comma works | untested |
-| H8 | Berichten | Scroll the inbox, "Meer laden", search | Smooth scrolling; search results | untested |
-| H9 | Message text | Open a message with bold text, a list and a link | Qt 4.7 draws it: no tags shown, nothing turns bold after a link | untested |
+| H8 | Berichten | Scroll, "Meer laden", search (demo: Verwijderde items has 60 messages) | Smooth scrolling; the list stays in place after "Meer laden"; search results | untested |
+| H9 | Message text | Open a message with bold text, a list and a link; then the longest (demo: Schoolgids, in Verwijderde items) | Qt 4.7 draws it: no tags shown, nothing turns bold after a link | untested |
 | H10 | Links | Tap a link below a message | The browser opens it | untested |
 | H11 | Attachment | Download a text file and an image | Saved in `E:\Symmagister`; opens | untested |
 | H12 | Mark read | Open an unread message, go back | Dot gone, here and in Magister | untested |
 | H13 | Relay away | Stop the relay, press Verversen, wait 20 s | "offline — bijgewerkt om …", old data stays, no endless spinner | untested |
 | H14 | Relay back | Start it, wait a minute | Banner goes away by itself | untested |
-| H15 | News | Keep the app open; change something on the relay (or wait for real news) | A banner within the long-poll | untested |
+| H15 | News | Keep the app open; press "Nieuws maken" on the demo's relay page (or wait for real news) | One banner within seconds; Vandaag shows it | untested |
 | H16 | Removed phone | Remove the phone on the relay page, press Verversen | Back at setup with the reason; no cached data | untested |
 | H17 | Ontkoppel | Meer → Ontkoppel | Confirm dialog, then setup | untested |
 | H18 | Page changes | Lite mode on and off, open and close a subject | On: no slide. Off: slides | untested |
@@ -39,4 +39,6 @@ Build: `________`  Firmware: `________`  Date: `________`
 | H23 | Sign up | A harmless activity: sign up, then off | Confirm dialog each time; Magister shows the change | untested |
 | H24 | Write | Answer a message to yourself | Confirm dialog; arrives once; shows in Verzonden | untested |
 | H25 | Keyboard in a message | Type a long message | The text field stays visible above the keyboard | untested |
-| H26 | Picture | Download an image attachment | Shown in the app without running out of memory | untested |
+| H26 | Picture | Download an image attachment | Shown in the app without running out of memory; one over 3 megapixels opens in the gallery | untested |
+| H27 | Background | Send the app to the background for a minute, bring it back | It loads again by itself; news from meanwhile shows once | untested |
+| H28 | Leaving | Meer → App afsluiten. Then, with the relay off and no saved data: Andere relay, then back | The app closes; back leaves the setup page, still paired | untested |

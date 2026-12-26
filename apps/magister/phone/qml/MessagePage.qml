@@ -46,7 +46,7 @@ Page {
                 error = "";
             } else {
                 error = Strings.error(err);
-                stale = true;
+                stale = !!doc;
             }
         });
     }

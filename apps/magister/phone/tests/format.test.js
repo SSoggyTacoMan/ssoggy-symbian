@@ -92,3 +92,24 @@ test("relay markup becomes what Qt 4.7 StyledText can draw", () => {
     assert.ok(!/<(?!\/?(b|i|br|font)\b)/.test(out));
     assert.equal(F.styled(undefined, "#fff"), "");
 });
+
+test("news that arrives together gets one banner", () => {
+    const grade = { type: "grade.new", data: { subject: "Wiskunde B", value: "7.5" } };
+    const mail = { type: "message.new", data: { subject: "Museumdag" } };
+    assert.equal(F.newsText([]), "");
+    assert.equal(F.newsText([grade]), "Nieuw cijfer: Wiskunde B 7,5");
+    assert.equal(F.newsText([mail, { type: "account.changed" }]), "Nieuw bericht: Museumdag");
+    assert.equal(F.newsText([grade, grade, mail, { type: "schedule.changed" }]), "1 nieuw bericht, 2 nieuwe cijfers, rooster gewijzigd");
+    assert.equal(F.newsText([{ type: "schedule.changed" }, { type: "schedule.changed" }]), "Rooster gewijzigd");
+    assert.equal(F.newsText([{ type: "grade.changed", data: { reason: "weights" } }, { type: "iets.anders" }]), "");
+});
+
+test("the relay's clock runs on between answers", () => {
+    const schedule = { now: "2026-12-15T10:00:00+01:00", got: "1800000000000" };
+    assert.equal(F.clockAt(schedule, 1800000000000), "2026-12-15T10:00:00");
+    assert.equal(F.clockAt(schedule, 1800000000000 + 65 * 60000), "2026-12-15T11:05:00");
+    assert.equal(F.clockAt(schedule, 1800000000000 + 14 * 3600000), "2026-12-16T00:00:00");
+    assert.equal(F.clockAt(schedule, 1799999999999), "");        // the phone's clock was set back
+    assert.equal(F.clockAt({ now: schedule.now }, 1800000000000), "");
+    assert.equal(F.clockAt(null, 1), "");
+});

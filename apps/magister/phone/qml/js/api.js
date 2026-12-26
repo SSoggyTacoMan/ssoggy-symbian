@@ -164,13 +164,15 @@ function isUnpaired(status, err) {
 // cb(status, data, err) with err = {code, message, retry_after} or null.
 // Qt 4.7's XMLHttpRequest has no timeout, so the caller lends a timer: later(ms, fn) returns a
 // function that cancels it. When it fires the request is aborted and reported as failed.
+// Returns a function that calls the request off: it is aborted and cb never hears of it. Null when cb was
+// called already.
 function request(opts, cb) {
     var x = null;
     try {
         x = new XMLHttpRequest();
     } catch (e) {
         cb(0, null, { code: "network", message: "", retry_after: 0 });
-        return;
+        return null;
     }
     var method = opts.method || "GET";
     var body = null;
@@ -206,6 +208,8 @@ function request(opts, cb) {
             var p = parseJson(text);
             if (!p.ok)
                 finish(status, null, { code: "bad_response", message: "", retry_after: 0 });
+            else if (p.data && p.data.error && p.data.status >= 400)
+                finish(p.data.status, null, errorFromResponse(p.data.status, text, ""));
             else
                 finish(status, p.data, null);
             return;
@@ -216,6 +220,8 @@ function request(opts, cb) {
     }
     try {
         x.open(method, opts.url, true);
+        // Qt 4 hides most error answers (status 0, no text), so the relay sends them as a 200 with the status inside.
+        x.setRequestHeader("X-Status-In-Body", "1");
         if (opts.token) x.setRequestHeader("Authorization", "Bearer " + opts.token);
         if (body !== null) x.setRequestHeader("Content-Type", "application/json");
         x.onreadystatechange = function () {
@@ -232,16 +238,35 @@ function request(opts, cb) {
     } catch (e3) {
         finish(0, null, { code: "bad_url", message: "", retry_after: 0 });
     }
+    return done ? null : function () {
+        if (done) return;
+        done = true;
+        if (cancel) cancel();
+        x.abort();
+    };
 }
 
 // ---------------------------------------------------------------- schedule helpers
 
-function todayDay(schedule) {
-    if (!schedule || !schedule.days || schedule.days.length === 0) return null;
-    for (var i = 0; i < schedule.days.length; i++) {
-        if (schedule.days[i].is_today) return schedule.days[i];
+// Notes when an answer came in, for Format.clockAt. A string: a number this long may not survive the N8's 32-bit qreal.
+function received(schedule) {
+    schedule.got = "" + new Date().getTime();
+    return schedule;
+}
+
+// `today` is the date by now (Format.clockAt), or "" to go by what was today when the relay answered.
+function todayIndex(days, today) {
+    for (var i = 0; i < days.length; i++) {
+        if (today ? days[i].date === today : days[i].is_today) return i;
     }
-    return schedule.days[0];
+    return -1;
+}
+
+function todayDay(schedule, today) {
+    if (!schedule || !schedule.days || schedule.days.length === 0) return null;
+    var i = todayIndex(schedule.days, today);
+    if (i < 0 && today) return { date: today, is_today: true, known: false, items: [], breaks: [] };
+    return schedule.days[i < 0 ? 0 : i];
 }
 
 function findItem(schedule, id) {
@@ -255,9 +280,22 @@ function findItem(schedule, id) {
     return null;
 }
 
-// Which card the Today screen shows: the lesson going on now, else the next one.
-function nowNext(schedule) {
+// Which card the Today screen shows: the lesson going on now, else the next one. `clock` is the time by now
+// (Format.clockAt), or "" to go by what the relay said when it answered.
+function nowNext(schedule, clock) {
     if (!schedule) return { item: null, isNow: false };
+    if (clock) {
+        for (var d = 0; d < schedule.days.length; d++) {
+            var items = schedule.days[d].items || [];
+            for (var i = 0; i < items.length; i++) {
+                var it = items[i];
+                if (it.all_day || it.status === "cancelled" || !it.start) continue;
+                if (it.start.substring(0, 19) > clock) return { item: it, isNow: false };
+                if (it.end && clock < it.end.substring(0, 19)) return { item: it, isNow: true };
+            }
+        }
+        return { item: null, isNow: false };
+    }
     if (schedule.now_id) {
         var nowItem = findItem(schedule, schedule.now_id);
         if (nowItem) return { item: nowItem, isNow: true };

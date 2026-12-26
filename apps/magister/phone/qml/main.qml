@@ -7,6 +7,7 @@ import com.nokia.extras 1.1
 import "js/api.js" as Api
 import "js/cache.js" as Store
 import "js/format.js" as Format
+import "js/poll.js" as Poll
 import "js/strings.js" as Strings
 
 PageStackWindow {
@@ -36,8 +37,11 @@ PageStackWindow {
     property bool handlingAuth: false
 
     property bool eventsRunning: false
-    property bool eventInFlight: false
     property int eventFails: 0
+    property bool eventsPlaced: false       // lastEventId is this relay's; from then on only polls move it
+    property bool inFront: Qt.application.active
+    property bool wasAway: false
+    property int awayAfter: 10000
     property bool hasDownloader: typeof downloader !== "undefined" && downloader !== null
     property string appVersionText: typeof appVersion !== "undefined" ? appVersion : "0.1.0"
 
@@ -91,6 +95,13 @@ PageStackWindow {
         banner.open();
     }
 
+    // A ListView jumps to the top when it gets a new model. fn gives it one; the reader stays where he was.
+    function keepPlace(view, fn) {
+        var y = view.contentY;
+        fn();
+        view.contentY = Math.max(0, Math.min(y, view.contentHeight - view.height));
+    }
+
     // Lite mode skips the page slide.
     function openPage(file, props) { pageStack.push(Qt.resolvedUrl(file), props, liteMode); }
     function goBack() { pageStack.pop(undefined, liteMode); }
@@ -125,7 +136,7 @@ PageStackWindow {
         onSaved: {
             app.toast(Strings.downloadedAt + path);
             var url = "file:///" + path.replace(/^\//, "");
-            if (/\.(png|jpe?g|gif)$/i.test(path))
+            if (picture)
                 app.openPage("ImagePage.qml", { source: url, heading: path.substring(path.lastIndexOf("/") + 1) });
             else
                 Qt.openUrlExternally(url);
@@ -133,10 +144,28 @@ PageStackWindow {
         onFailed: app.toast(Strings.downloadFailed + message)
     }
 
+    // ---- in the background: there is nobody to show news to, so don't keep the radio on, nor the relay
+    // asking Magister. Back in front everything is asked for again; missed news still gets its banner.
+    Timer {
+        interval: app.awayAfter
+        running: !app.inFront && app.eventsRunning
+        onTriggered: {
+            app.wasAway = true;
+            app.stopEvents();
+        }
+    }
+
+    onInFrontChanged: {
+        if (!inFront || !wasAway) return;
+        wasAway = false;
+        if (!configured || !sessionLoaded) return;
+        loadSession(function () {});
+        dataRev++;
+    }
+
     // ---- navigation
     function goSetup(notice) {
-        eventsRunning = false;
-        eventTimer.stop();
+        stopEvents();
         pageStack.clear();
         pageStack.push(Qt.resolvedUrl("SetupPage.qml"), { notice: notice || "" }, true);
     }
@@ -146,7 +175,17 @@ PageStackWindow {
         pageStack.push(Qt.resolvedUrl("HomePage.qml"), {}, true);
     }
 
+    function leaveSetup() {
+        if (!configured) {
+            Qt.quit();
+            return;
+        }
+        goHome();
+        loadSession(function () {});
+    }
+
     function finishPair(url, token) {
+        stopEvents();
         Store.clearCache();
         Store.remove("childId");
         Store.set("baseUrl", url);
@@ -159,14 +198,14 @@ PageStackWindow {
         sessionError = "";
         relayOffline = false;
         lastEventId = 0;
+        eventsPlaced = false;
         goHome();
         loadSession(function () {});
     }
 
     // Forget this phone's token and all cached school data (also on 401).
     function clearLocalSession() {
-        eventsRunning = false;
-        eventTimer.stop();
+        stopEvents();
         Store.clearSession();
         reloadSettings();
         account = null;
@@ -175,6 +214,7 @@ PageStackWindow {
         sessionLoaded = false;
         sessionError = "";
         lastEventId = 0;
+        eventsPlaced = false;
         relayOffline = false;
         dataRev++;
     }
@@ -193,8 +233,7 @@ PageStackWindow {
     function unpairDevice() {
         var url = Api.unpairUrl(baseUrl);
         var token = deviceToken;
-        eventsRunning = false;
-        eventTimer.stop();
+        stopEvents();
         send({ method: "POST", url: url, token: token, body: {} }, function () {
             clearLocalSession();
             goSetup(Strings.unpairedByUser);
@@ -228,12 +267,14 @@ PageStackWindow {
 
     function send(opts, cb) {
         opts.later = app.later;
-        Api.request(opts, cb);
+        return Api.request(opts, cb);
     }
 
     function apiCall(method, url, body, timeout, longpoll, cb) {
-        send({ method: method, url: url, token: deviceToken, body: body,
+        var token = deviceToken;
+        send({ method: method, url: url, token: token, body: body,
                timeout: timeout, longpoll: longpoll }, function (status, data, err) {
+            if (token !== deviceToken) return;      // paired again since: not this relay's business any more
             if (Api.isUnpaired(status, err)) {
                 handleUnpaired();
                 return;
@@ -273,8 +314,9 @@ PageStackWindow {
         // The pages start loading as soon as there is an account: everything they ask about comes first.
         capabilities = data.capabilities || [];
         demo = !!data.demo;
-        if (data.last_event_id !== undefined && data.last_event_id !== null)
+        if (!eventsPlaced && data.last_event_id !== undefined && data.last_event_id !== null)
             lastEventId = data.last_event_id;
+        if (!fromCache) eventsPlaced = true;
         nowIso = data.now || "";
         kids = data.account && data.account.children ? data.account.children : [];
         account = data.account ? copyAccount(data.account, data.account.state) : null;
@@ -328,12 +370,13 @@ PageStackWindow {
     function stopEvents() {
         eventsRunning = false;
         eventTimer.stop();
-        eventInFlight = false;
         eventFails = 0;
+        if (Poll.cancel) Poll.cancel();
+        Poll.cancel = null;
     }
 
     function startEvents() {
-        if (eventsRunning || !configured) return;
+        if (eventsRunning || !configured || wasAway) return;
         eventsRunning = true;
         eventFails = 0;
         eventTimer.interval = 100;
@@ -341,13 +384,11 @@ PageStackWindow {
     }
 
     function pollEvents() {
-        if (!eventsRunning || !configured || eventInFlight) return;
-        eventInFlight = true;
+        if (!eventsRunning || !configured || Poll.cancel) return;
         var url = Api.eventsUrl(baseUrl, lastEventId, relayOffline ? 0 : Api.LONGPOLL_SERVER_SECONDS);
-        send({ method: "GET", url: url, token: deviceToken,
-               timeout: Api.LONGPOLL_TIMEOUT_MS, longpoll: true }, function (status, data, err) {
-            eventInFlight = false;
-            if (!eventsRunning) return;
+        Poll.cancel = send({ method: "GET", url: url, token: deviceToken,
+                             timeout: Api.LONGPOLL_TIMEOUT_MS, longpoll: true }, function (status, data, err) {
+            Poll.cancel = null;
             if (status === 204) {
                 eventFails = 0;
                 relayAnswered();
@@ -359,9 +400,7 @@ PageStackWindow {
                 relayAnswered();
                 if (data.last_id !== undefined && data.last_id !== null)
                     lastEventId = data.last_id;
-                if (data.reset) dataRev++;
-                var events = data.events || [];
-                for (var i = 0; i < events.length; i++) handleEvent(events[i]);
+                handleEvents(data.events || [], !!data.reset);
                 scheduleEventPoll(100);
                 return;
             }
@@ -393,33 +432,19 @@ PageStackWindow {
         eventTimer.restart();
     }
 
-    function handleEvent(ev) {
-        if (!ev) return;
-        var type = ev.type || "";
-        var d = ev.data || {};
-        if (type === "message.new") {
-            toast("Nieuw bericht: " + Format.trimText(d.subject || "", 50));
-            dataRev++;
-        } else if (type === "grade.new") {
-            var val = Format.gradeValue(d.value);
-            toast("Nieuw cijfer: " + (d.subject || "") + (val !== "—" ? " " + val : ""));
-            dataRev++;
-        } else if (type === "grade.changed") {
-            if (d.reason !== "weights")
-                toast("Cijfer gewijzigd: " + (d.subject || ""));
-            dataRev++;
-        } else if (type === "schedule.changed") {
-            toast("Rooster gewijzigd");
-            dataRev++;
-        } else if (type === "auth.expired") {
-            account = copyAccount(account, "needs_login");
-            loadSession(function () {});
-        } else if (type === "account.changed") {
-            loadSession(function () {});
-            dataRev++;
-        } else {
-            dataRev++;
+    // One banner and one round of requests for everything that came in together.
+    function handleEvents(events, reset) {
+        var reload = reset, session = false;
+        for (var i = 0; i < events.length; i++) {
+            var type = events[i].type || "";
+            if (type === "auth.expired") account = copyAccount(account, "needs_login");
+            if (type === "auth.expired" || type === "account.changed") session = true;
+            if (type !== "auth.expired") reload = true;
         }
+        var text = Format.newsText(events);
+        if (text !== "") toast(text);
+        if (session) loadSession(function () {});
+        if (reload) dataRev++;
     }
 
     Timer {

@@ -21,7 +21,7 @@ def _norm(path: str) -> str:
 def test_every_route_is_documented_and_exists():
     routes = {(m.upper(), _norm(p)) for m, p in re.findall(r'r\.add_(get|post)\(r?"([^"]+)"', SOURCES)}
     rows = {(m, _norm(p)) for m, p in re.findall(r"^\| (GET|POST) \| `([^`]+)`", DOC, re.M)}
-    assert len(routes) == 32
+    assert len(routes) == 33
     assert routes == rows
 
 

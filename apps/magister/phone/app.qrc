@@ -25,6 +25,7 @@
     <file>qml/ImagePage.qml</file>
     <file>qml/js/api.js</file>
     <file>qml/js/lists.js</file>
+    <file>qml/js/poll.js</file>
     <file>qml/js/cache.js</file>
     <file>qml/js/format.js</file>
     <file>qml/js/strings.js</file>

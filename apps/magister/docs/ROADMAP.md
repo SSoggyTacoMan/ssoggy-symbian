@@ -4,7 +4,8 @@
 (`~/Symbian/SYMMAGISTER-PLAN.md`, §10).
 
 CI (first run 2026-12-26, branch `symmagister/devin`): `magister / tests` and `magister / UI tests` pass, including the
-Qt 4.8 run of the app. `magister / Build .sis` has not run.
+Qt 4.8 run of the app. `magister / Build .sis` passed on `main` (`78cc97f3`, package 0.1.1); that package has not been
+installed on a phone, and it lacks the fixes below.
 
 ## Phase A: live facts and fixtures
 
@@ -23,14 +24,21 @@ Qt 4.8 run of the app. `magister / Build .sis` has not run.
 
 ## Phase C: phone app
 
-- [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: written; the C++ compiles with desktop Qt 4.8, the
-  `.sis` has never been built
+- [~] C1 Skeleton, QML guard, node tests, `magister-build-sis.yml`: compile-checked in CI (0.1.1); never installed
 - [x] C2 `api.js`, `cache.js`, `format.js`, `strings.js`, their node tests green in CI
 - [~] C3 Setup page against `--demo`: rendered in the harness
 - [~] C4 Vandaag and Rooster: rendered in the harness
 - [~] C5 Cijfers and the calculator: rendered in the harness
 - [~] C6 Berichten: rendered in the harness; the attachment saver (C++) is tested with desktop Qt 4.8
-- [~] C7 Offline, errors, unpairing: rendered in the harness
+- [~] C7 Offline, errors, unpairing: rendered in the harness. Fixed after 0.1.1, so not in a `.sis` yet:
+  - Qt 4 hid the relay's error texts, every error looked like a relay that is away ([PROTOCOL.md](PROTOCOL.md), "Errors on Qt 4")
+  - a late answer could land on another child, folder or year, and in its cache
+  - a school that switches grades or messages off gave a permanent "offline" banner on Vandaag
+  - the five tabs had no width in Belle's toolbar, so they couldn't be tapped (found with Nokia's own `ToolBarLayout.qml`)
+  - "Meer laden" and any news threw the reader back to the top of a list; news also dropped the pages loaded so far
+  - "Nu" and "Vandaag" stayed at the moment of the last answer, also with saved data from yesterday
+  - no way to close the app or to leave the setup page; the long-poll went on in the background
+  - pictures too large for the heap were opened in the app
 - [x] C8 Harness screenshots, HARDWARE.md, UI-CHECKLIST.md, PERFORMANCE.md
 - [ ] C9 On the N8. Needs the owner
 
@@ -51,5 +59,5 @@ Qt 4.8 run of the app. `magister / Build .sis` has not run.
 - The operator page always asks for the relay key (the plan made it optional). Without one, anybody on the Wi-Fi could pair
   a phone and read the grades.
 - Where the relay will run (a Pi at home, a1), and with that a deploy workflow and HTTPS.
-- Running `magister-build-sis.yml` (a Windows runner costs minutes; it also runs on a push to `main`).
+- Merging branch `symmagister/finish` (that builds the next `.sis`; a Windows runner costs minutes).
 - Symstore entry, once the app has been verified on an N8.

@@ -94,3 +94,15 @@ test("school URLs", () => {
     assert.equal(API.absencesUrl(b, "2026-12-01", "2026-12-02", "7"), "http://r/api/v1/absences?from=2026-12-01&to=2026-12-02&child=7");
     assert.equal(API.contactsUrl(b, "van dijk"), "http://r/api/v1/contacts?q=van%20dijk");
 });
+
+test("a message list keeps its lower pages when the first one comes in again", () => {
+    const ids = (rows) => plain(rows).map((r) => r.id);
+    const list = (...n) => n.map((id) => ({ id: "" + id }));
+    assert.deepEqual(ids(L.append(list(9, 8), list(8, 7))), ["9", "8", "7"]);
+    // one new message pushed "6" down to the second page
+    const old = list(9, 8, 7, 6, 5, 4), first = list(10, 9, 8, 7);
+    assert.deepEqual(ids(L.append(first, L.below(old, first))), ["10", "9", "8", "7", "6", "5", "4"]);
+    assert.deepEqual(ids(L.below(old, list(30, 29))), []);      // another list
+    assert.deepEqual(ids(L.below(old, [])), []);
+    assert.deepEqual(ids(L.below([], first)), []);
+});

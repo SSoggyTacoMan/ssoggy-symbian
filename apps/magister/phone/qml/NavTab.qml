@@ -9,6 +9,8 @@ Item {
     property bool on: false
     property bool dot: false
     signal clicked
+    implicitWidth: 60           // Belle's ToolBarLayout goes by these, not by width
+    implicitHeight: 52
     width: 60
     height: 52
 

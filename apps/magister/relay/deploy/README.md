@@ -24,5 +24,6 @@ Read the relay key once with `grep RELAY_KEY ~/symmagister/relay.env`, then sign
   `( set -a; . ~/symmagister/relay.env; SYMMAGISTER_DATA_DIR=~/symmagister/data .venv/bin/python -m symmagister_relay --pair )`
 - **Port:** 8787/tcp on the home network only. Don't forward it on the router. For use away from home, use a VPN to the
   home network.
-- **Behind a proxy:** let it set `X-Real-IP` (the guess limits count per address) and give `/api/v1/events` a read timeout
-  over 30 s. A public address needs HTTPS and a decision by the owner first.
+- **HTTPS for the relay page:** [`nginx-symmagister.conf`](nginx-symmagister.conf) is an example for the home network. Another
+  proxy has to do the same: set `X-Real-IP` (the guess limits count per address) and `X-Forwarded-Proto`, and give
+  `/api/v1/events` a read timeout over 30 s. A public address needs a decision by the owner first.
