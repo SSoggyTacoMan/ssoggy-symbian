@@ -30,7 +30,7 @@ original brief. Read [docs/JOURNAL.md](docs/JOURNAL.md) for what happened when, 
 | `phone/native/` | Direct mode's native code: `directsocket` (TLS WebSocket + zlib-stream), `racrypto` (QR sign-in RSA via vendored mbedtls), `wire.c` (JSON key dropping), `imageprovider`, `photos`, `pairserver` (sign in from a computer), `voicerecorder` |
 | `phone/pinning.h` | Trust-on-first-use certificate pinning for the relay (relay mode only) |
 | `phone/qml/Client.qml` | All phone networking and state: bootstrap, long-poll, reconnect, outbox, models, voice/GIF state |
-| `phone/qml/DirectBackend.qml` + `js/direct.js` + `js/direct/` | Direct mode: the relay protocol in process (constants and start-up, then one part per concern) |
+| `phone/qml/DirectBackend.qml` + `js/direct.js` | Direct mode: the relay protocol in process |
 | `phone/qml/*Page.qml` | Screens: Setup, Login, Home (DMs/Servers/Mentions/You), Channels, Chat, Pins, PhotoPicker, GifPicker |
 | `phone/qml/MessageDelegate.qml` | One chat row. Performance-critical: read its header comment before touching it |
 | `phone/qml/MessageMenu.qml` | A message's long-press menu, its dialogs and the quick replies (used by ChatPage) |
@@ -80,9 +80,8 @@ C++ or QML, say plainly that it is unverified, and suggest the CI build.
   (today: direct mode cannot encode or decode Opus voice).
 - Python and JS must agree on edge cases. Base64 is decoded strictly on both sides
   (`b64decode(validate=True)`), and rounding is spelled out (`int(x + 0.5)`, not `round()`).
-- `direct.js` `Qt.include()`s its parts from `js/direct/`, and they all share one scope (`B64`, etc.).
-  Check for name collisions before adding a top-level function, because a redefinition silently replaces
-  the earlier one. A part can't call another's function while it loads (no hoisting across files).
+- `direct.js` is one big file with shared helpers (`B64`, etc.). Check for name collisions before
+  adding a top-level function, because a redefinition silently replaces the earlier one.
 
 ### Qt 4.7 / QML 1.1 on a 680 MHz ARM11
 - QtQuick 1.1, `com.nokia.symbian 1.1`, QtMobility (`QtMultimediaKit`, feedback). No QtQuick 2,

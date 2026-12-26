@@ -568,14 +568,6 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
 - Evidence: relay 150 passed, node 134 passed, harness 19 scenarios 0 errors, qml4check clean.
   Not tried against real Discord (docs/VERIFY-LIVE.md) or on an N8.
 
-## 2026-12-25 — direct.js split
-
-- `direct.js` (3700 lines) is now constants + start-up, `Qt.include()`ing nine parts in `js/direct/`.
-  A pure move: no code changed.
-- The Node loader runs each part as its own program, as Qt does, so a load-time dependency on a
-  later part would fail there. Evidence: node 134 passed, harness 19 scenarios 0 errors, qml4check
-  clean, and `qmlviewer` on Qt 4.8 sees every part's functions. Not run on an N8.
-
 ## 2026-12-26 — the Symbian build works again
 
 - The `.sis` build on `main` had failed since 14 December. Fixed: Qt 4.7's `subjectInfo` gives a
@@ -612,3 +604,8 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
   of name for every app.
 - The forum's tag chips used a colour that does not exist and came out white.
 - Evidence: node, harness and qml4check clean. Not on an N8.
+
+## 2026-12-26 — direct.js split undone
+
+- The split into `js/direct/` is reverted: nine `Qt.include()`d files are nine reads and parses
+  when direct mode starts on the phone, for no user-visible gain. It stays one file.

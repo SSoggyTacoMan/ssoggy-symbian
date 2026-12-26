@@ -80,7 +80,7 @@ def fingerprint(cert_path: Path) -> str:
 def fingerprint_sha1(cert_path: Path) -> str:
     """SHA-1 of the same certificate: what Symspot builds before S9 show
     while pairing, and what their pins hold until the phone moves them over."""
-    return hashlib.sha1(_der(cert_path)).hexdigest().upper()
+    return hashlib.sha1(_der(cert_path), usedforsecurity=False).hexdigest().upper()
 
 
 def short_fingerprint(fp: str) -> str:

@@ -14,7 +14,7 @@ bad=$(grep -n '^import ' qml/*.qml | grep -vE 'import (QtQuick 1\.[01]|com\.noki
 [ -n "$bad" ] && say "imports outside the Qt Quick 1.1 whitelist:" && echo "$bad"
 
 # ES6 syntax (line comments stripped first, so "let go" in prose doesn't count).
-for f in qml/*.qml qml/js/*.js qml/js/direct/*.js; do
+for f in qml/*.qml qml/js/*.js; do
     code=$(sed -e 's|//.*$||' "$f")
     printf "%s\n" "$code" | grep -nE '(^|[^A-Za-z_.])(let|const)[[:space:]]+[A-Za-z_]' >/dev/null && say "$f: let/const"
     printf "%s\n" "$code" | grep -nE '=>' >/dev/null && say "$f: arrow function"
@@ -52,7 +52,7 @@ grep -q 'setting("liteMode", "1")' qml/Client.qml || say "Client.qml: liteMode m
 
 # Every file the app loads is compiled into the .sis through the qrc — and no qrc entry
 # may point at a file that does not exist.
-for f in qml/*.qml qml/js/*.js qml/js/direct/*.js qml/icons/*.png qml/sounds/*.wav qml/emoji/*.png; do
+for f in qml/*.qml qml/js/*.js qml/icons/*.png qml/sounds/*.wav qml/emoji/*.png; do
     grep -q "<file>$f</file>" symbiscord.qrc || say "$f is not in symbiscord.qrc"
 done
 grep -o '<file>[^<]*</file>' symbiscord.qrc | sed 's/<file>//;s|</file>||' | while read -r f; do
