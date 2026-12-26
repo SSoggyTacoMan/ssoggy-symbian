@@ -15,7 +15,8 @@ printf 'SYMMAGISTER_SECRET_KEY=%s\nSYMMAGISTER_RELAY_KEY=%s\n' "$(openssl rand -
 .venv/bin/python -m symmagister_relay
 ```
 
-`--local` listens on this computer only, `--demo` serves a made-up school, `--port` and `--env` do what they say.
+Settings come from the environment, and from `.env` in the folder you start it in. `--local` listens on this computer
+only, `--demo` serves a made-up school, `--port` does what it says.
 
 | Variable | Default | What |
 |---|---|---|

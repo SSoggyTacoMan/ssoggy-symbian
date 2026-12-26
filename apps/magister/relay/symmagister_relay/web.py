@@ -132,7 +132,8 @@ ID = r"\d{1,18}"
 
 
 # -------------------------------------------------------------------- the phone
-async def health(request: web.Request) -> web.Response:
+# aiohttp handlers and the operator's actions are awaited, so they are coroutines even without an await (hence NOSONAR).
+async def health(request: web.Request) -> web.Response:  # NOSONAR
     return jresp({"ok": True, "app": "symmagister-relay", "version": __version__,
                   "demo": request.app[RELAY].config.demo})
 
@@ -145,14 +146,14 @@ async def pair(request: web.Request) -> web.Response:
     return jresp({"device_token": token, "relay_name": name})
 
 
-async def unpair(request: web.Request) -> web.Response:
+async def unpair(request: web.Request) -> web.Response:  # NOSONAR
     relay = request.app[RELAY]
     relay.store.remove_device(request[DEVICE]["id"])
     relay.events.wake()
     return jresp({"unpaired": True})
 
 
-async def session(request: web.Request) -> web.Response:
+async def session(request: web.Request) -> web.Response:  # NOSONAR
     return jresp(request.app[RELAY].session())
 
 
@@ -323,7 +324,7 @@ def _back() -> web.Response:
     return web.Response(status=303, headers={"Location": "/", "Cache-Control": "no-store"})
 
 
-async def home(request: web.Request) -> web.Response:
+async def home(request: web.Request) -> web.Response:  # NOSONAR
     relay = request.app[RELAY]
     opened = request.app[OPERATOR].session(request.cookies.get(COOKIE))
     if opened is None:
@@ -366,7 +367,7 @@ def operator_action(action):
 
 
 # An action answers (what the page shows it as, the JSON answer).
-async def login_start(request: web.Request, body: dict) -> tuple[str, dict]:
+async def login_start(request: web.Request, body: dict) -> tuple[str, dict]:  # NOSONAR
     if AUTH not in request.app:
         raise RelayError(409, "demo", "In de demo hoef je niet in te loggen.")
     return "login", request.app[AUTH].start_login(str(body.get("school", "")), str(body.get("username", "")))
@@ -381,7 +382,7 @@ async def login_complete(request: web.Request, body: dict) -> tuple[str, dict]:
     return "notice", {**relay.session(), "text": "Gelukt: de relay is ingelogd bij Magister."}
 
 
-async def account_forget(request: web.Request, _: dict) -> tuple[str, dict]:
+async def account_forget(request: web.Request, _: dict) -> tuple[str, dict]:  # NOSONAR
     relay = request.app[RELAY]
     if relay.config.demo:
         raise RelayError(409, "demo", "De demo heeft geen echt account.")
@@ -390,11 +391,11 @@ async def account_forget(request: web.Request, _: dict) -> tuple[str, dict]:
     return "notice", {"forgotten": True, "text": "Het account en de bewaarde gegevens zijn van deze relay gewist."}
 
 
-async def pair_new(request: web.Request, _: dict) -> tuple[str, dict]:
+async def pair_new(request: web.Request, _: dict) -> tuple[str, dict]:  # NOSONAR
     return "code", {"code": request.app[PAIRING].new_code(), "expires_in": CODE_TTL}
 
 
-async def device_revoke(request: web.Request, body: dict) -> tuple[str, dict]:
+async def device_revoke(request: web.Request, body: dict) -> tuple[str, dict]:  # NOSONAR
     relay = request.app[RELAY]
     device_id = str(body.get("id", ""))
     if not re.fullmatch(r"\d{1,9}", device_id, re.ASCII) or not relay.store.remove_device(int(device_id)):
@@ -403,7 +404,7 @@ async def device_revoke(request: web.Request, body: dict) -> tuple[str, dict]:
     return "notice", {"revoked": True, "text": "De telefoon is ontkoppeld."}
 
 
-async def lock(request: web.Request, _: dict) -> tuple[str, dict]:
+async def lock(request: web.Request, _: dict) -> tuple[str, dict]:  # NOSONAR
     request.app[OPERATOR].lock(request.cookies.get(COOKIE))
     return "notice", {"locked": True, "text": ""}
 

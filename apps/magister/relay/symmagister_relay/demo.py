@@ -566,7 +566,8 @@ class DemoUpstream:
     async def spare(self) -> None:
         """The demo has no rate limit."""
 
-    async def get(self, lane: str, path: str, params: dict | None = None):
+    # These stand in for magister.Magister, so they are coroutines though nothing is awaited (hence NOSONAR).
+    async def get(self, lane: str, path: str, params: dict | None = None):  # NOSONAR
         status, answer = self.school.respond("GET", path, params or {})
         if status == 404:
             raise not_found("Dit staat niet (meer) in Magister.")
@@ -575,14 +576,14 @@ class DemoUpstream:
     async def follow(self, lane: str, link: str | None, params: dict | None = None):
         return await self.get(lane, relative(link, API_BASE), params)
 
-    async def patch(self, lane: str, path: str, body: dict) -> None:
+    async def patch(self, lane: str, path: str, body: dict) -> None:  # NOSONAR
         if self.school.respond("PATCH", path, {}, body)[0] == 404:
             raise not_found("Dit staat niet (meer) in Magister.")
 
-    async def post(self, lane: str, path: str, body: dict) -> None:
+    async def post(self, lane: str, path: str, body: dict) -> None:  # NOSONAR
         self._write("POST", path, body)
 
-    async def delete(self, lane: str, path: str) -> None:
+    async def delete(self, lane: str, path: str) -> None:  # NOSONAR
         self._write("DELETE", path, None)
 
     def _write(self, method: str, path: str, body: dict | None) -> None:

@@ -1,4 +1,4 @@
-"""python -m symmagister_relay [--demo] [--local] [--port N] [--env FILE] [--pair]
+"""python -m symmagister_relay [--demo] [--local] [--port N] [--pair]
 
 Settings are environment variables; see relay/README.md.
 """
@@ -58,7 +58,8 @@ async def build(cfg: Config, clock=time.time) -> tuple[web.Application, str]:
         upstream = Magister(http, auth)
     app = make_app(Relay(cfg, store, upstream, events), Pairing(store, cfg.demo), Operator(key), auth)
 
-    async def close_store(_: web.Application) -> None:
+    # aiohttp's cleanup hooks must be coroutines (hence NOSONAR)
+    async def close_store(_: web.Application) -> None:  # NOSONAR
         store.close()
 
     app.on_cleanup.append(close_store)
@@ -97,7 +98,6 @@ def main() -> None:
     ap.add_argument("--demo", action="store_true", help="a made-up school; no Magister account needed")
     ap.add_argument("--local", action="store_true", help="listen on this computer only (127.0.0.1)")
     ap.add_argument("--port", type=int, help="override SYMMAGISTER_PORT")
-    ap.add_argument("--env", type=Path, default=Path(".env"), help="env file to load (default .env)")
     ap.add_argument("--pair", action="store_true", help="print a pairing code for the relay that is running, and exit")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
@@ -105,7 +105,7 @@ def main() -> None:
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)-5s %(name)s: %(message)s", datefmt="%H:%M:%S")
     redact.install()
-    cfg = Config.from_env(args.env)
+    cfg = Config.from_env(Path(".env"))      # fixed name, in the folder it is started from
     init_sentry()
     cfg.demo = args.demo
     if args.local:

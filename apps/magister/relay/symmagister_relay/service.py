@@ -168,7 +168,8 @@ class Relay:
     async def _fetch(self, key: str, fetch: Callable, changed: Callable | None) -> dict:
         epoch = self._epoch
         payload = await fetch()
-        if epoch != self._epoch:
+        # Not always false (Sonar thinks so): signing in or out changes _epoch while we wait.
+        if epoch != self._epoch:  # NOSONAR
             raise unavailable()
         old = self.store.cache_get(key)
         self.store.cache_put(key, payload)
