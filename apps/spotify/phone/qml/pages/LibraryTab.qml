@@ -38,6 +38,7 @@ Item {
     Feed {
         id: feed
         store: tab.store
+        keepOffline: true
     }
 
     Component.onCompleted: applyFilter()
@@ -45,10 +46,15 @@ Item {
     Connections {
         target: tab.store
         onPairedChanged: tab.applyFilter()
+        // Back online after showing a saved copy or an error: load it fresh.
+        onConnectedChanged: if (tab.store.connected && (feed.note !== "" || feed.error !== "")) feed.reload()
     }
+
+    TopKeeper { id: keeper; view: list }
 
     ListView {
         id: list
+        objectName: "libraryList"
         anchors.fill: parent
         clip: true
         model: feed.model
@@ -65,6 +71,7 @@ Item {
 
         header: Column {
             width: list.width
+            onHeightChanged: keeper.settle()
 
             Item {
                 width: parent.width
@@ -97,6 +104,11 @@ Item {
                     onSelected: tab.setFilter(index)
                 }
             }
+            SavedNote {
+                width: parent.width
+                text: feed.note
+            }
+
 
             MediaRow {
                 visible: tab.filter === 0
@@ -118,6 +130,16 @@ Item {
                 iconColor: "#1f3a2b"
                 subItemIndicator: true
                 onClicked: tab.store.navigate("List", {title: "Recently played", path: "/v1/history"})
+            }
+            // Podcasts you follow; each opens its episodes (S6).
+            MediaRow {
+                visible: tab.filter === 0
+                store: tab.store
+                entry: ({kind: "link", name: "Podcasts", sub: "Shows you follow"})
+                icon: Qt.resolvedUrl("../images/podcast.png")
+                iconColor: "#20304a"
+                subItemIndicator: true
+                onClicked: tab.store.navigate("List", {title: "Podcasts", path: "/v1/shows"})
             }
             MediaRow {
                 store: tab.store

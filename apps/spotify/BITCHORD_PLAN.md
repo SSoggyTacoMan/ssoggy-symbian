@@ -199,7 +199,10 @@ relay-side work being done once. Those all port. The table says which bucket eac
       (a query is remembered when you pick one of its results, so half-typed words don't pile up)
 
 ### C4. Scrobbling (relay)
-- [ ] Last.fm and ListenBrainz, set up on the relay's setup page; scrobble after half the song or 4 min
+- [x] Last.fm and ListenBrainz, set up on the relay's setup page; scrobble after half the song or 4 min
+      (`relay/symspot_relay/scrobble.py`: any device counts, listens are kept until delivered, tokens stay on
+      the relay). Tested against fake services; **owner: connect a real account once**
+- [~] Phone: Settings says which account songs go to, and when it has to be connected again
 
 ## Phase D roadmap: how it feels (cheap smoothness)
 
@@ -228,17 +231,20 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [~] Library filter as a sliding pill (Playlists / Albums / Artists)
 
 ### D6. Settings and tints
-- [ ] "Reduce animation" switch: springs become short fades, backdrop crossfade becomes a cut
-- [ ] Artist page header tinted from the artist photo via `/v1/palette`
+- [~] "Reduce animation" switch: built as **Lite mode** (Settings, on by default): springs, backdrop crossfade,
+      marquee and breathing cover off (`Store.liteMode`, `js/motion.js`)
+- [~] Artist page header tinted from the artist photo via `/v1/palette` (`ArtistPage.qml`)
 
 ## Phase E roadmap: lyrics, round two
 
 ### E1. Word-timed lyrics on the relay (from `TtmlLyrics.kt`, `BetterLyrics.kt`, `LyricsPlus.kt`, `BiniLyrics.kt`)
-- [ ] Port the TTML parser: words, syllables joined into words, singer (`ttm:agent`), background vocals
-- [ ] Sources ahead of LRCLIB in BitChord's order; all asked at once, word-timed answer wins
-      (the `ask_all` loop already does this)
-- [ ] These hosts are unofficial mirrors of Apple Music lyrics: **off by default**, one switch to turn on
-- [ ] Shape gains `"w": [[startMs, endMs, "word"], ...]` per line; line-only sources unchanged
+- [x] Port the TTML parser: words, syllables joined into words, singer (`ttm:agent`), background vocals
+      (`relay/symspot_relay/wordlyrics.py`; DTDs refused, documents capped at 1 MB)
+- [x] Sources ahead of LRCLIB in BitChord's order (BiniLyrics, BetterLyrics, LyricsPlus); all asked at
+      once, a word-timed answer wins, else the first line-timed one
+- [x] These hosts are unofficial mirrors of Apple Music lyrics: **off by default**, one switch to turn on
+      (`SYMSPOT_WORD_LYRICS=1` on the relay). Tested against fake hosts only, never the real ones
+- [x] Shape gains `"w": [[startMs, endMs, "word"], ...]` per line; line-only sources unchanged
 
 ### E2. Word-by-word lighting on the phone
 - [ ] Only the sung line is built from words: a `Flow` of `Text`s, each at 0.45 (`UNSUNG_ALPHA`)
@@ -246,14 +252,17 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [ ] Spike: is one `Flow` rebuild per line change smooth on the N8?
 
 ### E3. Duets and background vocals (`LyricAlignments.kt`)
-- [ ] Lines alternate sides when the singer changes; the whole song flips if nearly all of it lands right
-- [ ] Background vocals smaller (0.94) and dimmer (0.72) under their line
+- [~] Lines alternate sides when the singer changes; the whole song flips if nearly all of it lands right
+      (sides worked out and tested on the relay)
+- [~] Background vocals smaller (0.94) and dimmer (0.72) under their line
 
 ### E4. Lyrics settings
-- [ ] Source list with on/off and order, like BitChord's `LyricsSourcesDialog`
+- [~] Source list with on/off and order, like BitChord's `LyricsSourcesDialog` (Settings → Where lyrics
+      come from; kept per account on the relay, `GET`/`POST /v1/lyrics-sources`)
 
 ### E5. Landscape Now Playing (`LandscapePlayer.kt`)
-- [ ] Turn the phone: cover and controls on the left, lyrics on the right
+- [~] Turn the phone: cover on the left, title and controls on the right; full-screen lyrics grow over the cover
+      (`js/nowplayinglayout.js`, row M22 in `docs/HARDWARE.md`)
 
 ## Phase F roadmap: bigger extras
 
@@ -274,8 +283,10 @@ relay-side work being done once. Those all port. The table says which bucket eac
 - [ ] Holding a row lifts it (scale 1.03, shadow), dims the page, and opens the menu under it
 
 ### F3. Lyrics share card (`LyricsShareCard.kt`)
-- [ ] Pick lines; the relay renders a 9:16 card on the cover's colours; shown as a QR code to grab it
-      with another phone, or saved to the relay's setup page
+- [x] The relay renders a 9:16 card on the cover's colours and keeps it for an hour under an address
+      nobody can guess (`relay/symspot_relay/card.py`, `POST /v1/lyrics-card`)
+- [~] Phone: Now Playing's menu → Share lyrics…: pick up to 8 lines, scan the QR code with another phone
+      (the setup page half was dropped: the QR code does the same with fewer steps)
 
 
 ## Phase G roadmap: the second look at BitChord (looks and feel)
@@ -317,14 +328,14 @@ Same markers: `[x]` done and tested, `[~]` built but not yet tried on the N8, `[
       (`Util.matchesWords`, tested by `phone/tools/test_util.js`)
 
 ### Later
-- [ ] **G3** "Top picks" portrait cards on Home: cover on top, its foot blurred behind the caption (relay blurs once) (`TopPicksShelf.kt`)
-- [ ] **G5** Empty-cover placeholder: soft diagonal gradient plus a glyph (`CoverPlaceholder.kt`)
-- [ ] **G6** Welcome / pairing screens on the colour mesh with white capsule buttons (`OnboardingScreen.kt`)
-- [ ] **U3** Reorder your own playlists: drag handles, saved once (`ReorderPlaylistPage.kt`)
-- [ ] **U5** Volume slider on the Devices page, the playing device lit (`AudioOutputSheet.kt`)
+- [~] **G3** "Top picks" portrait cards on Home: cover on top, its foot blurred behind the caption (relay blurs once, `/v1/pick`) (`TopPicksShelf.kt`)
+- [~] **G5** Empty-cover placeholder: soft diagonal gradient plus a glyph (`CoverPlaceholder.kt`)
+- [~] **G6** Welcome / pairing screens on the colour mesh with white capsule buttons (`OnboardingScreen.kt`)
+- [~] **U3** Reorder your own playlists: drag handles, saved at each drop (`ReorderPlaylistPage.kt`); relay op `playlist_move` tested
+- [~] **U5** Volume slider on the Devices page, the playing device lit (`AudioOutputSheet.kt`): a slider per device, `volume` with `device_id` (S6)
 - [ ] **U6** Swipe up on Now Playing for the queue, down to close (goes with D2's spike)
-- [ ] **U7** Quick tiles (Like, Queue, Playlist) across the top of the song menu (goes with F2)
-- [ ] **U8** Replay as tap-through story cards (goes with F1) (`ReplayStories.kt`)
+- [~] **U7** Quick tiles (Like, Queue, Playlist) across the top of the song menu. The lift itself (F2) is motion and waits
+- [~] **U8** Replay as tap-through story cards, without a clock or motion (`ReplayStories.kt`)
 
 ### Not possible
 - Frosted menus and bars, motion covers, fading text edges: the N8 can't draw them.

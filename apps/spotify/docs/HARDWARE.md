@@ -118,7 +118,17 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | M20 | Replay page (F1) | Library → Replay | Opens in < 2 s; note seconds | | | |
 | M21 | History and playlist filter (G) | Recently played; Add to playlist filter | Works with accents and word order | | | |
 | M22 | Landscape Now Playing | Turn the phone on Now Playing | Turns; other pages stay portrait | | | |
-| M23 | Light/high contrast and font size (S9) | Settings → Theme, Text size (blocked: those settings do not exist yet — S9) | Readable in sunlight; nothing clipped | | | |
+| M24 | Duets and background vocals (E3) | Relay with `SYMSPOT_WORD_LYRICS=1`; a duet with lyrics open | Second singer on the right, backing line smaller; scrolling still smooth | | | |
+| M25 | Lyrics sources (E4) | Settings → Where lyrics come from; switch one off, move one up, reopen lyrics | Remembered; lyrics come from the first one that is on | | | |
+| M26 | Scrobbling (C4) | Connect ListenBrainz or Last.fm on the setup page; play a song past half; open Settings | The song is in that account's history once; Settings names the account | | | |
+| M27 | Lyrics card (F3) | Now Playing → menu → Share lyrics…; pick 3 lines; scan the code with another phone | The other phone shows the picture | | | |
+| M28 | Top picks and placeholders (G3, G5) | Open Home on a slow connection; swipe the tall cards | Cards snap and read well; empty covers show the note | | | |
+| M29 | Welcome on the mesh (G6) | Unpair, look at both screens | Text readable in daylight; pills easy to hit | | | |
+| M30 | Reorder a playlist (U3) | Your own playlist → lines in the toolbar; drag a song down past one screen, then up | Row follows the finger; same order in Spotify afterwards | | | |
+| M31 | Volume on Devices (U5) | Devices; drag the volume of the playing device | That device changes; the row is lit | | | |
+| M32 | Song menu tiles (U7) | Hold a song; try all three tiles | Menu closes, each does its job; the tiles fill the menu's width | | | |
+| M33 | Replay cards (U8) | Replay → play button; tap right and left | Cards change at once; past the last one goes back | | | |
+| M23 | Large lyrics (S9) | Settings → Large lyrics; read the lyrics outdoors | Readable in sunlight; nothing clipped (there is no light theme) | | | |
 
 ## 6. Local files and offline
 
@@ -127,6 +137,15 @@ Every row is built and **not verified on N8**. Run each with Lite mode **on** (d
 | F1 | Library scan | Library → On this phone, 2000 files | Note time and whether memory warnings appear | | | |
 | F2 | Local playback | Play, next, previous, seek, auto-advance | All work; seek in C++ (no `Audio.position` write) | | | |
 | F3 | Offline open | Relay off, open Symspot | Last library shows with "Can't reach relay: showing what was saved at hh:mm" | | | |
+| F4 | Offline while open (S5) | Home loaded; stop the relay; pull down to reload | The rows stay, with the "saved at" line; nothing goes blank | | | |
+| F5 | Relay health (S5) | Settings → Phone test → *Check relay* | One line: relay version and `player ok`/`idle`; librespot version; Spotify calls; disk free | | | |
+| F6 | Unplayable song (S5) | Play a song that is not available in your country | Toast "Spotify won't play that song here, so it was skipped.", and the next song starts (no silence) | | | |
+| F8 | Podcast resume (S6) | Library → Podcasts → a show; play an episode you stopped halfway on another device | Starts at that point; the row said "nn min left" | | | |
+| F9 | Device volume (S6, U5) | Devices page: move the slider of a device that is not playing | That device's volume changes; the playing one keeps its volume | | | |
+| F10 | Autoplay (S6) | Play the last song of an album on the phone | Similar songs follow (relay `SYMSPOT_AUTOPLAY=on`, the default); `off` stops | | | |
+| F11 | Pin upgrade (S9) | Pair over HTTPS with a build from before S9, install this build, open Symspot | Still connects; Settings shows a relay key matching the setup page's SHA-256 | | | |
+| F12 | Changed relay key (S9) | Reinstall the relay (new certificate), open Symspot | Settings says the key changed; "Forget relay key and pair again" goes back to pairing | | | |
+| F7 | Quota message (S5, only if reachable) | When Spotify answers 429 QUOTA_EXCEEDED | Toast names the quota and the wait; lists show their saved copy | | | |
 
 ## 7. Public relay
 

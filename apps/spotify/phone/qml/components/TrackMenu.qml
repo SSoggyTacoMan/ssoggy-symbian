@@ -1,5 +1,7 @@
-// Long-press menu for a song: queue it, like it, put it in a playlist (or
-// take it out of the one you're looking at), go to its album or artist.
+// Long-press menu for a song. Three tiles across the top for what people do
+// most (queue it, like it, put it in a playlist), after BitChord's song menu;
+// below them take it out of the playlist you're looking at, go to its album
+// or artist, and what the page adds.
 //
 // An Item holding the menu and its dialogs side by side: a ContextMenu puts
 // its own children inside the menu, which is no place for a dialog.
@@ -17,11 +19,34 @@ Item {
     property string playlistName: ""
     // Now Playing adds "Sleep timer…" at the end (the page owns the picker).
     property bool showSleep: false
+    // And "Share lyrics…", once the song's words are there.
+    property bool showLyrics: false
 
     // A song was taken out of `playlistId`, or a playlist changed.
     signal removed(string uri)
     signal playlistChanged(string changedId)
     signal sleepRequested()
+    signal lyricsRequested()
+
+    function close() {
+        contextMenu.close();
+    }
+
+    function addToQueue() {
+        var name = entry.name;
+        Relay.command("queue", {uri: entry.uri}, function (err) {
+            if (!err)
+                menu.store.notice("“" + name + "” added to the queue");
+        });
+    }
+
+    function toggleSaved() {
+        var on = !saved;
+        Relay.command("save", {uri: entry.uri, "on": on}, function (err) {
+            if (!err)
+                menu.store.toast(on ? "Added to Liked Songs" : "Removed from Liked Songs");
+        });
+    }
 
     function show(e) {
         entry = {
@@ -45,30 +70,39 @@ Item {
         id: contextMenu
 
         MenuLayout {
-            MenuItem {
-                text: "Add to queue"
-                onClicked: {
-                    var name = menu.entry.name;
-                    Relay.command("queue", {uri: menu.entry.uri}, function (err) {
-                        if (!err)
-                            menu.store.notice("“" + name + "” added to the queue");
-                    });
+            Row {
+                id: tiles
+                width: parent.width
+                height: 84
+
+                MenuTile {
+                    width: tiles.width / (menu.isSong ? 3 : 2)
+                    icon: "../images/queue.png"
+                    label: "Queue"
+                    onClicked: {
+                        contextMenu.close();
+                        menu.addToQueue();
+                    }
                 }
-            }
-            MenuItem {
-                text: menu.saved ? "Remove from Liked Songs" : "Save to Liked Songs"
-                onClicked: {
-                    var on = !menu.saved;
-                    Relay.command("save", {uri: menu.entry.uri, "on": on}, function (err) {
-                        if (!err)
-                            menu.store.toast(on ? "Added to Liked Songs" : "Removed from Liked Songs");
-                    });
+                MenuTile {
+                    width: tiles.width / (menu.isSong ? 3 : 2)
+                    icon: menu.saved ? "../images/heart_on.png" : "../images/heart.png"
+                    label: menu.saved ? "Liked" : "Like"
+                    onClicked: {
+                        contextMenu.close();
+                        menu.toggleSaved();
+                    }
                 }
-            }
-            MenuItem {
-                text: "Add to playlist…"
-                visible: menu.isSong
-                onClicked: picker.pick(menu.entry.uri, menu.entry.name)
+                MenuTile {
+                    width: tiles.width / 3
+                    visible: menu.isSong
+                    icon: "../images/add.png"
+                    label: "Playlist"
+                    onClicked: {
+                        contextMenu.close();
+                        picker.pick(menu.entry.uri, menu.entry.name);
+                    }
+                }
             }
             MenuItem {
                 text: "Remove from this playlist"
@@ -86,6 +120,11 @@ Item {
                 visible: menu.entry.artist_id !== undefined && menu.entry.artist_id !== ""
                 onClicked: menu.store.open({kind: "artist", uri: "spotify:artist:" + menu.entry.artist_id,
                                             name: menu.entry.artists, img: ""})
+            }
+            MenuItem {
+                text: "Share lyrics…"
+                visible: menu.showLyrics
+                onClicked: menu.lyricsRequested()
             }
             MenuItem {
                 text: menu.store && menu.store.sleep ? "Sleep timer (on)…" : "Sleep timer…"

@@ -12,21 +12,27 @@
     "src/main.cpp",
     "src/settings.cpp",
     "src/relaynet.cpp",
+    "src/sha256.cpp",
     "src/pcmplayer.cpp",
     "src/mediakeys.cpp",
     "src/streamproxy.cpp",
     "src/locallibrary.cpp",
+    "src/libraryscanner.cpp",
+    "src/id3tags.cpp",
     "src/nowplaying.cpp"
   ],
   "moc_headers": [
     "src/settings.h",
     "src/relaynet.h",
+    "src/sha256.h",
     "src/pcmplayer.h",
     "src/mediakeys.h",
     "src/loader.h",
     "src/startuplog.h",
     "src/streamproxy.h",
     "src/locallibrary.h",
+    "src/libraryscanner.h",
+    "src/id3tags.h",
     "src/nowplaying.h"
   ],
   "qt_modules": [

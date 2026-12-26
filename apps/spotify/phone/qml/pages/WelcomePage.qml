@@ -227,6 +227,20 @@ Page {
         }
     }
 
+    // The colour mesh other pages get from the relay; there is none to ask yet.
+    Image {
+        anchors.fill: parent
+        asynchronous: true
+        fillMode: Image.Stretch
+        sourceSize.width: 360
+        sourceSize.height: 640
+        source: "../images/welcome_mesh.jpg"
+    }
+    Rectangle {
+        anchors.fill: parent
+        color: "#59000000"
+    }
+
     // --- find / manual -----------------------------------------------------
     Flickable {
         anchors.fill: parent
@@ -300,7 +314,7 @@ Page {
                 text: page.error
             }
 
-            Button {
+            CapsuleButton {
                 width: parent.width
                 visible: Config.defaultRelay !== ""
                 enabled: !page.busy
@@ -368,8 +382,9 @@ Page {
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
             }
 
-            Button {
+            CapsuleButton {
                 width: parent.width
+                quiet: Config.defaultRelay !== ""
                 text: "Connect"
                 enabled: !page.busy && address.text !== ""
                 onClicked: page.connectTo(address.text)
@@ -381,8 +396,9 @@ Page {
                 ListItemText { anchors.fill: parent.paddingItem; role: "Heading"; text: "Without a relay" }
             }
 
-            Button {
+            CapsuleButton {
                 width: parent.width
+                quiet: true
                 text: "Play music on this phone"
                 onClicked: page.store.navigate("Local", {})
             }
@@ -499,8 +515,8 @@ Page {
                 height: keyColumn.height + 2 * platformStyle.paddingMedium
                 visible: page.fingerprint !== ""
                 radius: 8
-                color: "#1b1b1b"
-                border.color: "#333333"
+                color: "#66000000"
+                border.color: "#33ffffff"
 
                 Column {
                     id: keyColumn
@@ -557,8 +573,10 @@ Page {
                 running: page.mode === "pairing"
             }
 
-            Button {
+            CapsuleButton {
                 anchors.horizontalCenter: parent.horizontalCenter
+                width: 200
+                quiet: true
                 text: "Cancel"
                 onClicked: page.cancel("")
             }
