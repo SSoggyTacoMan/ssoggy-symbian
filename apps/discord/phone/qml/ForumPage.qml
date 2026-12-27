@@ -17,6 +17,10 @@ Page {
     tools: ToolBarLayout {
         ToolButton { iconSource: "toolbar-back"; onClicked: pageStack.pop() }
         ToolButton {
+            iconSource: "toolbar-add"   // a new post, with the tag being filtered on
+            onClicked: page.app.openNewThread(page.forumId, "", page.tagFilter, "")
+        }
+        ToolButton {
             iconSource: "toolbar-refresh"
             enabled: page.client && !page.client.forumLoading
             onClicked: page.client.loadForum(page.forumId, 0, page.tagFilter)
@@ -61,7 +65,7 @@ Page {
                             width: chipText.width + 24
                             height: parent.height
                             radius: height / 2
-                            color: page.tagFilter === modelData.id ? T.accent : T.bgPanel
+                            color: page.tagFilter === modelData.id ? T.accent : T.bgRaised
                             border.color: T.accent; border.width: page.tagFilter === modelData.id ? 0 : 1
                             Text {
                                 id: chipText
@@ -85,7 +89,7 @@ Page {
                         width: sortText.width + 24
                         height: parent.height
                         radius: height / 2
-                        color: T.bgPanel
+                        color: T.bgRaised
                         border.color: T.accent; border.width: 1
                         Text {
                             id: sortText

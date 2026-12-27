@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .images import ICON
+
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 # Starred entries outlive their feed: deleting a feed moves them to this hidden one.
 STARRED_URL = "sympress:starred"
@@ -72,8 +74,8 @@ def token_hash(token: str) -> str:
 
 
 class Store:
-    def __init__(self, path: Path | str, clock: Callable[[], float] = time.time):
-        self.clock = clock
+    def __init__(self, path: Path | str, clock: Callable[[], float] = time.time, max_picture_bytes: int = 0):
+        self.clock, self.max_picture_bytes = clock, max_picture_bytes
         if path != ":memory:":
             path = Path(path)
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -268,6 +270,23 @@ class Store:
     def put_image(self, digest: str, w: int, img) -> None:
         self.write("INSERT OR REPLACE INTO images(hash, w, content_type, width, height, bytes, fetched_at) VALUES(?,?,?,?,?,?,?)",
                    digest, w, img.content_type, img.width, img.height, img.data, self.now())
+        if self.max_picture_bytes and w != ICON:
+            self._trim_pictures(digest)
+
+    def _trim_pictures(self, keep: str) -> None:
+        """Drop the oldest pictures above the ceiling. Their addresses are forgotten, so they can be fetched again."""
+        total = self.one("SELECT COALESCE(SUM(LENGTH(bytes)), 0) AS n FROM images WHERE w != ?", ICON)["n"]
+        if total <= self.max_picture_bytes:
+            return
+        oldest = self.all("""SELECT hash, SUM(LENGTH(bytes)) AS size FROM images WHERE w != ? AND hash != ?
+                             GROUP BY hash ORDER BY MIN(fetched_at)""", ICON, keep)
+        with self.db:
+            for digest, size in oldest:
+                if total <= self.max_picture_bytes:
+                    break
+                total -= size
+                self.db.execute("DELETE FROM images WHERE hash = ? AND w != ?", (digest, ICON))
+                self.db.execute("DELETE FROM image_urls WHERE hash = ?", (digest,))
 
     # ---- devices
     def add_device(self, name: str, token: str) -> int:

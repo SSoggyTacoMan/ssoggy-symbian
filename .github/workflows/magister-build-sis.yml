@@ -69,6 +69,9 @@ jobs:
       # The check fails the build if the .sis doesn't carry the version meta.json gives the store.
       - name: Write build info for the store release, check the package version
         run: |
+          # GPL-3.0: the licence goes wherever the .sis goes (apps/magister/store/README.md).
+          cp apps/magister/LICENSE out/LICENSE.txt
+          cp apps/magister/NOTICE.md out/NOTICE.txt
           python apps/store/tools/make_meta.py --app symmagister \
             --version-from apps/magister/phone/Symmagister.pro \
             --version-code $((GITHUB_RUN_NUMBER + 0)) --commit "$GITHUB_SHA" \
@@ -91,5 +94,7 @@ jobs:
             out/*.sis
             out/*.sisx
             out/meta.json
+            out/LICENSE.txt
+            out/NOTICE.txt
             build.log
           if-no-files-found: warn

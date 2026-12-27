@@ -28,6 +28,7 @@ verified on N8.
 
 | User guild settings — read (D7) | `GET /users/@me/guilds/{guild_id}/settings` | docs.discord.food/resources/user-settings | OK (checked 2026-12-11): returns `{muted, mute_config: {end_time, selected_time_window}, message_notifications, channel_overrides: [{channel_id, muted, mute_config, message_notifications, ...}], ...}` |
 | User guild settings — write (D7) | `PATCH /users/@me/guilds/{guild_id}/settings` body `{muted?}` or `{channel_overrides: [{channel_id, muted, ...}]}` | docs.discord.food/resources/user-settings (modify user guild settings) | OK (checked 2026-12-11): body fields `muted`, `mute_config`, `message_notifications`, `channel_overrides` (array of override objects, merged) |
+| Start a thread / forum post (2026-12-25) | `POST /thread/new` | discord.py-self 2.x `http.start_thread_with_message` / `start_thread_in_forum` (`?use_nested_fields=true`) | Read from the library source, **not tried live**: thread on a message `{name, type: 11, auto_archive_duration, location}`; forum post `{name, applied_tags, message: {content}}`. A forum that requires a tag refuses a post without one |
 
 ## Endpoints planned for later milestones, checked the same way when coded
 

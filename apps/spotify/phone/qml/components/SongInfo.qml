@@ -70,8 +70,7 @@ Item {
             section("Audio on this phone");
             var mp3 = s.playFormat === "mp3";
             add("Format", mp3 ? "MP3" : "PCM, 44.1 kHz 16-bit stereo");
-            // PCM: 44100 × 16 bit × 2 channels. MP3: the relay's ffmpeg -b:a 160k.
-            add("Bitrate", mp3 ? "160 kbps" : "1411 kbps");
+            add("Bitrate", s.streamChoice.kbps + " kbps");
             add("Status", s.audioStatus);
             if (!mp3)
                 add("Buffer", s.audioLatencyMs + " ms");
@@ -86,7 +85,7 @@ Item {
         add("Network", s.remote ? "Across the internet" : "Local network");
         if (lyrics && lyrics.status === "ready") {
             section("Lyrics");
-            add("Source", lyrics.source || "–");
+            add("Source", Util.lyricsSource(lyrics.source) || "–");
             add("Synced", lyrics.synced ? "Yes" : "No");
             add("Offset", (lyrics.offsetMs > 0 ? "+" : "") + lyrics.offsetMs + " ms");
         }

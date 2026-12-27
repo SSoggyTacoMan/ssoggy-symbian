@@ -28,6 +28,11 @@ TOTAL_TIMEOUT = 20
 IDLE_TIMEOUT = 30     # a long download ends when nothing arrives for this long
 MAX_ROBOTS_BYTES = 500_000
 ROBOTS_TTL = 24 * 3600
+MAX_ROBOTS_SITES = 500
+SHARED_SECONDS = 60             # a feed several accounts follow is asked for this often at most
+MAX_SHARED_BYTES = 30_000_000
+MAX_SHARED_FEEDS = 300          # empty answers weigh nothing, but their addresses do
+VALIDATORS = (("ETag", "If-None-Match"), ("Last-Modified", "If-Modified-Since"))
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
@@ -141,6 +146,8 @@ class Fetcher:
         self._session: aiohttp.ClientSession | None = None
         self._streaming: aiohttp.ClientSession | None = None    # podcasts have connections of their own
         self._robots: dict[str, tuple[float, Robots | None]] = {}
+        self._shared: dict[str, tuple[float, Response]] = {}     # feed address -> (when, the last good answer)
+        self._sharing: dict[str, asyncio.Task] = {}
 
     def _new_session(self) -> aiohttp.ClientSession:
         resolver = None if self.allow_private else GuardedResolver()
@@ -218,6 +225,42 @@ class Fetcher:
                     raise FetchError("too_big", "Het bestand is te groot.")
             return Response(resp.status, str(resp.url), bytes(body), resp.headers)
 
+    async def feed(self, url: str, max_bytes: int, headers: dict) -> Response:
+        """Like get, for a feed: accounts that follow the same address share its download.
+
+        The caller's validators are answered from what is kept, so each account still hears 304
+        when it has the newest version; the site is asked with the relay's own.
+        """
+        when, kept = self._shared.get(url, (0.0, None))
+        if kept is None or when <= time.monotonic() - SHARED_SECONDS:
+            task = self._sharing.get(url)
+            if task is None:
+                task = self._sharing[url] = asyncio.ensure_future(self._download_feed(url, max_bytes, headers, kept))
+                task.add_done_callback(lambda done: (self._sharing.pop(url, None), done.cancelled() or done.exception()))
+            kept = await asyncio.shield(task)
+        if kept.status != 200:
+            return kept
+        # RFC 9110 13.2.2: a caller with an ETag is judged by it alone, whatever the date says.
+        for name, asked in VALIDATORS:
+            if asked in headers:
+                return Response(304, kept.url, b"", kept.headers) if headers[asked] == kept.headers.get(name) else kept
+        return kept
+
+    async def _download_feed(self, url: str, max_bytes: int, headers: dict, kept: Response | None) -> Response:
+        ask = {k: v for k, v in headers.items() if k not in ("If-None-Match", "If-Modified-Since")}
+        if kept is not None:
+            ask |= {asked: kept.headers[name] for name, asked in VALIDATORS if kept.headers.get(name)}
+        resp = await self.get(url, max_bytes, ask)
+        if resp.status == 304 and kept is not None:
+            resp = kept
+        self._shared.pop(url, None)
+        rule = resp.headers.get("Cache-Control", "").lower()
+        if resp.status == 200 and "private" not in rule and "no-store" not in rule:    # else it is not ours to hand on
+            self._shared[url] = (time.monotonic(), resp)
+            while len(self._shared) > MAX_SHARED_FEEDS or sum(len(r.body) for _, r in self._shared.values()) > MAX_SHARED_BYTES:
+                self._shared.pop(next(iter(self._shared)))
+        return resp
+
     @asynccontextmanager
     async def stream(self, url: str, headers: dict | None = None) -> AsyncIterator[aiohttp.ClientResponse]:
         """An open response for a long body (podcast audio): no total timeout, 30 s without data ends it."""
@@ -241,5 +284,7 @@ class Fetcher:
                 rules = None
             if rules is None:
                 ttl = 600
+            if len(self._robots) >= MAX_ROBOTS_SITES:
+                self._robots.pop(next(iter(self._robots)))
             self._robots[site] = (time.monotonic() + ttl, rules)
         return rules is not None and rules.allows(url)

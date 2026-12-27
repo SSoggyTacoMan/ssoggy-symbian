@@ -5,12 +5,13 @@ import "js/cache.js" as Store
 import "js/format.js" as Format
 import "js/strings.js" as Strings
 
-// An opdracht (plain text that came with the list) or one part of a studiewijzer (fetched here).
+// A lesson or an opdracht (all of it came with the list) or one part of a studiewijzer (fetched here).
 Page {
     id: page
     objectName: "detail"
     property string heading: ""
-    property string meta: ""
+    property variant facts: []           // [{icon, text}]
+    property variant tags: []            // [{text, tone}]
     property string plain: ""
     property string guideId: ""
     property string sectionId: ""
@@ -24,6 +25,7 @@ Page {
         var key = "cache:section:" + app.childKey() + ":" + guideId + ":" + sectionId;
         doc = Store.getJson(key, null);
         loading = true;
+        error = "";
         app.getJson(Api.sectionUrl(app.baseUrl, guideId, sectionId, app.childId), function (status, data, err) {
             loading = false;
             if (status === 200 && data) {
@@ -40,54 +42,56 @@ Page {
     Component.onCompleted: load()
     tools: BackTools {}
 
-    Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }
-
-    BackHeader { id: header; text: page.heading }
+    Rectangle { anchors.fill: parent; color: ui.page; z: -1 }
 
     Flickable {
-        anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors.fill: parent
         contentWidth: width
-        contentHeight: col.height + 28
+        contentHeight: col.height + 24
         clip: true
 
         Column {
             id: col
+            y: 12
             width: parent.width
-            spacing: 8
+            spacing: 14
 
-            StaleBar {
-                show: page.stale
-                text: Format.staleLabel(page.doc ? page.doc.updated_at : "")
+            Par {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
+                text: page.heading
+                font.pixelSize: ui.title
+                font.bold: true
             }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: page.meta !== ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.meta
-                color: app.subColor
-                font.pixelSize: 12
+            Row {
+                x: ui.margin
+                visible: page.tags.length > 0
+                spacing: 6
+                Repeater { model: page.tags; delegate: Tag { text: modelData.text; tone: modelData.tone } }
             }
-            Text {
-                x: 12
-                width: parent.width - 24
+            Notice { text: page.stale ? Format.staleLabel(page.doc ? page.doc.updated_at : "", app.nowIso) : "" }
+            Box {
+                x: ui.margin
+                visible: page.facts.length > 0
+                width: parent.width - 2 * ui.margin
+                height: factCol.height + 26
+                radius: ui.radius
+                color: ui.card
+                Column {
+                    id: factCol
+                    x: ui.pad
+                    y: 13
+                    width: parent.width - 2 * ui.pad
+                    spacing: 8
+                    Repeater { model: page.facts; delegate: Fact { width: factCol.width; wrap: true; icon: modelData.icon; text: modelData.text } }
+                }
+            }
+            Par {
+                x: ui.margin
+                width: parent.width - 2 * ui.margin
                 visible: page.plain !== ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
                 text: page.plain
-                color: app.textColor
-                font.pixelSize: 14
-            }
-            Text {
-                x: 12
-                width: parent.width - 24
-                visible: page.error !== "" && !page.doc
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.error
-                color: app.testColor
-                font.pixelSize: 13
+                lineHeight: 1.12
             }
             MarkupBlock {
                 doc: page.doc
@@ -97,8 +101,18 @@ Page {
         }
     }
 
+    EmptyState {
+        y: 130
+        visible: page.error !== "" && !page.doc
+        icon: "warn"
+        title: Strings.notLoaded
+        text: page.error
+        action: Strings.retry
+        onClicked: page.load()
+    }
     BusyIndicator {
         anchors.centerIn: parent
+        platformInverted: ui.light
         visible: page.loading && !page.doc
         running: visible
     }

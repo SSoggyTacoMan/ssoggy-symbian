@@ -24,3 +24,11 @@ PillSegmented PillSegmented.qml
 HeroHeader HeroHeader.qml
 PlayActions PlayActions.qml
 FrameMeter FrameMeter.qml
+PickCard PickCard.qml
+CapsuleButton CapsuleButton.qml
+MenuTile MenuTile.qml
+SavedNote SavedNote.qml
+MeshBackdrop MeshBackdrop.qml
+TransportRow TransportRow.qml
+LocalMode LocalMode.qml
+TopKeeper TopKeeper.qml

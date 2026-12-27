@@ -5,8 +5,10 @@ import QtQuick 1.1
 import com.nokia.symbian 1.1
 import com.nokia.extras 1.1
 import "js/api.js" as Api
+import "js/config.js" as Config
 import "js/cache.js" as Store
 import "js/format.js" as Format
+import "js/lists.js" as Lists
 import "js/poll.js" as Poll
 import "js/strings.js" as Strings
 
@@ -15,26 +17,30 @@ PageStackWindow {
 
     showStatusBar: true
     showToolBar: true
-    platformInverted: false
+    platformInverted: ui.light
 
     // ---- persisted settings and live account state
     property string baseUrl: Store.get("baseUrl", "")
     property string deviceToken: Store.get("deviceToken", "")
     property bool configured: baseUrl !== "" && deviceToken !== ""
-    property bool liteMode: Store.boolPref("liteMode", true)
+    property bool liteMode: Store.boolPref("liteMode", false)
     property string childId: Store.get("childId", "")
 
     property variant account: null
     property variant kids: []
     property variant capabilities: []
     property bool demo: false
+    property bool openRelay: false          // the public one: this phone signs in to Magister by itself
     property bool sessionLoaded: false
     property string sessionError: ""
     property int lastEventId: 0
-    property string nowIso: ""
+    property variant nowFrom: null          // {now, got}: the relay's clock, and when it said so
+    property string nowIso: ""              // that clock by now, moved on once a day: "vandaag" has to stay true
     property bool relayOffline: false
     property int dataRev: 0
     property bool handlingAuth: false
+    property bool uncoupling: false
+    property bool refreshing: false
 
     property bool eventsRunning: false
     property int eventFails: 0
@@ -45,19 +51,13 @@ PageStackWindow {
     property bool hasDownloader: typeof downloader !== "undefined" && downloader !== null
     property string appVersionText: typeof appVersion !== "undefined" ? appVersion : "0.1.0"
 
-    // ---- palette: calm Magister blue/navy, readable on the N8's AMOLED
-    property color pageColor: "#0B1622"
-    property color headerColor: "#102A43"
-    property color cardColor: "#14293E"
-    property color borderColor: "#254563"
-    property color textColor: "#F3F8FC"
-    property color subColor: "#9DB8D0"
-    property color accent: "#2F80D1"
-    property color accentLight: "#7CB6F0"
-    property color warnColor: "#F2C14E"
-    property color testColor: "#FF8A8A"
-    property color successColor: "#69CF97"
-    property color dangerColor: "#FF9A9A"
+    // ---- colours and sizes: every page uses these as `ui`
+    Theme { id: ui; light: Store.boolPref("lightTheme", false) }
+
+    function setLight(value) {
+        ui.light = value;
+        Store.setBoolPref("lightTheme", value);
+    }
 
     signal messageMarkedRead(string id)
 
@@ -65,7 +65,8 @@ PageStackWindow {
         baseUrl = Store.get("baseUrl", "");
         deviceToken = Store.get("deviceToken", "");
         configured = baseUrl !== "" && deviceToken !== "";
-        liteMode = Store.boolPref("liteMode", true);
+        openRelay = baseUrl !== "" && baseUrl === Config.relay;     // until the relay says so itself
+        liteMode = Store.boolPref("liteMode", false);
         childId = Store.get("childId", "");
     }
 
@@ -105,6 +106,12 @@ PageStackWindow {
     // Lite mode skips the page slide.
     function openPage(file, props) { pageStack.push(Qt.resolvedUrl(file), props, liteMode); }
     function goBack() { pageStack.pop(undefined, liteMode); }
+
+    // All of one lesson: the lists have room for the first line of its homework only.
+    function openLesson(item) {
+        openPage("DetailPage.qml", { heading: item.title || "", facts: Lists.lessonFacts(item), tags: Lists.lessonTags(item),
+                                     plain: item.homework ? item.homework : (item.note ? item.note : "") });
+    }
 
     function openTab(name) {
         var p = pageStack.currentPage;
@@ -158,16 +165,18 @@ PageStackWindow {
     onInFrontChanged: {
         if (!inFront || !wasAway) return;
         wasAway = false;
-        if (!configured || !sessionLoaded) return;
+        if (!configured) return;
         loadSession(function () {});
-        dataRev++;
+        if (sessionLoaded) dataRev++;
     }
 
     // ---- navigation
-    function goSetup(notice) {
+    function goSetup(notice, own) {
         stopEvents();
         pageStack.clear();
-        pageStack.push(Qt.resolvedUrl("SetupPage.qml"), { notice: notice || "" }, true);
+        var props = { notice: notice || "" };
+        if (own) props.own = true;
+        pageStack.push(Qt.resolvedUrl("SetupPage.qml"), props, true);
     }
 
     function goHome() {
@@ -197,6 +206,7 @@ PageStackWindow {
         sessionLoaded = false;
         sessionError = "";
         relayOffline = false;
+        refreshing = false;         // an answer for the phone as it was never comes back here
         lastEventId = 0;
         eventsPlaced = false;
         goHome();
@@ -216,27 +226,33 @@ PageStackWindow {
         lastEventId = 0;
         eventsPlaced = false;
         relayOffline = false;
+        refreshing = false;
         dataRev++;
     }
 
     function handleUnpaired() {
-        if (handlingAuth) return;
+        if (handlingAuth || uncoupling) return;
         handlingAuth = true;
+        // An account nobody signed in with is removed after a day: just start again. A relay of your own stays that.
+        var own = !openRelay, notice = own || account ? Strings.unpairedNotice : "";
         clearLocalSession();
         handlingAuth = false;
         if (pageStack.currentPage && pageStack.currentPage.objectName === "setup")
-            pageStack.currentPage.notice = Strings.unpairedNotice;
+            pageStack.currentPage.notice = notice;
         else
-            goSetup(Strings.unpairedNotice);
+            goSetup(notice, own);
     }
 
     function unpairDevice() {
         var url = Api.unpairUrl(baseUrl);
         var token = deviceToken;
         stopEvents();
-        send({ method: "POST", url: url, token: token, body: {} }, function () {
+        var wasOpen = openRelay;
+        uncoupling = true;      // other answers still on their way get a 401 now
+        send({ method: "POST", url: url, token: token, body: {} }, function (status) {
+            uncoupling = false;
             clearLocalSession();
-            goSetup(Strings.unpairedByUser);
+            goSetup(wasOpen && status !== 200 && status !== 401 ? Strings.unpairedOffline : Strings.unpairedByUser);
         });
     }
 
@@ -292,11 +308,12 @@ PageStackWindow {
     }
 
     function manualRefresh() {
-        if (!configured) return;
+        if (!configured || refreshing) return;
+        refreshing = true;
         postJson(Api.refreshUrl(baseUrl), {}, function (status, data, err) {
+            refreshing = false;
             dataRev++;
-            if (status === 200) toast("Bijgewerkt.");
-            else toast(Strings.error(err));
+            toast(status === 200 && data ? Strings.refreshed(data.failed) : Strings.error(err));
         });
     }
 
@@ -314,10 +331,12 @@ PageStackWindow {
         // The pages start loading as soon as there is an account: everything they ask about comes first.
         capabilities = data.capabilities || [];
         demo = !!data.demo;
+        openRelay = !!data.open;
         if (!eventsPlaced && data.last_event_id !== undefined && data.last_event_id !== null)
             lastEventId = data.last_event_id;
         if (!fromCache) eventsPlaced = true;
-        nowIso = data.now || "";
+        nowFrom = { now: data.now || "", got: data.got || "" };
+        moveClock();
         kids = data.account && data.account.children ? data.account.children : [];
         account = data.account ? copyAccount(data.account, data.account.state) : null;
         sessionLoaded = true;
@@ -335,6 +354,23 @@ PageStackWindow {
             Store.setJsonBounded("cache:session", data, Store.CACHE_LIMIT_SESSION);
     }
 
+    function now() {
+        return nowFrom ? Format.clockAt(nowFrom, new Date().getTime()) || nowFrom.now : "";
+    }
+
+    function moveClock() {
+        var at = now();
+        if (Format.isoDate(at) !== Format.isoDate(nowIso)) nowIso = at;
+    }
+
+    Timer {
+        interval: 60000
+        repeat: true
+        triggeredOnStart: true
+        running: app.inFront && app.sessionLoaded
+        onTriggered: app.moveClock()
+    }
+
     function loadSession(done) {
         var hadCache = false;
         var cached = Store.getJson("cache:session", null);
@@ -342,6 +378,7 @@ PageStackWindow {
             applySession(cached, true);
             hadCache = true;
         }
+        if (!sessionLoaded) sessionError = "";      // shows that it is being tried again
         var oldName = account && account.name ? account.name : "";
         var oldSchool = account && account.school ? account.school : "";
         getJson(Api.sessionUrl(baseUrl), function (status, data, err) {
@@ -350,7 +387,7 @@ PageStackWindow {
                 var newSchool = data.account && data.account.school ? data.account.school : "";
                 if (oldName !== "" && (oldName !== newName || oldSchool !== newSchool))
                     Store.clearCache();
-                applySession(data, false);
+                applySession(Api.received(data), false);
                 sessionError = "";
                 relayOffline = false;
                 if (oldName !== "" && (oldName !== newName || oldSchool !== newSchool))
@@ -456,6 +493,7 @@ PageStackWindow {
 
     InfoBanner {
         id: banner
+        platformInverted: ui.light
         z: 20
     }
 

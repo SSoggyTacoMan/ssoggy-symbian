@@ -35,11 +35,20 @@ _COLLECT = {
     "stack_frame_variables": False,
 }
 
+# The SDK adds this to every log and span by itself, past the header setting above.
+_CLIENT = "user_agent.original"
+
 # Ids and versions Sentry needs as they are; mask() takes a trace id for a hex secret.
 _VERBATIM = {"event_id", "trace_id", "span_id", "parent_span_id", "release", "sentry.release", "sdk", "modules"}
 
 _URL_QUERY = re.compile(r"(\b(?:https?|wss?)://[^\s?#\"'<>]+)[?#][^\s\"'<>]*")
-_IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+# WhatsApp's file servers: a path there names a person's file, so only the host is sent.
+_FILE_URL = re.compile(r"(\bhttps?://(?:[\w-]+\.)*(?:whatsapp\.net|fbcdn\.net)(?::\d+)?/)[^\s\"'<>]+", re.IGNORECASE)
+_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+# IPv6, shortened with "::" or written out. Not a time (12:30:45) or a slice ([::-1]).
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6}::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?"
+                   r"|(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}"
+                   r"|(?<![\w\])]\[)::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})(?![\w:])")
 
 
 def scrub(value: Any, key: str = "") -> Any:
@@ -47,7 +56,8 @@ def scrub(value: Any, key: str = "") -> Any:
     if key in _VERBATIM:
         return value
     if isinstance(value, str):
-        return _IP.sub("[ip]", _URL_QUERY.sub(r"\1?[query]", mask(value)))
+        text = _URL_QUERY.sub(r"\1?[query]", _FILE_URL.sub(r"\1[path]", mask(value)))
+        return _IPV6.sub("[ip]", _IPV4.sub("[ip]", text))
     if isinstance(value, dict):
         return {k: scrub(v, k) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -65,13 +75,16 @@ def _before_send(event: dict, _hint: dict) -> dict:
 def _before_send_log(entry: dict, _hint: dict) -> dict:
     # Every argument is repeated on its own, where no pattern can tell a key from a word. The body
     # has them too, with the text around them.
-    entry["attributes"] = {k: v for k, v in entry["attributes"].items() if not k.startswith("sentry.message.parameter.")}
+    entry["attributes"] = {k: v for k, v in entry["attributes"].items() if not k.startswith("sentry.message.parameter.") and k != _CLIENT}
     return scrub(entry)
 
 
 def _before_send_span(span: dict, _hint: dict) -> dict:
     try:
         name, attributes = scrub(span["name"]), scrub(span.get("attributes") or {})
+        if _FILE_URL.match(str(attributes.get("url.full"))):
+            attributes.pop("url.path", None)   # the same path again, without the host that marks it
+        attributes.pop(_CLIENT, None)
         if str(attributes.get("sentry.op")).endswith(".server"):
             attributes.pop("url.full", None)
             attributes.pop("url.path", None)

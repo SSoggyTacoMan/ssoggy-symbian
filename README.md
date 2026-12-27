@@ -27,7 +27,7 @@ Each app is licensed on its own, and they share no code:
 | `apps/store` | MIT |
 | `apps/ao3` | MIT |
 | `apps/press` | MIT |
-| `apps/slack` | none chosen yet (no LICENSE file) |
+| `apps/slack` | MIT |
 | `apps/magister` | GPL-3.0-only (see its `NOTICE.md`) |
 
 Vendored third-party code, such as mbedtls in `apps/discord/phone/3rdparty`, keeps its own license.
@@ -40,15 +40,15 @@ Every phone→relay HTTP request also has a **client-side timeout** (default 15 
 
 ## Local checks
 
-Run everything from the repository root with **`sh tools/run-all-checks.sh`**: each app's relay pytest suite, phone node tests, QML guards (`check_qml.sh` / `qmlcheck.py`), ruff over all relay trees, the UI harnesses where PySide6 is installed, and the store tools. A missing venv or tool is reported and skipped, not fatal; qml4check (Qt 4.8 in docker) is skipped without docker. If one section fails while another session is editing that file mid-scan, re-run the single section before reading it as a regression.
+Run everything from the repository root with **`sh tools/run-all-checks.sh`**: each app's relay pytest suite, phone node tests, QML guards (`check_qml.sh` / `qmlcheck.py`), ruff over all relay trees, the UI harnesses where PySide6 is installed, and the store tools. A missing venv or tool is reported and skipped, not fatal; qml4check (Qt 4.8 in docker) is skipped without docker. qml4check's `com.nokia.*` stand-ins have exactly what Belle's components have (`tools/qml4check/symbian_api.json`), so a property that would blank a page on the phone fails there. After changing phone C++, also run `tools/qt47check/run.sh` in the same way (see its header): desktop Qt accepts code the N8's Qt 4.7 refuses. If one section fails while another session is editing that file mid-scan, re-run the single section before reading it as a regression.
 
 ## CI
 
-Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`, `press-*`, `magister-*`). Each one only runs when files under its own `apps/<name>/` change. The test workflows (relay tests, phone node tests, UI harnesses, `phone-qml4check.yml`, `spotify-phone-tests.yml`) also run on `quality/continuous-all-apps`; build, deploy and release workflows stay `main`-only. The Symchat, Symspot, Symbiscord, Symbslack and Sympress build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Symao3's build (`ao3-build-sis.yml`) is artifact-only as well, until the store catalog lists `symao3` (see `apps/ao3/README.md`). Sympress is in the store catalog: `store-release.yml` also runs after `press-build-sis.yml`. Symmagister's build (`magister-build-sis.yml`) is artifact-only too; its relay has no deploy workflow.
+Workflows live in `.github/workflows/` and are prefixed by app (`whatsapp-*`, `spotify-*`, `discord-*`, `slack-*`, `store-*`, `ao3-*`, `press-*`, `magister-*`). Each one only runs when files under its own `apps/<name>/` change. The test workflows (relay tests, phone node tests, UI harnesses, `phone-qml4check.yml`, `spotify-phone-tests.yml`) also run on `quality/continuous-all-apps`; build, deploy and release workflows stay `main`-only. The Symchat, Symspot, Symbiscord, Symbslack and Sympress build workflows only upload their `.sis` as a workflow artifact; `store-release.yml` turns the newest artifacts into the release. Sympress and Symao3 are in the store catalog: `store-release.yml` also runs after `press-build-sis.yml` and `ao3-build-sis.yml`. Symmagister's build (`magister-build-sis.yml`) is artifact-only too; its relay has no deploy workflow.
 
 ## Releases
 
-There is one release stream, **`store/build-N`**, always marked *Latest*. It holds `Symstore.sis` (the on-phone manager), `Symchat.sis`, `symspot.sis`, `Symbiscord.sis`, `Symbslack.sis`, `Sympress.sis` and `catalog.json`. Sideload `Symstore.sis` once; every app installs and updates from inside it. [How it works](apps/store/README.md).
+There is one release stream, **`store/build-N`**, always marked *Latest*. It holds `Symstore.sis` (the on-phone manager), `Symchat.sis`, `symspot.sis`, `Symbiscord.sis`, `Symbslack.sis`, `Sympress.sis`, `Symao3.sis` and `catalog.json`. Sideload `Symstore.sis` once; every app installs and updates from inside it. [How it works](apps/store/README.md).
 
 The 18 per-app releases imported with the history (`whatsapp/v1.1.0-build31`, `spotify/v0.3.0-b60`, `discord/build-28`, …) stay as history. Nothing makes new ones: the build workflows leave a workflow artifact, and `store-release.yml` publishes.
 

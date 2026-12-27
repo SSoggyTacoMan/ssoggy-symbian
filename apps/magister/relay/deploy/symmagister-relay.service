@@ -1,0 +1,35 @@
+# The public relay on a1. For one at home: symmagister.service. Install: see README.md next to this file.
+[Unit]
+Description=Symmagister public relay (Magister for the Nokia N8)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=symmagister
+WorkingDirectory=/srv/symmagister/src/apps/magister/relay
+EnvironmentFile=/srv/symmagister/relay.env
+Environment=SYMMAGISTER_DATA_DIR=/srv/symmagister/data
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/srv/symmagister/src/apps/magister/relay/.venv/bin/python -m symmagister_relay
+Restart=on-failure
+RestartSec=5
+# A refresh in progress must be able to save its new token before the relay stops.
+TimeoutStopSec=30
+# Open accounts are readable in memory: no core dumps, no swap, no other process looking in.
+LimitCORE=0
+MemorySwapMax=0
+MemoryMax=1G
+UMask=0077
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectProc=invisible
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/srv/symmagister/data
+
+[Install]
+WantedBy=multi-user.target

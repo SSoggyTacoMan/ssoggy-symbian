@@ -39,6 +39,7 @@ Item {
     property bool searching: false
     property bool starredLoaded: false
     property bool feedsLoaded: false
+    property bool fetching: false       // feeds are there, their first articles are not yet
     property int feedId: 0
     property variant presets: []
     property int presetDone: 0
@@ -60,6 +61,7 @@ Item {
 
     signal notice(string text)
     signal unpaired(string text, bool standard)    // standard: it was the built-in relay
+    signal wipeFailed(string account)             // the relay didn't hear "erase my data" for this token
     signal entryChanged(int entryId, bool isUnread, bool isStarred)
 
     ListModel { id: viewModel }
@@ -71,6 +73,8 @@ Item {
     Timer { id: newsTimer; interval: 1500; onTriggered: client.takeNews() }
     Timer { id: flushTimer; interval: 300; onTriggered: client.flushQueue() }
     Timer { id: refreshGuard; interval: 20000; onTriggered: client.refreshing = false }
+    // A feed that answers with nothing new sends no event: ask while we wait for the first articles.
+    Timer { interval: 3000; repeat: true; running: client.fetching && client.active && !client.offline; onTriggered: client.loadFeeds() }
 
     function now() { return new Date().getTime(); }
 
@@ -93,7 +97,11 @@ Item {
             if (!client)
                 return;                 // the app is closing
             if (r.status === 401 && used !== "" && used === client.token) {
-                var standard = client.base === Config.relay;
+                // The built-in relay dropped an idle account: sign up again by itself. But not over and over,
+                // when something between us and the relay refuses every token.
+                var standard = client.base === Config.relay && client.now() - State.rejoinedAt > 60000;
+                if (standard)
+                    State.rejoinedAt = client.now();
                 client.forget();
                 client.unpaired(S.unpairedByRelay, standard);
                 return;
@@ -200,20 +208,30 @@ Item {
             unpaired("", false);
             return;
         }
+        var account = token;
         send("POST", "/unpair", {}, function (r) {
             if (!r.ok) {
-                notice(S.forgetFailed);
+                wipeFailed(account);
                 return;
             }
-            forget();
-            unpaired("", false);
+            forgetHere(account);
         });
+    }
+
+    // Also the way out when the relay can't be reached any more: asked for after wipeFailed.
+    // Only the account that was meant: by the time of the "yes" the phone may have a new one.
+    function forgetHere(account) {
+        if (account !== token)
+            return;
+        if (!forget())
+            notice(S.eraseFailed);
+        unpaired("", false);
     }
 
     // Everything of this relay goes; how the app looks stays.
     function forget() {
         stopPoll();
-        Cache.forget();
+        var erased = Cache.forget();
         token = "";
         relayName = deviceName = "";
         open = false;
@@ -229,10 +247,12 @@ Item {
             fill(name, []);
         }
         feedModel.clear();
+        fetching = false;
         presets = [];
         presetAll = newCount = 0;
         updatedAt = 0;
         setCounts({ unread: 0, starred: 0, feeds: 0 });
+        return erased;
     }
 
     function setSetting(name, on) {
@@ -673,6 +693,7 @@ Item {
     // Feeds
     // ======================================================================
     function fillFeeds(feeds) {
+        fetching = U.stillFetching(feeds);
         feedModel.clear();
         for (var i = 0; i < feeds.length; i++) {
             var f = feeds[i];

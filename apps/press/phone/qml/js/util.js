@@ -126,7 +126,7 @@ function withQueue(entries, queue) {
 
 // ---- articles
 // Markup (docs/PROTOCOL.md) to blocks: {kind: text|head|quote|item|image, text, rich, image}
-function blocks(markup, images) {
+function blocks(markup, images, linkColor) {
     var out = [], parts = String(markup || "").split("\n\n");
     for (var i = 0; i < parts.length; i++) {
         var p = parts[i], m = /^\[\[img:(\d+)\]\]$/.exec(p);
@@ -149,6 +149,8 @@ function blocks(markup, images) {
             p = p.substring(3, p.length - 4);
         }
         var rich = p.indexOf("<") >= 0;
+        if (linkColor)      // Qt 4 draws links in a dark blue that can't be read on black
+            p = p.replace(/(<a href="[^"]*">)(.*?)<\/a>/g, '$1<font color="' + linkColor + '">$2</font></a>');
         out.push({ kind: kind, text: rich ? p : unescape_(p), rich: rich, image: "" });
     }
     return out;
@@ -156,6 +158,19 @@ function blocks(markup, images) {
 
 function unescape_(s) {
     return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+}
+
+// A new account on the relay: its feeds are there, their first articles are still on the way.
+function stillFetching(feeds) {
+    var waiting = false;
+    for (var i = 0; i < feeds.length; i++) {
+        if (feeds[i].enabled === false)
+            continue;
+        if (feeds[i].last_ok_at || feeds[i].last_error)
+            return false;
+        waiting = true;
+    }
+    return waiting;
 }
 
 // The note under a title: "Volledig artikel", or "Samenvatting" with the reason.

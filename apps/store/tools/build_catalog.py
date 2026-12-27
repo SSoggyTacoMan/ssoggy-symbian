@@ -211,7 +211,7 @@ def notes_for(tag: str, entries: list[dict], changed: list[str], extras: list[st
         " Symstore reads (sha256 of every file is in it).",
     ]
     if extras:
-        lines += ["", "Licence files for the GPL-3.0 app Symspot: " + ", ".join(f"`{e}`" for e in extras) + "."]
+        lines += ["", "Licence files of the GPL-3.0 apps: " + ", ".join(f"`{e}`" for e in extras) + "."]
     return "\n".join(lines) + "\n"
 
 

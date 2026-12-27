@@ -329,7 +329,7 @@ class MakeMetaTests(unittest.TestCase):
         repo = Path(__file__).resolve().parents[3]
         for rel in ("apps/whatsapp/client/app/Symchat.pro", "apps/discord/phone/symbiscord.pro",
                     "apps/spotify/phone/shell/project.json", "apps/store/phone/Symstore.pro", "apps/slack/phone/symbslack.pro",
-                    "apps/press/phone/Sympress.pro"):
+                    "apps/press/phone/Sympress.pro", "apps/ao3/phone/Symao3.pro"):
             self.assertRegex(mm.read_version(repo / rel), r"^\d+\.\d+\.\d+$", rel)
 
     def test_make_meta_validates(self):

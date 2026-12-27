@@ -17,7 +17,10 @@ var retry = "Opnieuw proberen";
 var ownRelay = "Eigen relay instellen";
 var standardRelay = "Gebruik de standaard relay";
 var forgetAll = "Wis mijn gegevens";
-var forgetFailed = "Wissen lukt nu niet. Probeer het met verbinding opnieuw.";
+var forgetFailed = "Wissen lukt nu niet";
+var forgetHereAsk = "De relay is niet bereikbaar. Alleen op deze telefoon wissen? Op de relay blijft alles staan tot hij het zelf opruimt.";
+var forgetHere = "Wis hier";
+var eraseFailed = "Niet alles op de telefoon kon worden gewist. Verwijder de app om alles te wissen.";
 var forgetAllAsk = "Je feeds en bewaarde artikelen worden gewist, ook op de relay.";
 
 // ---- pairing
@@ -53,6 +56,8 @@ var updatedAt = "bijgewerkt om ";
 var updatedOn = "bijgewerkt op ";
 var offline = "offline";
 var noUnread = "Je bent helemaal bij";
+var firstFetch = "De eerste artikelen komen eraan";
+var firstFetchText = "De relay haalt je feeds op. Dit duurt even.";
 var noUnreadText = "Nieuwe artikelen verschijnen hier vanzelf.";
 var noToday = "Vandaag nog niets";
 var noEntries = "Nog geen artikelen";
@@ -81,6 +86,7 @@ var refreshFeed = "Ververs deze feed";
 var remove = "Verwijder";
 var removeAsk = "Deze feed en de artikelen verwijderen? Artikelen met een ster blijven bewaard.";
 var removed = "Feed verwijderd.";
+var holdHint = "Houd een feed ingedrukt om hem te hernoemen of te verwijderen.";
 var feedProblem = "Deze feed lukt niet";
 var suggestions = "Voorstellen";
 function presetText(n) { return n === 1 ? "1 feed toevoegen" : n + " feeds toevoegen"; }

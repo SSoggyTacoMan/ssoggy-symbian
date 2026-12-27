@@ -16,6 +16,10 @@ PageStackWindow {
     Client {
         id: client
         onNotice: app.toast(text)
+        onWipeFailed: {
+            var which = account;
+            app.confirm(S.forgetFailed, S.forgetHereAsk, S.forgetHere, function () { client.forgetHere(which); });
+        }
         onUnpaired: {
             if (app.player)
                 app.player.stop();

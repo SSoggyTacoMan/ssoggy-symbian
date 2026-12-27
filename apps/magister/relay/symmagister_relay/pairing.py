@@ -88,8 +88,9 @@ class Pairing:
 class Operator:
     """The person running the relay: the relay key opens the pages, or signs a curl call."""
 
-    def __init__(self, relay_key: str):
+    def __init__(self, relay_key: str, max_sessions: int = MAX_SESSIONS):
         self.relay_key = relay_key
+        self.max_sessions = max_sessions
         self.failures = Failures()
         self._sessions: dict[str, dict] = {}
 
@@ -102,7 +103,7 @@ class Operator:
     def unlock(self) -> str:
         """A new browser session. `csrf` goes into its forms; the rest is what its page shows."""
         self._tidy()
-        while len(self._sessions) >= MAX_SESSIONS:
+        while len(self._sessions) >= self.max_sessions:
             del self._sessions[next(iter(self._sessions))]
         token = secrets.token_urlsafe(32)
         self._sessions[token] = {"csrf": secrets.token_urlsafe(24), "until": time.monotonic() + SESSION_TTL}

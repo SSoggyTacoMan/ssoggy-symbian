@@ -63,5 +63,35 @@ test("keys and frames", function () {
                  "Frames: 27.5 fps average, worst 90 ms (Lite mode)");
 });
 
+// S5: relay health lines.
+var st = {version: "0.4.0", canary: {librespot: "broken", detail: "no sound for 25 s"},
+          tools: {librespot: "librespot 0.8.0", ffmpeg: "ffmpeg 7"},
+          quota: {web_api_calls: 12, last_limited_ms: 0}, disk_free_mb: 900};
+
+test("relay not checked yet says so", function () {
+    assert.equal(P.relayLines(null)[0], "Relay: not checked");
+});
+
+test("relay error is shown as is", function () {
+    assert.equal(P.relayLines({error: "Can't reach the relay."})[0], "Relay: Can't reach the relay.");
+});
+
+test("relay health lines", function () {
+    var rl = P.relayLines(st);
+    assert.equal(rl[0], "Relay 0.4.0 · player broken (no sound for 25 s)");
+    assert.ok(rl[1].indexOf("librespot 0.8.0") >= 0);
+    assert.equal(rl[2], "Spotify: 12 calls · never limited");
+    assert.equal(rl[3], "Relay disk free: 900 MB");
+});
+
+test("a used-up quota is named", function () {
+    var q = {quota: {last_limited_ms: 1765400000000, last_limited_reason: "QUOTA_EXCEEDED"}};
+    assert.ok(P.relayLines(q)[2].indexOf("quota used up") >= 0);
+});
+
+test("summary carries the relay line", function () {
+    assert.ok(P.summaryLines({relay_status: st}).join("\n").indexOf("player broken") >= 0);
+});
+
 console.log(passed + " passed, " + failures + " failed");
 process.exit(failures ? 1 : 0);

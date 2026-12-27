@@ -118,9 +118,11 @@ function starArticle(id, on) {
 function clearArticles() { run(function (tx) { tx.executeSql("DELETE FROM articles"); }); }
 
 // Disconnecting: only the settings about how the app looks stay.
+// false when the storage refused: what was there is then still there.
 function forget() {
-    run(function (tx) {
+    return run(function (tx) {
         tx.executeSql("DELETE FROM articles");
         tx.executeSql("DELETE FROM kv WHERE k NOT LIKE 'set:%'");
-    });
+        return true;
+    }, false);
 }

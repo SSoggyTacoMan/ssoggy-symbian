@@ -99,9 +99,20 @@ class HarnessBase:
 
         Qt's own warnings, which went to stderr, are put in front of the harness's.
         """
-        for ms, fn in self.steps:
-            QTimer.singleShot(ms, self._safe(fn))
-        QTimer.singleShot(end_ms, self.app.quit)
+        # One timer at a time: a slow step (a first screenshot) then pushes the rest
+        # back, instead of leaving them to fire together with no time between.
+        queue = sorted(self.steps, key=lambda step: step[0]) + [(end_ms, self.app.quit)]
+
+        def run_next(i, previous):
+            ms, fn = queue[i]
+
+            def fire():
+                self._safe(fn)()
+                if i + 1 < len(queue):
+                    run_next(i + 1, ms)
+            QTimer.singleShot(max(0, ms - previous), fire)
+
+        run_next(0, 0)
         self.app.exec()
         self.view.setSource(QUrl())
         sys.stderr.flush()

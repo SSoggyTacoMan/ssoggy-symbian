@@ -44,6 +44,23 @@ class Config:
     api_base: str = "https://api.spotify.com/v1"
     # Where lyrics come from (see lyrics.py).
     lrclib_base: str = "https://lrclib.net/api"
+    # Word-timed lyrics (wordlyrics.py) come from unofficial mirrors of Apple Music's:
+    # never asked unless the relay's owner turns this on.
+    word_lyrics: bool = False
+    betterlyrics_base: str = "https://lyrics-api.boidu.dev"
+    binilyrics_base: str = "https://lyrics-api.binimum.org"
+    lyricsplus_mirrors: tuple[str, ...] = (
+        "https://lyricsplus.prjktla.my.id",
+        "https://lyricsplus.atomix.one",
+        "https://lyricsplus.binimum.org",
+        "https://lyricsplus.prjktla.workers.dev",
+        "https://lyricsplus-seven.vercel.app",
+        "https://lyrics-plus-backend.vercel.app",
+    )
+    # Scrobbling (scrobble.py): nothing is sent before an account is connected.
+    listenbrainz_base: str = "https://api.listenbrainz.org"
+    lastfm_base: str = "https://ws.audioscrobbler.com/2.0/"
+    lastfm_auth_url: str = "https://www.last.fm/api/auth/"
     # The public setup site, e.g. "https://symspot.example.com" ("" = none).
     # nginx (with a real certificate) forwards it to `public_port`, which the
     # relay opens on 127.0.0.1 only. See deploy/README.md.
@@ -51,6 +68,9 @@ class Config:
     public_port: int = 8802
     # Accounts people may make on the public setup site (each runs a player).
     max_accounts: int = 10
+    # librespot --autoplay: "on" keeps playing similar songs when a list ends
+    # (like the Spotify apps), "off" stops; "" follows Spotify's own setting.
+    autoplay: str = "on"
     # Covers on disk are trimmed to this size (oldest first).
     image_cache_bytes: int = 200 * 1024 * 1024
 
@@ -87,4 +107,6 @@ class Config:
             public_port=_env_int("SYMSPOT_PUBLIC_PORT", base.public_port),
             max_accounts=_env_int("SYMSPOT_MAX_ACCOUNTS", base.max_accounts),
             lrclib_base=env("SYMSPOT_LRCLIB_BASE", base.lrclib_base),
+            word_lyrics=env("SYMSPOT_WORD_LYRICS", "") == "1",
+            autoplay=env("SYMSPOT_AUTOPLAY", base.autoplay).strip().lower(),
         )

@@ -59,9 +59,11 @@ var DARK = {
     red: "#f23f43", offline: "#80848e", link: "#00a8fc"
 };
 var light = false;
-function apply(lightOn, scale) {
+var compact = false;    // D9: message density; rows without avatars, closer together
+function apply(lightOn, scale, compactOn) {
     var p = lightOn ? LIGHT : DARK;
     light = !!lightOn;
+    compact = !!compactOn;
     bgChat = p.bgChat; bgRaised = p.bgRaised; bgPressed = p.bgPressed; line = p.line;
     skeleton = p.skeleton; bgMention = p.bgMention; swipeIdle = p.swipeIdle; swipeEdit = p.swipeEdit;
     accent = p.accent; barMention = p.barMention; green = p.green; orange = p.orange;

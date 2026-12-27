@@ -13,8 +13,9 @@ The code is ahead of the hardware. Nothing under `phone/` has run on an N8 yet. 
 (`tools/uiharness/run.py`, scenarios + screenshots in `dist/ui/`) renders every screen on Qt 6 and
 fails CI on any QML error — that is "rendered", not hardware.
 
-1. **Run the CI `.sis` build** on the current branch and fix compile errors. QtMobility
-   multimedia (voice recording and playback) is the most likely gap in the community SDK.
+1. **CI `.sis` build: done 2026-12-26.** It had failed since 14 December (`pinning.h` on Qt 4.7's
+   `subjectInfo`, then `HALData::EMemoryRAMFree` and two missing libraries). `tools/qt47check`
+   now catches the Qt 4.7 kind of error without a Windows runner.
 2. **Install ffmpeg on the relay server**, deploy the relay, and check `/health`.
 3. **Hardware pass, relay mode**, using the checklist in [phone/README.md](../phone/README.md#things-that-only-hardware-can-confirm) and the results table [HARDWARE.md](HARDWARE.md):
    first-run mode probe, all three sign-in methods, live chat, unread badges, mention tone,
@@ -34,8 +35,9 @@ fails CI on any QML error — that is "rendered", not hardware.
 - **Several people on one relay**, safely: invites, a session secret per phone, tokens encrypted
   with a key only the phone holds. Plan, not built: [MULTI-USER.md](MULTI-USER.md).
 
-- **Threads and forum channels**: read + reply landed 2026-12-11 (quality plan D4); creating a
-  thread/post from the phone is not built.
+- **Threads and forum channels**: read + reply landed 2026-12-11 (quality plan D4). Starting a
+  thread on a message and writing a forum post (with the tag you're filtering on) landed 2026-12-25;
+  unverified on a real account and on the N8.
 - **Files other than photos and recordings**: landed 2026-12-11 (quality plan D5) — any attachment shows as a name+size row, and tapping it downloads it through the relay (direct mode: from the CDN URL itself), ≤ 25 MiB, Discord CDN only, into
   `E:\Downloads\Symbiscord`.
 - **Custom server emoji as small images** in messages landed 2026-12-11 (quality plan D5, static PNG via the `/media` proxy, max 8 per message). Reacting with a server's emoji works since 2026-12-06, picked by name; message stickers render as images since the quality plan's D3.
@@ -61,6 +63,8 @@ fails CI on any QML error — that is "rendered", not hardware.
 - **Home-screen widget** (Belle's HS widget publishing API): latest pings on the home screen.
 - **Opus in direct mode**: spike report written 2026-12-11 (quality plan D8, [docs/opus-spike.md](opus-spike.md)) — host-only numbers, **not measured on the N8**; build the bench for Symbian and fill rows O1–O3 there. Until then direct mode stays relay-only for real voice messages. A small Opus encoder/decoder in the native layer follows only if the spike passes. So direct mode can
   send and play real voice messages without the relay.
+- **Compact/cozy** messages and a **12-hour clock**: landed 2026-12-26 (quality plan D9). Following
+  the phone's theme ("System") is not built: it needs a look at Belle's themes on an N8.
 - **Light theme** for daylight and a **font-size** setting: landed 2026-12-11 (quality plan D9; light flips the Belle platform style too, both apply on next start).
 - **Signed `.sis`** (open signing), so stock firmware without an InstallServer patch can install it.
 
@@ -84,7 +88,7 @@ fails CI on any QML error — that is "rendered", not hardware.
 - `mute.js pingAllowed(channelMuted, guildMuted, isDm)`: whether an @you in a muted server still
   makes a sound (default: no, muted means silent; Discord's own default lets it through, but on
   the phone server pings are only ever @you, so that would make muting a server do nothing).
-- `ChatPage.rankEmoji(uses, defaults, guild, max)`: which five emoji the reaction bar offers
+- `MessageMenu.rankEmoji(uses, defaults, guild, max)`: which five emoji the reaction bar offers
   (default: your most used, ties by most recent, then 👍 ❤️ 😂 😮 😢).
 - `Client.rankChats(rows)`: the order of the Chats tab (default: pings, then unread, then most
   recent activity, then Discord's DM order). `Client.chatOpensMax` / `chatOpenDays` (6 / 7):

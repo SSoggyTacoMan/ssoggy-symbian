@@ -25,6 +25,14 @@ Item {
     property string updatedAt: ""
     property string error: ""
     property string moreError: ""
+    property bool searching: false
+    property int unread: Api.totalUnread(folders)
+
+    function toggleSearch() {
+        searching = !searching;
+        if (searching) searchField.forceActiveFocus();
+        else clearSearch();
+    }
     property string lastChild: ""
 
     function cacheKey(folder, q) {
@@ -116,7 +124,7 @@ Item {
     function doSearch() {
         var q = Format.trimText(searchField.text, 100);
         if (q.length > 0 && q.length < 2) {
-            error = Strings.searchTooShort;
+            app.toast(Strings.searchTooShort);
             return;
         }
         query = q;
@@ -224,92 +232,64 @@ Item {
         if (active) refresh();
     }
 
+    PageHeader {
+        id: header
+        title: Strings.tabMessages
+        sub: page.query !== "" ? Strings.searchedFor + page.query : Strings.unreadCount(page.unread)
+        stale: page.stale || app.relayOffline
+        updatedAt: page.updatedAt
+        IconButton { icon: page.searching ? "close" : "search"; onClicked: page.toggleSearch() }
+        IconButton {
+            visible: app.hasCapability("compose")
+            icon: "compose"
+            onClicked: app.openPage("ComposePage.qml", {})
+        }
+        IconButton { icon: "refresh"; onClicked: app.manualRefresh() }
+    }
+
     Item {
-        id: topArea
+        id: searchBar
+        anchors.top: header.bottom
         width: parent.width
-        height: topCol.height
-
-        Column {
-            id: topCol
-            width: parent.width
-            spacing: 4
-
-            StaleBar {
-                show: page.stale
-                text: Format.staleLabel(page.updatedAt)
-            }
-
-            Row {
-                x: 8
-                y: 4
-                spacing: 6
-                TextField {
-                    id: searchField
-                    width: topCol.width - 164
-                    height: 44
-                    placeholderText: Strings.searchPlaceholder
-                    onTextChanged: if (text === "") page.clearSearch()
+        height: visible ? 58 : 0
+        visible: page.searching
+        TextField {
+            id: searchField
+            x: ui.margin
+            width: parent.width - 2 * ui.margin - 50
+            platformInverted: ui.light
+            placeholderText: Strings.searchPlaceholder
+            onTextChanged: if (text === "") page.clearSearch()
+            Keys.onReturnPressed: page.doSearch()
+            Keys.onEnterPressed: page.doSearch()
+        }
+        IconButton { x: parent.width - ui.margin - 44; y: 3; icon: "search"; accent: true; onClicked: page.doSearch() }
+    }
+    Flickable {
+        id: folderBar
+        anchors.top: searchBar.bottom
+        visible: page.folders.length > 1
+        width: parent.width
+        height: visible ? 50 : 0
+        contentWidth: folderRow.width + 2 * ui.margin
+        contentHeight: 50
+        Row {
+            id: folderRow
+            x: ui.margin
+            spacing: ui.gap
+            Repeater {
+                model: page.folders
+                delegate: Chip {
+                    text: page.folderLabel(modelData)
+                    selected: modelData.id === (page.requestedFolder !== "" ? page.requestedFolder : page.folderId)
+                    onClicked: page.selectFolder(modelData.id)
                 }
-                Chip {
-                    preferredWidth: 70
-                    text: Strings.search
-                    onClicked: page.doSearch()
-                }
-                Chip {
-                    preferredWidth: 70
-                    text: Strings.clear
-                    onClicked: page.clearSearch()
-                }
-            }
-
-            Chip {
-                x: 8
-                visible: app.hasCapability("compose")
-                preferredWidth: parent.width - 16
-                strong: true
-                text: Strings.newMessage
-                onClicked: app.openPage("ComposePage.qml", {})
-            }
-
-            Flickable {
-                visible: page.folders.length > 0
-                width: parent.width
-                height: 52
-                contentWidth: folderRow.width + 16
-                contentHeight: 52
-                clip: true
-                Row {
-                    id: folderRow
-                    x: 8
-                    y: 4
-                    spacing: 6
-                    Repeater {
-                        model: page.folders
-                        delegate: Chip {
-                            text: page.folderLabel(modelData)
-                            preferredWidth: Math.min(210, page.folderLabel(modelData).length * 8 + 28)
-                            selected: modelData.id === (page.requestedFolder !== "" ? page.requestedFolder : page.folderId)
-                            onClicked: page.selectFolder(modelData.id)
-                        }
-                    }
-                }
-            }
-
-            Text {
-                x: 10
-                width: parent.width - 20
-                visible: page.error !== "" && page.items.length === 0
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.error
-                color: app.testColor
-                font.pixelSize: 13
             }
         }
     }
 
     Item {
-        anchors { top: topArea.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors { top: folderBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
 
         ListView {
             id: msgList
@@ -318,124 +298,77 @@ Item {
             model: page.items
             footer: Item {
                 width: msgList.width
-                height: page.more || page.moreError !== "" ? 72 : 8
-                Chip {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: 4
-                    visible: page.more
-                    preferredWidth: 190
-                    text: page.loadingMore ? Strings.loading : Strings.loadMore
+                height: page.more || page.moreError !== "" ? 76 : 8
+                Btn {
+                    x: ui.margin
+                    y: 14
+                    width: parent.width - 2 * ui.margin
+                    visible: page.more || page.moreError !== ""
+                    text: page.loadingMore ? Strings.loading : (page.moreError !== "" ? Strings.retry : Strings.loadMore)
                     onClicked: page.loadMore()
-                }
-                Text {
-                    anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 8; leftMargin: 12; rightMargin: 12 }
-                    visible: page.moreError !== ""
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    text: page.moreError
-                    color: app.testColor
-                    font.pixelSize: 12
                 }
             }
             delegate: Item {
                 width: msgList.width
-                height: 78
-
-                Rectangle {
-                    x: 8
-                    y: 4
-                    width: parent.width - 16
-                    height: 70
-                    radius: 6
-                    color: rowMouse.pressed ? "#1E3A54" : app.cardColor
-                    border.color: modelData.unread ? app.accent : app.borderColor
-                    border.width: 1
-
-                    Rectangle {
-                        visible: !!modelData.unread
-                        x: 9
-                        y: 12
-                        width: 7
-                        height: 7
-                        radius: 3.5
-                        color: app.accentLight
-                    }
-                    Text {
-                        x: 22
-                        y: 7
-                        width: parent.width - 126
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: modelData.from || ""
-                        color: app.textColor
-                        font.pixelSize: 13
-                        font.bold: !!modelData.unread
-                    }
-                    Text {
-                        x: parent.width - 116
-                        y: 8
-                        width: 104
-                        horizontalAlignment: Text.AlignRight
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: page.dateLabel(modelData.date)
-                        color: app.subColor
-                        font.pixelSize: 10
-                    }
-                    Text {
-                        x: 10
-                        y: 28
-                        width: parent.width - 20
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: modelData.subject || ""
-                        color: app.textColor
-                        font.pixelSize: 13
-                        font.bold: !!modelData.unread
-                    }
-                    Text {
-                        x: 10
-                        y: 47
-                        width: parent.width - 66
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        text: modelData.preview ? modelData.preview : ""
-                        color: app.subColor
-                        font.pixelSize: 11
-                    }
-                    Text {
-                        x: parent.width - 62
-                        y: 46
-                        width: 52
-                        horizontalAlignment: Text.AlignRight
-                        visible: !!modelData.has_attachments
-                        textFormat: Text.PlainText
-                        text: Strings.attachments
-                        color: app.accentLight
-                        font.pixelSize: 10
-                    }
-                    MouseArea {
-                        id: rowMouse
-                        anchors.fill: parent
-                        onClicked: app.openPage("MessagePage.qml", { messageId: modelData.id })
-                    }
+                height: 74
+                Rectangle { anchors.fill: parent; visible: rowArea.pressed; color: ui.pressed }
+                Avatar { x: ui.margin; anchors.verticalCenter: parent.verticalCenter; name: modelData.from || ""; strong: !!modelData.unread }
+                Txt {
+                    x: 64
+                    y: 13
+                    width: parent.width - x - when.width - ui.margin - 10
+                    text: modelData.from || ""
+                    font.bold: !!modelData.unread
+                }
+                Txt {
+                    id: when
+                    anchors { right: parent.right; rightMargin: ui.margin }
+                    y: 15
+                    text: page.dateLabel(modelData.date)
+                    elide: Text.ElideNone
+                    color: modelData.unread ? ui.accent : ui.sub
+                    font.pixelSize: ui.tiny
+                }
+                Txt {
+                    x: 64
+                    y: 38
+                    width: parent.width - x - ui.margin - (modelData.has_attachments ? 26 : 0) - (modelData.unread ? 18 : 0)
+                    text: modelData.subject || ""
+                    color: modelData.unread ? ui.text : ui.sub
+                    font.pixelSize: ui.small
+                }
+                Icon {
+                    visible: !!modelData.has_attachments
+                    x: parent.width - ui.margin - 20 - (modelData.unread ? 18 : 0)
+                    y: 38
+                    width: 20
+                    height: 20
+                    smooth: true
+                    opacity: 0.6
+                    name: "clip"
+                }
+                Box { visible: !!modelData.unread; x: parent.width - ui.margin - 10; y: 43; width: 10; height: 10; radius: 5; color: ui.solid }
+                Rectangle { x: 64; width: parent.width - 64; height: 1; anchors.bottom: parent.bottom; color: ui.line }
+                MouseArea {
+                    id: rowArea
+                    anchors.fill: parent
+                    onClicked: app.openPage("MessagePage.qml", { messageId: modelData.id })
                 }
             }
         }
 
-        Text {
-            anchors.centerIn: parent
-            width: parent.width - 40
-            horizontalAlignment: Text.AlignHCenter
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            visible: !page.loading && page.items.length === 0 && page.error === ""
-            text: page.query !== "" ? "Geen berichten gevonden." : Strings.noMessagesInFolder
-            color: app.subColor
-            font.pixelSize: 14
+        EmptyState {
+            y: 48
+            visible: page.items.length === 0 && !page.loading
+            icon: page.error !== "" ? "warn" : (page.query !== "" ? "search" : "mail")
+            title: page.error !== "" ? Strings.notLoaded : (page.query !== "" ? Strings.nothingFound : Strings.noMessagesInFolder)
+            text: page.error
+            action: page.error !== "" ? Strings.retry : ""
+            onClicked: page.refresh()
         }
         BusyIndicator {
             anchors.centerIn: parent
+            platformInverted: ui.light
             visible: page.loading && page.items.length === 0
             running: visible
         }

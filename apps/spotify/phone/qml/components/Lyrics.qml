@@ -1,7 +1,8 @@
 // The lyrics of the song playing now, and which line is being sung.
 // Not drawn itself: LyricsView and the one-line strip on Now Playing read it.
 //
-// Lines come from the relay (GET /v1/lyrics/<id>, which asks LRCLIB). The
+// Lines come from the relay (GET /v1/lyrics/<id>, which asks LRCLIB and, where its
+// owner allows them, word-timed sources). The
 // playhead is lyricclock.js, ported from BitChord, steered by the relay's
 // dated position reports; see NOTICE.md.
 import QtQuick 1.1
@@ -22,6 +23,11 @@ Item {
     property bool synced: false
     property string source: ""
     property string loadedFor: ""
+    // Two singers: some lines are drawn on the right (relay wordlyrics.py `sides`).
+    property bool duet: false
+    // Another choice of sources in Settings means other lyrics.
+    property int sourcesRev: store ? store.lyricsSourcesRev : 0
+    onSourcesRevChanged: retry()
 
     // Per-song nudge: positive shows the words later, negative earlier.
     property int offsetMs: 0
@@ -63,7 +69,12 @@ Item {
             }
             lyrics.synced = !!body.synced;
             lyrics.source = body.source || "";
-            lyrics.lines = body.lines || [];
+            var got = body.lines || [];
+            var sides = 0;
+            for (var i = 0; i < got.length; ++i)
+                sides |= got[i].right ? 2 : got[i].x ? 1 : 0;
+            lyrics.duet = sides === 3;
+            lyrics.lines = got;
             lyrics.status = body.instrumental ? "instrumental"
                           : lyrics.lines.length ? "ready" : "none";
             lyrics.tick();

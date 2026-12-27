@@ -27,6 +27,17 @@ Item {
     property variant selectedDay: days.length > 0 && selectedIndex >= 0 && selectedIndex < days.length ? days[selectedIndex] : null
     property variant rows: Api.scheduleRows(selectedDay)
     property int nextIdx: Api.nextSchoolDay(days, selectedIndex)
+    property string clock: ""
+
+    function today() { return clock.substring(0, 10); }
+    function tick() { clock = Format.clockAt(doc, new Date().getTime()); }
+    Timer {
+        interval: 30000
+        repeat: true
+        triggeredOnStart: true
+        running: page.active && app.inFront
+        onTriggered: page.tick()
+    }
 
     function cacheKey() { return "cache:schedule:" + app.childKey(); }
 
@@ -47,6 +58,7 @@ Item {
 
     function showDays(d) {
         doc = d;
+        tick();
         var idx = selectedDate !== "" ? findDate(selectedDate) : -1;
         if (idx < 0) {
             idx = Math.max(0, Api.todayIndex(days, Format.clockAt(d, new Date().getTime()).substring(0, 10)));
@@ -122,110 +134,72 @@ Item {
         if (active) refresh();
     }
 
-    Item {
-        id: topArea
-        width: parent.width
-        height: topCol.height
+    PageHeader {
+        id: header
+        title: page.week || !page.selectedDay ? Strings.tabSchedule : Format.dayName(page.selectedDay.date, page.today())
+        sub: page.selectedDay ? (page.week ? "" : Format.formatDateShort(page.selectedDay.date) + "  \u00b7  ")
+                                + "week " + Format.weekNumber(page.selectedDay.date) : ""
+        stale: page.stale || app.relayOffline
+        updatedAt: page.updatedAt
+        IconButton { icon: page.week ? "calendar" : "list"; onClicked: page.week = !page.week }
+        IconButton { icon: "refresh"; onClicked: app.manualRefresh() }
+    }
 
-        Column {
-            id: topCol
-            width: parent.width
-            spacing: 6
-
-            StaleBar {
-                show: page.stale
-                text: Format.staleLabel(page.updatedAt)
-            }
-
-            Item {
-                width: parent.width
-                height: 44
-                Text {
-                    x: 10
-                    width: parent.width - 110
-                    anchors.verticalCenter: parent.verticalCenter
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    text: page.week ? Strings.weekView
-                          : (page.selectedDay ? Format.formatDateLong(page.selectedDay.date) : Strings.scheduleSubtitle)
-                    color: app.textColor
-                    font.pixelSize: 16
-                    font.bold: true
+    // ---- the coming seven days; a dot marks a day with a test
+    Row {
+        id: strip
+        anchors.top: header.bottom
+        x: ui.margin - 4
+        visible: !page.week && page.days.length > 0
+        height: visible ? 82 : 0
+        Repeater {
+            model: page.days
+            delegate: Item {
+                id: cell
+                property bool chosen: index === page.selectedIndex
+                property bool free: modelData.known && modelData.items.length === 0
+                width: (page.width - 2 * ui.margin + 8) / page.days.length
+                height: 82
+                Txt {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 4
+                    text: Format.weekdayShort(modelData.date)
+                    elide: Text.ElideNone
+                    color: cell.chosen ? ui.accent : ui.sub
+                    font.pixelSize: ui.tiny
                 }
-                Chip {
-                    x: parent.width - 94
-                    preferredWidth: 88
-                    text: page.week ? Strings.dayView : Strings.weekView
-                    onClicked: page.week = !page.week
-                }
-            }
-
-            Item {
-                width: parent.width
-                visible: !page.week
-                height: visible ? 58 : 0
-                Row {
-                    id: dayRow
-                    width: parent.width
-
-                    Repeater {
-                        model: page.days
-                        delegate: Item {
-                            width: page.days.length > 0 ? page.width / page.days.length : 0
-                            height: 58
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: 2
-                                radius: 6
-                                color: index === page.selectedIndex ? app.accent
-                                       : (dayMouse.pressed ? "#234563" : app.cardColor)
-                                border.width: 1
-                                border.color: index === page.selectedIndex ? app.accent : app.borderColor
-                                Column {
-                                    anchors.centerIn: parent
-                                    spacing: 1
-                                    Text {
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        textFormat: Text.PlainText
-                                        text: Format.weekdayShort(modelData.date)
-                                        color: index === page.selectedIndex ? "#FFFFFF" : app.subColor
-                                        font.pixelSize: 11
-                                    }
-                                    Text {
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        textFormat: Text.PlainText
-                                        text: Format.dayNumber(modelData.date)
-                                        color: index === page.selectedIndex ? "#FFFFFF" : app.textColor
-                                        font.pixelSize: 17
-                                        font.bold: true
-                                    }
-                                }
-                            }
-                            MouseArea {
-                                id: dayMouse
-                                anchors.fill: parent
-                                onClicked: page.selectDay(index)
-                            }
-                        }
+                Box {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 25
+                    width: 42
+                    height: 42
+                    radius: 21
+                    color: cell.chosen ? ui.solid : (dayArea.pressed ? ui.pressed : (cell.free ? ui.page : ui.card))
+                    Txt {
+                        anchors.centerIn: parent
+                        text: Format.dayNumber(modelData.date)
+                        elide: Text.ElideNone
+                        color: cell.chosen ? ui.ink : (cell.free ? ui.faint : ui.text)
+                        font.pixelSize: ui.strong
+                        font.bold: true
                     }
                 }
-            }
-
-            Text {
-                x: 10
-                width: parent.width - 20
-                visible: page.error !== "" && !page.doc
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: page.error
-                color: app.testColor
-                font.pixelSize: 13
+                Box {
+                    visible: Api.hasTest(modelData)
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 72
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: ui.bad
+                }
+                MouseArea { id: dayArea; anchors.fill: parent; onClicked: page.selectDay(index) }
             }
         }
     }
 
     Item {
-        anchors { top: topArea.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors { top: strip.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
 
         ListView {
             id: weekList
@@ -233,55 +207,59 @@ Item {
             visible: page.week
             clip: true
             model: page.week ? Lists.weekRows(page.days) : []
+            footer: Item { width: 1; height: 16 }
             delegate: Item {
                 width: weekList.width
-                height: modelData.header ? 44 : 28
-                Text {
+                height: 46
+                Tile {
+                    visible: !modelData.header
+                    x: ui.margin
+                    width: parent.width - 2 * ui.margin
+                    height: parent.height
+                    first: !!modelData.first
+                    last: !!modelData.last
+                    inset: 72
+                    down: weekArea.pressed
+                }
+                Txt {
                     visible: modelData.header
-                    x: 10
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 4
-                    textFormat: Text.PlainText
-                    text: modelData.header ? modelData.text : ""
-                    color: app.accentLight
-                    font.pixelSize: 14
+                    x: ui.margin
+                    anchors { bottom: parent.bottom; bottomMargin: 8 }
+                    width: parent.width - 2 * ui.margin
+                    text: modelData.header ? Format.formatDateLong(page.days[modelData.index].date) : ""
+                    font.pixelSize: ui.strong
                     font.bold: true
                 }
-                Text {
-                    x: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    textFormat: Text.PlainText
-                    text: modelData.time
-                    color: app.subColor
-                    font.pixelSize: 12
-                }
-                Text {
-                    x: 62
-                    width: parent.width - 142
+                Txt {
+                    x: ui.margin + ui.pad
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !modelData.header
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    text: modelData.header ? "" : modelData.text
-                    color: modelData.tone === "bad" ? app.testColor
-                           : (modelData.tone === "warn" ? app.warnColor : (modelData.tone === "off" ? app.subColor : app.textColor))
-                    font.pixelSize: 13
-                    font.strikeout: modelData.tone === "off"
+                    text: modelData.time
+                    elide: Text.ElideNone
+                    color: ui.sub
+                    font.pixelSize: ui.small
                 }
-                Text {
-                    x: parent.width - 74
-                    width: 64
+                Txt {
+                    x: ui.margin + (modelData.time ? 72 : ui.pad)
+                    width: parent.width - x - ui.margin - ui.pad - place.width - 8
                     anchors.verticalCenter: parent.verticalCenter
-                    horizontalAlignment: Text.AlignRight
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    text: modelData.sub
-                    color: app.subColor
-                    font.pixelSize: 11
+                    visible: !modelData.header
+                    text: modelData.header ? "" : modelData.text
+                    color: modelData.tone === "off" ? ui.faint : (modelData.tone ? ui.tone(modelData.tone) : ui.text)
+                    font.strikeout: modelData.tone === "off" && modelData.id !== ""
+                    font.bold: modelData.tone === "bad"
+                }
+                Txt {
+                    id: place
+                    anchors { right: parent.right; rightMargin: ui.margin + ui.pad; verticalCenter: parent.verticalCenter }
+                    text: modelData.header ? "" : Format.trimText(modelData.sub, 14)
+                    elide: Text.ElideNone
+                    color: ui.sub
+                    font.pixelSize: ui.small
                 }
                 MouseArea {
+                    id: weekArea
                     anchors.fill: parent
-                    enabled: modelData.header          // only the day lines are tall enough to tap
                     onClicked: {
                         page.selectDay(modelData.index);
                         page.week = false;
@@ -296,48 +274,34 @@ Item {
             visible: !page.week
             clip: true
             model: page.rows
+            footer: Item { width: 1; height: 16 }
             delegate: ScheduleRow {
                 width: dayList.width
                 row: modelData
+                clock: page.selectedDay && page.selectedDay.date === page.today() ? page.clock : ""
             }
         }
 
-        Text {
-            anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 20; margins: 16 }
-            horizontalAlignment: Text.AlignHCenter
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            visible: !page.week && !!page.selectedDay && !page.selectedDay.known
-            text: Strings.unknownDay
-            color: app.warnColor
-            font.pixelSize: 14
+        EmptyState {
+            y: 48
+            visible: !page.week && !!page.selectedDay && page.rows.length === 0
+            icon: page.selectedDay && page.selectedDay.known ? "check" : "warn"
+            title: page.selectedDay && page.selectedDay.known ? Strings.noLessons : Strings.unknownDay
+            action: page.nextIdx >= 0 ? Strings.goTo + Format.dayName(page.days[page.nextIdx].date, page.today()).toLowerCase() : ""
+            onClicked: page.goNextDay()
         }
-
-        Column {
-            anchors.centerIn: parent
-            width: parent.width - 40
-            spacing: 10
-            visible: !page.week && !!page.selectedDay && page.selectedDay.known && page.rows.length === 0
-            Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: Strings.noLessons
-                color: app.subColor
-                font.pixelSize: 14
-            }
-            Chip {
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: page.nextIdx >= 0
-                preferredWidth: 190
-                text: Strings.nextSchoolDay
-                onClicked: page.goNextDay()
-            }
+        EmptyState {
+            y: 48
+            visible: page.error !== "" && !page.doc
+            icon: "warn"
+            title: Strings.notLoaded
+            text: page.error
+            action: Strings.retry
+            onClicked: page.refresh()
         }
-
         BusyIndicator {
             anchors.centerIn: parent
+            platformInverted: ui.light
             visible: page.loading && !page.doc
             running: visible
         }

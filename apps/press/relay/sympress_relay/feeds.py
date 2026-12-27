@@ -111,13 +111,17 @@ def parse(body: bytes, url: str, content_type: str = "", now: float | None = Non
     site = http_url(d.feed.get("link"), url)
     seen: set[str] = set()
     entries = []
-    for raw in d.entries:
+    # Newest first before reading them: a feed can list thousands, and reading one costs far more than dating it.
+    dated = [(_when(raw, now), raw) for raw in d.entries]
+    dated.sort(key=lambda pair: now if pair[0] is None else pair[0], reverse=True)
+    for _, raw in dated:
         entry = _entry(raw, now, site or url)
         if entry.guid not in seen:
             seen.add(entry.guid)
             entries.append(entry)
-    entries.sort(key=lambda e: now if e.published_at is None else e.published_at, reverse=True)
-    return ParsedFeed(plain_text(d.feed.get("title") or "", 120), site, entries[:MAX_ENTRIES],
+            if len(entries) == MAX_ENTRIES:
+                break
+    return ParsedFeed(plain_text(d.feed.get("title") or "", 120), site, entries,
                       http_url((d.feed.get("image") or {}).get("href"), site or url))
 
 

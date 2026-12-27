@@ -145,6 +145,9 @@ and nokia-whatsapp: refuse to start without a token, never log it, `/health` say
 log rotation, flush state on SIGTERM, 6-8 character pairing code approved on the server, per-device revocable secrets,
 per-device daily limits, `--mock` mode with canned data, `devices` / `revoke` CLI, a server-side admin page that shows link
 status and paired phones, a browser-readable help page with an OTA install link.
+- **Error reports (2026-12-25):** every relay can report to Sentry when `SENTRY_DSN` is set. Each `observability.py` turns off
+  the SDK's own collection and redacts the rest; each `tests/test_observability.py` checks the real payload. A new relay copies both.
+  Still open: Discord and Slack handler errors reach Sentry as logs, not issues, because their middleware catches them first.
 
 ### X7. Hardware test protocol (the "verified" checkbox)
 Create `docs/HARDWARE.md` in each app with one table: *Test, Steps, Expected, N8 result (pass/fail/untested), Date, Firmware*.

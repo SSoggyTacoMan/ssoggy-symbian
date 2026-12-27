@@ -187,6 +187,6 @@ def test_fuzz():
                                    '<a href="https://a.example">', "<script>", "<b a=\"", " ", "\x00", "<b =", "<td>"])
 def test_hostile_sizes_finish_quickly(piece):
     """html.parser took minutes on some of these; the relay has one event loop for everybody."""
-    start = time.monotonic()
+    start = time.process_time()         # its own work, however busy the machine is
     to_markup(piece * (MAX_HTML // len(piece)))
-    assert time.monotonic() - start < 3
+    assert time.process_time() - start < 3

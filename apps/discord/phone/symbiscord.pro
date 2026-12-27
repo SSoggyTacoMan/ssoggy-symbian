@@ -46,6 +46,8 @@ symbian {
     LIBS += -lavkon -leikcore -lcone -lapgrfx -lws32
     # libz: zlib-stream gateway compression. random: TRandom::SecureRandomL.
     LIBS += -llibz -lrandom
+    # efsrv + hal: free disk space and RAM on the Device check page.
+    LIBS += -lefsrv -lhal
     # mbedTLS and the QR encoder are C99 (stdbool, declarations in for loops).
     # GCCE passes OPTION flags to C++ too; g++ only warns about -std=gnu99 there.
     MMP_RULES += "OPTION GCCE -std=gnu99"

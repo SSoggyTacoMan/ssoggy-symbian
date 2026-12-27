@@ -56,7 +56,7 @@ function setupPage() {
             status = {
                 owner: true, public: true, client_id: "client-id", signed_in: true,
                 missing_scopes: [], phones: [{ name: "N8", last_seen: 0 }],
-                log: [], pending: [], tls: {},
+                log: [], pending: [], tls: {}, scrobble: [],
                 playback: { auto: false, detail: "", login_url: "", ...playback },
                 ...overrides,
             };
@@ -145,4 +145,24 @@ test("signed-out users get sign-in guidance without a playback approval step", a
 
     await ui.show({ status: "error" }, { signed_in: false });
     assert.match(ui.get("nextstep").textContent, /last thing/);
+});
+
+test("scrobbling shows a form, then who is connected, then that it has to be connected again", async () => {
+    const ui = setupPage();
+    const row = (name, more) => ({ name, user: "", rejected: false, approving: false, waiting: 0, ...more });
+    const show = (lb, lf) => ui.show({ status: "ready" }, { scrobble: [row("listenbrainz", lb), row("lastfm", lf)] });
+    await show({}, {});
+    assert.deepEqual(["lbform", "lboff", "lfform", "lfwait", "lfoff"].map((id) => ui.get(id).hidden),
+        [false, true, false, true, true]);
+
+    await show({ user: "alice", waiting: 2 }, { approving: true });
+    assert.deepEqual(["lbform", "lboff", "lfform", "lfwait", "lfoff"].map((id) => ui.get(id).hidden),
+        [true, false, true, false, false]);
+    assert.match(ui.get("lbstate").textContent, /Connected as alice\. 2 waiting/);
+
+    await show({ user: "alice", rejected: true }, { user: "bob" });
+    assert.equal(ui.get("lbform").hidden, false);
+    assert.match(ui.get("lbstate").textContent, /Connect again/);
+    assert.equal(ui.get("lfform").hidden, true);
+    assert.equal(ui.get("lfstate").textContent, "Connected as bob.");
 });
