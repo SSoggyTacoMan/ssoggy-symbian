@@ -9,8 +9,11 @@ N8 run (rows in [HARDWARE.md](HARDWARE.md)).
 - Heap cap 64 MB (`EPOCHEAPSIZE 0x40000 0x4000000` in `phone/symbslack.pro`).
 - One `ListView` with plain delegates and `cacheBuffer`; ~100 messages in memory per
   conversation (older pages load scrolling up, trimmed when back at the bottom).
-- No `clip`, `Loader` or animations inside list delegates; images are `asynchronous` with
+- No `clip` or animations inside list delegates; images are `asynchronous` with
   `sourceSize` set to the display size (relay pre-sizes and rounds avatars/covers).
+- A chat row builds only what its message has: the rest (dividers, cards, photo, reactions,
+  replies) sits in empty `Loader`s, without a size of their own (Qt 4 would stretch the item).
+  A plain row went from 86 QML objects to 40 (counted in the harness; not measured on an N8).
 - Reaction and emoji images share one small pool.
 - Recent conversations cached in JS (4 channels × 60 messages); switching back is instant, then a quiet catch-up.
 - All paged lists are count-capped, not just the chat view: the activity feed at 200 rows, live
