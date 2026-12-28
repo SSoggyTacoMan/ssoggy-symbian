@@ -144,9 +144,10 @@ test("Text showing remote roles is Text.PlainText, never AutoText", () => {
 // direct.js too — or be on the allowlist below, where DIRECT-MODE.md documents the
 // deliberate difference (media/avatar/gif/voice bytes are fetched by the phone itself
 // through the image provider or the raw allow-listed CDN URL; the QR png is drawn by
-// the image provider as well).
+// the image provider as well). /login/session hands a phone its session on a relay several
+// people share; direct mode has no relay and no invites.
 const PARITY_ALLOWLIST = new Set([
-    "GET /avatar", "GET /gif", "GET /login/qr.png", "GET /media", "GET /voice",
+    "GET /avatar", "GET /gif", "GET /login/qr.png", "GET /media", "GET /voice", "POST /login/session",
 ]);
 
 test("every relay route is answered by direct.js (or on the DIRECT-MODE allowlist)", () => {

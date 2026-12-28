@@ -129,6 +129,7 @@ class Relay:
         self._sends: dict[str | tuple[str, str], tuple[float, asyncio.Future]] = {}
         self._rewound: dict[int, int | None] = {}   # the read state Discord still had after "mark as unread"
         self.account = None                  # account.Account, when sign-in is managed
+        self.on_account = None               # users.Users: told which Discord account signed in
         self._bg: set[asyncio.Task] = set()  # strong refs for fire-and-forget tasks
 
     def _spawn(self, coro, what: str) -> None:
@@ -160,6 +161,8 @@ class Relay:
             self.store.reset()
             self.reset_session()
         self.store.kv_set("account_id", user_id)
+        if self.on_account:
+            self.on_account(user_id)
 
     # ------------------------------------------------------------------ highlight
     def is_highlight(self, inp: HighlightInput, guild_id: int | None) -> bool:

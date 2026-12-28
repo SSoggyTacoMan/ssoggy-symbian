@@ -18,7 +18,7 @@ REPO="${SYMBIAN_APPS_REPO:-git@github-symbian-apps:SSoggyTacoMan/ssoggy-symbian.
 UNIT="symbiscord"
 # Runtime files that live next to the code and must survive a deploy.
 KEEP=(--exclude .venv --exclude .env --exclude 'relay.db*' --exclude '*.token'
-      --exclude media-cache --exclude .pytest_cache --exclude symrelay.egg-info)
+      --exclude media-cache --exclude /users --exclude .pytest_cache --exclude symrelay.egg-info)
 
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$BASE/deploy.log" >&2; }
 

@@ -17,6 +17,7 @@ PageStackWindow {
         onPing: app.mentioned(author, text, channelName, channelId)
         onNotice: app.toast(text)
         onSignInNeeded: app.openLogin()
+        onSessionEnded: { pageStack.clear(); app.openSetup(true); }
         onChannelGone: app.channelGone()
         // Signed in (QR approved on the other phone): leave the login page.
         onSignedInChanged: if (client.signedIn && pageStack.currentPage

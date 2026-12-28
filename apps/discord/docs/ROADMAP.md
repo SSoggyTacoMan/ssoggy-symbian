@@ -33,7 +33,8 @@ fails CI on any QML error — that is "rendered", not hardware.
   D7 notification sync + alerts done, D8 Opus spike report done (N8 rows not measured), D9 health+polish done (2026-12-11).
 
 - **Several people on one relay**, safely: invites, a session secret per phone, tokens encrypted
-  with a key only the phone holds. Plan, not built: [MULTI-USER.md](MULTI-USER.md).
+  with a key only the phone holds. Built 2026-12-28 ([MULTI-USER.md](MULTI-USER.md)), off by default;
+  not yet tried with real accounts or on an N8.
 
 - **Threads and forum channels**: read + reply landed 2026-12-11 (quality plan D4). Starting a
   thread on a message and writing a forum post (with the tag you're filtering on) landed 2026-12-25;

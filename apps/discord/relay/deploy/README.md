@@ -23,6 +23,12 @@ Every run adds a line to `~/symbiscord/deploy.log`. The script never prints `.en
 `deploy.sh` on the server is **not** updated by deploys: a commit can't change what the key is allowed
 to run. After changing `relay/deploy/deploy.sh`, copy it to the server by hand (step 2).
 
+## Before turning on several users
+
+Deploys replace the relay folder. `deploy.sh` keeps `users/`, but the copy on the server is not
+updated by deploys: copy the new `deploy.sh` there **before** setting `RELAY_USERS`, or set
+`RELAY_USERS_DIR` to a folder outside the relay's.
+
 ## One-time setup
 
 Run these on your computer, from the repo root. Nothing secret is printed, and the private key is

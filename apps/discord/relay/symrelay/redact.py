@@ -20,7 +20,7 @@ _PATTERNS = [
     (re.compile(r"(Bearer\s+)(\S+)"), lambda m: m.group(1) + REDACTED),
     (re.compile(r"(X-Relay-Key:\s*)(\S+)"), lambda m: m.group(1) + REDACTED),
     (re.compile(r"(\btoken=)([^;\s&\"']+)"), lambda m: m.group(1) + REDACTED),
-    (re.compile(r"([?&]key=)([^&#\s\"']+)"), lambda m: m.group(1) + REDACTED),
+    (re.compile(r"([?&](?:key|m)=)([^&#\s\"']+)"), lambda m: m.group(1) + REDACTED),
     (re.compile(r"(mfa\.)[A-Za-z0-9_\-]+"), lambda m: m.group(1) + REDACTED),
 ]
 

@@ -20,7 +20,9 @@ Item {
     property string mode: "relay"
     property bool direct: mode === "direct"
     property string relayUrl: ""
-    property string relayKey: ""
+    property string relayKey: ""          // the key, or on a shared relay this phone's own session
+    property string mediaKey: ""          // shared relay: opens pictures only (from /bootstrap)
+    signal sessionEnded()                 // shared relay: signed out, a new invite is needed
     property int connectionId: 0  // changes with backend settings or account logout
     property bool configured: direct || relayUrl !== ""
 
@@ -299,6 +301,7 @@ Item {
                 setSendState(S.outbox[i].nonce, "failed", "Not sent: connection changed. Tap to retry.");
             }
         }
+        if (url !== relayUrl || key !== relayKey) mediaKey = "";
         relayUrl = url;
         relayKey = key;
         nativeApi.setRelayUploadTarget(relayUrl, relayKey);
@@ -312,6 +315,7 @@ Item {
     function setMode(m) {
         m = m === "direct" ? "direct" : "relay";
         if (m === mode) return;
+        mediaKey = "";
         connectionId++;
         if (directLoader.item) directLoader.item.shutdown();
         pollGen++;
@@ -459,7 +463,11 @@ Item {
         if (path.indexOf("file:") === 0) return path;   // a local photo (being sent)
         path = U.gifSrc(path, gifQuality === 1);
         if (direct) return directLoader.item ? directLoader.item.imageUrl(path) : "";
-        return relayUrl + path + "&key=" + encodeURIComponent(relayKey);
+        return relayUrl + path + pictureKey();
+    }
+    // How a picture's address proves who is asking: a shared relay's media key, else the relay key.
+    function pictureKey() {
+        return mediaKey !== "" ? "&m=" + mediaKey : "&key=" + encodeURIComponent(relayKey);
     }
 
     // Tap on a file attachment: download it to E:\\Downloads\\Symbiscord (relay streams it,
@@ -519,7 +527,8 @@ Item {
         });
     }
 
-    // Onboarding check. cb(ok, message)
+    // Onboarding check. cb(ok, message, certChanged, session): `session` is set when `key` was
+    // an invite code that a shared relay traded for this phone's own key.
     function testRelay(url, key, cb) {
         url = U.trim(url);
         if (url.indexOf("://") < 0) url = "https://" + url;
@@ -532,7 +541,19 @@ Item {
             if (certChanged) msg = "The relay's certificate changed since this phone first connected. If you set the relay up again, tap Forget relay certificate. If not, someone may be in between: don't continue.";
             else if (status === 0) msg = "Can't reach " + url + ". Same WLAN? Is the relay running?";
             else if (!d || d.app !== "symrelay") msg = "Something answered, but it isn't the relay.";
-            else if (!d.authed) msg = "Wrong relay key.";
+            else if (d.multi && !d.authed) {
+                var code = U.inviteCode(key);
+                if (code === "") msg = "This relay takes invite codes. Ask whoever runs it for one.";
+                else {
+                    request("POST", "/login/session", { invite: code }, function (st, r) {
+                        nativeApi.setRelayUrl(previous);
+                        if (st === 200 && r && r.session) cb(true, "Invite accepted. Next: sign in to Discord.", false, r.session);
+                        else cb(false, st === 0 ? "Can't reach " + url + ". Try again."
+                                     : r && r.detail ? r.detail : "The relay refused the code (" + st + ").", false);
+                    }, 10000, url, "");
+                    return;
+                }
+            } else if (!d.authed) msg = "Wrong relay key.";
             else if (d.me && !d.me.id) { ok = true; msg = "Connected. Next: sign in to Discord."; }
             else if (!d.ready) { ok = true; msg = "Connected. The relay is still logging in to Discord."; }
             else { ok = true; msg = "Connected as " + d.me.name + "."; }
@@ -576,7 +597,7 @@ Item {
     function startQr(cb) { request("POST", "/login/qr", {}, function (st, d) { cb(st === 200 ? d : null); }, 10000); }
     function qrUrl(serial) {
         if (direct) return "image://symbiscord/qr/" + serial;
-        return relayUrl + "/login/qr.png?n=" + serial + "&key=" + encodeURIComponent(relayKey);
+        return relayUrl + "/login/qr.png?n=" + serial + pictureKey();
     }
     // Both modes: direct keeps it on the phone, relay mode hands it to the relay. cb(ok, message)
     function signInWithToken(token, cb) {
@@ -615,8 +636,21 @@ Item {
                 outboxGen++;
                 stopVoice();
                 nativeApi.clearVoiceCache();   // recordings and played voice messages
-                signInNeeded();
-                bootstrap(null);
+                if (d && d.session_ended) {    // a shared relay: this phone's session is gone too
+                    // Empty the lists first, or their pictures reload without a key.
+                    guildModel.clear();
+                    channelModel.clear();
+                    messageModel.clear();
+                    dmModel.clear();
+                    chatModel.clear();
+                    meAvatar = "";
+                    saveRelay(relayUrl, "");
+                    if (!d.revoked) notice("Signed out here. Change your Discord password to end the old token too.");
+                    sessionEnded();
+                } else {
+                    signInNeeded();
+                    bootstrap(null);
+                }
             }
             if (cb) cb(st === 200);
         }, 15000);
@@ -677,6 +711,7 @@ Item {
         seq = d.seq;
         ready = d.ready;
         stopped = d.stopped || "";
+        mediaKey = d.media_key ? String(d.media_key) : "";   // before any picture address is built
         meId = d.me && d.me.id ? String(d.me.id) : "";
         meName = d.me ? d.me.name : "";
         meAvatar = d.me && d.me.avatar ? d.me.avatar : "";

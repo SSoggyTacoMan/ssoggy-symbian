@@ -55,8 +55,9 @@ KEY = "harness-key-0123456789abcdef"
 # ----------------------------------------------------------------------------- relay (demo, in process)
 
 
-def start_relay(tmp: Path, long_history: bool):
-    """symrelay --demo, in this process, so scenarios can inject live messages.
+def start_relay(tmp: Path, long_history: bool, shared: bool = False):
+    """symrelay --demo, in this process, so scenarios can inject live messages. `shared`:
+    a relay for several people, whose invite code is returned in place of the backend.
 
     Returns (backend, stop). Everything touching SQLite is created inside the relay
     thread: sqlite3 objects are bound to their creating thread."""
@@ -76,13 +77,27 @@ def start_relay(tmp: Path, long_history: bool):
     box: dict = {}
 
     async def go():
-        backend = DemoBackend(autoplay=False)
-        relay = Relay(cfg, Store(":memory:"), backend)
-        app = make_app(relay, MediaCache(cfg.media_cache))
+        if shared:
+            from symrelay.users import Users, make_invite
+
+            cfg.users, cfg.users_dir = 3, tmp / "users"
+            users = Users(cfg, lambda _token: DemoBackend(autoplay=False))
+
+            async def yes(_token):
+                return True
+
+            users.check_token = users.revoke = yes
+            users.qr_sign_in = False
+            backend, relay, app = make_invite(cfg), None, make_app(None, None, users)
+        else:
+            backend = DemoBackend(autoplay=False)
+            relay = Relay(cfg, Store(":memory:"), backend)
+            app = make_app(relay, MediaCache(cfg.media_cache))
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
         await web.TCPSite(runner, cfg.host, cfg.port).start()
-        await backend.start(relay)
+        if relay:
+            await backend.start(relay)
         box["backend"], box["runner"], box["loop"] = backend, runner, asyncio.get_running_loop()
         ready.set()
         while True:
@@ -402,7 +417,8 @@ class Harness:
         self.log: list[str] = []
         self.tmp = Path(tempfile.mkdtemp(prefix="symbiscord-ui-"))
         self.long_history = scenario == "chat-long"
-        self.backend, self._stop_relay, self._relay_loop = start_relay(self.tmp, self.long_history)
+        self.backend, self._stop_relay, self._relay_loop = start_relay(self.tmp, self.long_history,
+                                                                     shared=scenario == "invite")
         self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
         os.environ["QT_MESSAGE_PATTERN"] = ("%{if-warning}WARN%{endif}%{if-critical}ERROR%{endif}"
                                            "%{if-fatal}FATAL%{endif}%{if-info}INFO%{endif}%{if-debug}INFO%{endif} %{message}")
@@ -440,7 +456,7 @@ class Harness:
         """kv rows the app would already have saved. setup/login/error get a fresh phone."""
         if scenario == "compact":
             return dict(self.settings_for("chat"), compactMessages="1", clock12="1")
-        if scenario == "setup":
+        if scenario in ("setup", "invite"):
             return {}
         if scenario == "login":
             return {"mode": "relay", "relayUrl": BASE, "relayKey": KEY}
@@ -555,6 +571,29 @@ class Harness:
                                              "connect test should save and bootstrap: url=" + str(self.js("client.relayUrl"))))
             self.at(4600, lambda: self.shot("03-home-after-setup"))
             end = 6000
+        elif s == "invite":
+            # A shared relay: type the invite code where the key goes, sign in, sign out.
+            self.at(1400, lambda: self.pjs("urlField.text = '%s'; keyField.text = '%s'" % (BASE, self.backend.lower())))
+            self.at(1600, lambda: self.pjs("testConnection()"))
+            self.at(4600, lambda: self.check(len(str(self.js("client.relayKey"))) == 43,
+                                             "the code should be traded for a session"))
+            self.at(4800, lambda: self.check(self.js("pageStack.currentPage.objectName") == "login", "no sign-in page"))
+            self.at(5000, lambda: self.shot("01-invited"))
+            self.at(5200, lambda: self.js("client.signInWithToken('%s', function () { client.start(); })"
+                                          % ".".join(["x" * 24, "y" * 6, "z" * 38])))
+            self.at(7800, lambda: self.check(self.js("client.signedIn && client.mediaKey !== ''") is True,
+                                             "signed in with a media key"))
+            self.at(8000, lambda: self.js("app.openGuild('920000000000000001')"))
+            self.at(9600, lambda: self.js("app.openChat('%s')" % GENERAL))
+            self.at(11600, lambda: self.check(self.js("client.messageModel.count") > 0, "no messages"))
+            self.at(11800, lambda: self.shot("02-chat"))
+            # Leave the chat first: a picture still on its way when the session ends is refused.
+            self.at(12000, lambda: self.js("app.goHome()"))
+            self.at(15000, lambda: self.js("client.signOut()"))
+            self.at(16800, lambda: self.check(self.js("pageStack.currentPage.objectName") == "setup"
+                                              and self.js("client.relayKey") == "", "sign-out should forget the session"))
+            self.at(17000, lambda: self.shot("03-signed-out"))
+            end = 17600
         elif s == "login":
             # The demo relay is signed in, so simulate the signed-out state and use the
             # app's own openLogin(). Then exercise the token method: a malformed token must
@@ -900,7 +939,7 @@ class Harness:
         return go
 
 
-SCENARIOS = ["setup", "login", "home", "channels", "chat", "chat-long", "pins",
+SCENARIOS = ["setup", "invite", "login", "home", "channels", "chat", "chat-long", "pins",
              "photo-picker", "gif-picker", "settings", "offline", "error",
              "trust-dialog", "device-check", "thread", "forum", "media",
              "search", "profile", "compact"]

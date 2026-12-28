@@ -149,6 +149,13 @@ Discord-synced mute settings.
 - If Discord ever ends the session (password change, "log out all devices", a ban), the relay deletes
   the token and the app asks you to sign in again.
 
+### One relay for a few people
+
+A relay can hold up to `RELAY_USERS` accounts: its owner hands out single-use invite codes, and
+each person signs in to their own Discord from their own phone
+([how](relay/README.md#several-people-on-one-relay-optional)). Whoever runs a relay can read what
+passes through it, so running your own stays the recommendation.
+
 ### Run your own relay (recommended)
 
 **Only sign in through a relay you run yourself.** The relay has to hold your Discord token to keep

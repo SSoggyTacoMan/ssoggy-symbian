@@ -4,6 +4,8 @@ Conventions:
   * Snowflake IDs are always strings (JS numbers lose precision past 2^53).
   * JSON is ASCII-only (\\uXXXX escapes) so no client ever trips over encodings.
   * Auth: X-Relay-Key header, or ?key= (QML Image elements cannot set headers).
+    With several users (users.py) the header holds the phone's own secret, and pictures
+    take ?m= (a media key that opens nothing else).
   * Errors: {"error": "<code>", "detail": "..."} with a matching HTTP status.
 """
 
@@ -20,12 +22,15 @@ from . import __version__
 from .core import PROTO_VERSION, BackendError, RateLimited, Relay
 from .hub import HubBusy
 from .media import MediaCache, allowed_gif_url, allowed_media_url, allowed_url, clamp_size
+from .users import Users
 
 log = logging.getLogger("symrelay.api")
 
 RELAY = web.AppKey("relay", Relay)
 MEDIA = web.AppKey("media", MediaCache)
+USERS = web.AppKey("users", object)   # users.Users, or None for a single-user relay
 OPEN_PATHS = {"/health"}
+MEDIA_PATHS = {"/media", "/avatar", "/gif", "/voice", "/login/qr.png"}   # what a media key opens (GET)
 LONGPOLL_MAX = 30.0
 
 
@@ -98,19 +103,40 @@ def _body_int(data: dict, name: str, required: bool = False) -> int | None:
         )
 
 
+async def _tenant(request: web.Request):
+    """The multi-user relay's user for this request, or None."""
+    users = request.app[USERS]
+    given = request.headers.get("X-Relay-Key") or ""
+    if given:
+        return await users.resolve(given)
+    if request.method in ("GET", "HEAD") and request.path in MEDIA_PATHS:
+        return users.by_media(request.query.get("m") or "")
+    return None
+
+
+def _single_user_ok(request: web.Request) -> bool:
+    key = request.app[RELAY].config.relay_key
+    given = request.headers.get("X-Relay-Key") or ""
+    if not given and request.method in ("GET", "HEAD"):
+        # ?key= exists only because QML Image can't send headers. Never for POSTs:
+        # anything that changes state must carry the header.
+        given = request.query.get("key") or ""
+    return not key or hmac.compare_digest(given.encode(), key.encode())
+
+
 @web.middleware
 async def middleware(request: web.Request, handler):
-    relay = request.app[RELAY]
-    key = relay.config.relay_key
-    if key and request.path not in OPEN_PATHS:
-        given = request.headers.get("X-Relay-Key") or ""
-        if not given and request.method in ("GET", "HEAD"):
-            # ?key= exists only because QML Image can't send headers. Never for POSTs:
-            # anything that changes state must carry the header.
-            given = request.query.get("key") or ""
-        if not hmac.compare_digest(given.encode(), key.encode()):
-            return _nosniff(err(401, "bad_key", "missing or wrong X-Relay-Key"))
     try:
+        if request.app[USERS] is None:
+            if request.path not in OPEN_PATHS and not _single_user_ok(request):
+                return _nosniff(err(401, "bad_key", "missing or wrong X-Relay-Key"))
+            request["relay"], request["media"] = request.app[RELAY], request.app[MEDIA]
+        elif request.path not in OPEN_PATHS | {"/login/session"}:
+            tenant = await _tenant(request)
+            if tenant is None:
+                return _nosniff(err(401, "bad_key", "this relay doesn't know this phone"))
+            request["tenant"] = tenant
+            request["relay"], request["media"] = tenant.relay, tenant.media
         return _nosniff(await handler(request))
     except web.HTTPException as e:
         _nosniff(e)
@@ -133,18 +159,17 @@ async def middleware(request: web.Request, handler):
 
 # ---------------------------------------------------------------------- handlers
 async def health(request: web.Request) -> web.Response:
-    relay = request.app[RELAY]
-    key = relay.config.relay_key
-    given = request.headers.get("X-Relay-Key") or request.query.get("key") or ""
-    authed = not key or hmac.compare_digest(given.encode(), key.encode())
-    data = {
-        "ok": True,
-        "app": "symrelay",
-        "version": __version__,
-        "auth_required": bool(key),
-        "authed": authed,
-    }
-    if authed:
+    data = {"ok": True, "app": "symrelay", "version": __version__}
+    if request.app[USERS] is None:
+        relay = request["relay"]
+        key = relay.config.relay_key
+        given = request.headers.get("X-Relay-Key") or request.query.get("key") or ""
+        data.update(auth_required=bool(key), authed=not key or hmac.compare_digest(given.encode(), key.encode()))
+    else:
+        tenant = await _tenant(request)
+        relay = tenant.relay if tenant else None
+        data.update(multi=True, auth_required=True, authed=tenant is not None)
+    if data["authed"]:
         import shutil
         data.update(
             ready=relay.backend.ready,
@@ -162,22 +187,25 @@ async def health(request: web.Request) -> web.Response:
 
 
 async def bootstrap(request: web.Request) -> web.Response:
-    resp = jresp(request.app[RELAY].bootstrap())
+    data = request["relay"].bootstrap()
+    if request.app[USERS] is not None:
+        data["media_key"] = request["tenant"].media_key
+    resp = jresp(data)
     resp.enable_compression()
     return resp
 
 
 async def guilds(request: web.Request) -> web.Response:
-    return jresp({"guilds": request.app[RELAY].guild_list()})
+    return jresp({"guilds": request["relay"].guild_list()})
 
 
 async def channels(request: web.Request) -> web.Response:
     gid = _int(request, "guild", required=True)
-    return jresp({"guild": str(gid), "channels": request.app[RELAY].channel_list(gid)})
+    return jresp({"guild": str(gid), "channels": request["relay"].channel_list(gid)})
 
 
 async def get_messages(request: web.Request) -> web.Response:
-    relay = request.app[RELAY]
+    relay = request["relay"]
     ch = _int(request, "channel", required=True)
     result = await relay.messages(
         ch,
@@ -193,7 +221,7 @@ async def get_messages(request: web.Request) -> web.Response:
 async def post_message(request: web.Request) -> web.Response:
     data = await _body(request)
     ch = _body_int(data, "channel", required=True)
-    msg = await request.app[RELAY].send(
+    msg = await request["relay"].send(
         ch,
         str(data.get("content", "")),
         str(data["nonce"])[:64] if data.get("nonce") else None,
@@ -204,7 +232,7 @@ async def post_message(request: web.Request) -> web.Response:
 
 async def post_forward(request: web.Request) -> web.Response:
     data = await _body(request)
-    msg = await request.app[RELAY].forward(
+    msg = await request["relay"].forward(
         _body_int(data, "channel", required=True),
         _body_int(data, "message", required=True),
         _body_int(data, "to", required=True),
@@ -217,7 +245,7 @@ async def post_thread_new(request: web.Request) -> web.Response:
     """A forum post ({channel, name, content, tag?}) or a thread on a message
     ({channel, message, name}) → {thread: thread row}. Send-rate-limited."""
     data = await _body(request)
-    return jresp(await request.app[RELAY].new_thread(
+    return jresp(await request["relay"].new_thread(
         _body_int(data, "channel", required=True),
         str(data.get("name", "")),
         str(data.get("content", "")),
@@ -267,7 +295,7 @@ async def post_upload(request: web.Request) -> web.Response:
             return err(400, "bad_upload", "unexpected part")
     if not data:
         return err(400, "missing_param", "file")
-    msg = await request.app[RELAY].send_photo(
+    msg = await request["relay"].send_photo(
         _body_int(fields, "channel", required=True),
         fields.get("content", ""),
         fields["nonce"][:64] if fields.get("nonce") else None,
@@ -304,7 +332,7 @@ async def post_voice(request: web.Request) -> web.Response:
             return err(400, "bad_upload", "unexpected part")
     if not data:
         return err(400, "missing_param", "file")
-    msg = await request.app[RELAY].send_voice(
+    msg = await request["relay"].send_voice(
         _body_int(fields, "channel", required=True),
         fields["nonce"][:64] if fields.get("nonce") else None,
         _body_int(fields, "reply_to"),
@@ -319,7 +347,7 @@ async def get_voice(request: web.Request) -> web.Response:
     if not allowed_url(url):
         return err(400, "bad_url", "only Discord CDN URLs are proxied")
     try:
-        data = await request.app[MEDIA].voice(url)
+        data = await request["media"].voice(url)
     except Exception as e:
         log.warning("voice fetch failed for %s: %s", url, e)
         return err(502, "media_failed")
@@ -328,7 +356,7 @@ async def get_voice(request: web.Request) -> web.Response:
 
 async def post_edit(request: web.Request) -> web.Response:
     data = await _body(request)
-    msg = await request.app[RELAY].edit(
+    msg = await request["relay"].edit(
         _body_int(data, "channel", required=True),
         _body_int(data, "message", required=True),
         str(data.get("content", "")),
@@ -338,7 +366,7 @@ async def post_edit(request: web.Request) -> web.Response:
 
 async def post_delete(request: web.Request) -> web.Response:
     data = await _body(request)
-    await request.app[RELAY].delete(
+    await request["relay"].delete(
         _body_int(data, "channel", required=True), _body_int(data, "message", required=True)
     )
     return jresp({"ok": True})
@@ -349,7 +377,7 @@ async def post_react(request: web.Request) -> web.Response:
     on = data.get("on", True)
     if request.content_type == "application/x-www-form-urlencoded":
         on = str(on).strip().lower() != "false"
-    await request.app[RELAY].react(
+    await request["relay"].react(
         _body_int(data, "channel", required=True),
         _body_int(data, "message", required=True),
         str(data.get("emoji", ""))[:80],
@@ -360,12 +388,12 @@ async def post_react(request: web.Request) -> web.Response:
 
 async def post_status(request: web.Request) -> web.Response:
     data = await _body(request)
-    status = await request.app[RELAY].set_status(str(data.get("status", ""))[:16])
+    status = await request["relay"].set_status(str(data.get("status", ""))[:16])
     return jresp({"status": status})
 
 
 async def get_mentions(request: web.Request) -> web.Response:
-    result = await request.app[RELAY].mentions(_int(request, "before"), _int(request, "limit") or 25)
+    result = await request["relay"].mentions(_int(request, "before"), _int(request, "limit") or 25)
     resp = jresp(result)
     resp.enable_compression()
     return resp
@@ -374,7 +402,7 @@ async def get_mentions(request: web.Request) -> web.Response:
 async def get_threads(request: web.Request) -> web.Response:
     """Thread rows: ?guild=ID for the channel list (active), ?channel=ID[&archived=1] for one
     channel. Read-rate-limited in Relay.threads (1 per 2 s)."""
-    relay = request.app[RELAY]
+    relay = request["relay"]
     resp = jresp(await relay.threads(
         channel_id=_int(request, "channel"),
         guild_id=_int(request, "guild"),
@@ -386,7 +414,7 @@ async def get_threads(request: web.Request) -> web.Response:
 
 async def get_forum(request: web.Request) -> web.Response:
     """A forum channel's posts: ?channel=ID[&sort=0|1][&tag=ID][&cursor=N]. Rate-limited."""
-    relay = request.app[RELAY]
+    relay = request["relay"]
     ch = _int(request, "channel", required=True)
     resp = jresp(await relay.forum(
         ch,
@@ -409,7 +437,7 @@ async def get_attachment(request: web.Request) -> web.Response:
     Binary body; X-File-Name carries the original name. Rate-limited like other new calls."""
     from urllib.parse import quote
 
-    relay = request.app[RELAY]
+    relay = request["relay"]
     ch = _int(request, "channel", required=True)
     msg = _int(request, "msg", required=True)
     idx = _int(request, "idx") or 0
@@ -417,7 +445,7 @@ async def get_attachment(request: web.Request) -> web.Response:
     if meta.get("content") is not None:          # demo backend supplies the bytes itself
         data = meta["content"]
     else:
-        data = await request.app[MEDIA].file(meta["url"])
+        data = await request["media"].file(meta["url"])
     resp = web.Response(body=data, content_type=meta.get("content_type") or "application/octet-stream")
     resp.headers["X-File-Name"] = quote(str(meta.get("name") or "file"))
     resp.headers["Content-Length"] = str(len(data))
@@ -427,7 +455,7 @@ async def get_attachment(request: web.Request) -> web.Response:
 async def get_search(request: web.Request) -> web.Response:
     """Message search (D6): ?q=…&channel=ID (or guild=ID)[&author=ID][&has=link][&cursor=N].
     Own rate bucket in Relay.search_messages: 1 per 2 s."""
-    relay = request.app[RELAY]
+    relay = request["relay"]
     resp = jresp(await relay.search_messages(
         request.query.get("q") or "",
         channel_id=_int(request, "channel"),
@@ -442,7 +470,7 @@ async def get_search(request: web.Request) -> web.Response:
 
 async def get_user(request: web.Request) -> web.Response:
     """A user's profile card (D6): ?id=USER[&guild=GUILD]. Read-rate-limited."""
-    relay = request.app[RELAY]
+    relay = request["relay"]
     resp = jresp(await relay.profile(_int(request, "id", required=True), guild_id=_int(request, "guild")))
     resp.enable_compression()
     return resp
@@ -450,7 +478,7 @@ async def get_user(request: web.Request) -> web.Response:
 
 async def post_dm_open(request: web.Request) -> web.Response:
     """Open or create a DM (D6): body {"user": ID} → {channel: channel row}. Send-rate-limited."""
-    relay = request.app[RELAY]
+    relay = request["relay"]
     data = await _body(request)
     return jresp(await relay.open_dm(_body_int(data, "user", required=True)))
 
@@ -458,7 +486,7 @@ async def post_dm_open(request: web.Request) -> web.Response:
 async def get_mutes(request: web.Request) -> web.Response:
     """Synced notification mutes (D7): {"guilds": {gid: {"muted", "until"}},
     "channels": {cid: {"muted"}}}. Read-rate-limited."""
-    relay = request.app[RELAY]
+    relay = request["relay"]
     resp = jresp(await relay.mutes())
     resp.enable_compression()
     return resp
@@ -467,7 +495,7 @@ async def get_mutes(request: web.Request) -> web.Response:
 async def post_mute(request: web.Request) -> web.Response:
     """Write a mute back to Discord (D7): {"id": ID, "kind": "guild"|"channel",
     "guild"?: ID, "on": bool} → {"kind", "id", "muted"}. Send-rate-limited."""
-    relay = request.app[RELAY]
+    relay = request["relay"]
     data = await _body(request)
     return jresp(await relay.set_mute(
         str(data.get("kind") or ""),
@@ -478,33 +506,33 @@ async def post_mute(request: web.Request) -> web.Response:
 
 
 async def get_pins(request: web.Request) -> web.Response:
-    resp = jresp(await request.app[RELAY].pins(_int(request, "channel", required=True)))
+    resp = jresp(await request["relay"].pins(_int(request, "channel", required=True)))
     resp.enable_compression()
     return resp
 
 
 async def get_emojis(request: web.Request) -> web.Response:
-    resp = jresp(await request.app[RELAY].emojis(_int(request, "channel", required=True)))
+    resp = jresp(await request["relay"].emojis(_int(request, "channel", required=True)))
     resp.enable_compression()
     return resp
 
 
 async def get_gifs(request: web.Request) -> web.Response:
-    resp = jresp(await request.app[RELAY].gifs(request.query.get("q", "")))
+    resp = jresp(await request["relay"].gifs(request.query.get("q", "")))
     resp.enable_compression()
     return resp
 
 
 async def post_typing(request: web.Request) -> web.Response:
     data = await _body(request)
-    await request.app[RELAY].typing(_body_int(data, "channel", required=True))
+    await request["relay"].typing(_body_int(data, "channel", required=True))
     return jresp({"ok": True})
 
 
 async def post_read(request: web.Request) -> web.Response:
     data = await _body(request)
     ch = _body_int(data, "channel", required=True)
-    state = request.app[RELAY].mark_read(ch, _body_int(data, "message_id"))
+    state = request["relay"].mark_read(ch, _body_int(data, "message_id"))
     return jresp({"channel": str(ch), **state})
 
 
@@ -512,12 +540,12 @@ async def post_unread_from(request: web.Request) -> web.Response:
     """Mark a channel unread from a message (Discord's own "mark as unread")."""
     data = await _body(request)
     ch = _body_int(data, "channel", required=True)
-    state = request.app[RELAY].mark_unread(ch, _body_int(data, "message_id"))
+    state = request["relay"].mark_unread(ch, _body_int(data, "message_id"))
     return jresp({"channel": str(ch), **state})
 
 
 async def events(request: web.Request) -> web.Response:
-    relay = request.app[RELAY]
+    relay = request["relay"]
     timeout = request.query.get("timeout")
     try:
         t = max(0.0, min(LONGPOLL_MAX, float(timeout))) if timeout else 25.0
@@ -543,19 +571,19 @@ async def media(request: web.Request) -> web.Response:
     if not allowed_media_url(url):
         return err(400, "bad_url", "only Discord CDN (and Tenor/Giphy) URLs are proxied")
     size = clamp_size(request.query.get("s"))
-    if getattr(request.app[RELAY].backend, "demo_mode", False) and "/emojis/" in url:
+    if getattr(request["relay"].backend, "demo_mode", False) and "/emojis/" in url:
         # Demo mode has no real CDN: draw a placeholder so custom emoji images render
         # in the harness without network access (D5).
         emoji_id = url.rstrip("/").rsplit("/", 1)[-1].split(".")[0]
-        return _image(await request.app[MEDIA].avatar("emoji " + emoji_id, max(size, 32)))
+        return _image(await request["media"].avatar("emoji " + emoji_id, max(size, 32)))
     try:
-        data = await request.app[MEDIA].image(url, size, request.query.get("shape") == "circle")
+        data = await request["media"].image(url, size, request.query.get("shape") == "circle")
     except Exception as e:
         log.warning("media fetch failed for %s: %s", url, e)
         # Demo mode has no real upstream in CI/the harness: draw a placeholder instead of
         # failing, so screenshots never depend on network access (D9).
-        if getattr(request.app[RELAY].backend, "demo_mode", False):
-            return _image(await request.app[MEDIA].avatar("media", max(size, 32)))
+        if getattr(request["relay"].backend, "demo_mode", False):
+            return _image(await request["media"].avatar("media", max(size, 32)))
         return err(502, "media_failed")
     return _image(data)
 
@@ -567,25 +595,25 @@ async def gif(request: web.Request) -> web.Response:
         return err(400, "bad_url", "only Discord, Tenor and Giphy GIFs are proxied")
     size = min(clamp_size(request.query.get("s"), 200), 240)
     try:
-        data = await request.app[MEDIA].gif(url, size)
+        data = await request["media"].gif(url, size)
     except Exception as e:
         log.warning("gif fetch failed for %s: %s", url, e)
-        if getattr(request.app[RELAY].backend, "demo_mode", False):
-            return _image(await request.app[MEDIA].avatar("gif", max(size, 32)))  # placeholder still
+        if getattr(request["relay"].backend, "demo_mode", False):
+            return _image(await request["media"].avatar("gif", max(size, 32)))  # placeholder still
         return err(502, "media_failed")
     return web.Response(body=data, content_type="image/gif", headers={"Cache-Control": "public, max-age=604800"})
 
 
 async def avatar(request: web.Request) -> web.Response:
     name = request.query.get("name", "?")[:32]
-    return _image(await request.app[MEDIA].avatar(name, clamp_size(request.query.get("s"), 40)))
+    return _image(await request["media"].avatar(name, clamp_size(request.query.get("s"), 40)))
 
 
 # ---------------------------------------------------------------------- sign-in
 # The token itself never crosses this API, in either direction: QR sign-in happens
 # between the relay and Discord, and the token fallback is a prompt on the server.
 def _account(request: web.Request):
-    acc = request.app[RELAY].account
+    acc = request["relay"].account
     if acc is None:
         raise web.HTTPNotFound(text='{"error":"no_sign_in","detail":"demo mode"}', content_type="application/json")
     return acc
@@ -617,19 +645,37 @@ async def login_qr_png(request: web.Request) -> web.Response:
     return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "no-store"})
 
 
+async def login_session(request: web.Request) -> web.Response:
+    """Several users only: {"invite"} → {"session", "media_key"}. The session is sent as
+    X-Relay-Key from then on; it is shown this once."""
+    users = request.app[USERS]
+    if users is None:
+        return err(404, "single_user", "this relay has one user: enter its key")
+    data = await _body(request)
+    peer = request.remote or ""
+    # Behind the relay's own nginx the phone's address is in X-Real-IP; anyone else's header is ignored.
+    source = (request.headers.get("X-Real-IP") or peer) if peer in ("127.0.0.1", "::1") else peer
+    secret, tenant = await users.create(str(data.get("invite", ""))[:40], source)
+    return jresp({"session": secret, "media_key": tenant.media_key})
+
+
 async def logout(request: web.Request) -> web.Response:
     data = await _body(request)
     if data.get("confirm") != "yes":
         return err(400, "confirm_required", 'send {"confirm":"yes"}')
+    if request.app[USERS] is not None:
+        return jresp(await request.app[USERS].sign_out(request["tenant"]))
     acc = _account(request)
     await acc.sign_out()
     return jresp(acc.status())
 
 
-def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
+def make_app(relay: Relay | None, media_cache: MediaCache | None, users: Users | None = None) -> web.Application:
+    """One user: `relay` and `media_cache`. Several: `users`, which has one of each per person."""
     app = web.Application(middlewares=[middleware], client_max_size=64 * 1024)
     app[RELAY] = relay
     app[MEDIA] = media_cache
+    app[USERS] = users
     r = app.router
     r.add_get("/health", health)
     r.add_get("/bootstrap", bootstrap)
@@ -670,10 +716,11 @@ def make_app(relay: Relay, media_cache: MediaCache) -> web.Application:
     r.add_post("/login/qr", login_qr_start)
     r.add_get("/login/qr.png", login_qr_png)
     r.add_post("/login/token", login_token)
+    r.add_post("/login/session", login_session)
     r.add_post("/logout", logout)
 
     async def on_cleanup(app: web.Application) -> None:
-        await app[MEDIA].close()
+        await (app[USERS] or app[MEDIA]).close()
 
     app.on_cleanup.append(on_cleanup)
     return app

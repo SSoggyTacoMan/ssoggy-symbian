@@ -834,3 +834,70 @@ test("an edit that drops an attachment moves the file's index with it", () => {
     client.applyEdit({ id: "1", author: { id: "2", name: "A" }, attachments: [notes] });
     assert.deepEqual([model.get(0).attachName, model.get(0).attachIdx], ["notes.pdf", 0]);
 });
+
+// ---- a relay several people share: invite codes and sessions -----------------------------------
+function connectFixture(answers) {
+    const sent = [], relays = [];
+    const ctx = methods("Client.qml", "testRelay", {
+        U: lib("util.js"), relayUrl: "",
+        nativeApi: { setRelayUrl: (u) => relays.push(u), relayCertChanged: () => false },
+        request: (method, route, body, cb, timeout, url, key) => {
+            sent.push([method, route, body && { ...body }, key]);
+            const [status, data] = answers.shift();
+            cb(status, data);
+        },
+    });
+    return { ctx, sent, relays };
+}
+
+test("Connect trades an invite code for this phone's own session", () => {
+    const { ctx, sent, relays } = connectFixture([
+        [200, { app: "symrelay", multi: true, authed: false }],
+        [200, { session: "s".repeat(43), media_key: "m" }],
+    ]);
+    const results = [];
+    ctx.testRelay("relay.example", " k7qm 2xpd ", (...args) => results.push(args));
+    assert.deepEqual(sent[1], ["POST", "/login/session", { invite: "K7QM2XPD" }, ""], "no key header with the code");
+    assert.deepEqual([results[0][0], results[0][3]], [true, "s".repeat(43)]);
+    assert.equal(relays.at(-1), "", "the saved host is restored only after both requests");
+});
+
+test("Connect says what a shared relay needs, and why a code was refused", () => {
+    const health = [200, { app: "symrelay", multi: true, authed: false }];
+    let { ctx, sent } = connectFixture([health]);
+    const results = [];
+    ctx.testRelay("relay.example", "", (...args) => results.push(args));
+    assert.match(results[0][1], /invite code/);
+    assert.equal(sent.length, 1);
+    ({ ctx } = connectFixture([health, [400, { error: "bad_invite", detail: "That invite code isn't valid any more." }]]));
+    ctx.testRelay("relay.example", "K7QM-2XPD", (...args) => results.push(args));
+    assert.deepEqual([results[1][0], results[1][1]], [false, "That invite code isn't valid any more."]);
+});
+
+test("pictures use the media key when the relay gives one, never the session", () => {
+    const ctx = methods("Client.qml", "mediaUrl pictureKey qrUrl", {
+        U: lib("util.js"), relayUrl: "https://r", relayKey: "secret session", mediaKey: "", direct: false, gifQuality: 0,
+    });
+    assert.equal(ctx.mediaUrl("/media?u=x"), "https://r/media?u=x&key=secret%20session");
+    ctx.mediaKey = "abc";
+    assert.equal(ctx.mediaUrl("/media?u=x"), "https://r/media?u=x&m=abc");
+    assert.equal(ctx.qrUrl(2), "https://r/login/qr.png?n=2&m=abc");
+});
+
+test("signing out of a shared relay forgets the session and goes back to setup", () => {
+    const seen = [];
+    const S = lib("state.js");
+    const ctx = methods("Client.qml", "signOut", {
+        S, mode: "relay", connectionId: 1, connGen: 0, pollGen: 0, outboxGen: 0, relayUrl: "https://r",
+        reconnectTimer: { stop() {} }, nativeApi: { clearVoiceCache() {} },
+        setSetting() {}, clearMutes() {}, stopVoice() {}, meAvatar: "/a",
+        guildModel: listModel(), channelModel: listModel(), messageModel: listModel(), dmModel: listModel(), chatModel: listModel(),
+        saveRelay: (url, key) => seen.push(["saveRelay", url, key]),
+        sessionEnded: () => seen.push("setup"), signInNeeded: () => seen.push("login"),
+        bootstrap: () => seen.push("bootstrap"), notice: (text) => seen.push(text),
+        request: (method, route, body, cb) => cb(200, { signed_in: false, session_ended: true, revoked: false }),
+    });
+    ctx.signOut();
+    assert.deepEqual(seen.filter((x) => x !== seen[1]), [["saveRelay", "https://r", ""], "setup"]);
+    assert.match(seen[1], /password/);
+});

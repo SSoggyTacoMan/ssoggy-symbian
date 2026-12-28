@@ -13,6 +13,7 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 ## Conventions
 
 - **Auth:** `X-Relay-Key: <RELAY_KEY>` header, or `?key=` in the query (QML `Image` cannot set headers). `/health` is open but only reveals details when authed. Wrong or missing key → `401 {"error":"bad_key"}`.
+- **Several users** (`RELAY_USERS` of 2 or more, [MULTI-USER.md](MULTI-USER.md)): `X-Relay-Key` carries the phone's own session secret from `/login/session`, `?key=` is not accepted, and pictures (`GET /media`, `/avatar`, `/gif`, `/voice`, `/login/qr.png`) take `?m=<media_key>`, which opens nothing else. `/health` adds `multi: true`, and `/bootstrap` adds `media_key`.
 - **IDs are strings.** Discord snowflakes are 64-bit; JS numbers lose precision past 2^53.
 - **JSON is ASCII-only** (`\uXXXX` escapes). Unicode emoji are converted to `:shortcodes:` on the relay (Symbian fonts have no emoji).
 - **Errors:** `{"error": "<code>", "detail": "..."}` with a matching status.
@@ -63,8 +64,10 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 | GET | `/login` | `{signed_in, ready, user, qr:{state, serial, user?, error?, expires_in?}}`. QR states: `idle starting qr scanned done expired cancelled failed` |
 | POST | `/login/qr` | Start a QR sign-in (no-op if one is running; `409` when already signed in) |
 | POST | `/login/token` | `{token}`: sign in with a token typed on the phone (or sent from the phone's computer pairing page). The relay checks it with Discord first (`400 bad_token` if it isn't shaped like one, `400 token_refused` if Discord says no, `502` if Discord can't be asked), then stores it like a QR sign-in → the `/login` status. |
+| POST | `/login/session` | Several users only (`404 single_user` otherwise), no auth: `{invite}` → `{session, media_key}`. `session` is shown this once. The invite is spent when a token is stored; asking again before that replaces the earlier session. `400 bad_invite` (unknown, spent or over 24 h old), `429 too_many` after 10 wrong codes in 15 minutes from one address, `503 relay_full` |
 | GET | `/login/qr.png` | The current QR code (PNG, black on white), `404` unless state is `qr`. Add `?n=<serial>` to defeat image caching |
 | POST | `/logout` | `{confirm:"yes"}`: delete the token and sign out. Everyone's phones get a `tree` event and re-bootstrap |
+|  |  | With several users, `/logout` ends this Discord account on the relay: every phone signed in to it gets `401` from then on, the tokens are revoked at Discord and the folders deleted → `{signed_in:false, session_ended:true, revoked}`. `revoked:false` means a token couldn't be ended there (change the Discord password). A sign-in can also answer `503 relay_full` |
 
 In relay mode the token never comes back out of this API, and the phone never stores it. It goes
 in only once, on `/login/token`, when you type it on the phone instead of scanning a QR code.

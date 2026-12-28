@@ -71,6 +71,10 @@ class Config:
     send_burst: int = 4
     send_interval: float = 1.5
     demo: bool = False
+    # Several people on one relay (users.py): the most accounts it holds. 1 = just you.
+    users: int = 1
+    users_dir: Path = Path("users")
+    idle_days: int = 30
 
     @classmethod
     def from_env(cls, env_file: Path | None = Path(".env")) -> "Config":
@@ -91,4 +95,7 @@ class Config:
             guild_allowlist=_ids("GUILD_ALLOWLIST"),
             send_burst=_env_int("SEND_BURST", "4"),
             send_interval=_env_float("SEND_INTERVAL", "1.5"),
+            users=max(1, _env_int("RELAY_USERS", "1")),
+            users_dir=Path(e("RELAY_USERS_DIR", "users")),
+            idle_days=max(1, _env_int("RELAY_IDLE_DAYS", "30")),
         )
