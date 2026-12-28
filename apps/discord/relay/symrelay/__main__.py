@@ -79,7 +79,8 @@ async def run_users(cfg: Config) -> None:
     await web.TCPSite(runner, cfg.host, cfg.port).start()
     log.info("symrelay %s%s for up to %d users listening on %s:%d", __version__, " (DEMO)" if cfg.demo else "",
              cfg.users, cfg.host, cfg.port)
-    log.info("phone setup: relay address http://%s:%d  invite a phone with: symrelay --invite", lan_ip(), cfg.port)
+    log.info("phone setup: your TLS front end's address, or http://%s:%d with RELAY_PLAIN_HTTP=1; "
+             "invite a phone with: symrelay --invite", lan_ip(), cfg.port)
     try:
         await _wait_for_stop()
     finally:

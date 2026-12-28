@@ -81,8 +81,11 @@ def unfit(config: Config) -> str:
     if config.discord_token or config.token_file.exists():
         return ("The single user's token is still here in plain text. Sign out first (from the phone, "
                 "or `symrelay --sign-out` with RELAY_USERS=1) and remove DISCORD_TOKEN from .env.")
+    if config.host not in ("127.0.0.1", "::1", "localhost") and not config.plain_http:
+        return ("Other people's sign-ins must not cross a network unencrypted: set RELAY_HOST=127.0.0.1 and put "
+                "nginx with TLS in front (deploy/README.md), or set RELAY_PLAIN_HTTP=1 for a network you trust.")
     folder, here = config.users_dir.resolve(), Path.cwd()
-    if here in folder.parents and folder != here / "users":
+    if folder == here or (here in folder.parents and folder != here / "users"):
         return "RELAY_USERS_DIR must be `users` or outside the relay's folder: deploys replace the rest of it."
     return ""
 
@@ -175,9 +178,7 @@ class TenantAccount(Account):
 
     async def sign_in(self, token: str) -> None:
         owner = await self.users.identify(token)
-        self.users.admit(self.uid, owner)
-        await super().sign_in(token)
-        self.users.audit(self.uid, "sign-in")
+        await self.users.sign_in(self.uid, owner, lambda: super(TenantAccount, self).sign_in(token))
 
 
 @dataclass
@@ -246,24 +247,36 @@ class Users:
     def _full(self) -> BackendError:
         return BackendError(503, "relay_full", "This relay is full. Ask its owner, or run your own.")
 
-    def admit(self, uid: str, owner: str) -> None:
-        """Called before a token is stored: there must be room, and a new user spends the invite."""
+    def _admit(self, uid: str) -> dict:
+        """The user's record, if they may store a token now: room, not signed in already (one
+        phone never changes accounts under a sign-out), and an invite that is still good."""
         record = self._record(uid)
         if not record:
             raise _bad_invite()
+        if (self.accounts / uid / SESSION).is_file():
+            raise BackendError(409, "already_signed_in", "This phone is signed in already. Sign out first.")
         if self._signed_in(but=uid) >= self.config.users:
             raise self._full()
-        if record.get("invite"):
-            invite = self.root / "invites" / record["invite"]
-            fresh = _fresh(invite)
+        if record.get("invite") and not _fresh(self.root / "invites" / record["invite"]):
+            raise _bad_invite()
+        return record
+
+    async def sign_in(self, uid: str, owner: str, store) -> None:
+        """Under the same lock as sign-out. `store` keeps the token; only once it has is the
+        invite spent, and if it fails the record is as it was."""
+        async with self._lock:
+            record = self._admit(uid)
+            self._save(uid, owner=_hash("symbiscord owner v1", owner))
             try:
-                invite.unlink()
-            except FileNotFoundError:
-                raise _bad_invite()
-            if not fresh:
-                raise _bad_invite()
-            self.audit(uid, "invite used")
-        self._save(uid, invite="", owner=_hash("symbiscord owner v1", owner))
+                await store()
+            except BaseException:
+                self._save(uid, owner=record.get("owner", ""))
+                raise
+            if record.get("invite"):
+                (self.root / "invites" / record["invite"]).unlink(missing_ok=True)
+                self._save(uid, invite="")
+                self.audit(uid, "invite used")
+            self.audit(uid, "sign-in")
 
     # ---------------------------------------------------------------- lookup
     def _guard(self, source: str) -> list[float]:
@@ -349,6 +362,10 @@ class Users:
 
     async def _delete(self, uid: str) -> None:
         await self._unload(uid)
+        # These two are what a phone's secret opens. They go first, and failing to remove them
+        # is an error: the rest of the folder is only tidying.
+        for name in (SESSION, RECORD):
+            (self.accounts / uid / name).unlink(missing_ok=True)
         shutil.rmtree(self.accounts / uid, ignore_errors=True)
 
     def _same_owner(self, uid: str) -> list[str]:

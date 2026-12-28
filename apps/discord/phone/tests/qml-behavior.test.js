@@ -891,11 +891,11 @@ test("pictures use the media key when the relay gives one, never the session", (
 for (const [name, status, answer] of [
     ["signing out of a shared relay forgets the session and goes back to setup", 200,
      { signed_in: false, session_ended: true, revoked: false }],
-    ["a sign-out whose first answer got lost still ends on setup", 401, { error: "bad_key" }],
+    ["a second try after a lost answer still ends on setup", 401, { error: "unknown_session" }],
 ]) {
     test(name, () => {
         const seen = [], notes = [], settings = new Map([["lastChannel", "1"]]);
-        const ctx = methods("Client.qml", "signOut", {
+        const ctx = methods("Client.qml", "signOut dropAccount forgetSession", {
             S: lib("state.js"), mode: "relay", connectionId: 1, connGen: 0, pollGen: 0, outboxGen: 0, relayUrl: "https://r",
             shared: true, needsInvite: false,
             reconnectTimer: { stop() {} }, nativeApi: { clearVoiceCache() {} },
@@ -914,3 +914,27 @@ for (const [name, status, answer] of [
         assert.match(notes[0], /password/);
     });
 }
+
+test("a sign-out on another phone sends this one to setup, a wrong key does not", () => {
+    const seen = [];
+    const ctx = methods("Client.qml", "failConnection", {
+        directBroken: false, Err: lib("errors.js"), logConn() {}, connState: "online", connDetail: "",
+        dropAccount: () => seen.push("drop"), forgetSession: () => seen.push("setup"), notice() {},
+    });
+    ctx.failConnection(401, { error: "bad_key" });
+    assert.deepEqual([seen, ctx.connState], [[], "auth"]);
+    ctx.failConnection(401, { error: "unknown_session" });
+    assert.deepEqual(seen, ["drop", "setup"]);
+});
+
+test("a shared relay's new address keeps the session out of picture addresses", () => {
+    const ctx = methods("Client.qml", "saveRelay", {
+        U: lib("util.js"), S: lib("state.js"), relayUrl: "https://old", relayKey: "session", mediaKey: "m",
+        shared: true, needsInvite: false, connectionId: 0, outboxGen: 0, loadingMessages: false, loadingOlder: false,
+        setSetting() {}, setSendState() {}, nativeApi: { setRelayUrl() {}, setRelayUploadTarget() {} },
+    });
+    ctx.saveRelay("https://new", "session");
+    assert.deepEqual([ctx.shared, ctx.mediaKey], [true, ""]);
+    ctx.saveRelay("https://new", "a-single-users-key");
+    assert.equal(ctx.shared, false);
+});

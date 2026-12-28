@@ -137,7 +137,8 @@ async def middleware(request: web.Request, handler):
         elif request.path not in OPEN_PATHS | {"/login/session"}:
             tenant = await _tenant(request)
             if tenant is None:
-                return _nosniff(err(401, "bad_key", "this relay doesn't know this phone"))
+                # Its own code: the phone forgets a session on this answer, and only on this one.
+                return _nosniff(err(401, "unknown_session", "this relay doesn't know this phone"))
             request["tenant"] = tenant
             request["relay"], request["media"] = tenant.relay, tenant.media
         return _nosniff(await handler(request))

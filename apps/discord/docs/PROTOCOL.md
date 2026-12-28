@@ -13,7 +13,7 @@ The phone's [startup error screen and log](../phone/README.md#startup-recovery) 
 ## Conventions
 
 - **Auth:** `X-Relay-Key: <RELAY_KEY>` header, or `?key=` in the query (QML `Image` cannot set headers). `/health` is open but only reveals details when authed. Wrong or missing key → `401 {"error":"bad_key"}`.
-- **Several users** (`RELAY_USERS` of 2 or more, [MULTI-USER.md](MULTI-USER.md)): `X-Relay-Key` carries the phone's own session secret from `/login/session`, `?key=` is not accepted, and pictures (`GET /media`, `/avatar`, `/gif`, `/voice`, `/login/qr.png`) take `?m=<media_key>`, which opens nothing else. `/health` adds `multi: true`, and `/bootstrap` adds `media_key`.
+- **Several users** (`RELAY_USERS` of 2 or more, [MULTI-USER.md](MULTI-USER.md)): `X-Relay-Key` carries the phone's own session secret from `/login/session`, `?key=` is not accepted, and pictures (`GET /media`, `/avatar`, `/gif`, `/voice`, `/login/qr.png`) take `?m=<media_key>`, which opens nothing else. `/health` adds `multi: true`, and `/bootstrap` adds `media_key`. A session the relay doesn't know gets `401 {"error":"unknown_session"}` (not `bad_key`): the phone forgets it and asks for a new invite. A phone that is signed in can't sign in again (`409 already_signed_in`).
 - **IDs are strings.** Discord snowflakes are 64-bit; JS numbers lose precision past 2^53.
 - **JSON is ASCII-only** (`\uXXXX` escapes). Unicode emoji are converted to `:shortcodes:` on the relay (Symbian fonts have no emoji).
 - **Errors:** `{"error": "<code>", "detail": "..."}` with a matching status.

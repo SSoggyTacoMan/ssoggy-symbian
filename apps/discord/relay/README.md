@@ -60,7 +60,9 @@ to start with several users while it does. Backups made before then still hold i
 Discord password if that matters).
 
 Set `RELAY_USERS` in `.env` to the most accounts you want (5 is a sensible cap: each is its own
-connection to Discord, about 50–150 MB) and restart. Then, for each person:
+connection to Discord, about 50–150 MB) and restart. Other people's sign-ins need TLS: run the
+relay on `RELAY_HOST=127.0.0.1` behind nginx ([deploy/README.md](deploy/README.md)). It refuses to
+listen to the network in plain HTTP unless you set `RELAY_PLAIN_HTTP=1`. Then, for each person:
 
 ```bash
 .venv/bin/python -m symrelay --invite      # K7QM-2XPD (single use, good for 24 hours)

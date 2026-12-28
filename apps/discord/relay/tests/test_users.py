@@ -289,11 +289,17 @@ async def test_a_token_nobody_can_identify_is_not_stored_and_keeps_the_invite(ri
 
 def test_it_will_not_start_beside_an_old_token_or_with_a_folder_deploys_would_delete(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    ok = Config(users=2, users_dir=Path("users"), token_file=Path("account.token"))
+    def cfg(**more):
+        return Config(users=2, **{"host": "127.0.0.1", "users_dir": Path("users"), **more})
+
+    ok = cfg(token_file=Path("account.token"))
     assert usersmod.unfit(ok) == ""
-    assert usersmod.unfit(Config(users=2, users_dir=tmp_path.parent / "elsewhere")) == ""
-    assert "RELAY_USERS_DIR" in usersmod.unfit(Config(users=2, users_dir=Path("tenants")))
-    assert "sign-out" in usersmod.unfit(Config(users=2, users_dir=Path("users"), discord_token=TOKEN))
+    assert usersmod.unfit(cfg(users_dir=tmp_path.parent / "elsewhere")) == ""
+    for inside in ("tenants", "."):
+        assert "RELAY_USERS_DIR" in usersmod.unfit(cfg(users_dir=Path(inside)))
+    assert "TLS" in usersmod.unfit(cfg(host="0.0.0.0"))
+    assert usersmod.unfit(cfg(host="0.0.0.0", plain_http=True)) == ""
+    assert "sign-out" in usersmod.unfit(cfg(discord_token=TOKEN))
     Path("account.token").write_text(TOKEN)
     assert "sign-out" in usersmod.unfit(ok)
 
@@ -313,3 +319,34 @@ async def test_a_picture_finishing_after_its_user_is_gone_writes_nothing(tmp_pat
     shutil.rmtree(tmp_path / "media")
     finish.set()
     assert await job == b"jpeg" and not (tmp_path / "media").exists()
+
+
+async def test_a_signed_in_phone_cannot_change_accounts(rig):
+    h, _ = await rig.phone()
+    r = await rig.client.post("/login/token", json={"token": OTHER}, headers=h)
+    assert (r.status, (await r.json())["error"]) == (409, "already_signed_in")
+
+
+async def test_a_token_that_cannot_be_written_spends_nothing(rig, cfg, monkeypatch):
+    _, body = await rig.session()
+    h = {"X-Relay-Key": body["session"]}
+
+    def full(_self, _token):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(usersmod.SealedToken, "write", full)
+        assert (await rig.client.post("/login/token", json={"token": TOKEN}, headers=h)).status == 500
+    assert list((cfg.users_dir / "invites").iterdir())
+    record = json.loads(next(cfg.users_dir.glob("accounts/*/user.json")).read_text())
+    assert not record["owner"]
+    assert (await rig.client.post("/login/token", json={"token": TOKEN}, headers=h)).status == 200
+
+
+async def test_a_signed_out_session_is_dead_even_if_its_folder_cannot_be_removed(rig, cfg, monkeypatch):
+    h, _ = await rig.phone()
+    monkeypatch.setattr(usersmod.shutil, "rmtree", lambda *a, **k: None)
+    assert (await rig.client.post("/logout", json={"confirm": "yes"}, headers=h)).status == 200
+    assert not list(cfg.users_dir.rglob("session.bin")) and not list(cfg.users_dir.rglob("user.json"))
+    status, body = await rig.get("/bootstrap", h)
+    assert (status, body["error"]) == (401, "unknown_session")

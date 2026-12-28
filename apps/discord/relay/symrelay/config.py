@@ -75,6 +75,7 @@ class Config:
     users: int = 1
     users_dir: Path = Path("users")
     idle_days: int = 30
+    plain_http: bool = False         # several users without TLS in front: only on a trusted network
 
     @classmethod
     def from_env(cls, env_file: Path | None = Path(".env")) -> "Config":
@@ -98,4 +99,5 @@ class Config:
             users=max(1, _env_int("RELAY_USERS", "1")),
             users_dir=Path(e("RELAY_USERS_DIR", "users")),
             idle_days=max(1, _env_int("RELAY_IDLE_DAYS", "30")),
+            plain_http=e("RELAY_PLAIN_HTTP", "") == "1",
         )

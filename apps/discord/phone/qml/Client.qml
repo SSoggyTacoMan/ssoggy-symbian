@@ -307,10 +307,8 @@ Item {
         }
         // Before the address and key change: pictures on screen are rebuilt as they do, and a
         // session must never end up in one of their addresses.
-        if (url !== relayUrl || key !== relayKey) {
-            mediaKey = "";
-            shared = !!isShared;
-        }
+        if (url !== relayUrl || key !== relayKey) mediaKey = "";
+        if (key !== relayKey) shared = !!isShared;   // the same session at a new address is still one
         needsInvite = false;
         setSetting("shared", shared ? "1" : "0");
         setSetting("needsInvite", "0");
@@ -630,43 +628,12 @@ Item {
             if (mode !== originalMode || connectionId !== originalConnection) return;
             // A shared relay that no longer knows this phone has already ended its session,
             // e.g. when the first answer got lost.
-            var gone = !!(d && d.session_ended) || (st === 401 && shared);
+            var gone = !!(d && (d.session_ended || (st === 401 && d.error === "unknown_session")));
             if (st === 200 || gone) {
-                connectionId++;
-                // Leave the old account's screens at once, even if bootstrap is slow.
-                connGen++;          // a bootstrap from before the logout must not win
-                pollGen++;
-                if (S.pollXhr) {
-                    try { S.pollXhr.abort(); } catch (e) {}
-                    S.pollXhr = null;
-                }
-                reconnectTimer.stop();
-                backoffStep = 0;
-                ready = false;
-                stopped = "";
-                everOnline = false;
-                signedIn = false;
-                S.outbox = [];
-                S.drafts = {};
-                setSetting("drafts", "");
-                clearMutes();
-                outboxGen++;
-                stopVoice();
-                nativeApi.clearVoiceCache();   // recordings and played voice messages
-                if (gone) {    // a shared relay: this phone's session is gone too
-                    // Empty the lists first, or their pictures reload without a key.
-                    guildModel.clear();
-                    channelModel.clear();
-                    messageModel.clear();
-                    dmModel.clear();
-                    chatModel.clear();
-                    meAvatar = "";
-                    saveRelay(relayUrl, "");
-                    needsInvite = true;
-                    setSetting("needsInvite", "1");
-                    setSetting("lastChannel", "");
+                dropAccount();
+                if (gone) {
                     if (!(d && d.revoked)) notice("Signed out here. Change your Discord password to end the old token too.");
-                    sessionEnded();
+                    forgetSession();
                 } else {
                     signInNeeded();
                     bootstrap(null);
@@ -674,6 +641,44 @@ Item {
             }
             if (cb) cb(st === 200 || gone);
         }, 15000);
+    }
+    // Leave the old account's screens at once, even if bootstrap is slow.
+    function dropAccount() {
+        connectionId++;
+        connGen++;          // a bootstrap from before the logout must not win
+        pollGen++;
+        if (S.pollXhr) {
+            try { S.pollXhr.abort(); } catch (e) {}
+            S.pollXhr = null;
+        }
+        reconnectTimer.stop();
+        backoffStep = 0;
+        ready = false;
+        stopped = "";
+        everOnline = false;
+        signedIn = false;
+        S.outbox = [];
+        S.drafts = {};
+        setSetting("drafts", "");
+        clearMutes();
+        outboxGen++;
+        stopVoice();
+        nativeApi.clearVoiceCache();   // recordings and played voice messages
+    }
+    // A shared relay has ended this phone's session: nothing works until a new invite.
+    function forgetSession() {
+        // Empty the lists first, or their pictures reload without a key.
+        guildModel.clear();
+        channelModel.clear();
+        messageModel.clear();
+        dmModel.clear();
+        chatModel.clear();
+        meAvatar = "";
+        saveRelay(relayUrl, "");
+        needsInvite = true;
+        setSetting("needsInvite", "1");
+        setSetting("lastChannel", "");
+        sessionEnded();
     }
 
     // D9: "Sign out and wipe": sign out (the token goes with the logout), then drop every
@@ -720,7 +725,7 @@ Item {
                 syncMutes();      // D7: pick up mutes made in the official app
                 if (done) done(true);
             } else {
-                failConnection(status);
+                failConnection(status, d);
                 if (done) done(false);
             }
         }, 20000);
@@ -1180,13 +1185,19 @@ Item {
         flushOutbox();
     }
 
-    function failConnection(status) {
+    function failConnection(status, d) {
         if (directBroken) {
             // The in-app relay failed to load: retrying cannot fix this build.
             connState = "offline";
             connDetail = "Direct mode didn't start";
             ready = false;
             logConn(0, "direct_broken");
+            return;
+        }
+        if (status === 401 && d && d.error === "unknown_session") {   // signed out on another phone, or forgotten
+            dropAccount();
+            notice("The relay no longer has this sign-in. Ask for a new invite code.");
+            forgetSession();
             return;
         }
         if (status === 401) {
@@ -1258,7 +1269,7 @@ Item {
                 if (catchUp && client.currentChannel !== "") client.fetchNewer();
                 client.poll(gen);
             } else {
-                client.failConnection(status);
+                client.failConnection(status, d);
             }
         }, 32000);
     }
