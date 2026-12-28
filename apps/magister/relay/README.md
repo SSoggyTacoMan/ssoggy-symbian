@@ -1,5 +1,7 @@
 # symmagister-relay
 
+This page is about a relay of your own; the public one is in [`deploy/README.md`](deploy/README.md).
+
 Runs on a computer that is always on at home (a Raspberry Pi, a NAS, an old laptop). It holds one Magister login and
 serves it to paired phones. Protocol: [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).
 
@@ -25,6 +27,9 @@ only, `--demo` serves a made-up school, `--port` does what it says.
 | `SYMMAGISTER_RELAY_KEY` | new at every start, printed | Opens the relay page |
 | `SYMMAGISTER_HOST` / `SYMMAGISTER_PORT` | `0.0.0.0` / `8787` | Where to listen |
 | `SYMMAGISTER_DATA_DIR` | `~/.local/share/symmagister` | The database (`0600`) |
+| `SYMMAGISTER_OPEN` | | `1` = the public relay: phones make their own account, without a code. Only on `127.0.0.1`, behind HTTPS |
+| `SYMMAGISTER_PUBLIC_URL` | | The address the phone shows for signing in on a computer. Needed with the previous one |
+| `SYMMAGISTER_MAX_ACCOUNTS`, `SYMMAGISTER_REGISTER_PER_DAY`, `SYMMAGISTER_IDLE_DAYS` | `100`, `10`, `90` | Public relay: accounts in total, new ones per address per day, days without use before removal |
 | `SYMMAGISTER_POLL_SECONDS` | `600` | How often to look for news while a phone is active |
 | `SYMMAGISTER_CACHE_TTL` | per list | Seconds; one value for everything, for debugging |
 | `SYMMAGISTER_FAKE_UPSTREAM` | | Address of `tests/fixtures/fake_magister.py`, for development |
@@ -36,10 +41,11 @@ Losing or changing `SYMMAGISTER_SECRET_KEY` only means signing in again.
 ## 2. Sign in (once)
 
 Open `http://<relay>:8787/` in a computer's browser and enter the relay key. **Inloggen bij Magister** gives a link to
-Magister's own login page. After you sign in there, the browser says it can't open the page: that is right. Copy the
-address from the address bar (it starts with `m6loapp://oauth2redirect/`) and paste it into the relay page.
+Magister's own login page. Use Chrome, Edge or Firefox, and open the Console (F12) in that tab before
+you sign in. Afterwards the page seems stuck: that is right. The Console has a line with `m6loapp://oauth2redirect/`; copy
+all of it and paste it into the relay page.
 
-The relay key and that address cross your network unencrypted. On a network you don't trust, open the page on the relay's
+The relay key and that line cross your network unencrypted. On a network you don't trust, open the page on the relay's
 own machine, or through `ssh -L 8787:127.0.0.1:8787 <relay>`.
 
 ## 3. Pair a phone

@@ -1,6 +1,8 @@
 import http.server
 import socketserver
+import ssl
 import struct
+import threading
 import time
 import zlib
 def png(width, height):
@@ -55,4 +57,10 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
 
 
+for port, name in ((8100, "ours"), (8101, "other")):
+    tls = Server(("127.0.0.1", port), H)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)  # NOSONAR a test server for one machine
+    context.load_cert_chain(f"/tmp/tls/{name}.crt", f"/tmp/tls/{name}.key")
+    tls.socket = context.wrap_socket(tls.socket, server_side=True)
+    threading.Thread(target=tls.serve_forever, daemon=True).start()
 Server(("127.0.0.1", 8099), H).serve_forever()

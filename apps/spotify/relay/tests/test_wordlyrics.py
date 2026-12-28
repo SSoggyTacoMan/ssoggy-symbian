@@ -10,7 +10,7 @@ from aiohttp import web
 
 from symspot_relay import lyrics, wordlyrics
 from symspot_relay.config import Config
-from symspot_relay.lyrics import LyricsUnavailable, Query
+from symspot_relay.lyrics import MIN_GAP_MS, LyricsUnavailable, Query
 from symspot_relay.wordlyrics import (
     BetterLyrics,
     BiniLyrics,
@@ -20,6 +20,7 @@ from symspot_relay.wordlyrics import (
     parse_ttml,
     same_recording,
     sides,
+    with_breaks,
     words_from,
 )
 
@@ -385,3 +386,17 @@ def test_a_source_the_relay_gains_later_lands_behind_its_neighbour(tmp_path):
     choice.save(["c", "a", "gone"], ["c"])
     assert [(s.name, on) for s, on in choice.ordered([source(n) for n in "abc"])] == [
         ("c", False), ("a", True), ("b", True)]
+
+
+# --- review fixes -------------------------------------------------------------------------------
+def test_translations_are_left_out_of_every_kind_of_line():
+    plain = parse_ttml(ttml('<p begin="1s">Hello <span role="x-translation">Hola</span></p>'))
+    timed = parse_ttml(ttml('<p begin="1s" end="2s"><span begin="1s" end="2s">Hi<span role="x-roman">hai</span></span></p>'))
+    assert [line["x"] for line in plain + timed] == ["Hello", "Hi"]
+
+
+def test_no_break_while_someone_is_still_singing():
+    g = MIN_GAP_MS
+    lines = [({"t": 0, "x": "a"}, 4 * g), ({"t": g, "x": "b"}, 2 * g), ({"t": 3 * g, "x": "c"}, 3 * g + 1),
+             ({"t": 10 * g, "x": "d"}, None)]
+    assert [line["t"] for line in with_breaks(lines) if "gap" in line] == [4 * g]

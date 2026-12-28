@@ -133,10 +133,9 @@ Rarely needed; all go in `.env`.
 
 ### Error reports to Sentry (optional)
 
-Off unless `SENTRY_DSN` is set for the relay container. `docker-compose.yml` doesn't pass it on
-today: add `- SENTRY_DSN=${SENTRY_DSN:-}` under the relay's `environment:` and set it in `.env`.
-Optional: `SENTRY_ENVIRONMENT` (default `production`), `SENTRY_RELEASE`, `SENTRY_TRACES_SAMPLE_RATE`
-(0 to 1; default `0.1`, or `1.0` when the environment is `development`).
+Off unless `SENTRY_DSN` is set in `.env`. Optional: `SENTRY_ENVIRONMENT` (default `production`).
+`SENTRY_RELEASE` and `SENTRY_TRACES_SAMPLE_RATE` (0 to 1; default `0.1`, or `1.0` when the
+environment is `development`) are read too, but `docker-compose.yml` doesn't pass them on.
 
 Sent: the error and its stack trace, the route's pattern (`/chats/{chat}/read`), warnings and errors
 from the log, and the timing of one request in ten. Not sent: bodies, headers, cookies, query

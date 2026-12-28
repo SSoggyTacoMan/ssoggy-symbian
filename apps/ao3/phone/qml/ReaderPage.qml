@@ -298,7 +298,9 @@ Page {
                 width: navRow.width - 144 - 2 * navRow.spacing
                 font.pixelSize: platformStyle.fontSizeSmall
                 horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
+                maximumLineCount: 2       // a long chapter title must not push the text away
+                elide: Text.ElideRight
                 color: app.subColor
                 textFormat: Text.PlainText
 text: readerPage.navLabel()

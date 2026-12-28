@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import html
 import json
 import os
 import re
@@ -24,6 +25,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -34,7 +37,7 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 sys.path.insert(0, str(ROOT.parents[1] / "tools" / "uiharness"))
 sys.path.insert(0, str(ROOT / "relay"))
 
-SCENARIOS = ["setup", "main", "school", "write", "unsure", "parent", "paging", "rights", "background", "offline", "auth"]
+SCENARIOS = ["setup", "open", "main", "look", "school", "write", "unsure", "parent", "paging", "rights", "background", "offline", "auth"]
 # QML that is broken, as opposed to Qt 6 grumbling about Qt 4.7's syntax (Connections' old handler form).
 BROKEN = re.compile(r"TypeError|ReferenceError|SyntaxError|is not defined|Cannot assign|Unable to assign|is not a function|"
                     r"Cannot read|is not a type|Type error|Unable to determine|non-existent property|Binding loop|"
@@ -97,6 +100,54 @@ def serve(port: int, quirk: str = "") -> None:
     asyncio.run(main())
 
 
+def serve_open(port: int) -> None:
+    """The public relay with a made-up Magister behind it. Magister's own login page is played by `computer`."""
+    from aiohttp import web
+
+    sys.path.insert(0, str(ROOT / "relay"))
+    from symmagister_relay.__main__ import build
+    from symmagister_relay.config import Config
+    from tests.fixtures.fake_magister import FakeMagister
+
+    async def site(app, at: int):
+        runner = web.AppRunner(app, handler_cancellation=True, access_log=None)
+        await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", at).start()
+
+    async def main():
+        fake = FakeMagister(base=f"http://127.0.0.1:{port + 1}")
+        await site(fake.app(), port + 1)
+        app, _ = await build(Config(open=True, public_url="symmagister.ssoggy.com", fake_upstream=fake.base,
+                                    data_dir=Path(tempfile.mkdtemp(prefix="symmagister-open-"))))
+        await site(app, port)
+        await asyncio.Event().wait()
+
+    asyncio.run(main())
+
+
+def computer(base: str, code: str) -> str:
+    """What somebody does in a browser with the code on the phone: sign in to Magister. Returns the last page."""
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_):
+            return None
+
+    browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+
+    def post(path: str, **form) -> str:
+        with browser.open(urllib.request.Request(base + path, urllib.parse.urlencode(form).encode(), {"Origin": base}), timeout=10) as r:
+            return r.read().decode()
+
+    page = post("/code", code=code)
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page)[1]
+    page = post("/login/start", csrf=csrf, school="", username="")
+    login = re.search(r'name="login_id" value="([^"]+)"', page)[1]
+    try:
+        urllib.request.build_opener(Stay).open(html.unescape(re.search(r'href="([^"]+/connect/authorize[^"]+)"', page)[1]), timeout=10)
+    except urllib.error.HTTPError as e:
+        return post("/login/complete", csrf=csrf, login_id=login, redirect=e.headers["Location"])
+    raise RuntimeError("the made-up Magister did not redirect")
+
+
 def start_relay(port: int, tmp: Path, quirk: str) -> subprocess.Popen:
     proc = subprocess.Popen([sys.executable, __file__, "--serve", str(port), "--quirk", quirk],  # NOSONAR dev tool
                             stdout=open(tmp / "relay.log", "w"), stderr=subprocess.STDOUT)
@@ -130,6 +181,8 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
         log.append(f"{mode.name.replace('Qt', '').replace('Msg', '').upper()} {text}")
 
     def patch(f: Path, text: str) -> str:
+        if f.name == "config.js":           # never the real public relay
+            text = re.sub(r'relay = "[^"]*"', f'relay = "{base if name == "open" else ""}"', text)
         if "openDatabaseSync(" in text:
             text = text.replace(".pragma library", ".pragma library\n.import QtQuick.LocalStorage 2.15 as Sql")
             text = text.replace("openDatabaseSync(", "Sql.LocalStorage.openDatabaseSync(")
@@ -255,13 +308,13 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.until(f"app.pageStack.currentPage && app.pageStack.currentPage.objectName === '{objectname}'",
                        label=objectname + " page")
 
-        def dialog(self):
-            """Press the accept button of the confirm dialog that is open."""
+        def dialog(self, press: str = "accept"):
+            """Press a button of the confirm dialog that is open: "accept" or "reject"."""
             found = [o for o in self.view.contentItem().findChildren(QObject)
                      if "QueryDialog" in o.metaObject().className() and o.property("visible")]
             self.check(len(found) == 1, f"one open dialog, got {len(found)}")
             if found:
-                self.js("accept()", found[0])
+                self.js(press + "()", found[0])
 
         # ------------------------------------------------------------- scenarios
         def setup(self):
@@ -287,11 +340,50 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.check("ontkoppeld" in str(self.on("page", "notice")), "uncoupled, and it says so")
             self.check(self.js("!app.configured && app.deviceToken === ''"), "the token is gone")
 
+        def open(self):
+            self.until("app.pageStack.currentPage && app.pageStack.currentPage.objectName === 'setup'", label="setup page")
+            self.current("home")            # by itself: nothing to choose or type
+            self.until("active && code.length === 9", "signIn", "a code to type on a computer")
+            self.shot("01-sign-in")
+            # a relay of your own, and back: the account that was made is kept
+            token = self.js("app.deviceToken")
+            self.js("app.goSetup('', true)")
+            self.current("setup")
+            self.wait(300)
+            self.check(self.on("page", "own && !busy"), "asks for an address and a code")
+            self.shot("02-own-relay")
+            self.js("app.leaveSetup()")
+            self.current("home")
+            self.until("active && code.length === 9", "signIn", "the code again")
+            self.check(self.js("app.deviceToken") == token, "still the same account")
+            self.check("Gelukt" in computer(self.base, self.on("signIn", "code")), "signed in on the computer")
+            self.until("app.account && app.account.name === 'Sam de Vries'", label="the phone goes on by itself")
+            self.until("day !== null && !loading", "todayPage", "today")
+            self.check(not self.on("signIn", "active"), "the sign-in screen is gone")
+            self.shot("04-signed-in")
+            # Magister wants a new login: the banner leads to the same screen
+            self.js("handleEvents([{ type: 'auth.expired' }], false)")
+            self.js("app.openPage('SignInPage.qml', {})")
+            self.current("signin")
+            self.js("app.goBack()")
+            self.js("app.manualRefresh()")
+            self.js("app.unpairDevice()")
+            self.current("setup")
+            self.check(not self.js("app.refreshing"), "a refresh that was under way doesn't block the next one")
+            self.check(self.js("app.deviceToken") == "" and "ontkoppeld" in self.on("page", "notice"), "uncoupled")
+            self.wait(400)
+            self.check(self.on("page", "!busy && !starting") and not self.js("app.configured"), "and it stays that way")
+            self.shot("05-uncoupled")
+            # an account the relay removed, found out before any session was loaded: start again, nothing to fill in
+            self.js("app.finishPair(Config.relay, '0123456789abcdef.gone')")
+            self.until("app.configured && app.deviceToken.indexOf('.gone') < 0 && app.sessionLoaded", label="a new account by itself")
+            self.current("home")
+
         def main_screens(self):
             self.until("app.sessionLoaded && app.account !== null", label="session")
             self.until("rows.length > 0 && latest.length > 0 && messagesData", "todayPage", "today loaded")
             self.check(self.on("todayPage", "nowNextObj.item !== null"), "a current or next lesson")
-            self.check(self.on("page", "tools.children[1].width >= 44 && tools.children[4].width >= 44"), "tabs wide enough to tap")
+            self.check(self.on("page", "tools.children[0].width === 360 && tools.children[0].each >= 44"), "tabs wide enough to tap")
             self.shot("01-today")
 
             self.js("app.openTab('schedule')")
@@ -343,6 +435,48 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.check(self.js("app.liteMode") is False, "lite mode off")
             self.on("morePage", "app.setLiteMode(true)")
 
+        def bottom(self, where: str):
+            """Scroll the page's first scrolling area to its end."""
+            self.wait(300)          # until it is laid out
+            self.check(self.on(where, "(function () { for (var i = 0; i < children.length; i++) { var c = children[i];"
+                                      " if (c.contentY !== undefined && c.visible && c.contentHeight > c.height && c.height > 200) {"
+                                      " c.contentY = c.contentHeight - c.height; return true; } } return false; })()") is True,
+                       f"{where} has something to scroll")
+
+        def look(self):
+            """What the other scenarios don't show: the lower halves, a lesson, and the light theme."""
+            self.until("app.sessionLoaded && app.account !== null", label="session")
+            self.until("rows.length > 0 && latest.length > 0 && messagesData && !loading", "todayPage", "today loaded")
+            self.bottom("todayPage")
+            self.shot("01-today-end")
+            self.on("todayPage", "app.openLesson(rows[rows.length - 1].item)")
+            self.current("detail")
+            self.check(self.on("page", "facts.length") >= 3, "time, room and teacher of a lesson")
+            self.shot("02-lesson")
+            self.back()
+            self.js("app.openTab('grades')")
+            self.until("subjects.length === 6 && !weightsPending && !loading", "gradesPage", "grades", timeout=20000)
+            self.on("gradesPage", "app.openPage('SubjectPage.qml', { subjectId: subjects[3].id, year: '' })")
+            self.current("subject")
+            self.until("gradeRows.length === 3 && neededState !== ''", "page", "a subject")
+            self.on("page", "targetField.bump(0.1)")
+            self.check(self.on("page", "targetField.text") == "7,1", "a step up")
+            self.bottom("page")
+            self.shot("03-calculator")
+            self.back()
+            self.js("app.openTab('more')")
+            self.bottom("morePage")
+            self.shot("04-more-end")
+            self.js("app.setLight(true)")
+            for number, tab in enumerate(("today", "schedule", "grades", "messages", "more"), 5):
+                self.js(f"app.openTab('{tab}')")
+                self.wait(500)
+                self.shot(f"{number:02}-light-{tab}")
+            self.push("app.openPage('MessagePage.qml', { messageId: '9012' })", "message")
+            self.until("doc && !loading", "page", "a message")
+            self.shot("10-light-message")
+            self.js("app.setLight(false)")
+
         def offline(self):
             self.until("app.sessionLoaded && app.account !== null", label="session")
             self.until("rows.length > 0 && messagesData", "todayPage", "today loaded")
@@ -360,6 +494,10 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.js("app.loadSession(function () {})")
             self.until("app.relayOffline", label="the relay counts as away", timeout=20000)
             self.shot("02-today-offline")
+            self.js("app.manualRefresh()")
+            self.check(self.js("app.refreshing"), "a refresh is under way")
+            self.until("!app.refreshing", label="and it ends", timeout=20000)
+            self.check("Geen antwoord" in str(self.js("banner.text")), "says that it failed")
             self.relay.send_signal(signal.SIGCONT)
             # at worst: a poll that was already held (32 s watchdog), a retry 2 s later, and another held one
             self.until("!app.relayOffline", label="back without a tap", timeout=90000)
@@ -462,6 +600,11 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.current("compose")
             self.on("page", "bodyField.text = 'Ik neem mijn pas mee.'")
             self.shot("03-reply")
+            self.on("page", "leave()")
+            self.shot("03b-discard")
+            self.dialog("reject")               # keep writing
+            self.current("compose")
+            self.check(self.on("page", "bodyField.text") == "Ik neem mijn pas mee.", "nothing typed is lost")
             self.on("page", "ask()")
             self.dialog()
             self.current("message")
@@ -544,7 +687,9 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.js("app.openTab('grades')")
             self.check(self.on("page", "currentTab") == "today", "no way to a page that isn't there")
             self.shot("01-today")
+            self.on("todayPage", "scheduleError = 'x'; gradesError = 'x'; messagesError = 'x'")
             self.js("app.capabilities = []")
+            self.check(self.on("todayPage", "scheduleError + gradesError + messagesError") == "", "nor an error about it")
             self.check(self.on("todayPage", "!canSchedule && !canGrades && !canMessages"), "a school that allows nothing")
             self.check(self.on("todayPage", "rows.length === 0 && absenceText === '' && scheduleData === null"),
                        "and nothing of it stays on screen")
@@ -577,6 +722,9 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
             self.check(self.on("todayPage", "clock.substring(0, 13)") == "2026-12-15T16", "six hours on")
             self.check(self.on("todayPage", "!nowNextObj.isNow && nowNextObj.item.start.substring(0, 10)") == "2026-12-16",
                        "the next lesson is tomorrow's")
+            self.js("app.nowFrom = { now: '2026-12-15T10:00:00+01:00', got: '' + (new Date().getTime() - %d) }; app.moveClock()" % (24 * 3600000))
+            self.check(self.js("app.nowIso.substring(0, 10)") == "2026-12-16", "and what came yesterday says so")
+            self.check("gisteren" in str(self.on("todayPage", "Format.staleLabel(updatedAt, app.nowIso)")), "also when it was fetched")
             self.on("todayPage", old % (24 * 3600000))
             self.check(self.on("todayPage", "day.date") == "2026-12-16", "yesterday's answer shows today")
             self.check(self.on("todayPage", "asked") == asked, "and the relay wasn't asked for it")
@@ -627,7 +775,7 @@ def run_scenario(name: str, out: Path, size: tuple[int, int]) -> int:
     relay = start_relay(port, tmp, name)
     base = f"http://127.0.0.1:{port}"
     try:
-        settings = {} if name == "setup" else {"baseUrl": base, "deviceToken": pair(base)}
+        settings = {} if name in ("setup", "open") else {"baseUrl": base, "deviceToken": pair(base)}
         harness = Harness(base, settings)
         harness.relay = relay
         try:
@@ -654,6 +802,9 @@ def main() -> None:
     ap.add_argument("--serve", type=int, help=argparse.SUPPRESS)
     ap.add_argument("--quirk", default="", help=argparse.SUPPRESS)
     args = ap.parse_args()
+    if args.serve and args.quirk == "open":
+        serve_open(args.serve)
+        return
     if args.serve:
         serve(args.serve, args.quirk)
         return

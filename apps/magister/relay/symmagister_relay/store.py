@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS kv (
 
 KEEP_EVENTS = 500
 CACHE_DAYS = 30            # an answer nobody refreshed for this long is dropped
+MAX_CACHED = 400           # answers kept; every search is one. Grade weights don't count: those take a call each
 ACCOUNT_ID = 1             # one Magister account per relay; signing in again replaces it
 
 
@@ -112,6 +113,9 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute("PRAGMA secure_delete=ON")      # a forgotten token is overwritten, not just unlinked
+        self.prepare(secret_key)
+
+    def prepare(self, secret_key: str = "") -> None:
         self.db.executescript(SCHEMA)
         salt = self.kv_get("vault_salt")
         if salt is None:
@@ -187,9 +191,9 @@ class Store:
         self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     # ---------------------------------------------------------------- phones
-    def add_device(self, name: str) -> str:
+    def add_device(self, name: str, token: str = "") -> str:
         """A new phone. Its token is returned once and only its hash is kept."""
-        token = secrets.token_urlsafe(32)
+        token = token or secrets.token_urlsafe(32)
         with self.db:
             self.db.execute("INSERT INTO devices (name, token_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
                             (name, token_hash(token), self.now(), self.now()))
@@ -232,6 +236,8 @@ class Store:
             self.db.execute("INSERT OR REPLACE INTO cache (key, payload, fetched_at) VALUES (?, ?, ?)",
                             (key, json.dumps(payload, separators=(",", ":")),
                              self.now() if fetched_at is None else fetched_at))
+            self.db.execute("DELETE FROM cache WHERE key NOT LIKE 'columns:%' AND rowid NOT IN (SELECT rowid FROM cache "
+                            "WHERE key NOT LIKE 'columns:%' ORDER BY fetched_at DESC, rowid DESC LIMIT ?)", (MAX_CACHED,))
 
     def cache_keys(self, prefix: str) -> list[str]:
         return [r[0] for r in self.db.execute("SELECT key FROM cache WHERE substr(key, 1, ?)=?",

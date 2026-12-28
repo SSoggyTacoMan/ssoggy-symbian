@@ -1,8 +1,8 @@
 """Signing in to Magister: OAuth2 Authorization Code + PKCE, with the user's own browser in the middle.
 
-The relay makes the login address, the user opens it and signs in at Magister, and the browser
-ends on an `m6loapp://…#code=…` address it can't open. The user pastes that address here. The
-relay never sees a password.
+The relay makes the login address, the user opens it and signs in at Magister, and Magister sends the
+browser to an `m6loapp://…#code=…` address it can't open. Chrome, Edge and Firefox name that address in
+their Console. The user pastes that line here. The relay never sees a password.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ MAX_LOGINS = 5              # logins started but not finished
 EARLY = 60                  # refresh this many seconds before the token runs out
 ALPHABET = string.ascii_letters + string.digits
 CODE = re.compile(r"[A-Za-z0-9._~-]{16,512}")
+# The address inside a line of a browser's Console, such as: Failed to launch 'm6loapp://…' because the scheme …
+APP_ADDRESS = re.compile(r"m6loapp://[^'\"<>\u2018\u2019\u201c\u201d]*", re.I)
 
 
 def _random(length: int, alphabet: str = ALPHABET) -> str:
@@ -76,7 +78,13 @@ def authorize_url(config: Config, verifier: str, state: str, nonce: str, tenant:
 
 
 def parse_paste(pasted: str) -> tuple[str, str | None]:
-    """(code, state or None) from whatever the user copied: the whole address, HTML-escaped or not, or the code."""
+    """(code, state or None) from whatever the user copied: a line of the browser's Console, the whole address,
+    HTML-escaped or not, or the code."""
+    found = APP_ADDRESS.search(pasted)
+    pasted = found.group() if found else pasted
+    pasted, cut, _ = pasted.partition("\u2026")      # a Console can shorten what it shows
+    if cut:
+        pasted = pasted.rpartition("&")[0]          # the last value isn't whole
     text = re.sub(r"&(?:amp;)+", "&", re.sub(r"\s+", "", pasted)).strip("\"'<>")
     if CODE.fullmatch(text):
         return text, None
@@ -92,27 +100,35 @@ def parse_paste(pasted: str) -> tuple[str, str | None]:
     if CODE.fullmatch(code):
         return code, fields.get("state", [None])[0]
     if text.lower().startswith("http"):
-        raise login_error("Dit is het adres van de inlogpagina. Log eerst in, en kopieer dan het adres dat begint met "
-                          "“m6loapp://”.", "bad_paste")
-    raise login_error("Hier staat geen inlogcode in. Kopieer het hele adres uit de adresbalk; het begint met "
+        raise login_error("Dit is het adres van de inlogpagina. Zoek na het inloggen in de Console (F12) de regel met "
+                          "“m6loapp://” en kopieer die.", "bad_paste")
+    if cut:
+        raise login_error("Dit adres is afgekapt. Klik in de Console met rechts op de regel en kies Kopiëren.", "bad_paste")
+    raise login_error("Hier staat geen inlogcode in. Kopieer uit de Console (F12) de hele regel met "
                       "“m6loapp://oauth2redirect/”.", "bad_paste")
 
 
 class Auth:
     """The login in progress and the token of the signed-in account."""
 
-    def __init__(self, config: Config, store: Store, http: Http, on_expired=lambda: None, clock=time.time):
+    def __init__(self, config: Config, store: Store, http: Http, on_expired=lambda: None, clock=time.time,
+                 on_signed_in=lambda: None):
         self.config = config
         self.store = store
         self.http = http
         self.on_expired = on_expired
+        self.on_signed_in = on_signed_in
         self.clock = clock
         self._refreshing: asyncio.Task | None = None
+        self._completing: dict[str, asyncio.Task] = {}
+        self._completed = ""                    # the login that was finished last
 
     async def close(self) -> None:
         # A refresh may already have used up the old refresh token: let it save the new one.
-        if self._refreshing:
-            await asyncio.wait({self._refreshing}, timeout=15)
+        # The same goes for a login: its code works once.
+        busy = {*self._completing.values(), *([self._refreshing] if self._refreshing else [])}
+        if busy:
+            await asyncio.wait(busy, timeout=15)
 
     # ---------------------------------------------------------------- signing in
     def start_login(self, school: str = "", username: str = "") -> dict:
@@ -148,6 +164,17 @@ class Auth:
             self.store.kv_delete(key)
 
     async def complete_login(self, login_id: str, pasted: str) -> None:
+        """Finish a login. Clicking twice makes the browser drop its first request, but the code in the address works
+        once: so the login is its own task, and the second click joins it."""
+        if login_id and login_id == self._completed and (self.store.account() or {}).get("state") == "ok":
+            return
+        task = self._completing.get(login_id)
+        if task is None:
+            task = self._completing[login_id] = asyncio.get_running_loop().create_task(self._complete(login_id, pasted))
+            task.add_done_callback(lambda t: (self._completing.pop(login_id, None), t.cancelled() or t.exception()))
+        await asyncio.shield(task)
+
+    async def _complete(self, login_id: str, pasted: str) -> None:
         pending = self._pending(login_id)
         if pending is None:
             raise login_error("Deze inlogpoging is verlopen. Begin opnieuw.", "login_expired")
@@ -167,7 +194,9 @@ class Auth:
         self.store.save_account(tenant=urlsplit(base).netloc, api_base=base, person_id=profile["person_id"],
                                 person_name=profile["name"], children=profile["children"],
                                 permissions=profile["permissions"], **tokens)
+        self._completed = login_id
         log.info("signed in to Magister")
+        self.on_signed_in()
 
     async def _discover(self, token: str) -> str:
         status, data = await self.http.send(

@@ -3,6 +3,7 @@ accounts on the setup page, against fake ListenBrainz and Last.fm servers."""
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hashlib
 import json
@@ -359,3 +360,90 @@ async def test_only_the_owner_can_connect_and_only_real_services_exist(client):
     assert (await client.post("/setup/scrobble/listenbrainz", json={"token": LB_TOKEN})).status == 403
     assert (await client.get("/v1/scrobble/status")).status == 401
     assert (await post(client, "myspace/off"))[0] == 404
+
+
+# --- review fixes -----------------------------------------------------------------------------------
+def waiting(*tracks):
+    return [{"to": "listenbrainz", "artist": "Band", "track": t, "album": "", "ms": 200_000, "at": int(NOW)}
+            for t in tracks]
+
+
+async def test_a_suspended_gap_is_not_listening(rig):
+    set_player(rig, song(ms=60_000))
+    rig.step()
+    rig.clock_.now += 3600
+    rig.step()
+    assert rig._listens() == []
+
+
+async def test_a_listen_that_could_not_be_written_is_tried_again(rig, monkeypatch):
+    def full(_data):
+        raise OSError("disk full")
+
+    set_player(rig, song())
+    rig.step()
+    with monkeypatch.context() as m:
+        m.setattr(rig.queue, "save", full)
+        with pytest.raises(OSError):
+            listen_for(rig, 110)
+    rig.step()
+    assert len(rig._listens()) == 2
+
+
+async def test_listens_removed_while_sending_are_not_sent(rig, fake, monkeypatch):
+    rig._save(waiting("A", "B"))
+    send = rig.services["listenbrainz"].scrobble
+
+    async def then_reconnect(listen):
+        await send(listen)
+        rig.disconnect("listenbrainz")
+        await rig.connect_listenbrainz(LB_TOKEN)
+
+    monkeypatch.setattr(rig.services["listenbrainz"], "scrobble", then_reconnect)
+    await rig.deliver()
+    assert [x["track_metadata"]["track_name"] for x in fake.listens()] == ["A"]
+
+
+async def test_disconnecting_beats_a_connection_on_its_way(rig, monkeypatch):
+    async def check(_token):
+        rig.disconnect("listenbrainz")
+        return "alice"
+
+    async def call(_method, _app, **_more):
+        rig.disconnect("lastfm")
+        return {"session": {"name": "bob", "key": "session-key"}}
+
+    monkeypatch.setattr(rig.services["listenbrainz"], "check", check)
+    monkeypatch.setattr(rig.services["lastfm"], "call", call)
+    with pytest.raises(scrobble.ConnectError):
+        await rig.connect_listenbrainz(LB_TOKEN)
+    rig.store.update(lastfm={"key": KEY, "secret": SECRET, "pending": "pending-token"})
+    with pytest.raises(scrobble.ConnectError):
+        await rig.finish_lastfm()
+    assert rig.connected() == []
+
+
+async def test_an_old_refusal_does_not_reject_a_new_account(rig, monkeypatch):
+    rig._save(waiting("A"))
+
+    async def refused(_listen):
+        await rig.connect_listenbrainz(LB_TOKEN)
+        raise scrobble.Rejected
+
+    monkeypatch.setattr(rig.services["listenbrainz"], "scrobble", refused)
+    await rig.deliver()
+    assert "listenbrainz" in rig.connected()
+
+
+async def test_a_slow_service_does_not_stop_the_watching(rig, monkeypatch):
+    async def hang(_listen):
+        await asyncio.Event().wait()
+
+    steps = []
+    rig._save(waiting("A"))
+    monkeypatch.setattr(rig.services["listenbrainz"], "scrobble", hang)
+    monkeypatch.setattr(scrobble, "TICK_S", 0.001)
+    monkeypatch.setattr(rig, "step", lambda: steps.append(1))
+    rig.start()
+    await asyncio.sleep(0.05)
+    assert len(steps) > 3

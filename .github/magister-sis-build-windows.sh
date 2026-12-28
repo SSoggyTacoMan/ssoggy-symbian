@@ -25,6 +25,7 @@ rm -rf "$WORK/build"
 # built: a later assignment wins, and qmake writes it into the package header.
 if [[ -n "${SIS_VERSION:-}" ]]; then
     printf '\n# Set by CI: the build counter is the third field.\nVERSION = %s\n' "$SIS_VERSION" >> "$WORK/Symmagister.pro"
+    printf '#define SYMMAGISTER_VERSION "%s"\n' "$SIS_VERSION" > "$WORK/src/version.h"
 fi
 cp -f "$TOOL"/regen.bat "$TOOL"/sbsbuild.bat "$TOOL"/sispack.bat "$WORK/"
 sed -i 's/\r*$/\r/' "$WORK"/*.bat

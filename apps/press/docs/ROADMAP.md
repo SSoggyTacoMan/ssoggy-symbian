@@ -85,6 +85,14 @@ readability fallback, feed summary fallback with reason).
   - a relay running as a service printed pairing codes into the journal; error reports and nginx's
     error log could quote addresses.
 
+- 2026-12-26: a second quality pass, mostly on what the public relay opened up. Each fix has a test:
+  - a numbered list with many empty items held a CPU for minutes; long feeds were read whole to keep 100 entries;
+  - one unreadable database ended the daily cleanup; never used accounts could keep the relay full for a day;
+  - pictures had no ceiling per account on a shared server; a stream had no end; error logs could quote addresses;
+  - every account fetched every feed for itself, now one download is shared;
+  - on the phone: links were dark blue on black, a new account said "all caught up" before its first articles,
+    and a relay that was gone could not be left.
+
 **Gate C (pending):** the `.sis` builds in CI; the N8 pass needs the owner: fill in HARDWARE.md
 (cold start ≤ 3.5 s, heap ≤ 20 MB, battery, TLS question).
 

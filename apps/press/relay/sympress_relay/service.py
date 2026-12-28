@@ -15,6 +15,7 @@ from . import extract, feeds, images, presets
 from .config import Config
 from .events import Events
 from .fetcher import FetchError, Fetcher
+from .sanitize import MAX_URL
 from .store import Store
 
 log = logging.getLogger("sympress")
@@ -72,8 +73,14 @@ class Relay:
         task = self._running.get(key)
         if task is None:
             task = self._running[key] = asyncio.ensure_future(work())
-            task.add_done_callback(lambda _: self._running.pop(key, None))
+            task.add_done_callback(lambda done: self._finished(key, done))
         return await asyncio.shield(task)
+
+    def _finished(self, key: tuple, task: asyncio.Task) -> None:
+        self._running.pop(key, None)
+        # Looked at here, or asyncio logs it with its message when nobody waits any more: that can quote an address.
+        if not task.cancelled() and task.exception():
+            log.error("a fetch failed: %s", type(task.exception()).__name__)
 
     def counts_changed(self, by: int | None = None) -> None:
         self.events.add("counts.changed", by=by, counts=self.store.counts())
@@ -82,6 +89,8 @@ class Relay:
     async def add_feed(self, url: str) -> tuple[int, bool]:
         """Subscribe to a feed, or to the feed a web page points to. Returns (id, is it new)."""
         url = url.strip()
+        if len(url) > MAX_URL:
+            raise FetchError("bad_url", "Dit adres is te lang.")
         if url and "://" not in url:
             url = "https://" + url
         for step in range(2):
@@ -89,7 +98,7 @@ class Relay:
             if old:
                 return old["id"], False
             async with self._slots:
-                resp = await self.fetcher.get(url, self.config.max_feed_bytes, FEED_ACCEPT)
+                resp = await self.fetch_feed(url, FEED_ACCEPT)
             if resp.status != 200:
                 raise FetchError("http", f"De site gaf een fout ({resp.status}).")
             try:
@@ -108,6 +117,11 @@ class Relay:
         self._fetched(feed_id, resp, parsed)
         self.spawn(self.find_icon(feed_id, parsed.image_url))
         return feed_id, True
+
+    def fetch_feed(self, url: str, headers: dict) -> Awaitable:
+        if self.account:        # other accounts may follow it too
+            return self.fetcher.feed(url, self.config.max_feed_bytes, headers)
+        return self.fetcher.get(url, self.config.max_feed_bytes, headers)
 
     def full(self) -> bool:
         return bool(self.account) and self.store.counts()["feeds"] >= self.config.max_feeds
@@ -158,7 +172,7 @@ class Relay:
             if feed["last_modified"]:
                 headers["If-Modified-Since"] = feed["last_modified"]
             try:
-                resp = await self.fetcher.get(feed["url"], self.config.max_feed_bytes, headers)
+                resp = await self.fetch_feed(feed["url"], headers)
                 if resp.status not in (200, 304):
                     raise FetchError("http", f"De site gaf een fout ({resp.status}).")
                 parsed = None

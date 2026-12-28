@@ -126,7 +126,8 @@ class Relay:
         self._synced: set[int] = set()       # channels whose latest page we fetched this run
         self._floor: dict[int, int] = {}     # oldest id from which the cache is gap-free
         self._session_gen = 0
-        self._sends: dict[str, tuple[float, asyncio.Future]] = {}
+        self._sends: dict[str | tuple[str, str], tuple[float, asyncio.Future]] = {}
+        self._rewound: dict[int, int | None] = {}   # the read state Discord still had after "mark as unread"
         self.account = None                  # account.Account, when sign-in is managed
         self._bg: set[asyncio.Task] = set()  # strong refs for fire-and-forget tasks
 
@@ -149,6 +150,7 @@ class Relay:
         self._synced.clear()
         self._floor.clear()
         self._sends.clear()
+        self._rewound.clear()
 
     def account_seen(self, user_id: str) -> None:
         """Called once the backend knows who it is. A different account than the one this
@@ -238,7 +240,7 @@ class Relay:
     # ------------------------------------------------------------------ unread
     def unread_state(self, channel_id: int, last_message_id: int | None, acked_id: int | None = None) -> dict:
         last_read = self.store.last_read(channel_id)
-        if acked_id and (last_read is None or acked_id > last_read):
+        if acked_id and acked_id != self._rewound.get(channel_id) and (last_read is None or acked_id > last_read):
             # Read on another device (Discord's read state is ahead of ours): follow it.
             self.store.set_last_read(channel_id, acked_id)
             last_read = acked_id
@@ -291,6 +293,8 @@ class Relay:
         target = message_id - 1
         if target > 0:
             self.store.set_last_read(channel_id, target, force=True)  # mark-as-unread moves it back
+            # The cached read state still says the old place; don't follow it forward again.
+            self._rewound[channel_id] = info.get("acked_id")
         mu = getattr(self.backend, "mark_unread", None)
         if mu and target > 0:
             self._spawn(mu(channel_id, target), "mark-unread ack")
@@ -499,9 +503,9 @@ class Relay:
 
             def post():
                 return self.backend.create_thread(channel_id, message_id, name)
-        return {"thread": self._thread_row(await self._once(nonce, post), post=forum)}
+        return {"thread": self._thread_row(await self._once(nonce and ("thread", nonce), post), post=forum)}
 
-    async def _once(self, nonce: str | None, post) -> dict:
+    async def _once(self, nonce: str | tuple[str, str] | None, post) -> dict:
         """Run `post()` once per nonce: a retry of a send already performed (or still being
         performed) gets the same answer instead of a second message. Rate limited."""
         now = time.monotonic()
@@ -521,7 +525,9 @@ class Relay:
             msg = await post()
         except (Exception, asyncio.CancelledError) as e:
             # A reset or an expired nonce may have admitted a different send.
-            if nonce and nonce in self._sends and self._sends[nonce][1] is fut:
+            # "unconfirmed": Discord may have done it, so a retry gets this answer instead of doing it twice.
+            unknown = isinstance(e, BackendError) and e.code == "unconfirmed"
+            if not unknown and nonce and nonce in self._sends and self._sends[nonce][1] is fut:
                 del self._sends[nonce]
             if isinstance(e, asyncio.CancelledError):
                 fut.cancel()

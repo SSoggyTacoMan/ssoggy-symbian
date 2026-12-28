@@ -6,6 +6,7 @@ var guilds = [];          // [{id, name, icon, channels: [...]}] from /bootstrap
 var channels = {};        // channelId -> {id, name, guild, category, topic}
 var unread = {};          // channelId -> {unread, mentions, has_unread}
 var order = {};           // guildId -> [channelId, ...] (for swipe prev/next)
+var threads = {};         // guildId -> [thread id, ...] shown under their channels (not swiped through)
 var cache = {};           // channelId -> [message json, ...] newest last (recent channels only)
 var cacheOrder = [];      // LRU of channel ids in `cache`
 var typing = {};          // user name -> ms timestamp of last typing event

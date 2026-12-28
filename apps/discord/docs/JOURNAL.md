@@ -561,8 +561,9 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
 ## 2026-12-25 — Start threads and write forum posts
 
 - "Start thread…" on a message in a server text channel, and a + button on a forum for a new
-  post (`POST /thread/new`, both modes). Counted against the send limit; one nonce per form, so
-  trying again after "No answer" can't post twice.
+  post (`POST /thread/new`, both modes). Counted against the send limit; one nonce per form
+  until its words change, so trying again after "No answer" doesn't post twice within 10 minutes (the
+  nonce is remembered by the backend only, not by Discord).
 - The relay uses discord.py-self's own calls (`start_thread_with_message`,
   `ForumChannel.create_thread`), which send what the official client sends.
 - Evidence: relay 150 passed, node 134 passed, harness 19 scenarios 0 errors, qml4check clean.
@@ -609,3 +610,11 @@ fails; negative-tested). docs/PERFORMANCE.md updated.
 
 - The split into `js/direct/` is reverted: nine `Qt.include()`d files are nine reads and parses
   when direct mode starts on the phone, for no user-visible gain. It stays one file.
+
+## 2026-12-26 — chat rows build only what they show
+
+- The day line, emoji pictures, photo, voice player, embed, sticker and poll of a message row are
+  in `Loader`s. A plain row creates 41 QML objects instead of 96 (counted in the harness), and the
+  voice player's button and spinner no longer exist in every row.
+- The Loaders have no size of their own: Qt 4 would stretch their item to it (checked on Qt 4.8).
+- Evidence: node, harness (all scenarios) and qml4check clean. Scrolling not measured on an N8.

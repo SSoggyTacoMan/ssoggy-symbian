@@ -624,6 +624,7 @@ PAGE = r"""<!doctype html>
     <input id="lfsecret" type="password" placeholder="Shared secret" autocomplete="off">
     <button class="primary" onclick="connectLastfm()">Connect</button></div></div>
     <div id="lfwait" hidden><p>Allow access in the Last.fm tab that opened, then come back.</p>
+    <p><a id="lflink" hidden target="_blank" rel="noopener">No tab opened? Allow access here.</a></p>
     <button class="primary" onclick="scrobble('lastfm/finish')">I allowed it</button></div>
     <button id="lfoff" hidden onclick="scrobble('lastfm/off')">Disconnect</button></div>
 </section>
@@ -691,7 +692,7 @@ async function scrobble(what, body) {
 }
 async function connectLastfm() {
   const j = await scrobble("lastfm", {key: val("lfkey"), secret: val("lfsecret")});
-  if (j.url) window.open(j.url, "_blank", "noopener");
+  if (j.url) { const a = document.getElementById("lflink"); a.href = j.url; a.hidden = false; window.open(j.url, "_blank", "noopener"); }
 }
 function showScrobble(id, row) {
   const on = !!row.user;

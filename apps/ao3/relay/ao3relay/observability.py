@@ -33,12 +33,19 @@ _COLLECT = {
     "stack_frame_variables": False,
 }
 
+# The SDK adds this to every log and span by itself, past the header setting above.
+_CLIENT = "user_agent.original"
+
 # Ids and versions Sentry needs as they are; a redaction pattern could take one for a secret.
 _VERBATIM = {"event_id", "trace_id", "span_id", "parent_span_id", "release", "sentry.release", "sdk", "modules"}
 
 _RELAY_KEY = re.compile(r"(X-Relay-Key[\"']?\s*[:=]\s*[\"']?)[^\s\"',}]+", re.IGNORECASE)
 _URL_QUERY = re.compile(r"(\b(?:https?|wss?)://[^\s?#\"'<>]+)[?#][^\s\"'<>]*")
-_IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+# IPv6, shortened with "::" or written out. Not a time (12:30:45) or a slice ([::-1]).
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6}::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?"
+                   r"|(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}"
+                   r"|(?<![\w\])]\[)::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})(?![\w:])")
 
 
 def redact(text: str) -> str:
@@ -50,7 +57,7 @@ def scrub(value: Any, key: str = "") -> Any:
     if key in _VERBATIM:
         return value
     if isinstance(value, str):
-        return _IP.sub("[ip]", _URL_QUERY.sub(r"\1?[query]", redact(value)))
+        return _IPV6.sub("[ip]", _IPV4.sub("[ip]", _URL_QUERY.sub(r"\1?[query]", redact(value))))
     if isinstance(value, dict):
         return {k: scrub(v, k) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -68,13 +75,14 @@ def _before_send(event: dict, _hint: dict) -> dict:
 def _before_send_log(entry: dict, _hint: dict) -> dict:
     # Every argument is repeated on its own, where no pattern can tell a key from a word. The body
     # has them too, with the text around them.
-    entry["attributes"] = {k: v for k, v in entry["attributes"].items() if not k.startswith("sentry.message.parameter.")}
+    entry["attributes"] = {k: v for k, v in entry["attributes"].items() if not k.startswith("sentry.message.parameter.") and k != _CLIENT}
     return scrub(entry)
 
 
 def _before_send_span(span: dict, _hint: dict) -> dict:
     try:
         name, attributes = scrub(span["name"]), scrub(span.get("attributes") or {})
+        attributes.pop(_CLIENT, None)
         if str(attributes.get("sentry.op")).endswith(".server"):
             attributes.pop("url.full", None)
             attributes.pop("url.path", None)

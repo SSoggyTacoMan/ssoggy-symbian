@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 TICK_S = 5.0
 MIN_SONG_MS = 30_000
 MAX_WAIT_MS = 4 * 60_000
-# A tick that comes much later than it should (a laptop that slept) heard no music.
+# A tick that comes much later than this (a laptop that slept) says nothing about what was heard.
 MAX_STEP_S = 30.0
 KEEP_LISTENS = 1000
 # Last.fm refuses anything older than two weeks.
@@ -202,6 +202,8 @@ class Scrobbler:
         self._last: tuple[float, bool] = (0.0, False)
         # Per service: failed rounds in a row, and when to try again.
         self._waits: dict[str, tuple[int, float]] = {}
+        # Per service, counts account changes: a late answer about an old account is ignored.
+        self._changes = dict.fromkeys(SERVICES, 0)
         self._delivering = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
         self._loop_task: asyncio.Task | None = None
@@ -233,20 +235,21 @@ class Scrobbler:
     async def connect_listenbrainz(self, token: str) -> None:
         if not re.fullmatch(r"[0-9A-Za-z-]{20,64}", token):
             raise ConnectError("That doesn't look like a ListenBrainz user token.")
+        before = self._changes["listenbrainz"]
         try:
             user = await self.services["listenbrainz"].check(token)
         except (Rejected, Unwanted):
             raise ConnectError("ListenBrainz doesn't know that token.") from None
         except Unavailable:
             raise ConnectError("ListenBrainz didn't answer. Try again in a minute.") from None
-        self.store.update(listenbrainz={"token": token, "user": user})
-        self._waits.pop("listenbrainz", None)
+        self._change("listenbrainz", before, {"token": token, "user": user})
 
     async def begin_lastfm(self, key: str, secret: str) -> str:
         """Step one: Last.fm's page where the person allows this app. Returns its address."""
         if not re.fullmatch(r"[0-9a-f]{32}", key) or not re.fullmatch(r"[0-9a-f]{32}", secret):
             raise ConnectError("The API key and shared secret are 32 characters each (0-9, a-f).")
         app = {"key": key, "secret": secret}
+        before = self._changes["lastfm"]
         try:
             pending = (await self.services["lastfm"].call("auth.getToken", app)).get("token")
         except (Rejected, Unwanted):
@@ -255,7 +258,7 @@ class Scrobbler:
             raise ConnectError("Last.fm didn't answer. Try again in a minute.") from None
         if not isinstance(pending, str) or not pending:
             raise ConnectError("Last.fm didn't answer. Try again in a minute.")
-        self.store.update(lastfm={**self._account("lastfm"), **app, "pending": pending})
+        self._change("lastfm", before, {**self._account("lastfm"), **app, "pending": pending})
         return self.config.lastfm_auth_url + "?" + urlencode({"api_key": key, "token": pending})
 
     async def finish_lastfm(self) -> None:
@@ -263,6 +266,7 @@ class Scrobbler:
         a = self._account("lastfm")
         if not a.get("pending"):
             raise ConnectError("Start with the API key and secret.")
+        before = self._changes["lastfm"]
         try:
             answer = (await self.services["lastfm"].call("auth.getSession", a, token=a["pending"])).get("session")
         except (Rejected, Unwanted):
@@ -271,10 +275,19 @@ class Scrobbler:
             raise ConnectError("Last.fm didn't answer. Try again in a minute.") from None
         if not isinstance(answer, dict) or not answer.get("key") or not answer.get("name"):
             raise ConnectError("Last.fm didn't answer. Try again in a minute.")
-        self.store.update(lastfm={"key": a["key"], "secret": a["secret"], "session": answer["key"], "user": answer["name"]})
-        self._waits.pop("lastfm", None)
+        self._change("lastfm", before,
+                     {"key": a["key"], "secret": a["secret"], "session": answer["key"], "user": answer["name"]})
+
+    def _change(self, name: str, before: int, account: Obj) -> None:
+        """Store what an answer said about an account, unless the account changed while it was on its way."""
+        if self._changes[name] != before:
+            raise ConnectError("The account was changed while that was being checked. Try again.")
+        self._changes[name] += 1
+        self.store.update(**{name: account})
+        self._waits.pop(name, None)
 
     def disconnect(self, name: str) -> None:
+        self._changes[name] += 1
         self.store.update(**{name: None})
         self._save([x for x in self._listens() if x.get("to") != name])
 
@@ -293,9 +306,9 @@ class Scrobbler:
         while True:
             try:
                 self.step()
-                await self.deliver()
-            except asyncio.CancelledError:
-                raise
+                # On its own: a slow service or a long queue must not stop the watching.
+                if not self._delivering.locked():
+                    self._spawn(self.deliver())
             except Exception:  # never let the loop die
                 log.warning("scrobbling failed", exc_info=True)
             await asyncio.sleep(TICK_S)
@@ -317,36 +330,44 @@ class Scrobbler:
             play = self._play = _Play(track["uri"], {
                 "artist": first_artist(track), "track": track["name"], "album": track.get("album") or "",
                 "ms": int(track.get("ms") or 0), "at": int(now - pos / 1000)}, pos)
-        elif was_playing:
-            play.heard_s += min(max(0.0, now - before), MAX_STEP_S)
+        elif was_playing and now - before <= MAX_STEP_S:
+            play.heard_s += max(0.0, now - before)
         play.pos_ms = pos
         if playing and not play.announced:
             play.announced = True
             self._spawn(self._announce(play.listen))
         enough = threshold_ms(play.listen["ms"])
         if not play.counted and enough is not None and play.heard_s * 1000 >= enough and play.listen["artist"]:
-            play.counted = True
             self._save([*self._listens(), *({**play.listen, "to": name} for name in self.connected())])
+            play.counted = True   # only once it is written: a full disk is tried again
 
     def _spawn(self, job: Any) -> None:
         task = asyncio.ensure_future(job)
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(self._finished)
+
+    def _finished(self, task: asyncio.Task) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception():
+            log.warning("scrobbling failed", exc_info=task.exception())
 
     async def _announce(self, listen: Obj) -> None:
         for name in self.connected():
+            before = self._changes[name]
             # Only decoration on a profile page: worth one try.
             with suppress(Unwanted, Unavailable):
                 try:
                     await self.services[name].now_playing(listen)
                 except Rejected:
-                    self._reject(name)
+                    self._reject(name, before)
 
     # --- delivering --------------------------------------------------------------------
     def _save(self, listens: list[Obj]) -> None:
         self.queue.save({"listens": listens[-KEEP_LISTENS:]})
 
-    def _reject(self, name: str) -> None:
+    def _reject(self, name: str, before: int) -> None:
+        if self._changes[name] != before:
+            return   # the refusal was about an account that has since been replaced
         log.warning("scrobbling: %s doesn't accept the account any more", name)
         self.store.update(**{name: {**self._account(name), "rejected": True}})
 
@@ -356,12 +377,14 @@ class Scrobbler:
             for listen in self._listens():
                 name = listen.get("to")
                 tries, not_before = self._waits.get(name, (0, 0.0))
-                if name not in self.connected() or self.clock() < not_before:
+                # Looked up again: it may have been removed while an earlier one was on its way.
+                if name not in self.connected() or self.clock() < not_before or listen not in self._listens():
                     continue
+                before = self._changes[name]
                 try:
                     await self.services[name].scrobble(listen)
                 except Rejected:
-                    self._reject(name)
+                    self._reject(name, before)
                     continue
                 except Unavailable as exc:
                     log.info("scrobbling: %s is unavailable (%s)", name, exc)

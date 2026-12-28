@@ -83,7 +83,7 @@ class Canary:
     silent_since: float | None = None
 
     def check(self, *, installed: bool, status: str, playing_here: bool, flowing: bool,
-              now: float | None = None) -> dict[str, str]:
+              last_audio: float = 0.0, now: float | None = None) -> dict[str, str]:
         """{"librespot": ok|missing|signed_out|starting|broken|idle, "detail": ...}."""
         now = time.monotonic() if now is None else now
         if not installed:
@@ -106,6 +106,7 @@ class Canary:
             return {"librespot": "ok", "detail": ""}
         if self.silent_since is None:
             self.silent_since = now
+        self.silent_since = max(self.silent_since, last_audio)  # sound since the last look starts the count again
         if now - self.silent_since >= CANARY_SILENCE_S:
             return {"librespot": "broken",
                     "detail": f"playing on the phone but no sound for {int(now - self.silent_since)} s"}

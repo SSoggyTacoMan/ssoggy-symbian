@@ -136,13 +136,31 @@ async def test_new_thread_and_post_use_discords_own_calls(bridge, monkeypatch):
     forum = Mock(spec=discord.ForumChannel, id=3, available_tags=[tag, SimpleNamespace(id=8)],
                  guild=SimpleNamespace(id=4))
     forum.create_thread = AsyncMock(return_value=SimpleNamespace(
-        thread=SimpleNamespace(id=9, name="post"), message=SimpleNamespace(id=9)))
+        thread=SimpleNamespace(id=9, name="post", applied_tags=[tag]), message=SimpleNamespace(id=9)))
     monkeypatch.setattr(bridge, "_channel", Mock(return_value=forum))
     raw = await bridge.create_post(3, "post", "hi", "7")
     assert raw["id"] == "9" and raw["parent_id"] == 3 and raw["applied_tags"] == ["7"]
     sent = forum.create_thread.await_args.kwargs
     assert sent["applied_tags"] == [tag] and not sent["allowed_mentions"].everyone
+    # What the answer lists is what the new thread has, whatever was asked for.
+    forum.create_thread.return_value.thread.applied_tags = []
+    assert (await bridge.create_post(3, "post", "hi", "7"))["applied_tags"] == []
     forum.create_thread.side_effect = discord.Forbidden(SimpleNamespace(status=403, reason="no"), "no")
     with pytest.raises(BackendError) as refused:
         await bridge.create_post(3, "post", "hi", None)
     assert refused.value.status == 403
+
+    forum.create_thread.reset_mock(side_effect=True)
+    with pytest.raises(BackendError) as refused:
+        await bridge.create_post(3, "post", "hi", "99")
+    assert refused.value.code == "unknown_tag" and not forum.create_thread.await_count
+    # A refusal says nothing was made; a server error or a lost connection does not.
+    for error, code in ((discord.HTTPException(SimpleNamespace(status=400, reason="no"), "bad"), "discord_error"),
+                        (discord.HTTPException(SimpleNamespace(status=503, reason="no"), "down"), "unconfirmed"),
+                        (ConnectionResetError(), "unconfirmed"), (TimeoutError(), "unconfirmed")):
+        forum.create_thread.side_effect = start.side_effect = error
+        monkeypatch.setattr(bridge, "_channel", Mock(return_value=forum))
+        for call in (bridge.create_post(3, "post", "hi", None), bridge.create_thread(1, 2, "t")):
+            with pytest.raises(BackendError) as failed:
+                await call
+            assert failed.value.code == code

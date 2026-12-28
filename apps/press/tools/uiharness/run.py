@@ -345,12 +345,26 @@ class Harness(HarnessBase):
         self.shot("03-more")
         self.relay.shut()
         self.client("unpair()")
-        self.until("told it failed", lambda: self.sees("Wissen lukt nu niet."))
+        self.until("told it failed", lambda: self.sees("Wissen lukt nu niet"))
+        self.shot("04-wipe-failed")
+        self.tap("Annuleer")
         self.check("still signed in: the data is still there", self.client("token") == token)
+        # A relay that is gone for good: the phone can still be cleared.
+        self.client("unpair()")
+        self.until("asked again", lambda: self.sees("Wis hier"))
+        self.client("forgetHere('a-different-account')")
+        self.check("a late yes for another account erases nothing", self.client("token") == token)
+        self.tap("Wis hier")
+        self.on_page("setup")
+        self.check("cleared without the relay", self.client("token") == "")
         self.relay.open = True
+        self.tap("Gebruik de standaard relay")
+        self.on_page("home")
+        self.until("signed up again", lambda: self.client("token") != "" and self.client("viewModel.count") > 20, 20000)
+        token = self.client("token")
         self.client("unpair()")
         self.on_page("setup")
-        self.shot("04-wiped")
+        self.shot("05-wiped")
         self.tap("Gebruik de standaard relay")
         self.on_page("home")
         self.until("articles again", lambda: self.client("viewModel.count") > 20 and not self.client("loading"), 20000)
@@ -361,6 +375,13 @@ class Harness(HarnessBase):
         self.client("sync(false)")
         self.until("a new account by itself", lambda: self.client("token") not in ("", second), 20000)
         self.on_page("home")
+        # Refused again right away: something is wrong, so it stops and says so instead of using up sign-ups.
+        self.until("settled", lambda: self.client("viewModel.count") > 20 and not self.client("loading"), 20000)
+        self.ask("/unpair", {})
+        self.client("sync(false)")
+        self.on_page("setup")
+        self.wait(1500)
+        self.check("no third account on its own", self.client("token") == "")
 
     def run_firstrun(self):
         """A relay as it is on the first day: no feeds."""

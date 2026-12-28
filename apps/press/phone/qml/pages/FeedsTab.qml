@@ -98,6 +98,15 @@ Item {
         }
         footer: Column {
             width: list.width
+            PlainText {
+                x: T.pad; width: list.width - 2 * T.pad; height: implicitHeight + 2 * T.pad
+                visible: tab.ready && tab.client.feedModel.count > 0
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.WordWrap
+                text: S.holdHint
+                color: T.text3
+                font.pixelSize: T.tiny
+            }
             Repeater {
                 model: tab.ready ? tab.client.presets : []
                 Column {

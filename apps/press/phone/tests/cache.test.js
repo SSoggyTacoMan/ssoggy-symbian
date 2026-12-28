@@ -82,3 +82,8 @@ test("a full or broken disk doesn't stop the app", () => {
     assert.equal(C.article(1), null);
     assert.equal(C.hasArticle(1), false);
 });
+
+test("disconnecting says whether the phone's copy is really gone", () => {
+    assert.equal(fresh().forget(), true);
+    assert.equal(fresh(true).forget(), false);
+});

@@ -77,7 +77,8 @@ openssl s_client -connect 127.0.0.1:9448 -tls1 </dev/null 2>&1 | grep -E 'Protoc
 ```
 
 **Certificate trust:** the app keeps the certificate it first sees at the relay's address and accepts only that
-one there (`phone/src/pinning.h`; not yet tried on a phone). Settings shows its SHA-1; compare it with
+one there (`phone/src/pinning.h`; not yet tried on a phone). That holds for a certificate from an authority
+too, so renewing one (every 90 days with Let's Encrypt) also needs *Forget relay certificate*. Settings shows its SHA-1; compare it with
 `sudo openssl x509 -in /etc/nginx/ao3relay/relay.crt -noout -fingerprint -sha1`. If you replace `relay.crt`,
 each phone needs *Forget relay certificate* in Settings.
 

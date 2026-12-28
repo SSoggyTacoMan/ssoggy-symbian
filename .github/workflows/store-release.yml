@@ -22,6 +22,7 @@ on:
       - "discord / Build .sis"
       - "slack / Build .sis"
       - "press / Build .sis"
+      - "ao3 / Build .sis"
       - "store / build-sis"
     types: [completed]
     branches: [main]

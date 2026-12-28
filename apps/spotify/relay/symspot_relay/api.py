@@ -94,6 +94,9 @@ class UpstreamError(Exception):
 # How long an expired answer is kept for when Spotify fails (S5), and how many.
 STALE_KEEP_S = 24 * 3600
 STALE_MAX = 200
+# A copy Spotify says is unchanged is used again only this long after it was fetched:
+# the picture addresses in it expire within a day.
+REVALIDATE_MAX_S = 6 * 3600
 
 
 @dataclass
@@ -109,7 +112,7 @@ class TtlCache:
             return hit[1]
         return None
 
-    def put(self, key: str, ttl: float, value: Any) -> None:
+    def put(self, key: str, ttl: float, value: Any, fetched: float | None = None) -> None:
         now = time.monotonic()
         if len(self.entries) >= 300:
             self.entries = {k: v for k, v in self.entries.items() if v[0] > now}
@@ -119,7 +122,7 @@ class TtlCache:
                     del self.entries[k]
         self.entries[key] = (now + ttl, value)
         self.last_good.pop(key, None)  # re-insert: newest last, oldest dropped first
-        self.last_good[key] = (time.time(), value)
+        self.last_good[key] = (fetched or time.time(), value)
         while len(self.last_good) > STALE_MAX:
             self.last_good.pop(next(iter(self.last_good)))
 
@@ -152,31 +155,36 @@ def _stale_or_error(cache: TtlCache, key: str, exc: ApiError) -> web.Response:
 def _cache_key(request: web.Request) -> str:
     """Path and query without `fresh`, so a forced reload refreshes the same
     copy a normal load reads."""
-    rest = sorted((k, v) for k, v in request.query.items() if k != "fresh")
+    # The first value of a repeated name is the one the handlers read.
+    rest = sorted((k, request.query[k]) for k in set(request.query) if k != "fresh")
     return request.path + "?" + "&".join(f"{k}={v}" for k, v in rest)
 
 
 async def _same_playlist(request: web.Request, a, old: Any) -> bool:
     """True when the playlist's snapshot_id is still the one in `old`."""
     snap = old.get("snapshot_id") if isinstance(old, dict) else None
-    if not snap:
+    # Where you stopped in an episode moves without the playlist changing.
+    if not snap or any("resume_ms" in item for item in old.get("items") or []):
         return False
     return await a.api.playlist_snapshot(_spotify_id(request)) == snap
 
 
 async def _revalidated(cache: TtlCache, key: str, kind: str, request, revalidate) -> Any | None:
     """An expired copy that Spotify says is unchanged, put back for another
-    TTL; None when there is none, it changed, or the check failed."""
+    TTL; None when there is none, it changed, or the check failed. A limit is
+    raised: asking for the whole list then would only repeat it."""
     hit = cache.stale(key)
-    if hit is None:
+    if hit is None or time.time() - hit[0] > REVALIDATE_MAX_S:
         return None
     try:
         same = await revalidate(request, request[ACCOUNT_KEY], hit[1])
-    except ApiError:
+    except ApiError as exc:
+        if phone_error(exc)[0] in ("rate_limited", "quota_exceeded"):
+            raise
         return None  # the full fetch decides (and may serve the stale copy)
     if not same:
         return None
-    cache.put(key, TTL[kind], hit[1])
+    cache.put(key, TTL[kind], hit[1], fetched=hit[0])
     return hit[1]
 
 
@@ -326,6 +334,7 @@ class PhoneApi:
             status=a.librespot.status,
             playing_here=playing_here,
             flowing=a.audio.flowing,
+            last_audio=a.audio.last_data,
         )
         return web.json_response(
             {
@@ -444,14 +453,14 @@ class PhoneApi:
             key = _cache_key(request)
             a = request[ACCOUNT_KEY]
             body = None if fresh else a.cache.get(key)
-            if body is None and not fresh and revalidate is not None:
-                body = await _revalidated(a.cache, key, kind, request, revalidate)
-            if body is None:
-                try:
+            try:
+                if body is None and not fresh and revalidate is not None:
+                    body = await _revalidated(a.cache, key, kind, request, revalidate)
+                if body is None:
                     body = await fetch(request, a)
-                except ApiError as exc:
-                    return _stale_or_error(a.cache, key, exc)
-                a.cache.put(key, TTL[kind], body)
+                    a.cache.put(key, TTL[kind], body)
+            except ApiError as exc:
+                return _stale_or_error(a.cache, key, exc)
             return web.json_response(body)
 
         return handler

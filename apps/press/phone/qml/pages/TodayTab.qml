@@ -49,7 +49,7 @@ Item {
     Row {
         id: views
         anchors { left: parent.left; right: parent.right; top: header.bottom }
-        height: 44
+        height: 48
         Repeater {
             model: [{ name: "unread", label: S.unreadView }, { name: "today", label: S.todayView }]
             Rectangle {
@@ -69,7 +69,7 @@ Item {
         id: banner
         property bool shown: tab.ready && tab.client.newCount > 0 && !tab.client.loading
         anchors { left: parent.left; right: parent.right; top: views.bottom }
-        height: shown ? 44 : 0
+        height: shown ? 48 : 0
         visible: height > 0
         clip: true
         color: bannerMouse.pressed ? T.accentDeep : T.accent
@@ -92,8 +92,9 @@ Item {
         anchors.centerIn: list
         visible: tab.empty && !tab.client.loading
         title: !tab.ready ? "" : tab.client.offline ? S.offlineEmpty : tab.client.feedCount === 0 ? S.noFeeds
-               : tab.client.view === "today" ? S.noToday : S.noUnread
-        text: !tab.ready ? "" : tab.client.offline ? S.offlineEmptyText : tab.client.feedCount === 0 ? S.noFeedsText : S.noUnreadText
+               : tab.client.fetching ? S.firstFetch : tab.client.view === "today" ? S.noToday : S.noUnread
+        text: !tab.ready ? "" : tab.client.offline ? S.offlineEmptyText : tab.client.feedCount === 0 ? S.noFeedsText
+              : tab.client.fetching ? S.firstFetchText : S.noUnreadText
         action: !tab.ready ? "" : tab.client.offline ? S.tryAgain : tab.bundle ? S.addDutch : tab.fresh ? S.addFeed : ""
         secondary: tab.bundle ? S.addFeed : ""
         onClicked: {
