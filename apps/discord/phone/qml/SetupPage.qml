@@ -52,7 +52,8 @@ Page {
     // First launch: find out what works instead of asking the user to know.
     Component.onCompleted: {
         page.refreshPinnedCert();
-        if (!page.firstRun || !page.client || page.client.configured) return;
+        // A phone that only needs a new invite already knows how it connects: no probe.
+        if (!page.firstRun || !page.client || page.client.direct || page.client.relayUrl !== "") return;
         page.probing = true;
         page.client.probe(function (found) {
             if (page.gone) return;
@@ -90,7 +91,7 @@ Page {
                 page.modeChanged = page.modeChanged || page.client.direct;
                 page.client.setMode("relay");
                 if (session) keyField.text = session;   // the invite code is traded for this phone's key
-                page.client.saveRelay(checkedUrl, keyField.text);
+                page.client.saveRelay(checkedUrl, keyField.text, !!session);
                 page.busy = true;          // no second test during the pause
                 page.connectNow();
                 if (page.firstRun || page.modeChanged) page.app.goHome();

@@ -2,7 +2,8 @@
 
 Off by default: a relay serves one Discord account (README → *Run your own relay*). With
 `RELAY_USERS` set to 2 or more, several people can sign in, each into their own account, and a
-stolen database, backup or disk gives an attacker **no Discord token**. Cached pictures stay
+stolen database, backup or disk gives an attacker **no Discord token** (backups from before you
+turned it on may still hold the single user's plain one). Cached pictures stay
 readable, so they're kept short-lived. Self-hosting stays the recommendation: nothing here can
 protect you from the person who runs the server. Set-up: [relay/README.md](../relay/README.md#several-people-on-one-relay-optional).
 Tested off-device with a fake Discord only: not yet tried with real accounts or on an N8.

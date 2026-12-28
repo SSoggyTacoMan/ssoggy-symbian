@@ -54,6 +54,11 @@ The relay prints the address and port to enter on the phone. Run the tests with
 
 ### Several people on one relay (optional)
 
+If the relay has been used by just you, **sign out first** (from the phone, or `--sign-out`) and
+remove any `DISCORD_TOKEN` line: your own token sits on disk in plain text, and the relay refuses
+to start with several users while it does. Backups made before then still hold it (change your
+Discord password if that matters).
+
 Set `RELAY_USERS` in `.env` to the most accounts you want (5 is a sensible cap: each is its own
 connection to Discord, about 50–150 MB) and restart. Then, for each person:
 

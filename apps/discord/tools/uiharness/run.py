@@ -82,12 +82,7 @@ def start_relay(tmp: Path, long_history: bool, shared: bool = False):
 
             cfg.users, cfg.users_dir = 3, tmp / "users"
             users = Users(cfg, lambda _token: DemoBackend(autoplay=False))
-
-            async def yes(_token):
-                return True
-
-            users.check_token = users.revoke = yes
-            users.qr_sign_in = False
+            users.offline()
             backend, relay, app = make_invite(cfg), None, make_app(None, None, users)
         else:
             backend = DemoBackend(autoplay=False)

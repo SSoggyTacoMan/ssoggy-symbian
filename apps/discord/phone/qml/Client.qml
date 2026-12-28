@@ -23,8 +23,10 @@ Item {
     property string relayKey: ""          // the key, or on a shared relay this phone's own session
     property string mediaKey: ""          // shared relay: opens pictures only (from /bootstrap)
     signal sessionEnded()                 // shared relay: signed out, a new invite is needed
+    property bool shared: false           // the relay holds several people: relayKey is this phone's session
+    property bool needsInvite: false      // signed out of a shared relay: Setup until a new code is taken
     property int connectionId: 0  // changes with backend settings or account logout
-    property bool configured: direct || relayUrl !== ""
+    property bool configured: direct || (relayUrl !== "" && !needsInvite)
 
     // ---- connection --------------------------------------------------------
     property string connState: "idle"     // idle | connecting | online | offline | auth
@@ -257,6 +259,8 @@ Item {
         mode = setting("mode", "relay") === "direct" ? "direct" : "relay";
         relayUrl = setting("relayUrl", "");
         relayKey = setting("relayKey", "");
+        shared = setting("shared", "0") === "1";
+        needsInvite = setting("needsInvite", "0") === "1";
         nativeApi.setRelayUrl(relayUrl);   // the only host whose certificate may be pinned
         nativeApi.setRelayUploadTarget(relayUrl, relayKey);
         // Drafts survive an app restart; they are cleared on sign-out.
@@ -275,7 +279,7 @@ Item {
         compactMessages = setting("compactMessages", "0") === "1";
         clock12 = setting("clock12", "0") === "1";
     }
-    function saveRelay(url, key) {
+    function saveRelay(url, key, isShared) {
         url = U.trim(url);
         if (url.indexOf("://") < 0) url = "https://" + url;
         url = url.replace(/\/+$/, "");
@@ -301,7 +305,15 @@ Item {
                 setSendState(S.outbox[i].nonce, "failed", "Not sent: connection changed. Tap to retry.");
             }
         }
-        if (url !== relayUrl || key !== relayKey) mediaKey = "";
+        // Before the address and key change: pictures on screen are rebuilt as they do, and a
+        // session must never end up in one of their addresses.
+        if (url !== relayUrl || key !== relayKey) {
+            mediaKey = "";
+            shared = !!isShared;
+        }
+        needsInvite = false;
+        setSetting("shared", shared ? "1" : "0");
+        setSetting("needsInvite", "0");
         relayUrl = url;
         relayKey = key;
         nativeApi.setRelayUploadTarget(relayUrl, relayKey);
@@ -463,6 +475,7 @@ Item {
         if (path.indexOf("file:") === 0) return path;   // a local photo (being sent)
         path = U.gifSrc(path, gifQuality === 1);
         if (direct) return directLoader.item ? directLoader.item.imageUrl(path) : "";
+        if (shared && mediaKey === "") return "";   // until /bootstrap: the session stays out of addresses
         return relayUrl + path + pictureKey();
     }
     // How a picture's address proves who is asking: a shared relay's media key, else the relay key.
@@ -597,6 +610,7 @@ Item {
     function startQr(cb) { request("POST", "/login/qr", {}, function (st, d) { cb(st === 200 ? d : null); }, 10000); }
     function qrUrl(serial) {
         if (direct) return "image://symbiscord/qr/" + serial;
+        if (shared && mediaKey === "") return "";
         return relayUrl + "/login/qr.png?n=" + serial + pictureKey();
     }
     // Both modes: direct keeps it on the phone, relay mode hands it to the relay. cb(ok, message)
@@ -614,7 +628,10 @@ Item {
         var originalConnection = connectionId;
         request("POST", "/logout", { confirm: "yes" }, function (st, d) {
             if (mode !== originalMode || connectionId !== originalConnection) return;
-            if (st === 200) {
+            // A shared relay that no longer knows this phone has already ended its session,
+            // e.g. when the first answer got lost.
+            var gone = !!(d && d.session_ended) || (st === 401 && shared);
+            if (st === 200 || gone) {
                 connectionId++;
                 // Leave the old account's screens at once, even if bootstrap is slow.
                 connGen++;          // a bootstrap from before the logout must not win
@@ -636,7 +653,7 @@ Item {
                 outboxGen++;
                 stopVoice();
                 nativeApi.clearVoiceCache();   // recordings and played voice messages
-                if (d && d.session_ended) {    // a shared relay: this phone's session is gone too
+                if (gone) {    // a shared relay: this phone's session is gone too
                     // Empty the lists first, or their pictures reload without a key.
                     guildModel.clear();
                     channelModel.clear();
@@ -645,14 +662,17 @@ Item {
                     chatModel.clear();
                     meAvatar = "";
                     saveRelay(relayUrl, "");
-                    if (!d.revoked) notice("Signed out here. Change your Discord password to end the old token too.");
+                    needsInvite = true;
+                    setSetting("needsInvite", "1");
+                    setSetting("lastChannel", "");
+                    if (!(d && d.revoked)) notice("Signed out here. Change your Discord password to end the old token too.");
                     sessionEnded();
                 } else {
                     signInNeeded();
                     bootstrap(null);
                 }
             }
-            if (cb) cb(st === 200);
+            if (cb) cb(st === 200 || gone);
         }, 15000);
     }
 
@@ -712,6 +732,10 @@ Item {
         ready = d.ready;
         stopped = d.stopped || "";
         mediaKey = d.media_key ? String(d.media_key) : "";   // before any picture address is built
+        if (shared !== !!d.media_key) {
+            shared = !!d.media_key;
+            setSetting("shared", shared ? "1" : "0");
+        }
         meId = d.me && d.me.id ? String(d.me.id) : "";
         meName = d.me ? d.me.name : "";
         meAvatar = d.me && d.me.avatar ? d.me.avatar : "";

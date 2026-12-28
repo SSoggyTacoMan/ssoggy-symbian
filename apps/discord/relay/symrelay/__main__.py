@@ -50,18 +50,16 @@ async def _wait_for_stop() -> None:
 
 async def run_users(cfg: Config) -> None:
     """Several people on one relay: each gets their own everything (users.py)."""
-    from .users import Users
+    from .users import Users, unfit
 
+    reason = unfit(cfg)
+    if reason and not cfg.demo:
+        sys.exit(reason)
     if cfg.demo:
         from .demo import DemoBackend
 
         users = Users(cfg, lambda _token: DemoBackend())
-
-        async def yes(_token: str) -> bool:
-            return True
-
-        users.check_token = users.revoke = yes
-        users.qr_sign_in = False
+        users.offline()
     else:
         from .discord_bridge import Bridge
 
@@ -154,6 +152,30 @@ async def run(cfg: Config) -> None:
         store.close()
 
 
+def _command(cfg: Config, args: argparse.Namespace) -> None:
+    """--invite, --set-token, --sign-out: do the one thing and leave."""
+    if args.invite:
+        if cfg.users < 2:
+            sys.exit("Invites need RELAY_USERS=2 or more in .env; with one user the phone takes RELAY_KEY.")
+        from .users import make_invite
+
+        print(make_invite(cfg), " (single use, good for 24 hours)")
+        return
+    if cfg.users > 1:
+        sys.exit("With several users, each signs in and out from their own phone.")
+    from .account import forget_token, looks_like_token, write_token
+
+    if args.sign_out:
+        forget_token(cfg.token_file)
+        print("Token removed from", cfg.token_file, "- restart the relay.")
+        return
+    token = getpass.getpass("Discord token (input hidden): ").strip()
+    if not looks_like_token(token):
+        sys.exit("That doesn't look like a Discord token; nothing saved.")
+    write_token(cfg.token_file, token)
+    print("Saved to", cfg.token_file, "(owner-only). Restart the relay: sudo systemctl restart symbiscord")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="symrelay", description="Discord relay for Symbian phones")
     ap.add_argument("--demo", "--mock", dest="demo", action="store_true",
@@ -182,27 +204,8 @@ def main() -> None:
 
     init_sentry()   # after the env file is read: SENTRY_DSN may be in it
     cfg.demo = args.demo
-    if args.invite:
-        if cfg.users < 2:
-            sys.exit("Invites need RELAY_USERS=2 or more in .env; with one user the phone takes RELAY_KEY.")
-        from .users import make_invite
-
-        print(make_invite(cfg), " (single use, good for 24 hours)")
-        return
-    if cfg.users > 1 and (args.set_token or args.sign_out):
-        sys.exit("With several users, each signs in and out from their own phone.")
-    if args.set_token or args.sign_out:
-        from .account import forget_token, looks_like_token, write_token
-
-        if args.sign_out:
-            forget_token(cfg.token_file)
-            print("Token removed from", cfg.token_file, "- restart the relay.")
-            return
-        token = getpass.getpass("Discord token (input hidden): ").strip()
-        if not looks_like_token(token):
-            sys.exit("That doesn't look like a Discord token; nothing saved.")
-        write_token(cfg.token_file, token)
-        print("Saved to", cfg.token_file, "(owner-only). Restart the relay: sudo systemctl restart symbiscord")
+    if args.invite or args.set_token or args.sign_out:
+        _command(cfg, args)
         return
     if args.port:
         cfg.port = args.port

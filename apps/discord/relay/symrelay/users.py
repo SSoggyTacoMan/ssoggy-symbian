@@ -51,6 +51,8 @@ PENDING_TTL = 30 * 60          # a phone has this long to finish signing in
 GUESSES, GUESS_WINDOW = 10, 15 * 60
 TOUCH_EVERY = 3600
 MEDIA_DAYS = 1
+REVOKE_WAIT = 6                # seconds; the phone gives up on a sign-out after 15
+RECORD, SESSION = "user.json", "session.bin"
 
 
 def _private_dir(path: Path) -> Path:
@@ -68,6 +70,21 @@ def _write_private(path: Path, data: bytes) -> None:
 
 def _hash(*parts: str) -> str:
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:32]
+
+
+def _user_id(secret: str) -> str:
+    return _hash("symbiscord user v1", secret)
+
+
+def unfit(config: Config) -> str:
+    """Why this setup can't take several users, or "" if it can."""
+    if config.discord_token or config.token_file.exists():
+        return ("The single user's token is still here in plain text. Sign out first (from the phone, "
+                "or `symrelay --sign-out` with RELAY_USERS=1) and remove DISCORD_TOKEN from .env.")
+    folder, here = config.users_dir.resolve(), Path.cwd()
+    if here in folder.parents and folder != here / "users":
+        return "RELAY_USERS_DIR must be `users` or outside the relay's folder: deploys replace the rest of it."
+    return ""
 
 
 def _invite_path(root: Path, code: str) -> Path:
@@ -94,14 +111,31 @@ def _bad_invite() -> BackendError:
     return BackendError(400, "bad_invite", "That invite code isn't valid any more. Ask for a new one.")
 
 
+def _discord() -> aiohttp.ClientSession:
+    return aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
+                                 headers={"User-Agent": "Mozilla/5.0"})
+
+
+async def discord_identity(token: str) -> str:
+    """The id of the account a token belongs to, asked before the token is kept: sign-out has
+    to know at once which phones share an account, not when the gateway gets round to it."""
+    try:
+        async with _discord() as s, s.get("https://discord.com/api/v9/users/@me",
+                                          headers={"Authorization": token}) as r:
+            if r.status == 200:
+                return str((await r.json())["id"])
+    except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, ValueError):
+        pass
+    raise BackendError(502, "discord_unreachable", "The relay couldn't check the sign-in with Discord. Try again.")
+
+
 async def revoke_at_discord(token: str) -> bool:
     """End the token at Discord, as the app's Log Out does. False if Discord couldn't be told."""
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as s:
-            async with s.post("https://discord.com/api/v9/auth/logout",
-                              json={"provider": None, "voip_provider": None},
-                              headers={"Authorization": token, "User-Agent": "Mozilla/5.0"}) as r:
-                return r.status < 300 or r.status == 401   # 401: it was dead already
+        async with _discord() as s, s.post("https://discord.com/api/v9/auth/logout",
+                                           json={"provider": None, "voip_provider": None},
+                                           headers={"Authorization": token}) as r:
+            return r.status < 300 or r.status == 401   # 401: it was dead already
     except (aiohttp.ClientError, asyncio.TimeoutError):
         return False
 
@@ -140,7 +174,8 @@ class TenantAccount(Account):
             self.qr.start = lambda: self.qr._set(state="failed", error="No QR codes without Discord (demo).")
 
     async def sign_in(self, token: str) -> None:
-        self.users.admit(self.uid)
+        owner = await self.users.identify(token)
+        self.users.admit(self.uid, owner)
         await super().sign_in(token)
         self.users.audit(self.uid, "sign-in")
 
@@ -161,7 +196,9 @@ class Users:
         self.make_backend = make_backend
         self.check_token = check_with_discord   # tests and demo mode swap these two
         self.revoke = revoke_at_discord
+        self.identify = discord_identity
         self.qr_sign_in = True
+        self._revoking: set[asyncio.Task] = set()
         self.root = _private_dir(config.users_dir)
         self.accounts = _private_dir(self.root / "accounts")
         _private_dir(self.root / "invites")
@@ -171,16 +208,31 @@ class Users:
         self._guesses: dict[str, list[float]] = {}
         self._lock = asyncio.Lock()
 
+    def offline(self) -> None:
+        """Demo mode and the UI harness: nothing here may open a connection to Discord."""
+
+        async def yes(_token: str) -> bool:
+            await asyncio.sleep(0)
+            return True
+
+        async def someone(token: str) -> str:
+            await asyncio.sleep(0)
+            return token[:5]
+
+        self.check_token = self.revoke = yes
+        self.identify = someone
+        self.qr_sign_in = False
+
     # ---------------------------------------------------------------- records
     def _record(self, uid: str) -> dict:
         try:
-            return json.loads((self.accounts / uid / "user.json").read_text())
+            return json.loads((self.accounts / uid / RECORD).read_text())
         except (FileNotFoundError, ValueError):
             return {}
 
     def _save(self, uid: str, **changes) -> None:
         folder = _private_dir(self.accounts / uid)
-        _write_private(folder / "user.json", json.dumps({**self._record(uid), **changes}).encode())
+        _write_private(folder / RECORD, json.dumps({**self._record(uid), **changes}).encode())
 
     def audit(self, uid: str, event: str) -> None:
         line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {uid} {event}\n"
@@ -189,12 +241,12 @@ class Users:
             f.write(line)
 
     def _signed_in(self, but: str = "") -> int:
-        return sum(1 for p in self.accounts.glob("*/session.bin") if p.parent.name != but)
+        return sum(1 for p in self.accounts.glob("*/" + SESSION) if p.parent.name != but)
 
     def _full(self) -> BackendError:
         return BackendError(503, "relay_full", "This relay is full. Ask its owner, or run your own.")
 
-    def admit(self, uid: str) -> None:
+    def admit(self, uid: str, owner: str) -> None:
         """Called before a token is stored: there must be room, and a new user spends the invite."""
         record = self._record(uid)
         if not record:
@@ -210,8 +262,8 @@ class Users:
                 raise _bad_invite()
             if not fresh:
                 raise _bad_invite()
-            self._save(uid, invite="")
             self.audit(uid, "invite used")
+        self._save(uid, invite="", owner=_hash("symbiscord owner v1", owner))
 
     # ---------------------------------------------------------------- lookup
     def _guard(self, source: str) -> list[float]:
@@ -234,11 +286,11 @@ class Users:
                 raise _bad_invite()
             if self._signed_in() >= self.config.users:
                 raise self._full()
-            for path in list(self.accounts.iterdir()):
+            for path in sorted(self.accounts.iterdir()):
                 if self._record(path.name).get("invite") == invite.name:
                     await self._delete(path.name)
             secret = secrets.token_urlsafe(32)
-            self._save(_hash("symbiscord user v1", secret), invite=invite.name)
+            self._save(_user_id(secret), invite=invite.name)
             tenant = self._build(secret)
             self._tenants[tenant.uid] = tenant
             return secret, tenant
@@ -246,7 +298,7 @@ class Users:
     async def resolve(self, secret: str) -> Tenant | None:
         if not SECRET_RE.match(secret or ""):
             return None
-        uid = _hash("symbiscord user v1", secret)
+        uid = _user_id(secret)
         tenant = self._tenants.get(uid)
         if tenant is None:
             async with self._lock:
@@ -268,11 +320,10 @@ class Users:
 
     # ---------------------------------------------------------------- lifecycle
     def _build(self, secret: str) -> Tenant:
-        uid = _hash("symbiscord user v1", secret)
+        uid = _user_id(secret)
         folder = self.accounts / uid
         relay = Relay(self.config, Store(":memory:"), LoggedOut())
-        relay.on_account = lambda discord_id: self._save(uid, owner=_hash("symbiscord owner v1", discord_id))
-        token = SealedToken(folder / "session.bin", secret)
+        token = SealedToken(folder / SESSION, secret)
         relay.account = TenantAccount(self, uid, relay, token, self.make_backend)
         relay.account.check_token = self.check_token
         media_key = hmac.new(secret.encode(), b"symbiscord media v1", hashlib.sha256).hexdigest()[:32]
@@ -281,7 +332,7 @@ class Users:
 
     def _touch(self, tenant: Tenant) -> None:
         tenant.seen = now = time.time()
-        record = self.accounts / tenant.uid / "user.json"
+        record = self.accounts / tenant.uid / RECORD
         # Against the file's own time: a phone that polls all day is never "an hour since last seen".
         if record.is_file() and now - record.stat().st_mtime > TOUCH_EVERY:
             os.utime(record)
@@ -300,47 +351,64 @@ class Users:
         await self._unload(uid)
         shutil.rmtree(self.accounts / uid, ignore_errors=True)
 
+    def _same_owner(self, uid: str) -> list[str]:
+        """This user and every other phone signed in to the same Discord account."""
+        owner = self._record(uid).get("owner")
+        return [uid] + [p.name for p in sorted(self.accounts.iterdir())
+                        if owner and p.name != uid and self._record(p.name).get("owner") == owner]
+
+    async def _end(self, uid: str) -> tuple[str, bool]:
+        """Remove one phone's account. Its token, and whether one was left that can't be read."""
+        other = self._tenants.get(uid)
+        token = other.token.read() if other else ""
+        if other:
+            await other.relay.account.sign_out()     # stop using it before it is revoked
+        # Sealed with a secret no one has shown since the relay restarted.
+        unread = not other and (self.accounts / uid / SESSION).is_file()
+        await self._delete(uid)
+        self.audit(uid, "sign-out")
+        return token, unread
+
+    async def _revoke_all(self, tokens: list[str]) -> bool:
+        """True if Discord ended every token in time. A slow one carries on in the background."""
+        if not tokens:
+            return True
+        tasks = [asyncio.ensure_future(self.revoke(token)) for token in tokens]
+        for task in tasks:
+            self._revoking.add(task)
+            task.add_done_callback(self._revoking.discard)
+        done, late = await asyncio.wait(tasks, timeout=REVOKE_WAIT)
+        return not late and all(task.result() for task in done)
+
     async def sign_out(self, tenant: Tenant) -> dict:
         """Ends the whole Discord account on this relay: every phone signed in to it, so that a
         phone that was lost or a secret that leaked can be stopped from any other."""
         async with self._lock:
-            owner = self._record(tenant.uid).get("owner")
-            group = [tenant.uid] + [p.name for p in self.accounts.iterdir()
-                                    if owner and p.name != tenant.uid and self._record(p.name).get("owner") == owner]
-            revoked, tokens = True, []
-            for uid in group:
-                other = self._tenants.get(uid)
-                token = other.token.read() if other else ""
-                if other:
-                    await other.relay.account.sign_out()     # stop using it before it is revoked
-                elif (self.accounts / uid / "session.bin").is_file():
-                    revoked = False       # sealed with a secret no one has shown since the restart
-                if token:
-                    tokens.append(token)
+            ended = [await self._end(uid) for uid in self._same_owner(tenant.uid)]
+        # Outside the lock: a slow Discord must not stall everyone else.
+        revoked = await self._revoke_all([token for token, _ in ended if token])
+        return {"signed_in": False, "session_ended": True, "revoked": revoked and not any(u for _, u in ended)}
+
+    async def _sweep_account(self, folder: Path, now: float) -> None:
+        uid = folder.name
+        tenant = self._tenants.get(uid)
+        record = folder / RECORD
+        saved = record.stat().st_mtime if record.is_file() else 0
+        if not (folder / SESSION).is_file():
+            if now - (tenant.seen if tenant else saved) > PENDING_TTL:
                 await self._delete(uid)
-                self.audit(uid, "sign-out")
-        for token in tokens:          # outside the lock: a slow Discord must not stall everyone
-            revoked = await self.revoke(token) and revoked
-        return {"signed_in": False, "session_ended": True, "revoked": revoked}
+        elif now - max(saved, tenant.seen if tenant else 0) > self.config.idle_days * 86400:
+            await self._delete(uid)
+            self.audit(uid, "account forgotten")
+        elif (folder / "media").is_dir():
+            MediaCache(folder / "media").sweep(MEDIA_DAYS)
 
     async def sweep(self) -> None:
         """Hourly: forget idle accounts, abandoned sign-ins, old invites and old pictures."""
         async with self._lock:
             now = time.time()
-            for folder in list(self.accounts.iterdir()):
-                uid = folder.name
-                tenant = self._tenants.get(uid)
-                record = folder / "user.json"
-                saved = record.stat().st_mtime if record.is_file() else 0
-                if (folder / "session.bin").is_file():
-                    used = max(saved, tenant.seen if tenant else 0)
-                    if now - used > self.config.idle_days * 86400:
-                        await self._delete(uid)
-                        self.audit(uid, "account forgotten")
-                    elif (folder / "media").is_dir():
-                        MediaCache(folder / "media").sweep(MEDIA_DAYS)
-                elif now - (tenant.seen if tenant else saved) > PENDING_TTL:
-                    await self._delete(uid)
+            for folder in sorted(self.accounts.iterdir()):
+                await self._sweep_account(folder, now)
             for invite in (self.root / "invites").iterdir():
                 if not _fresh(invite):
                     invite.unlink(missing_ok=True)

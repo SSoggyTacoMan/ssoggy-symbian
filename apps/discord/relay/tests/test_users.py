@@ -3,15 +3,17 @@
 import asyncio
 import json
 import os
+import shutil
 import stat
 import time
+from pathlib import Path
 
 import pytest
 
 from symrelay import users as usersmod
 from symrelay.api import make_app
 from symrelay.config import Config
-from symrelay.core import Relay
+from symrelay.core import BackendError, Relay
 from symrelay.demo import DemoBackend
 from symrelay.media import MediaCache
 from symrelay.store import Store
@@ -21,18 +23,6 @@ from symrelay.users import Users, make_invite
 TOKEN = ".".join(["x" * 24, "y" * 6, "z" * 38])
 OTHER = ".".join(["p" * 24, "q" * 6, "r" * 38])
 GENERAL = "930000000000000001"
-
-
-class Discord(DemoBackend):
-    """A demo Discord that belongs to whoever the token says, as the real bridge reports it."""
-
-    def __init__(self, token):
-        super().__init__(autoplay=False, seed=2)
-        self.owner = token[:5]
-
-    async def start(self, relay):
-        await super().start(relay)
-        relay.account_seen(self.owner)
 
 
 @pytest.fixture
@@ -46,7 +36,7 @@ class Rig:
         self.revoked = []
 
     async def boot(self):
-        self.users = Users(self.cfg, Discord)
+        self.users = Users(self.cfg, lambda _token: DemoBackend(autoplay=False, seed=2))
 
         async def check(_token):
             return True
@@ -55,7 +45,10 @@ class Rig:
             self.revoked.append(token)
             return True
 
-        self.users.check_token, self.users.revoke = check, revoke
+        async def identify(token):
+            return token[:5]
+
+        self.users.check_token, self.users.revoke, self.users.identify = check, revoke, identify
         self.client = await self.make_client(make_app(None, None, self.users))
         return self
 
@@ -265,3 +258,58 @@ async def test_a_slow_discord_at_sign_out_does_not_stall_other_people(rig):
     assert (await rig.get("/bootstrap", mine))[0] == 401     # already gone here, whatever Discord says
     answer.set()
     assert (await (await leaving).json())["revoked"]
+
+
+async def test_a_discord_that_never_answers_at_sign_out_is_given_up_on(rig, monkeypatch):
+    h, _ = await rig.phone()
+
+    async def never(_token):
+        await asyncio.Event().wait()
+
+    rig.users.revoke = never
+    monkeypatch.setattr(usersmod, "REVOKE_WAIT", 0.05)
+    r = await asyncio.wait_for(rig.client.post("/logout", json={"confirm": "yes"}, headers=h), 3)
+    assert await r.json() == {"signed_in": False, "session_ended": True, "revoked": False}
+
+
+async def test_a_token_nobody_can_identify_is_not_stored_and_keeps_the_invite(rig, cfg):
+    _, body = await rig.session()
+    h = {"X-Relay-Key": body["session"]}
+
+    async def down(_token):
+        raise BackendError(502, "discord_unreachable", "The relay can't reach Discord right now.")
+
+    rig.users.identify, good = down, rig.users.identify
+    r = await rig.client.post("/login/token", json={"token": TOKEN}, headers=h)
+    assert r.status == 502 and not list(cfg.users_dir.rglob("session.bin"))
+    assert list((cfg.users_dir / "invites").iterdir())
+    rig.users.identify = good
+    assert (await rig.client.post("/login/token", json={"token": TOKEN}, headers=h)).status == 200
+
+
+def test_it_will_not_start_beside_an_old_token_or_with_a_folder_deploys_would_delete(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    ok = Config(users=2, users_dir=Path("users"), token_file=Path("account.token"))
+    assert usersmod.unfit(ok) == ""
+    assert usersmod.unfit(Config(users=2, users_dir=tmp_path.parent / "elsewhere")) == ""
+    assert "RELAY_USERS_DIR" in usersmod.unfit(Config(users=2, users_dir=Path("tenants")))
+    assert "sign-out" in usersmod.unfit(Config(users=2, users_dir=Path("users"), discord_token=TOKEN))
+    Path("account.token").write_text(TOKEN)
+    assert "sign-out" in usersmod.unfit(ok)
+
+
+async def test_a_picture_finishing_after_its_user_is_gone_writes_nothing(tmp_path):
+    media = MediaCache(tmp_path / "media")
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    async def produce():
+        started.set()
+        await finish.wait()
+        return b"jpeg"
+
+    job = asyncio.ensure_future(media._cached("key", produce))
+    await started.wait()
+    await media.close()
+    shutil.rmtree(tmp_path / "media")
+    finish.set()
+    assert await job == b"jpeg" and not (tmp_path / "media").exists()

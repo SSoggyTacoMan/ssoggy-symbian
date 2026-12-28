@@ -279,9 +279,11 @@ class MediaCache:
         self.root = root
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)  # holds decrypted CDN images
         self._session: aiohttp.ClientSession | None = None
+        self._closed = False
         self._inflight: dict[str, asyncio.Future] = {}
 
     async def close(self) -> None:
+        self._closed = True      # a conversion still running must not write after this
         if self._session:
             await self._session.close()
 
@@ -319,8 +321,9 @@ class MediaCache:
         self._inflight[key] = fut
         try:
             data = await produce()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+            if not self._closed:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
             fut.set_result(data)
             return data
         except Exception as e:

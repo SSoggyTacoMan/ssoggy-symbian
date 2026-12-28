@@ -876,28 +876,41 @@ test("Connect says what a shared relay needs, and why a code was refused", () =>
 
 test("pictures use the media key when the relay gives one, never the session", () => {
     const ctx = methods("Client.qml", "mediaUrl pictureKey qrUrl", {
-        U: lib("util.js"), relayUrl: "https://r", relayKey: "secret session", mediaKey: "", direct: false, gifQuality: 0,
+        U: lib("util.js"), relayUrl: "https://r", relayKey: "secret session", mediaKey: "", shared: false, direct: false, gifQuality: 0,
     });
     assert.equal(ctx.mediaUrl("/media?u=x"), "https://r/media?u=x&key=secret%20session");
     ctx.mediaKey = "abc";
     assert.equal(ctx.mediaUrl("/media?u=x"), "https://r/media?u=x&m=abc");
     assert.equal(ctx.qrUrl(2), "https://r/login/qr.png?n=2&m=abc");
+    ctx.shared = true;
+    ctx.mediaKey = "";
+    assert.equal(ctx.mediaUrl("/media?u=x"), "", "no address at all rather than one with the session in it");
+    assert.equal(ctx.qrUrl(2), "");
 });
 
-test("signing out of a shared relay forgets the session and goes back to setup", () => {
-    const seen = [];
-    const S = lib("state.js");
-    const ctx = methods("Client.qml", "signOut", {
-        S, mode: "relay", connectionId: 1, connGen: 0, pollGen: 0, outboxGen: 0, relayUrl: "https://r",
-        reconnectTimer: { stop() {} }, nativeApi: { clearVoiceCache() {} },
-        setSetting() {}, clearMutes() {}, stopVoice() {}, meAvatar: "/a",
-        guildModel: listModel(), channelModel: listModel(), messageModel: listModel(), dmModel: listModel(), chatModel: listModel(),
-        saveRelay: (url, key) => seen.push(["saveRelay", url, key]),
-        sessionEnded: () => seen.push("setup"), signInNeeded: () => seen.push("login"),
-        bootstrap: () => seen.push("bootstrap"), notice: (text) => seen.push(text),
-        request: (method, route, body, cb) => cb(200, { signed_in: false, session_ended: true, revoked: false }),
+for (const [name, status, answer] of [
+    ["signing out of a shared relay forgets the session and goes back to setup", 200,
+     { signed_in: false, session_ended: true, revoked: false }],
+    ["a sign-out whose first answer got lost still ends on setup", 401, { error: "bad_key" }],
+]) {
+    test(name, () => {
+        const seen = [], notes = [], settings = new Map([["lastChannel", "1"]]);
+        const ctx = methods("Client.qml", "signOut", {
+            S: lib("state.js"), mode: "relay", connectionId: 1, connGen: 0, pollGen: 0, outboxGen: 0, relayUrl: "https://r",
+            shared: true, needsInvite: false,
+            reconnectTimer: { stop() {} }, nativeApi: { clearVoiceCache() {} },
+            setSetting: (k, v) => settings.set(k, v), clearMutes() {}, stopVoice() {}, meAvatar: "/a",
+            guildModel: listModel(), channelModel: listModel(), messageModel: listModel(), dmModel: listModel(),
+            chatModel: listModel(),
+            saveRelay: (url, key) => seen.push(["saveRelay", url, key]),
+            sessionEnded: () => seen.push("setup"), signInNeeded: () => seen.push("login"),
+            bootstrap: () => seen.push("bootstrap"), notice: (text) => notes.push(text),
+            request: (method, route, body, cb) => cb(status, answer),
+        });
+        const done = [];
+        ctx.signOut((ok) => done.push(ok));
+        assert.deepEqual([seen, done], [[["saveRelay", "https://r", ""], "setup"], [true]]);
+        assert.deepEqual([ctx.needsInvite, settings.get("needsInvite"), settings.get("lastChannel")], [true, "1", ""]);
+        assert.match(notes[0], /password/);
     });
-    ctx.signOut();
-    assert.deepEqual(seen.filter((x) => x !== seen[1]), [["saveRelay", "https://r", ""], "setup"]);
-    assert.match(seen[1], /password/);
-});
+}

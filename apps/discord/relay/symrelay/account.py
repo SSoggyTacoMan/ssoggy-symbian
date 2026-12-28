@@ -105,7 +105,6 @@ class LoggedOut:
     def bot_role_ids(self, guild_id: int) -> set[int]: return set()
     async def history(self, *a, **k): return []
     async def gifs(self, *a, **k): return []
-    async def mutes(self, *a, **k): return {"guilds": {}, "channels": {}}
     async def send(self, *a, **k): raise RuntimeError("signed out")
     async def typing(self, *a, **k): ...
 

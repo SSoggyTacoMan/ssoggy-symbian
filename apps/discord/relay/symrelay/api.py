@@ -15,6 +15,7 @@ import hmac
 import json
 import logging
 import time
+from typing import TYPE_CHECKING
 
 from aiohttp import BodyPartReader, web
 
@@ -22,7 +23,9 @@ from . import __version__
 from .core import PROTO_VERSION, BackendError, RateLimited, Relay
 from .hub import HubBusy
 from .media import MediaCache, allowed_gif_url, allowed_media_url, allowed_url, clamp_size
-from .users import Users
+
+if TYPE_CHECKING:      # users.py needs `cryptography`, which a demo with one user can do without
+    from .users import Users
 
 log = logging.getLogger("symrelay.api")
 
@@ -30,7 +33,7 @@ RELAY = web.AppKey("relay", Relay)
 MEDIA = web.AppKey("media", MediaCache)
 USERS = web.AppKey("users", object)   # users.Users, or None for a single-user relay
 OPEN_PATHS = {"/health"}
-MEDIA_PATHS = {"/media", "/avatar", "/gif", "/voice", "/login/qr.png"}   # what a media key opens (GET)
+MEDIA_PATHS = frozenset("/media /avatar /gif /voice /login/qr.png".split())   # what a media key opens (GET)
 LONGPOLL_MAX = 30.0
 
 
@@ -167,10 +170,13 @@ async def health(request: web.Request) -> web.Response:
         data.update(auth_required=bool(key), authed=not key or hmac.compare_digest(given.encode(), key.encode()))
     else:
         tenant = await _tenant(request)
-        relay = tenant.relay if tenant else None
+        if tenant is not None:
+            request["relay"] = tenant.relay
         data.update(multi=True, auth_required=True, authed=tenant is not None)
     if data["authed"]:
         import shutil
+
+        relay = request["relay"]
         data.update(
             ready=relay.backend.ready,
             me=relay.backend.me(),
