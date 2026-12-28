@@ -834,3 +834,151 @@ test("an edit that drops an attachment moves the file's index with it", () => {
     client.applyEdit({ id: "1", author: { id: "2", name: "A" }, attachments: [notes] });
     assert.deepEqual([model.get(0).attachName, model.get(0).attachIdx], ["notes.pdf", 0]);
 });
+
+// ---- a relay several people share: invite codes and sessions -----------------------------------
+function connectFixture(answers) {
+    const sent = [], relays = [];
+    const ctx = methods("Client.qml", "testRelay", {
+        U: lib("util.js"), relayUrl: "",
+        nativeApi: { setRelayUrl: (u) => relays.push(u), relayCertChanged: () => false },
+        request: (method, route, body, cb, timeout, url, key) => {
+            sent.push([method, route, body && { ...body }, key]);
+            const [status, data] = answers.shift();
+            cb(status, data);
+        },
+    });
+    return { ctx, sent, relays };
+}
+
+test("Connect trades an invite code for this phone's own session", () => {
+    const { ctx, sent, relays } = connectFixture([
+        [200, { app: "symrelay", multi: true, authed: false }],
+        [200, { session: "s".repeat(43), media_key: "m" }],
+    ]);
+    const results = [];
+    ctx.testRelay("relay.example", " k7qm 2xpd ", (...args) => results.push(args));
+    assert.deepEqual(sent[1], ["POST", "/login/session", { invite: "K7QM2XPD" }, ""], "no key header with the code");
+    assert.deepEqual([results[0][0], results[0][3]], [true, "s".repeat(43)]);
+    assert.equal(relays.at(-1), "", "the saved host is restored only after both requests");
+});
+
+test("Connect says what a shared relay needs, and why a code was refused", () => {
+    const health = [200, { app: "symrelay", multi: true, authed: false }];
+    let { ctx, sent } = connectFixture([health]);
+    const results = [];
+    ctx.testRelay("relay.example", "", (...args) => results.push(args));
+    assert.match(results[0][1], /invite code/);
+    assert.equal(sent.length, 1);
+    ({ ctx } = connectFixture([health, [400, { error: "bad_invite", detail: "That invite code isn't valid any more." }]]));
+    ctx.testRelay("relay.example", "K7QM-2XPD", (...args) => results.push(args));
+    assert.deepEqual([results[1][0], results[1][1]], [false, "That invite code isn't valid any more."]);
+});
+
+test("pictures use the media key when the relay gives one, never the session", () => {
+    const ctx = methods("Client.qml", "mediaUrl pictureKey qrUrl", {
+        U: lib("util.js"), relayUrl: "https://r", relayKey: "secret session", mediaKey: "", shared: false, direct: false, gifQuality: 0,
+    });
+    assert.equal(ctx.mediaUrl("/media?u=x"), "https://r/media?u=x&key=secret%20session");
+    ctx.mediaKey = "abc";
+    assert.equal(ctx.mediaUrl("/media?u=x"), "https://r/media?u=x&m=abc");
+    assert.equal(ctx.qrUrl(2), "https://r/login/qr.png?n=2&m=abc");
+    ctx.shared = true;
+    ctx.mediaKey = "";
+    assert.equal(ctx.mediaUrl("/media?u=x"), "", "no address at all rather than one with the session in it");
+    assert.equal(ctx.qrUrl(2), "");
+});
+
+for (const [name, status, answer] of [
+    ["signing out of a shared relay forgets the session and goes back to setup", 200,
+     { signed_in: false, session_ended: true, revoked: false }],
+    ["a second try after a lost answer still ends on setup", 401, { error: "unknown_session" }],
+]) {
+    test(name, () => {
+        const seen = [], notes = [], settings = new Map([["lastChannel", "1"]]);
+        const ctx = methods("Client.qml", "signOut finishSignOut dropAccount forgetSession", {
+            S: lib("state.js"), mode: "relay", connectionId: 1, connGen: 0, pollGen: 0, outboxGen: 0, relayUrl: "https://r",
+            shared: true, needsInvite: false,
+            reconnectTimer: { stop() {} }, nativeApi: { clearVoiceCache() {} },
+            setSetting: (k, v) => settings.set(k, v), clearMutes() {}, stopVoice() {}, meAvatar: "/a",
+            guildModel: listModel(), channelModel: listModel(), messageModel: listModel(), dmModel: listModel(),
+            chatModel: listModel(),
+            saveRelay: (url, key) => seen.push(["saveRelay", url, key]),
+            sessionEnded: () => seen.push("setup"), signInNeeded: () => seen.push("login"),
+            bootstrap: () => seen.push("bootstrap"), notice: (text) => notes.push(text),
+            request: (method, route, body, cb) => cb(status, answer),
+        });
+        const done = [];
+        ctx.signOut((ok) => done.push(ok));
+        assert.deepEqual([seen, done], [[["saveRelay", "https://r", ""], "setup"], [true]]);
+        assert.deepEqual([ctx.needsInvite, settings.get("needsInvite"), settings.get("lastChannel")], [true, "1", ""]);
+        assert.match(notes[0], /password/);
+    });
+}
+
+test("a sign-out on another phone sends this one to setup, a wrong key does not", () => {
+    const seen = [];
+    const ctx = methods("Client.qml", "failConnection finishSignOut", {
+        S: lib("state.js"), directBroken: false, Err: lib("errors.js"), logConn() {}, connState: "online", connDetail: "",
+        dropAccount: () => seen.push("drop"), forgetSession: () => seen.push("setup"), notice() {},
+    });
+    ctx.failConnection(401, { error: "bad_key" });
+    assert.deepEqual([seen, ctx.connState], [[], "auth"]);
+    ctx.failConnection(401, { error: "unknown_session" });
+    assert.deepEqual(seen, ["drop", "setup"]);
+});
+
+test("a shared relay's new address keeps the session out of picture addresses", () => {
+    const ctx = methods("Client.qml", "saveRelay", {
+        U: lib("util.js"), S: lib("state.js"), relayUrl: "https://old", relayKey: "session", mediaKey: "m",
+        shared: true, needsInvite: false, connectionId: 0, outboxGen: 0, loadingMessages: false, loadingOlder: false,
+        setSetting() {}, setSendState() {}, nativeApi: { setRelayUrl() {}, setRelayUploadTarget() {} },
+    });
+    ctx.saveRelay("https://new", "session");
+    assert.deepEqual([ctx.shared, ctx.mediaKey], [true, ""]);
+    ctx.saveRelay("https://new", "a-single-users-key");
+    assert.equal(ctx.shared, false);
+});
+
+function leavingFixture(answers) {
+    const sent = [], done = [], sql = [];
+    const ctx = methods("Client.qml", "wipeAll signOut finishSignOut dropAccount forgetSession failConnection", {
+        db: () => ({ transaction: (run) => run({ executeSql: (statement) => sql.push(statement) }) }),
+        S: lib("state.js"), mode: "relay", connectionId: 1, connGen: 0, pollGen: 0, outboxGen: 0, relayUrl: "https://r",
+        shared: true, needsInvite: false, directBroken: false, meAvatar: "",
+        reconnectTimer: { stop() {} }, nativeApi: { clearVoiceCache() {} },
+        setSetting() {}, clearMutes() {}, stopVoice() {}, saveRelay() {}, sessionEnded() {}, notice() {}, logConn() {},
+        guildModel: listModel(), channelModel: listModel(), messageModel: listModel(), dmModel: listModel(),
+        chatModel: listModel(),
+        request: (method, route, body, cb) => { sent.push(route); answers(route, cb); },
+    });
+    return { ctx, sent, done, sql };
+}
+
+test("a lost sign-out answer is checked with the relay before it is called a failure", () => {
+    for (const [reply, ok] of [[[401, { error: "unknown_session" }], true], [[0, null], false]]) {
+        const { ctx, sent, done } = leavingFixture((route, cb) => cb(...(route === "/logout" ? [0, null] : reply)));
+        ctx.signOut((x) => done.push(x));
+        assert.deepEqual([sent, done], [["/logout", "/bootstrap"], [ok]]);
+    }
+});
+
+test("the long-poll hearing of a sign-out first still finishes it, once", () => {
+    let answer;
+    const { ctx, done } = leavingFixture((route, cb) => { answer = cb; });
+    ctx.signOut((x) => done.push(x));
+    ctx.failConnection(401, { error: "unknown_session" });
+    answer(200, { session_ended: true, revoked: true });
+    assert.deepEqual(done, [true]);
+});
+
+test("Sign out and wipe deletes the settings whichever way the relay is heard from", () => {
+    const lost = leavingFixture((route, cb) => cb(...(route === "/logout" ? [0, null] : [401, { error: "unknown_session" }])));
+    lost.ctx.wipeAll((ok) => lost.done.push(ok));
+    let answer;
+    const polled = leavingFixture((route, cb) => { answer = cb; });
+    polled.ctx.wipeAll((ok) => polled.done.push(ok));
+    polled.ctx.failConnection(401, { error: "unknown_session" });
+    answer(200, { session_ended: true, revoked: true });
+    for (const { done, sql } of [lost, polled])
+        assert.deepEqual([done, sql], [[true], ["DROP TABLE IF EXISTS kv"]]);
+});

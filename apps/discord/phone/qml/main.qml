@@ -17,6 +17,7 @@ PageStackWindow {
         onPing: app.mentioned(author, text, channelName, channelId)
         onNotice: app.toast(text)
         onSignInNeeded: app.openLogin()
+        onSessionEnded: { pageStack.clear(); app.openSetup(true); }
         onChannelGone: app.channelGone()
         // Signed in (QR approved on the other phone): leave the login page.
         onSignedInChanged: if (client.signedIn && pageStack.currentPage
@@ -334,6 +335,7 @@ PageStackWindow {
         rejectButtonText: "Cancel"
         onAccepted: client.wipeAll(function (ok) {
             if (!ok) { app.toast("Couldn't wipe. Try again."); return; }
+            pageStack.clear();   // a shared relay's sign-out may have opened Setup already
             app.openSetup(true);
         })
     }

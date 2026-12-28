@@ -71,6 +71,12 @@ function duration(secs) {
     return Math.floor(secs / 60) + ":" + (s < 10 ? "0" : "") + s;
 }
 
+// A shared relay's invite code as typed ("k7qm 2xpd"), or "" if the text isn't one.
+function inviteCode(s) {
+    var code = String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    return /^[A-HJ-NP-Z2-9]{8}$/.test(code) ? code : "";
+}
+
 function nonce() {
     return "p" + new Date().getTime() + "" + Math.floor(Math.random() * 1000000);
 }

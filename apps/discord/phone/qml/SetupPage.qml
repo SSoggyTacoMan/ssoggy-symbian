@@ -52,7 +52,8 @@ Page {
     // First launch: find out what works instead of asking the user to know.
     Component.onCompleted: {
         page.refreshPinnedCert();
-        if (!page.firstRun || !page.client || page.client.configured) return;
+        // A phone that only needs a new invite already knows how it connects: no probe.
+        if (!page.firstRun || !page.client || page.client.direct || page.client.relayUrl !== "") return;
         page.probing = true;
         page.client.probe(function (found) {
             if (page.gone) return;
@@ -79,7 +80,7 @@ Page {
         page.busy = true;
         page.result = "";
         page.certChangedUrl = "";
-        page.client.testRelay(checkedUrl, keyField.text, function (ok, msg, certChanged) {
+        page.client.testRelay(checkedUrl, keyField.text, function (ok, msg, certChanged, session) {
             if (page.gone || page.status !== PageStatus.Active) return;
             page.busy = false;
             if (urlField.text !== checkedUrl) return;
@@ -89,7 +90,8 @@ Page {
             if (ok) {
                 page.modeChanged = page.modeChanged || page.client.direct;
                 page.client.setMode("relay");
-                page.client.saveRelay(checkedUrl, keyField.text);
+                if (session) keyField.text = session;   // the invite code is traded for this phone's key
+                page.client.saveRelay(checkedUrl, keyField.text, !!session);
                 page.busy = true;          // no second test during the pause
                 page.connectNow();
                 if (page.firstRun || page.modeChanged) page.app.goHome();
@@ -235,7 +237,7 @@ Page {
                 wrapMode: Text.Wrap
                 color: platformStyle.colorNormalMid
                 font.pixelSize: T.fontSmall
-                text: "Enter your relay's address and key, for example https://1.2.3.4:8443. The first connection remembers the relay's certificate; after that, only that relay is trusted."
+                text: "Enter your relay's address and key (or the invite code you were given), for example https://1.2.3.4:8443. The first connection remembers the relay's certificate; after that, only that relay is trusted."
             }
 
             Text { visible: page.choice === "relay"; textFormat: Text.PlainText; text: "Relay address"; color: platformStyle.colorNormalLight; font.pixelSize: T.fontSmall; font.bold: true }
@@ -250,13 +252,13 @@ Page {
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
             }
 
-            Text { visible: page.choice === "relay"; textFormat: Text.PlainText; text: "Relay key"; color: platformStyle.colorNormalLight; font.pixelSize: T.fontSmall; font.bold: true }
+            Text { visible: page.choice === "relay"; textFormat: Text.PlainText; text: "Relay key or invite code"; color: platformStyle.colorNormalLight; font.pixelSize: T.fontSmall; font.bold: true }
             TextField {
                 id: keyField
                 visible: page.choice === "relay"
                 width: parent.width
                 text: page.client ? page.client.relayKey : ""
-                placeholderText: "RELAY_KEY from the relay's .env"
+                placeholderText: "RELAY_KEY, or an invite code"
                 echoMode: TextInput.PasswordEchoOnEdit
                 inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
             }

@@ -62,6 +62,7 @@ direct mode:  QML ──same calls, same JSON──> js/direct.js (in the app) �
 
 | Feature (relay mode today) | Direct mode |
 |---|---|
+| Invite codes for a shared relay (`POST /login/session`) | Relay only: the phone itself is the only user |
 | Sign in by QR code, scanned with the Discord app | Same flow, on the phone: remote-auth WebSocket, RSA-OAEP-SHA256 key and decryption via bundled **mbedTLS crypto** (the SDK's OpenSSL is 0.9.8g and can't), QR drawn by a bundled QR encoder, ticket → token exchange. The relay's `GET /login/qr.png` is relay-only: direct mode draws the QR locally |
 | Fallback when there's no second phone or a captcha (`--set-token`) | Options → Sign in with a token, on the sign-in page (hidden input) |
 | DMs, group DMs, every server ("Direct Messages" pseudo-server `"0"`) | Built from READY: private channels sorted by recency, guilds, channels |

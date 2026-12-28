@@ -16,7 +16,7 @@ from symrelay import remote_auth as ra
 from symrelay.account import Account, LoggedOut, looks_like_token, read_token
 from symrelay.api import make_app
 from symrelay.config import Config
-from symrelay.core import Relay
+from symrelay.core import BackendError, Relay
 from symrelay.demo import DemoBackend
 from symrelay.media import MediaCache
 from symrelay.store import Store
@@ -316,3 +316,28 @@ async def test_token_typed_on_the_phone(signed_out, tmp_path):
     body = await r.json()
     assert r.status == 200 and body["signed_in"] is True and TOKEN not in json.dumps(body)
     assert made == [TOKEN] and read_token(tmp_path / "account.token") == TOKEN
+
+
+async def test_a_signed_out_relay_has_no_mutes_rather_than_an_error(signed_out):
+    client, *_ = signed_out
+    r = await client.get("/settings/mutes", headers=H)
+    assert r.status == 200 and await r.json() == {"guilds": {}, "channels": {}}
+
+
+async def test_a_sign_in_the_relay_refuses_says_why_on_the_phone(aiohttp_server):
+    handler, seen = fake_gateway("login")
+    app = web.Application()
+    app.router.add_get("/", handler)
+    server = await aiohttp_server(app)
+
+    async def exchanger(_ticket):
+        return enc(seen["pub"], TOKEN.encode())
+
+    async def full(_token):
+        raise BackendError(503, "relay_full", "This relay is full.")
+
+    auth = ra.RemoteAuth(full, exchanger=exchanger, gateway=str(server.make_url("/")).replace("http", "ws"))
+    auth.start()
+    while auth.running:
+        await asyncio.sleep(0.01)
+    assert (auth.status.state, auth.status.error) == ("failed", "This relay is full.")

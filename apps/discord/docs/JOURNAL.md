@@ -3,6 +3,14 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2026-12-28 — One relay, several people
+
+- `RELAY_USERS=2` or more: single-use invites (`symrelay --invite`), a session secret per phone,
+  Discord tokens encrypted with it, and a separate connection, event log, limits and picture cache
+  per person. Sign out ends the Discord account on every phone and revokes the token.
+- The phone takes an invite code where it took the relay key. Single-user relays work as before.
+- Evidence: relay pytest, Node and harness. Fake Discord only; not tried on an N8.
+
 ## 2026-12-25 — Sentry reports carry no private data (branch `sentry-privacy`)
 
 - **Privacy bug fixed.** The Sentry reporting added on 2026-12-18 used the SDK's defaults. With a DSN set, an error

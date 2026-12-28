@@ -52,6 +52,22 @@ def forget_token(path: Path) -> None:
         pass
 
 
+class PlainToken:
+    """The single user's token, as an owner-only file. users.SealedToken is the multi-user one."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def read(self) -> str:
+        return read_token(self.path)
+
+    def write(self, token: str) -> None:
+        write_token(self.path, token)
+
+    def forget(self) -> None:
+        forget_token(self.path)
+
+
 def looks_like_token(token: str) -> bool:
     """User tokens are three dot-separated base64url parts. Catches paste accidents only."""
     parts = token.strip().split(".")
@@ -97,9 +113,10 @@ BackendFactory = Callable[[str], object]  # token -> backend
 
 
 class Account:
-    def __init__(self, relay: Relay, token_file: Path, make_backend: BackendFactory):
+    def __init__(self, relay: Relay, token, make_backend: BackendFactory):
+        """`token` is where it is kept: a file path, or something with read/write/forget."""
         self.relay = relay
-        self.token_file = token_file
+        self.token = PlainToken(token) if isinstance(token, Path) else token
         self.make_backend = make_backend
         self.qr = RemoteAuth(self.sign_in)
         self.check_token = check_with_discord   # tests swap in a fake Discord
@@ -109,14 +126,14 @@ class Account:
         return not isinstance(self.relay.backend, LoggedOut)
 
     async def start(self, env_token: str = "") -> None:
-        token = read_token(self.token_file) or env_token
+        token = self.token.read() or env_token
         if token:
             await self._switch(token)
         else:
             log.info("not signed in: open the app and scan the QR code, or run `symrelay --set-token`")
 
     async def sign_in(self, token: str) -> None:
-        write_token(self.token_file, token)
+        self.token.write(token)
         await self._switch(token)
 
     async def sign_in_with_token(self, token: str) -> None:
@@ -130,7 +147,7 @@ class Account:
         await self.sign_in(token)
 
     async def sign_out(self) -> None:
-        forget_token(self.token_file)
+        self.token.forget()
         await self.qr.stop()
         await self._swap(LoggedOut())
         self.relay.store.reset()  # the next account must not see this one's cache

@@ -52,6 +52,34 @@ cp .env.example .env
 The relay prints the address and port to enter on the phone. Run the tests with
 `uv pip install -e '.[test]' && .venv/bin/python -m pytest`.
 
+### Several people on one relay (optional)
+
+If the relay has been used by just you, **sign out first** (from the phone, or `--sign-out`) and
+remove any `DISCORD_TOKEN` line: your own token sits on disk in plain text, and the relay refuses
+to start with several users while it does. Backups made before then still hold it (change your
+Discord password if that matters).
+
+Set `RELAY_USERS` in `.env` to the most accounts you want (5 is a sensible cap: each is its own
+connection to Discord, about 50–150 MB) and restart. Other people's sign-ins need TLS: run the
+relay on `RELAY_HOST=127.0.0.1` behind nginx ([deploy/README.md](deploy/README.md)). It refuses to
+listen to the network in plain HTTP unless you set `RELAY_PLAIN_HTTP=1`. Then, for each person:
+
+```bash
+.venv/bin/python -m symrelay --invite      # K7QM-2XPD (single use, good for 24 hours)
+```
+
+They enter your relay's address and that code where the app asks for the relay key, then sign in
+to their own Discord account. Each gets their own connection, unread marks and picture cache.
+Their token is stored encrypted with a secret only their phone holds, so your disk and backups
+can't be used to sign in as them. **You, who run the server, still could** while their account is
+connected: tell them. What is and isn't protected: [MULTI-USER.md](../docs/MULTI-USER.md).
+
+**Sign out** on any of a person's phones removes their account from the relay. An account no phone
+has used for `RELAY_IDLE_DAYS` (30) is deleted; its token stays valid at Discord until they sign
+out elsewhere or change their password. `users/audit.log` records sign-ins and sign-outs, by
+anonymous id. Behind nginx, add `proxy_set_header X-Real-IP $remote_addr;` so wrong codes are
+counted per phone.
+
 ### Automatic deploys
 
 The owner's production relay updates itself when relay changes reach `main`: see

@@ -755,6 +755,8 @@ class Relay:
         if wait:
             raise RateLimited(wait)
         gids = [int(g["id"]) for g in self.guild_list()][:30]
+        if not gids:      # signed out, or no servers: nothing to ask about
+            return {"guilds": {}, "channels": {}}
         return await self.backend.mutes(gids)
 
     async def set_mute(self, kind: str, id: int, guild_id: int | None, on: bool) -> dict:

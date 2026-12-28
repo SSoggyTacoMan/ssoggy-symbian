@@ -1,10 +1,12 @@
-# Plan: one relay, several people (not built)
+# One relay, several people
 
-Today a relay serves one Discord account (README → *Run your own relay*). This is the plan for a
-relay that several people can sign in to, each into their own account, built so that a stolen
-database, backup or disk gives an attacker **no Discord token**. Recent messages and pictures in
-the caches stay readable, so they're kept small and short-lived (below). Self-hosting stays the
-recommendation: nothing here can protect you from the person who runs the server.
+Off by default: a relay serves one Discord account (README → *Run your own relay*). With
+`RELAY_USERS` set to 2 or more, several people can sign in, each into their own account, and a
+stolen database, backup or disk gives an attacker **no Discord token** (backups from before you
+turned it on may still hold the single user's plain one). Cached pictures stay
+readable, so they're kept short-lived. Self-hosting stays the recommendation: nothing here can
+protect you from the person who runs the server. Set-up: [relay/README.md](../relay/README.md#several-people-on-one-relay-optional).
+Tested off-device with a fake Discord only: not yet tried with real accounts or on an N8.
 
 ## What can and can't be protected
 
@@ -48,23 +50,15 @@ recommendation: nothing here can protect you from the person who runs the server
 8. **Audit log for the owner** with sign-in, sign-out, invite used and account forgotten: user id
    and time only, never content or tokens.
 
-## What changes
+## Where the build differs from the plan above
 
-- **Protocol:** `POST /login/*` takes `invite` and returns `session` (shown once). Every other route
-  takes `X-Session` instead of `X-Relay-Key`. QML `Image` can't send headers, so `/bootstrap` also
-  returns a **media key**: a separate random value that only opens that user's GET media routes
-  (`/media`, `/avatar`, `/gif`, `/voice`), sent as `?m=`. It changes at every bootstrap and isn't the
-  session secret, and nginx must not log query strings. `POST /logout` ends every session of that user (sign-out, design step 6). Documented in
-  `docs/PROTOCOL.md`, with direct mode unchanged (it has one user, on the phone).
-- **Relay:** `Relay` becomes per user, and a new `Accounts` object maps sessions to users and starts
-  and stops their bridges. The single-account mode stays as the default (`RELAY_USERS=1`) for people
-  who self-host.
-- **Phone:** stores the session secret in place of the relay key, and the setup page asks for an
-  invite code instead of the key.
-- **Docs:** README risk section, `relay/README.md` (invites, user cap, idle days).
-
-## Decisions for the owner
-
-- Should the default stay single-user (recommended), with multi-user turned on by `RELAY_USERS=n`?
-- Is the 30-day idle limit right? It's longer for you, shorter for guests.
-- Invites: single-use with 24 h expiry, or reusable codes you can revoke?
+- **Sign-in takes two calls.** `POST /login/session {invite}` hands out the session first, because
+  the QR sign-in takes minutes and the phone must be someone while it waits.
+- **The session goes in `X-Relay-Key`**, not a new header, so uploads, certificate pinning and log
+  redaction work unchanged.
+- **The media key is stable** (derived from the session secret) instead of new at every bootstrap:
+  a new one would make the N8 download every picture again after each reconnect.
+- **Messages are cached in memory only**, not in a database per user, so a stolen disk holds none.
+- **No backoff for wrong session secrets:** they are 256 random bits. Wrong invite codes are limited.
+- Decisions taken: single-user stays the default, idle accounts go after 30 days
+  (`RELAY_IDLE_DAYS`), invites are single-use and expire after 24 h.

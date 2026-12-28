@@ -30,6 +30,8 @@ import aiohttp
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+from .core import BackendError
+
 log = logging.getLogger("symrelay.login")
 
 GATEWAY = "wss://remote-auth-gateway.discord.gg/?v=2"
@@ -234,7 +236,7 @@ class RemoteAuth:
                                   error="" if code in (1000, 4003, None) else "closed " + str(code))
         except asyncio.CancelledError:
             raise
-        except LoginError as e:
+        except (LoginError, BackendError) as e:   # BackendError: the relay refused the sign-in
             self._set(state="failed", error=e.detail, url="", _png=b"")
         except Exception as e:  # network trouble, protocol change
             log.exception("QR login failed")
