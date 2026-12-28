@@ -940,8 +940,9 @@ test("a shared relay's new address keeps the session out of picture addresses", 
 });
 
 function leavingFixture(answers) {
-    const sent = [], done = [];
-    const ctx = methods("Client.qml", "signOut finishSignOut dropAccount forgetSession failConnection", {
+    const sent = [], done = [], sql = [];
+    const ctx = methods("Client.qml", "wipeAll signOut finishSignOut dropAccount forgetSession failConnection", {
+        db: () => ({ transaction: (run) => run({ executeSql: (statement) => sql.push(statement) }) }),
         S: lib("state.js"), mode: "relay", connectionId: 1, connGen: 0, pollGen: 0, outboxGen: 0, relayUrl: "https://r",
         shared: true, needsInvite: false, directBroken: false, meAvatar: "",
         reconnectTimer: { stop() {} }, nativeApi: { clearVoiceCache() {} },
@@ -950,7 +951,7 @@ function leavingFixture(answers) {
         chatModel: listModel(),
         request: (method, route, body, cb) => { sent.push(route); answers(route, cb); },
     });
-    return { ctx, sent, done };
+    return { ctx, sent, done, sql };
 }
 
 test("a lost sign-out answer is checked with the relay before it is called a failure", () => {
@@ -968,4 +969,16 @@ test("the long-poll hearing of a sign-out first still finishes it, once", () => 
     ctx.failConnection(401, { error: "unknown_session" });
     answer(200, { session_ended: true, revoked: true });
     assert.deepEqual(done, [true]);
+});
+
+test("Sign out and wipe deletes the settings whichever way the relay is heard from", () => {
+    const lost = leavingFixture((route, cb) => cb(...(route === "/logout" ? [0, null] : [401, { error: "unknown_session" }])));
+    lost.ctx.wipeAll((ok) => lost.done.push(ok));
+    let answer;
+    const polled = leavingFixture((route, cb) => { answer = cb; });
+    polled.ctx.wipeAll((ok) => polled.done.push(ok));
+    polled.ctx.failConnection(401, { error: "unknown_session" });
+    answer(200, { session_ended: true, revoked: true });
+    for (const { done, sql } of [lost, polled])
+        assert.deepEqual([done, sql], [[true], ["DROP TABLE IF EXISTS kv"]]);
 });
