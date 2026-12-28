@@ -335,7 +335,7 @@ Item {
                 id: reactFlow
                 property variant items: U.parseReactions(reactions)
                 width: body.width
-                spacing: 6
+                spacing: 18
                 Repeater {
                     model: reactFlow.items
                     delegate: Rectangle {
