@@ -335,6 +335,7 @@ PageStackWindow {
         rejectButtonText: "Cancel"
         onAccepted: client.wipeAll(function (ok) {
             if (!ok) { app.toast("Couldn't wipe. Try again."); return; }
+            pageStack.clear();   // a shared relay's sign-out may have opened Setup already
             app.openSetup(true);
         })
     }

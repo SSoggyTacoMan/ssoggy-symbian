@@ -350,3 +350,18 @@ async def test_a_signed_out_session_is_dead_even_if_its_folder_cannot_be_removed
     assert not list(cfg.users_dir.rglob("session.bin")) and not list(cfg.users_dir.rglob("user.json"))
     status, body = await rig.get("/bootstrap", h)
     assert (status, body["error"]) == (401, "unknown_session")
+
+
+async def test_a_connection_that_fails_to_start_leaves_nothing_behind(rig, cfg, monkeypatch):
+    _, body = await rig.session()
+    h = {"X-Relay-Key": body["session"]}
+
+    async def broken(_self, _relay):
+        raise RuntimeError("no gateway")
+
+    with monkeypatch.context() as m:
+        m.setattr(DemoBackend, "start", broken)
+        assert (await rig.client.post("/login/token", json={"token": TOKEN}, headers=h)).status == 500
+    assert not list(cfg.users_dir.rglob("session.bin")) and list((cfg.users_dir / "invites").iterdir())
+    assert not (await rig.get("/bootstrap", h))[1]["signed_in"]
+    assert (await rig.client.post("/login/token", json={"token": TOKEN}, headers=h)).status == 200

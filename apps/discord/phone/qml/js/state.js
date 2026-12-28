@@ -22,3 +22,4 @@ var opens = null;         // {channelId: ms}: server channels you opened lately,
 var opensFor = "";        // the account opens belongs to
 var pollXhr = null;       // in-flight long-poll XHR (a variant property would hold a useless copy)
 var lastTypingSent = 0;   // ms; never in a QML `real` (32-bit float on Symbian ARM)
+var signOutDone = null;   // the callback of a sign-out still waiting for its answer

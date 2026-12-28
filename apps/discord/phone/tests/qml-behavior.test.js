@@ -895,7 +895,7 @@ for (const [name, status, answer] of [
 ]) {
     test(name, () => {
         const seen = [], notes = [], settings = new Map([["lastChannel", "1"]]);
-        const ctx = methods("Client.qml", "signOut dropAccount forgetSession", {
+        const ctx = methods("Client.qml", "signOut finishSignOut dropAccount forgetSession", {
             S: lib("state.js"), mode: "relay", connectionId: 1, connGen: 0, pollGen: 0, outboxGen: 0, relayUrl: "https://r",
             shared: true, needsInvite: false,
             reconnectTimer: { stop() {} }, nativeApi: { clearVoiceCache() {} },
@@ -917,8 +917,8 @@ for (const [name, status, answer] of [
 
 test("a sign-out on another phone sends this one to setup, a wrong key does not", () => {
     const seen = [];
-    const ctx = methods("Client.qml", "failConnection", {
-        directBroken: false, Err: lib("errors.js"), logConn() {}, connState: "online", connDetail: "",
+    const ctx = methods("Client.qml", "failConnection finishSignOut", {
+        S: lib("state.js"), directBroken: false, Err: lib("errors.js"), logConn() {}, connState: "online", connDetail: "",
         dropAccount: () => seen.push("drop"), forgetSession: () => seen.push("setup"), notice() {},
     });
     ctx.failConnection(401, { error: "bad_key" });
@@ -937,4 +937,35 @@ test("a shared relay's new address keeps the session out of picture addresses", 
     assert.deepEqual([ctx.shared, ctx.mediaKey], [true, ""]);
     ctx.saveRelay("https://new", "a-single-users-key");
     assert.equal(ctx.shared, false);
+});
+
+function leavingFixture(answers) {
+    const sent = [], done = [];
+    const ctx = methods("Client.qml", "signOut finishSignOut dropAccount forgetSession failConnection", {
+        S: lib("state.js"), mode: "relay", connectionId: 1, connGen: 0, pollGen: 0, outboxGen: 0, relayUrl: "https://r",
+        shared: true, needsInvite: false, directBroken: false, meAvatar: "",
+        reconnectTimer: { stop() {} }, nativeApi: { clearVoiceCache() {} },
+        setSetting() {}, clearMutes() {}, stopVoice() {}, saveRelay() {}, sessionEnded() {}, notice() {}, logConn() {},
+        guildModel: listModel(), channelModel: listModel(), messageModel: listModel(), dmModel: listModel(),
+        chatModel: listModel(),
+        request: (method, route, body, cb) => { sent.push(route); answers(route, cb); },
+    });
+    return { ctx, sent, done };
+}
+
+test("a lost sign-out answer is checked with the relay before it is called a failure", () => {
+    for (const [reply, ok] of [[[401, { error: "unknown_session" }], true], [[0, null], false]]) {
+        const { ctx, sent, done } = leavingFixture((route, cb) => cb(...(route === "/logout" ? [0, null] : reply)));
+        ctx.signOut((x) => done.push(x));
+        assert.deepEqual([sent, done], [["/logout", "/bootstrap"], [ok]]);
+    }
+});
+
+test("the long-poll hearing of a sign-out first still finishes it, once", () => {
+    let answer;
+    const { ctx, done } = leavingFixture((route, cb) => { answer = cb; });
+    ctx.signOut((x) => done.push(x));
+    ctx.failConnection(401, { error: "unknown_session" });
+    answer(200, { session_ended: true, revoked: true });
+    assert.deepEqual(done, [true]);
 });

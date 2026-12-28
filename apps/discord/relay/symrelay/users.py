@@ -178,7 +178,7 @@ class TenantAccount(Account):
 
     async def sign_in(self, token: str) -> None:
         owner = await self.users.identify(token)
-        await self.users.sign_in(self.uid, owner, lambda: super(TenantAccount, self).sign_in(token))
+        await self.users.sign_in(self.uid, owner, lambda: super(TenantAccount, self).sign_in(token), self.sign_out)
 
 
 @dataclass
@@ -261,9 +261,9 @@ class Users:
             raise _bad_invite()
         return record
 
-    async def sign_in(self, uid: str, owner: str, store) -> None:
-        """Under the same lock as sign-out. `store` keeps the token; only once it has is the
-        invite spent, and if it fails the record is as it was."""
+    async def sign_in(self, uid: str, owner: str, store, undo) -> None:
+        """Under the same lock as sign-out. `store` keeps the token and connects; only once it
+        has is the invite spent. If it fails, `undo` drops the token and the record is as it was."""
         async with self._lock:
             record = self._admit(uid)
             self._save(uid, owner=_hash("symbiscord owner v1", owner))
@@ -271,6 +271,7 @@ class Users:
                 await store()
             except BaseException:
                 self._save(uid, owner=record.get("owner", ""))
+                await undo()         # the token may have been written before the connection failed
                 raise
             if record.get("invite"):
                 (self.root / "invites" / record["invite"]).unlink(missing_ok=True)

@@ -624,8 +624,9 @@ Item {
     function signOut(cb) {
         var originalMode = mode;
         var originalConnection = connectionId;
-        request("POST", "/logout", { confirm: "yes" }, function (st, d) {
-            if (mode !== originalMode || connectionId !== originalConnection) return;
+        S.signOutDone = cb || function () {};
+        function stale() { return mode !== originalMode || connectionId !== originalConnection; }
+        function answered(st, d) {
             // A shared relay that no longer knows this phone has already ended its session,
             // e.g. when the first answer got lost.
             var gone = !!(d && (d.session_ended || (st === 401 && d.error === "unknown_session")));
@@ -639,8 +640,21 @@ Item {
                     bootstrap(null);
                 }
             }
-            if (cb) cb(st === 200 || gone);
+            finishSignOut(st === 200 || gone);
+        }
+        request("POST", "/logout", { confirm: "yes" }, function (st, d) {
+            if (stale()) return;
+            // The answer can get lost after a shared relay has done it: ask before calling it failed.
+            if (st === 0 && shared) request("GET", "/bootstrap", null, function (again, body) {
+                if (!stale()) answered(again === 401 ? again : 0, body);
+            }, 10000);
+            else answered(st, d);
         }, 15000);
+    }
+    function finishSignOut(ok) {
+        var done = S.signOutDone;
+        S.signOutDone = null;
+        if (done) done(ok);
     }
     // Leave the old account's screens at once, even if bootstrap is slow.
     function dropAccount() {
@@ -1195,9 +1209,12 @@ Item {
             return;
         }
         if (status === 401 && d && d.error === "unknown_session") {   // signed out on another phone, or forgotten
+            var leaving = !!S.signOutDone;   // the long-poll heard of it before the sign-out's answer did
             dropAccount();
-            notice("The relay no longer has this sign-in. Ask for a new invite code.");
+            notice(leaving ? "Signed out here. Change your Discord password to end the old token too."
+                           : "The relay no longer has this sign-in. Ask for a new invite code.");
             forgetSession();
+            finishSignOut(true);
             return;
         }
         if (status === 401) {
