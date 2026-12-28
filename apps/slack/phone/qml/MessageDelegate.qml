@@ -366,7 +366,9 @@ Item {
                                 font.bold: modelData.me
                             }
                         }
-                        MouseArea { id: chipMouse; anchors.fill: parent; anchors.margins: -3
+                        MouseArea { id: chipMouse; anchors.fill: parent
+                                    anchors.leftMargin: -3; anchors.rightMargin: -3
+                                    anchors.topMargin: -9; anchors.bottomMargin: -9
                                     onClicked: row.reactionClicked(modelData.key, !modelData.me)
                                     onPressAndHold: row.longPressed() }
                     }
@@ -376,8 +378,11 @@ Item {
                     smooth: true
                     color: addMouse.pressed ? T.pressed : T.elevated
                     Image { anchors.centerIn: parent; width: 20; height: 20; sourceSize.width: 20; sourceSize.height: 20
-                            source: "images/react-add.png"; smooth: true }
-                    MouseArea { id: addMouse; anchors.fill: parent; anchors.margins: -3; onClicked: row.addReactionClicked() }
+                            source: "images/react-add.png"; asynchronous: true; smooth: true }
+                    MouseArea { id: addMouse; anchors.fill: parent
+                                anchors.leftMargin: -3; anchors.rightMargin: -3
+                                anchors.topMargin: -9; anchors.bottomMargin: -9
+                                onClicked: row.addReactionClicked() }
                 }
             }
         }
@@ -430,7 +435,8 @@ Item {
                     font.pixelSize: T.fontTiny - 1 + row.fs
                     font.bold: threadUnread
                 }
-                MouseArea { id: threadMouse; anchors.fill: parent; onClicked: row.threadClicked() }
+                MouseArea { id: threadMouse; anchors.fill: parent; anchors.topMargin: -4; anchors.bottomMargin: -10
+                            onClicked: row.threadClicked() }
             }
         }
 
@@ -449,6 +455,7 @@ Item {
                     width: 14; height: 14
                     sourceSize.width: 14; sourceSize.height: 14
                     source: sendState === "failed" ? "images/failed.png" : "images/pending.png"
+                    asynchronous: true
                     smooth: true
                 }
                 Text {
