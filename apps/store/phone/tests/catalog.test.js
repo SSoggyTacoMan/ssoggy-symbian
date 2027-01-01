@@ -60,12 +60,49 @@ test("parseCatalog drops duplicate ids and control characters in remote text", (
     assert.match(r.skipped[0], /listed twice/);
 });
 
+test("parseCatalog enforces entry limits and cleans optional remote text", () => {
+    const maxSize = 16 * 1024 * 1024;
+    const r = C.parseCatalog(catalog([
+        entry({ id: "longname", name: "x".repeat(41) }),
+        entry({ id: "badcode", versionCode: 0 }),
+        entry({ id: "badsize", size: maxSize + 1 }),
+        entry({
+            id: "ok", version: "2.4", versionCode: 1, size: maxSize, sisFile: "App.SISX",
+            changelog: "x".repeat(1100), minFirmware: "a\u0000b\u001b" + "c".repeat(130)
+        })
+    ]));
+    assert.equal(r.ok, true);
+    assert.deepEqual(plain(r.apps.map((a) => a.id)), ["ok"]);
+    assert.equal(r.skipped.length, 3);
+    assert.equal(r.apps[0].version, "2.4");
+    assert.equal(r.apps[0].sisFile, "App.SISX");
+    assert.equal(r.apps[0].changelog, "x".repeat(1000));
+    assert.equal(r.apps[0].minFirmware, "abc" + "c".repeat(117));
+});
+
+test("parseCatalog newer schema requires a valid self entry", () => {
+    const r = C.parseCatalog(catalog([
+        entry({ id: "symstore", versionCode: 0 }),
+        entry()
+    ], { schema: 2 }), "symstore");
+    assert.equal(r.ok, false);
+    assert.match(r.error, /newer store/);
+    assert.equal(r.skipped.length, 1);
+    assert.deepEqual(plain(r.apps), []);
+});
+
 test("compareVersions is numeric, not textual", () => {
     assert.equal(C.compareVersions("1.1.0", "1.1.0"), 0);
     assert.equal(C.compareVersions("1.10.0", "1.9.0"), 1);
     assert.equal(C.compareVersions("0.2.0", "0.3.0"), -1);
     assert.equal(C.compareVersions("1.1", "1.1.0"), 0);
     assert.equal(C.compareVersions("2.0.0", "1.99.99"), 1);
+});
+
+test("compareVersions compares build counters and leading zeroes numerically", () => {
+    assert.equal(C.compareVersions("1.1.9", "1.1.10"), -1);
+    assert.equal(C.compareVersions("01.02.003", "1.2.3"), 0);
+    assert.equal(C.compareVersions("1.2", "1.2.1"), -1);
 });
 
 test("appState: not installed", () => {
@@ -128,6 +165,12 @@ test("actionText", () => {
     assert.equal(C.actionText("available"), "Install");
     assert.equal(C.actionText("update"), "Update");
     assert.equal(C.actionText("current"), "Reinstall");
+});
+
+test("actionText covers unknown, newer, and fallback states", () => {
+    assert.equal(C.actionText("unknown"), "Install this build");
+    assert.equal(C.actionText("newer"), "Install older version");
+    assert.equal(C.actionText("error"), "Install");
 });
 
 test("formatSize", () => {

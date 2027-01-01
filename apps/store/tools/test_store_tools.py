@@ -124,6 +124,35 @@ class BuildCatalogTests(unittest.TestCase):
         e.run()
         self.assertEqual(e.entry("symchat")["versionCode"], 40)
 
+    def test_choose_prefers_newer_build_then_previous_artifact_legacy(self):
+        def candidate(kind, code):
+            return bc.Candidate(kind, "symchat", "1.0.0", code, "", Path("unused"))
+
+        previous = candidate("previous", 10)
+        artifact = candidate("artifact", 10)
+        legacy = candidate("legacy", 10)
+        newer = candidate("artifact", 11)
+        self.assertIs(bc.choose([legacy, artifact, previous]), previous)
+        self.assertIs(bc.choose([legacy, artifact]), artifact)
+        self.assertIs(bc.choose([previous, newer]), newer)
+
+    def test_meta_candidate_rejects_invalid_version_codes(self):
+        e = self.env
+        app = e.app("symchat")
+        for code in (True, 0, -1, 1.5, "2"):
+            e.put_build(e.artifacts, "symchat", code, b"payload")
+            self.assertIsNone(bc.load_meta_candidate("artifact", e.artifacts, app), repr(code))
+
+    def test_previous_app_removal_marks_release_changed(self):
+        e = self.env
+        e.put_previous({"symchat": (33, b"old"), "symbiscord": (29, b"old")})
+        (e.previous / e.app("symbiscord")["sisFile"]).unlink()
+        e.put_build(e.artifacts, "symchat", 33, b"rebuilt")
+        summary = e.run()
+        self.assertTrue(summary["changed"])
+        self.assertEqual(summary["changedApps"], [])
+        self.assertNotIn("symbiscord", [a["id"] for a in e.catalog()["apps"]])
+
     def test_artifact_in_nested_folder_is_found(self):
         e = self.env
         e.put_build(e.artifacts, "symbiscord", 29, b"x", nest="out")
@@ -324,6 +353,11 @@ class MakeMetaTests(unittest.TestCase):
 
     def test_version_from_project_json(self):
         self.assertEqual(mm.version_from_project_json('{"version": [0, 3, 0]}'), "0.3.0")
+
+    def test_project_json_rejects_invalid_version_shapes(self):
+        for text in ("{}", '{"version": []}', '{"version": "1.2.3"}', '{"version": null}'):
+            with self.assertRaises((KeyError, ValueError)):
+                mm.version_from_project_json(text)
 
     def test_real_project_files_have_readable_versions(self):
         repo = Path(__file__).resolve().parents[3]
