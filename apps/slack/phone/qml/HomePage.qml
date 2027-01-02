@@ -329,7 +329,7 @@ Page {
                 height: visible ? 64 : 0
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
-                text: "You’re all caught up"
+                text: "You're all caught up"
                 color: T.text2
                 font.pixelSize: T.fontSmall
             }

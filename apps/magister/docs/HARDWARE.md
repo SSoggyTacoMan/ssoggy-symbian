@@ -27,7 +27,7 @@ Build: `________`  Firmware: `________`  Date: `________`
 | H10 | Links | Tap a link below a message | The browser opens it | untested |
 | H11 | Attachment | Download a text file and an image | Saved in `E:\Symmagister`; opens | untested |
 | H12 | Mark read | Open an unread message, go back | Dot gone, here and in Magister | untested |
-| H13 | Relay away | Stop the relay, press Verversen, wait 20 s | "offline — bijgewerkt om …", old data stays, no endless spinner | untested |
+| H13 | Relay away | Stop the relay, press Verversen, wait 20 s | "Offline, bijgewerkt om …", old data stays, no endless spinner | untested |
 | H14 | Relay back | Start it, wait a minute | Banner goes away by itself | untested |
 | H15 | News | Keep the app open; press "Nieuws maken" on the demo's relay page (or wait for real news) | One banner within seconds; Vandaag shows it | untested |
 | H16 | Removed phone | Remove the phone on the relay page, press Verversen | Back at setup with the reason; no cached data | untested |

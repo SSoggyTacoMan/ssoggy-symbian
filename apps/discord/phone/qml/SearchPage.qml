@@ -66,7 +66,7 @@ Page {
             color: page.error === "rate_limited" ? "#fee75c" : "#ed4245"
             font.pixelSize: T.fontSmall
             text: page.error === "rate_limited"
-                  ? "Searching too fast — Discord wants a 2 s pause. Try again in a moment."
+                  ? "Discord allows one search every 2 seconds. Try again in a moment."
                   : "Search failed. Check the connection and try again."
         }
     }

@@ -75,7 +75,7 @@ async def test_download_page_instructions_and_build_link(env, mode, has_build):
             assert "type the invite code" in page.text
             assert "scan the code" not in page.text
         assert ('href="/dl/app.sis"' in page.text) is has_build
-        assert ("No build uploaded yet." in page.text) is not has_build
+        assert ("The app isn't on this server yet." in page.text) is not has_build
         download = await client.get("/dl/app.sis")
         assert download.status_code == (200 if has_build else 404)
         if has_build:

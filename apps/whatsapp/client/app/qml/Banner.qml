@@ -1,7 +1,7 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
 
-// Thin status strip: "Reconnecting...", "Account not linked - tap to link", "Slow down - sending in 4 s".
+// Thin status strip: "Reconnecting…", "Slow down, sending in 4 s".
 Rectangle {
     id: root
     property alias text: label.text

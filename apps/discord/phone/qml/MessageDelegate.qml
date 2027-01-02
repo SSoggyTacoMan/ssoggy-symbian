@@ -394,7 +394,7 @@ Item {
                         Text {
                             textFormat: Text.PlainText
                             width: pollCol.width
-                            text: "• " + pollBox.poll.answers[index].text + " — " + pollBox.poll.answers[index].n +
+                            text: "• " + pollBox.poll.answers[index].text + ": " + pollBox.poll.answers[index].n +
                                   (pollBox.poll.answers[index].me ? " (you)" : "")
                             color: pollBox.poll.answers[index].me ? T.accent : platformStyle.colorNormalMid
                             font.pixelSize: T.fontSmall

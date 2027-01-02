@@ -5,7 +5,6 @@ import "js/Store.js" as Store
 
 Page {
     id: readerPage
-    anchors.margins: platformStyle.paddingMedium
     focus: true  // so the hardware volume keys turn pages (Keys.onPressed below)
 
     // N8 volume keys turn the page; camera key toggles a bookmark
@@ -24,16 +23,6 @@ Page {
 
     Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
 
-    // thin reading-progress bar along the top edge (fraction of the book read so far)
-    Rectangle {
-        anchors { top: parent.top; left: parent.left }
-        height: 4
-        width: readerPage.current ? parent.width * Api.progressFrac(readerPage.current) : 0
-        color: "#5EA6FF"
-        visible: readerPage.current !== null
-        z: 2
-    }
-
     property string bookId: ""
     property int ch: 0
     property int page: 0
@@ -42,6 +31,8 @@ Page {
     property string error: ""
     property bool searching: false
     property variant results: []
+    property string searchNote: ""    // what the search overlay says when it has no hits to show
+    property int searchSeq: 0         // drops answers to a search that was replaced or closed
     property bool showToc: false
     property variant bookInfo: null   // chapters list for the jump-to-chapter overlay
     property alias scrubMax: scrubber.maximumValue  // exposed for the UI harness
@@ -79,7 +70,7 @@ Page {
                 app.postJson("/v1/book/" + bookId + "/progress", { ch: ch, page: page }, function () {});
                 prefetch(data.next);
             } else if (!cached) {
-                error = err === "" ? "Could not load the page." : err;
+                error = err === "" ? "The relay sent something unexpected. Try again later." : err;
             }
         });
     }
@@ -104,9 +95,9 @@ Page {
             return;
         ch = ref.ch;
         page = ref.page;
-        results = [];
-        searching = false;
+        closeSearch();
         showToc = false;
+        flick.contentY = 0;   // a new page starts at its top
         load();
     }
 
@@ -122,52 +113,66 @@ Page {
     function addBookmark() {
         app.postJson("/v1/book/" + bookId + "/bookmark", { ch: ch, page: page, note: "" },
                      function (status, data, err) {
-                         app.toast(status >= 200 && status < 300 ? "Bookmarked" : "Bookmark failed: " + err);
+                         app.toast(status >= 200 && status < 300 ? "Page bookmarked" : "Couldn't bookmark this page. " + err);
                      });
     }
 
     function navLabel() {
         if (!current)
-            return loading ? "…" : "";
-        var s = Api.pageLabel(current);
-        var pct = Math.round(Api.progressFrac(current) * 100) + "%";
+            return "";
         var eta = Api.etaLabel(current.book_words, current.chapters, current.ch, current.page, current.pages);
-        return eta === "" ? s + " · " + pct : s + " · " + pct + " · " + eta;
+        return eta === "" ? Api.pageLabel(current) : Api.pageLabel(current) + ", " + eta;
+    }
+
+    function setFont(boost) {
+        app.fontBoost = Math.max(-2, Math.min(3, boost));
+        Store.setNum("fontBoost", app.fontBoost);
+    }
+
+    function closeSearch() {
+        searchSeq++;
+        searching = false;
+        results = [];
+        searchNote = "";
     }
 
     function search(q) {
         if (q === "")
             return;
-        app.getJson("/v1/book/" + bookId + "/search?q=" + encodeURIComponent(q), function (status, data) {
-            if (status === 200 && data)
+        var mine = ++searchSeq;
+        searchNote = "Searching\u2026";
+        results = [];
+        app.getJson("/v1/book/" + bookId + "/search?q=" + encodeURIComponent(q), function (status, data, err) {
+            if (mine !== searchSeq)
+                return;
+            if (status === 200 && data) {
                 results = data.results;
-            else
+                searchNote = results.length > 0 ? "" : "\"" + q + "\" isn't in this book.";
+            } else {
                 results = [];
+                searchNote = err;
+            }
         });
     }
-
 
     Flickable {
         id: flick
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         contentWidth: width
-        contentHeight: textItem.height
+        contentHeight: textItem.height + 2 * platformStyle.paddingLarge
         clip: true
 
         Text {
             id: textItem
-            width: parent.width
+            x: platformStyle.paddingLarge
+            y: platformStyle.paddingLarge
+            width: parent.width - 2 * x
             text: readerPage.current ? readerPage.current.text : ""
             textFormat: Text.StyledText
             wrapMode: Text.Wrap
+            lineHeight: 1.2
             color: app.textColor
             font.pixelSize: Api.fontPixelSize(app.fontBoost)
-        }
-
-        BusyIndicator {
-            anchors.centerIn: parent
-            running: readerPage.loading
-            visible: readerPage.loading
         }
 
         // tap the left/right edge to turn the page (drags still flick)
@@ -183,80 +188,119 @@ Page {
         }
     }
 
-    // chapter jump overlay (opaque like the search one)
+    BusyIndicator {
+        anchors.centerIn: flick
+        platformInverted: app.platformInverted
+        running: visible
+        visible: readerPage.loading && readerPage.current === null
+    }
+    Label {
+        anchors { left: parent.left; right: parent.right; verticalCenter: flick.verticalCenter; margins: 2 * platformStyle.paddingLarge }
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        color: app.subColor
+        visible: readerPage.current === null
+        textFormat: Text.PlainText
+        text: readerPage.error
+    }
+
+    // chapter list, over the text (opaque; the MouseArea keeps taps off the page edges below)
     Item {
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         visible: readerPage.showToc
         Rectangle { anchors.fill: parent; color: app.pageColor }
-        Column {
+        MouseArea { anchors.fill: parent }
+        ListView {
             anchors.fill: parent
-            spacing: 0
-            Label {
-                text: "Chapters"
-                color: app.subColor
-                font.italic: true
-                width: parent.width
-                anchors.margins: platformStyle.paddingSmall
-            }
-            ListView {
-                width: parent.width
-                height: parent.height - parent.children[0].height
-                clip: true
-                model: readerPage.bookInfo ? readerPage.bookInfo.chapters : []
-                currentIndex: readerPage.ch
-                delegate: ListItem {
-                    height: tocRow.height + 2 * platformStyle.paddingSmall
-                    onClicked: { readerPage.showToc = false; readerPage.go({ ch: index, page: 0 }); }
-                    ListItemText {
-                        id: tocRow
-                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
-                        role: "Title"
-                        color: index === readerPage.ch ? "#5EA6FF" : app.textColor
-                        text: Api.tocLabel(modelData, index)
+            clip: true
+            model: readerPage.bookInfo ? readerPage.bookInfo.chapters : []
+            currentIndex: readerPage.ch
+            delegate: ListItem {
+                height: 56
+                platformInverted: app.platformInverted
+                onClicked: { readerPage.showToc = false; readerPage.go({ ch: index, page: 0 }); }
+                ListItemText {
+                    id: tocPages
+                    anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                    role: "SubTitle"
+                    color: app.subColor
+                    text: Api.tocPages(modelData)
+                }
+                ListItemText {
+                    anchors {
+                        left: parent.left; right: tocPages.left; verticalCenter: parent.verticalCenter
+                        leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingMedium
                     }
+                    role: "Title"
+                    color: index === readerPage.ch ? app.accentColor : app.textColor
+                    textFormat: Text.PlainText
+                    text: Api.tocLabel(modelData, index)
                 }
             }
         }
     }
 
-    // search overlay: replaces the chapter text while open (opaque, so results stay readable)
+    // search, over the text in the same way
     Item {
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: navBar.top }
         visible: readerPage.searching
         Rectangle { anchors.fill: parent; color: app.pageColor }
-        Column {
-            anchors.fill: parent
-            spacing: platformStyle.paddingSmall
-            Row {
-                width: parent.width
-                spacing: platformStyle.paddingSmall
-                TextField {
-                    id: searchField
-                    width: parent.width - searchGo.width - parent.spacing
-                    placeholderText: "Search in this book"
-                    Keys.onReturnPressed: readerPage.search(text)
-                    Keys.onEnterPressed: readerPage.search(text)
-                }
-                Button {
-                    id: searchGo
-                    text: "Go"
-                    onClicked: readerPage.search(searchField.text)
-                }
+        MouseArea { anchors.fill: parent }
+        TextField {
+            id: searchField
+            anchors { left: parent.left; right: searchGo.left; top: parent.top; margins: platformStyle.paddingLarge }
+            platformInverted: app.platformInverted
+            placeholderText: "Search in this book"
+            Keys.onReturnPressed: readerPage.search(text)
+            Keys.onEnterPressed: readerPage.search(text)
+        }
+        Button {
+            id: searchGo
+            anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: searchField.verticalCenter }
+            width: 96
+            platformInverted: app.platformInverted
+            text: "Search"
+            onClicked: readerPage.search(searchField.text)
+        }
+        Label {
+            anchors { left: parent.left; right: parent.right; top: searchField.bottom; margins: 2 * platformStyle.paddingLarge }
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            color: app.subColor
+            textFormat: Text.PlainText
+            text: readerPage.searchNote
+        }
+        ListView {
+            anchors {
+                top: searchField.bottom; topMargin: platformStyle.paddingLarge
+                left: parent.left; right: parent.right; bottom: parent.bottom
             }
-            ListView {
-                width: parent.width
-                height: readerPage.height - navBar.height - searchField.height - 3 * platformStyle.paddingSmall
-                clip: true
-                model: readerPage.results
-                delegate: ListItem {
-                    height: snip.height + 2 * platformStyle.paddingSmall
-                    onClicked: readerPage.go({ ch: modelData.ch, page: modelData.page })
+            clip: true
+            model: readerPage.results
+            delegate: ListItem {
+                height: hitCol.height + 2 * platformStyle.paddingMedium
+                platformInverted: app.platformInverted
+                onClicked: readerPage.go({ ch: modelData.ch, page: modelData.page })
+                Column {
+                    id: hitCol
+                    anchors {
+                        left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter
+                        leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingLarge
+                    }
                     ListItemText {
-                        id: snip
-                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
-                        role: "Title"
+                        width: parent.width
+                        role: "SubTitle"
+                        color: app.subColor
+                        text: Api.hitPlaceLabel({ ch: modelData.ch, page: modelData.page })
+                    }
+                    ListItemText {
+                        width: parent.width
+                        role: "SubTitle"
                         color: app.textColor
-                        text: "Ch " + (modelData.ch + 1) + " p " + (modelData.page + 1) + ": " + Api.esc(modelData.snippet)
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 4
+                        textFormat: Text.PlainText
+                        text: modelData.snippet
                     }
                 }
             }
@@ -268,11 +312,16 @@ Page {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: navRow.height + 2 * platformStyle.paddingSmall
                + (scrubber.visible ? scrubber.height + platformStyle.paddingSmall : 0)
+        Rectangle { width: parent.width; height: 1; color: app.lineColor }
 
         // book-wide page scrubber (hidden for single-page books)
         Slider {
             id: scrubber
-            anchors { left: parent.left; right: parent.right; top: parent.top }
+            anchors {
+                left: parent.left; right: parent.right; top: parent.top
+                leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingLarge; topMargin: platformStyle.paddingSmall
+            }
+            platformInverted: app.platformInverted
             visible: readerPage.current !== null && readerPage.current.book_pages > 1
             minimumValue: 0
             maximumValue: Math.max(1, (readerPage.current ? readerPage.current.book_pages : 1) - 1)
@@ -282,71 +331,121 @@ Page {
             onValueChanged: if (pressed) readerPage.scrubTo(Math.round(value))
         }
 
-        Row {
+        Item {
             id: navRow
-            // Fixed buttons and a wrapping label: the label is long and Belle's buttons size to taste.
-            anchors { left: parent.left; right: parent.right; top: scrubber.visible ? scrubber.bottom : parent.top }
-            spacing: platformStyle.paddingSmall
+            anchors {
+                left: parent.left; right: parent.right; bottom: parent.bottom
+                leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingLarge; bottomMargin: platformStyle.paddingSmall
+            }
+            height: Math.max(prevBtn.height, place.height)
             Button {
-                width: 72
-                text: "‹ Prev"
-                enabled: readerPage.current && readerPage.current.prev !== null
+                id: prevBtn
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                width: 64
+                platformInverted: app.platformInverted
+                text: "Prev"
+                enabled: readerPage.current !== null && !!readerPage.current.prev
                 onClicked: readerPage.go(readerPage.current.prev)
             }
-            Label {
-                anchors.verticalCenter: parent.verticalCenter
-                width: navRow.width - 144 - 2 * navRow.spacing
-                font.pixelSize: platformStyle.fontSizeSmall
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                maximumLineCount: 2       // a long chapter title must not push the text away
-                elide: Text.ElideRight
-                color: app.subColor
-                textFormat: Text.PlainText
-text: readerPage.navLabel()
+            Column {
+                id: place
+                anchors {
+                    left: prevBtn.right; right: nextBtn.left; verticalCenter: parent.verticalCenter
+                    leftMargin: platformStyle.paddingMedium; rightMargin: platformStyle.paddingMedium
+                }
+                Label {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    color: app.textColor
+                    textFormat: Text.PlainText
+                    text: readerPage.current ? Api.tocLabel(readerPage.current, readerPage.current.ch) : ""
+                }
+                Label {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    color: app.subColor
+                    text: readerPage.navLabel()
+                }
             }
             Button {
-                width: 72
-                text: "Next ›"
-                enabled: readerPage.current && readerPage.current.next !== null
+                id: nextBtn
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                width: 64
+                platformInverted: app.platformInverted
+                text: "Next"
+                enabled: readerPage.current !== null && !!readerPage.current.next
                 onClicked: readerPage.go(readerPage.current.next)
             }
         }
     }
 
+    Menu {
+        id: menu
+        platformInverted: app.platformInverted
+        content: MenuLayout {
+            MenuItem {
+                text: "Bookmark this page"
+                platformInverted: app.platformInverted
+                onClicked: readerPage.addBookmark()
+            }
+            MenuItem {
+                text: "Larger text"
+                platformInverted: app.platformInverted
+                visible: app.fontBoost < 3
+                onClicked: readerPage.setFont(app.fontBoost + 1)
+            }
+            MenuItem {
+                text: "Smaller text"
+                platformInverted: app.platformInverted
+                visible: app.fontBoost > -2
+                onClicked: readerPage.setFont(app.fontBoost - 1)
+            }
+        }
+    }
+
     tools: ToolBarLayout {
+        // back closes an open overlay first
         ToolButton {
-            text: "Back"
-            onClicked: app.pageStack.pop()
-        }
-        ToolButton {
-            text: "A-"
-            onClicked: { app.fontBoost = Math.max(-2, app.fontBoost - 1); Store.setNum("fontBoost", app.fontBoost); }
-        }
-        ToolButton {
-            text: "A+"
-            onClicked: { app.fontBoost = Math.min(3, app.fontBoost + 1); Store.setNum("fontBoost", app.fontBoost); }
-        }
-        ToolButton {
-            text: readerPage.searching ? "Close" : "Search"
+            iconSource: "toolbar-back"
+            platformInverted: app.platformInverted
             onClicked: {
-                readerPage.searching = !readerPage.searching;
-                readerPage.showToc = false;
-                if (!readerPage.searching)
-                    readerPage.results = [];
+                if (readerPage.searching)
+                    readerPage.closeSearch();
+                else if (readerPage.showToc)
+                    readerPage.showToc = false;
+                else
+                    app.pageStack.pop();
             }
         }
         ToolButton {
-            text: "★"
-            onClicked: readerPage.addBookmark()
+            iconSource: "toolbar-search"
+            platformInverted: app.platformInverted
+            onClicked: {
+                readerPage.showToc = false;
+                if (readerPage.searching)
+                    readerPage.closeSearch();
+                else
+                    readerPage.searching = true;
+            }
         }
         ToolButton {
-            text: readerPage.showToc ? "Close" : "Chapters"
+            text: "Chapters"
+            platformInverted: app.platformInverted
             onClicked: {
+                readerPage.closeSearch();
                 if (!readerPage.showToc && !readerPage.bookInfo)
                     readerPage.loadBookInfo();
                 readerPage.showToc = !readerPage.showToc;
             }
+        }
+        ToolButton {
+            iconSource: "toolbar-menu"
+            platformInverted: app.platformInverted
+            onClicked: menu.open()
         }
     }
 

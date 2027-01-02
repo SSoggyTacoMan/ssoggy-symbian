@@ -26,7 +26,9 @@ PageStackWindow {
     property bool sepia: theme === "sepia"
     property color textColor: sepia ? "#3B2F1E" : (light ? "#1A1A1A" : "#FFFFFF")
     property color subColor: sepia ? "#7A6A52" : (light ? "#4D4D4D" : "#A6A6A6")
-    property color pageColor: sepia ? "#F4ECD8" : (light ? "#F2F2F2" : "#0B0B0B")
+    property color pageColor: sepia ? "#F4ECD8" : (light ? "#F2F2F2" : "#000000")
+    property color accentColor: light || sepia ? "#2B5797" : "#8FB4E8"   // the app icon's blue
+    property color lineColor: sepia ? "#DCCFB0" : (light ? "#D0D0D0" : "#2A2A2A")
 
     function reloadSettings() {
         baseUrl = Store.get("baseUrl", "");
@@ -75,20 +77,18 @@ PageStackWindow {
     }
 
     // status 0 means the XHR never got an answer (timeout / network down), not an HTTP error
-    function errText(status, text, p) {
+    function errText(status, text) {
         if (status === 0 && typeof relayTrust !== "undefined" && relayTrust.certificateChanged())
-            return "The relay's certificate changed. Forget it in Settings if you expected that.";
+            return "The relay's certificate changed. If you expected that, forget the old one in Settings.";
         if (status === 0)
-            return "No answer from the relay (offline or timed out).";
-        if (!p.ok)
-            return text;
-        return "HTTP " + status;
+            return "The relay didn't answer. Check your connection and try again.";
+        return Api.httpErrText(status, text);
     }
 
     function getJson(path, cb) {
         request("GET", Api.joinUrl(baseUrl, path), null, function (status, text) {
             var p = Api.parseJson(text);
-            cb(status, p.ok ? p.data : null, status === 200 && p.ok ? "" : errText(status, text, p));
+            cb(status, p.ok ? p.data : null, status === 200 && p.ok ? "" : errText(status, text));
         });
     }
 
@@ -96,13 +96,14 @@ PageStackWindow {
         request("POST", Api.joinUrl(baseUrl, path), JSON.stringify(obj), function (status, text) {
             var p = Api.parseJson(text);
             cb(status, p.ok ? p.data : null,
-               status >= 200 && status < 300 && p.ok ? "" : errText(status, text, p));
+               status >= 200 && status < 300 && p.ok ? "" : errText(status, text));
         });
     }
 
     function deleteBook(id, cb) {
         request("DELETE", Api.bookUrl(baseUrl, id), null, function (status, text) {
-            cb(status === 200 || status === 204, status >= 400 ? text : "");
+            var ok = status === 200 || status === 204;
+            cb(ok, ok ? "" : errText(status, text));
         });
     }
 

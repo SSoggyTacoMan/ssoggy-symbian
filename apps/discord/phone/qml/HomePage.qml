@@ -78,7 +78,7 @@ Page {
             anchors.centerIn: parent
             color: T.orange
             font.pixelSize: T.fontSmall
-            text: page.client ? (page.client.waitingCount() + " waiting to send — tap to retry all") : ""
+            text: page.client ? (page.client.waitingCount() + " waiting to send. Tap to retry.") : ""
         }
         MouseArea {
             anchors.fill: parent
@@ -478,8 +478,8 @@ Page {
                         model: ListModel {
                             ListElement { key: "online";    hint: "" }
                             ListElement { key: "idle";      hint: "" }
-                            ListElement { key: "dnd";       hint: "No notifications on your other devices" }
-                            ListElement { key: "invisible"; hint: "Look offline, still use Discord as usual" }
+                            ListElement { key: "dnd";       hint: "Silences your other devices" }
+                            ListElement { key: "invisible"; hint: "You look offline to everyone" }
                         }
                         delegate: ListItem {
                             id: stItem
@@ -536,30 +536,21 @@ Page {
                             }
                         }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "GIF quality: " + (page.client && page.client.gifQuality === 1 ? "Low" : "Normal")
+                        hint: "Low plays GIFs at 120 px instead of 200 px, to save data"
                         onClicked: {
                             page.client.gifQuality = page.client.gifQuality === 1 ? 0 : 1;
                             page.client.setSetting("gifQuality", page.client.gifQuality === 1 ? "1" : "0");
                             page.app.toast(page.client.gifQuality === 1 ? "GIF quality: Low (smaller downloads)"
                                                                      : "GIF quality: Normal");
                         }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "GIF quality: " + (page.client && page.client.gifQuality === 1 ? "Low" : "Normal")
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            role: "SubTitle"
-                            width: parent.width
-                            text: "Low plays GIFs at 120 px instead of 200 px, to save data"
-                        }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "While hidden: " + (page.client && page.client.hiddenPoll === "slow" ? "Slow"
+                                 : page.client && page.client.hiddenPoll === "off" ? "Off"
+                                 : "Normal")
+                        hint: "How often to check for messages in the background. Slow is about once a minute. Slow and Off save battery."
                         onClicked: {
                             // D7: while the app is hidden — normal / slow (60 s) / off
                             var order = ["normal", "slow", "off"];
@@ -567,28 +558,14 @@ Page {
                             var next = order[(order.indexOf(cur) + 1) % order.length];
                             page.client.hiddenPoll = next;
                             page.client.setSetting("hiddenPoll", next);
-                            page.app.toast("While hidden: " + (next === "normal" ? "Normal polling"
+                            page.app.toast("While hidden: " + (next === "normal" ? "Normal"
                                                   : next === "slow" ? "Slow (about once a minute)"
-                                                  : "Off (no polling while hidden)"));
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "While hidden: " + (page.client && page.client.hiddenPoll === "slow" ? "Slow"
-                                                       : page.client && page.client.hiddenPoll === "off" ? "Off"
-                                                       : "Normal")
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            role: "SubTitle"
-                            width: parent.width
-                            text: "Slow polls about once a minute, off stops polling while the app is in the background — saves battery"
+                                                  : "Off (no new messages until you open the app)"));
                         }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Remind about unread mentions: " + (page.client && page.client.remindMentions ? "On" : "Off")
+                        hint: "Repeats the pop-up up to 3 times, 5 minutes apart, while the app is hidden"
                         onClicked: {
                             // D7: repeat unread-mention pop-ups at most 3 times, 5 min apart
                             var on = !page.client.remindMentions;
@@ -597,58 +574,28 @@ Page {
                             page.app.toast(on ? "Will remind about unread mentions (up to 3 times)"
                                              : "Reminders off");
                         }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "Remind about unread mentions: " + (page.client && page.client.remindMentions ? "On" : "Off")
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            role: "SubTitle"
-                            width: parent.width
-                            text: "While the app is hidden, repeat the pop-up at most 3 times, 5 minutes apart"
-                        }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Device check"
                         subItemIndicator: true
                         onClicked: page.app.openDeviceCheck()
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "Device check"
-                        }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Theme: " + (page.client && page.client.lightTheme ? "Light" : "Dark")
+                        hint: "Changes when you restart Symbiscord"
                         onClicked: {
                             // D9: dark/light; applies at startup (bindings don't re-evaluate)
                             var on = !page.client.lightTheme;
                             page.client.lightTheme = on;
                             page.client.setSetting("lightTheme", on ? "1" : "0");
-                            page.app.toast(on ? "Light theme (applies on next start)"
-                                             : "Dark theme (applies on next start)");
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "Theme: " + (page.client && page.client.lightTheme ? "Light" : "Dark")
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            role: "SubTitle"
-                            width: parent.width
-                            text: "Light also flips the phone's Belle style; applies on next start"
+                            page.app.toast(on ? "Light theme is on after you restart Symbiscord"
+                                             : "Dark theme is on after you restart Symbiscord");
                         }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Font size: " + (page.client && page.client.fontScale === 0.9 ? "Small"
+                                 : page.client && page.client.fontScale === 1.15 ? "Large" : "Normal")
+                        hint: "Changes when you restart Symbiscord"
                         onClicked: {
                             // D9: font scale Small 0.9 / Normal 1 / Large 1.15, next start
                             var order = [0.9, 1, 1.15];
@@ -657,128 +604,54 @@ Page {
                             page.client.fontScale = next;
                             page.client.setSetting("fontScale", String(next));
                             page.app.toast("Font size: " + (next === 0.9 ? "Small" : next === 1.15 ? "Large" : "Normal")
-                                           + " (applies on next start)");
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "Font size: " + (page.client && page.client.fontScale === 0.9 ? "Small"
-                                                  : page.client && page.client.fontScale === 1.15 ? "Large" : "Normal")
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            role: "SubTitle"
-                            width: parent.width
-                            text: "Scales all text; applies on next start"
+                                           + " after you restart Symbiscord");
                         }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Messages: " + (page.client && page.client.compactMessages ? "Compact" : "Cozy")
+                        hint: "Compact hides profile pictures. Tap a name to see the profile."
                         onClicked: {
                             var on = !page.client.compactMessages;
                             page.client.compactMessages = on;
                             page.client.setSetting("compactMessages", on ? "1" : "0");
-                            page.app.toast((on ? "Compact" : "Cozy") + " messages (applies on next start)");
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "Messages: " + (page.client && page.client.compactMessages ? "Compact" : "Cozy")
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            role: "SubTitle"
-                            width: parent.width
-                            text: "Compact drops the avatars; tap a name for the profile"
+                            page.app.toast((on ? "Compact" : "Cozy") + " messages after you restart Symbiscord");
                         }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Clock: " + (page.client && page.client.clock12 ? "12-hour" : "24-hour")
                         onClicked: {
                             var on = !page.client.clock12;
                             page.client.clock12 = on;
                             page.client.setSetting("clock12", on ? "1" : "0");
-                            page.app.toast((on ? "12-hour" : "24-hour") + " clock (applies on next start)");
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "Clock: " + (page.client && page.client.clock12 ? "12-hour" : "24-hour")
+                            page.app.toast((on ? "12-hour" : "24-hour") + " clock after you restart Symbiscord");
                         }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Reduce animation: " + (page.client && page.client.liteMode ? "On" : "Off")
+                        hint: "Messages, badges and menus appear at once instead of moving into place"
                         onClicked: {
                             var on = !page.client.liteMode;
                             page.client.liteMode = on;
                             page.client.setSetting("liteMode", on ? "1" : "0");
                             page.app.toast(on ? "Reduce animation: on" : "Reduce animation: off");
                         }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "Reduce animation: " + (page.client && page.client.liteMode ? "On" : "Off")
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            role: "SubTitle"
-                            width: parent.width
-                            text: "New messages, badges and sheets appear instantly instead of animating; applies at once"
-                        }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Diagnostics"
+                        hint: "The last 50 connection events, to copy into a bug report. No tokens or messages."
                         subItemIndicator: true
                         onClicked: page.app.openDiagnostics()
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            width: parent.width
-                            text: "Diagnostics"
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            role: "SubTitle"
-                            width: parent.width
-                            text: "Last 50 connection events (no tokens, no message text); copyable"
-                        }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Sign out and wipe"
+                        titleColor: T.red
+                        hint: "Also deletes the token, settings, drafts, mutes and saved data on this phone"
                         onClicked: page.app.confirmWipe()
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            text: "Sign out and wipe"
-                            color: T.red
-                        }
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            role: "SubTitle"
-                            width: parent.width
-                            text: "Signs out and deletes the token, settings, drafts, mutes and caches on this phone"
-                        }
                     }
-                    ListItem {
-                        width: parent.width
+                    SettingRow {
+                        title: "Sign out of Discord"
+                        titleColor: T.red
                         onClicked: page.app.confirmSignOut()
-                        ListItemText {
-                            anchors.left: parent.paddingItem.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "Title"
-                            text: "Sign out of Discord"
-                            color: T.red
-                        }
                     }
                 }
             }

@@ -101,7 +101,7 @@ Page {
         visible: list.count === 0
         icon: "chat"
         title: "No archived chats"
-        hint: "Chats you archive in WhatsApp — or on this phone — show up here."
+        hint: "Chats you archive, in WhatsApp or on this phone, show up here."
     }
 
     Component.onCompleted: refill()

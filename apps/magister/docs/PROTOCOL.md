@@ -18,7 +18,7 @@ is missing here, and checks the examples below against the demo's real output.
 - **HTML never leaves the relay raw.** `body_markup` can only contain `<b> <i> <u> <br> <a href>` (the N8 draws only a subset: see `Format.styled`), balanced, with
   `http(s)`/`mailto` links. Every other string is plain text: show it as `Text.PlainText`.
 - **Old answers:** lists carry `updated_at` and `stale`. `stale: true` means Magister could not be asked just now (busy,
-  down, or a new login is needed) and this is the last good answer: show "offline — bijgewerkt om HH:MM".
+  down, or a new login is needed) and this is the last good answer: show "Offline, bijgewerkt om HH:MM".
 - **Timeouts:** the phone gives up after 15 s; the relay answers within 12 s, from its cache if it must. `/events` is held
   for 25 s; the phone's watchdog is 32 s.
 - Unknown fields may be added. Ignore what you don't know.

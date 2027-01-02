@@ -306,7 +306,7 @@ class Harness:
         # the "Continue" shortcut names the book with the newest progress
         step(0, lambda: self.check(self.pjs("continueVisible") == True
                                    and "Long Sample" in (self.pjs("continueText") or ""),
-                                   "continue button offers the in-progress book (text=%r)" % self.pjs("continueText")))
+                                   "continue row offers the in-progress book (text=%r)" % self.pjs("continueText")))
         step(100, lambda: self.shot("01b-library-recent"))
         # filter box: typing narrows the list by title/author
         step(100, lambda: self.pjs("filter = 'long'; apply()"))
@@ -320,7 +320,7 @@ class Harness:
         # the relay rate-limits global search to 1 per 2 s and an earlier 'long' search may still
         # be inside that window: the phone retries once after 2.1 s, so allow up to ~4 s here
         step(2500, lambda: self.check(self.pjs("globalResults.length") == 1
-                                   and "needle" in (self.pjs("Api.globalHitLabel(globalResults[0])") or ""),
+                                   and "needle" in (self.pjs("globalResults[0].snippet") or ""),
                                    "global /v1/search found the needle (results=%s)" % self.pjs("globalResults.length")))
         step(100, lambda: self.shot("01c-library-globalsearch"))
         # delete flow: removeBook opens the confirm dialog (ids don't resolve in page-scope
@@ -451,10 +451,10 @@ class Harness:
         step(1500, lambda: self.check(self.pjs("current.page") == 1, "right-edge tap went forward again"))
         # progress was written back for the page just shown: ask the relay directly, from outside the app
         step(500, lambda: self._check_progress())
-        # the ★ button bookmarks the current page
+        # the menu bookmarks the current page
         step(100, lambda: self.pjs("addBookmark()"))
         step(1500, lambda: self.check(len(self._get_book(self.pjs("bookId")).get("bookmarks", [])) >= 1,
-                                       "★ bookmarked the page (seen over HTTP)"))
+                                       "bookmarked the page (seen over HTTP)"))
         # chapter jump overlay: open, both chapters listed, jump to chapter 1
         step(100, lambda: self.pjs("showToc = true"))
         step(1500, lambda: self.check(self.pjs("bookInfo.chapters.length") == 2, "TOC overlay lists 2 chapters"))

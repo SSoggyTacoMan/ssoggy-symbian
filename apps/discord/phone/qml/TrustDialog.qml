@@ -32,7 +32,7 @@ Item {
     function problemText() {
         var p = (info() || {}).problem;
         return p === "changed"
-            ? "This relay's certificate is different from the one this phone pinned. If you set the relay up again, trust the new one; if not, someone may be in between — don't."
+            ? "This relay's certificate is different from the one this phone pinned. If you set the relay up again, trust the new one. If you didn't, don't trust it: someone may be intercepting your connection."
             : "This phone hasn't connected to this relay before. Check the fingerprint with whoever runs it, then trust it.";
     }
 

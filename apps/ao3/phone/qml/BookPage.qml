@@ -5,7 +5,6 @@ import "js/Store.js" as Store
 
 Page {
     id: bookPage
-    anchors.margins: platformStyle.paddingMedium
 
     Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
 
@@ -29,7 +28,7 @@ Page {
                 if (data.cover)
                     loadCover();
             } else if (!cached) {
-                error = err === "" ? "Could not load the book." : err;
+                error = err === "" ? "The relay sent something unexpected. Try again later." : err;
             }
         });
     }
@@ -51,7 +50,7 @@ Page {
             if (status >= 200 && status < 300)
                 load();
             else
-                app.toast("Could not reset progress: " + err);
+                app.toast("Couldn't start over. " + err);
         });
     }
 
@@ -64,162 +63,253 @@ Page {
                          if (status >= 200 && status < 300 && data) {
                              // page boundaries moved: the phone's cached pages are stale now
                              Store.clearContentCache();
-                             app.toast("Re-paged: " + data.pages + " pages (progress reset)");
+                             app.toast("Page length changed. This book now has " + Api.plural(data.pages, "page") + ".");
                          } else {
-                             app.toast("Re-page failed: " + err);
+                             app.toast("Couldn't change the page length. " + err);
                          }
                          load();
                      });
     }
 
     function delBookmark(i) {
-        app.request("DELETE", Api.bookmarkUrl(app.baseUrl, bookId, i), null, function (status) {
+        app.request("DELETE", Api.bookmarkUrl(app.baseUrl, bookId, i), null, function (status, text) {
             if (status === 200 || status === 204)
                 load();
             else
-                app.toast("Could not remove the bookmark (HTTP " + status + ")");
+                app.toast("Couldn't delete the bookmark. " + app.errText(status, text));
         });
     }
 
+    Item {
+        id: header
+        anchors { top: parent.top; left: parent.left; right: parent.right }
+        height: Math.max(cover.visible ? cover.height : 0, info.height) + 2 * platformStyle.paddingLarge
 
-    Flickable {
-        anchors.fill: parent
-        contentWidth: width
-        contentHeight: headerColumn.height + toc.height
-        clip: true
+        Image {
+            id: cover
+            anchors { left: parent.left; top: parent.top; margins: platformStyle.paddingLarge }
+            width: 110
+            height: 156
+            sourceSize.width: width   // decode at display size, never the raw cover's pixels
+            sourceSize.height: height
+            fillMode: Image.PreserveAspectFit
+            source: bookPage.coverUri
+            visible: bookPage.coverUri !== "" && status === Image.Ready
+            onStatusChanged: if (status === Image.Error) bookPage.coverUri = ""  // data: URI unsupported -> no cover
+        }
 
         Column {
-            id: headerColumn
-            width: parent.width
-            spacing: platformStyle.paddingMedium
-
-            Image {
-                id: cover
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(parent.width - 2 * platformStyle.paddingLarge, 200)
-                height: width * 1.4
-                sourceSize.width: width   // decode at display size, never the raw cover's pixels
-                sourceSize.height: height
-                fillMode: Image.PreserveAspectFit
-                source: bookPage.coverUri
-                visible: bookPage.coverUri !== "" && status === Image.Ready
-                onStatusChanged: if (status === Image.Error) bookPage.coverUri = ""  // data: URI unsupported -> no cover
+            id: info
+            anchors {
+                left: cover.visible ? cover.right : parent.left; right: parent.right; top: parent.top
+                margins: platformStyle.paddingLarge
+            }
+            spacing: platformStyle.paddingSmall
+            Label {
+                width: parent.width
+                color: app.textColor
+                font.pixelSize: platformStyle.fontSizeLarge
+                wrapMode: Text.Wrap
+                maximumLineCount: 4
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: book ? book.title : ""
             }
             Label {
                 width: parent.width
                 color: app.textColor
+                font.pixelSize: platformStyle.fontSizeSmall
+                elide: Text.ElideRight
                 textFormat: Text.PlainText
-text: book ? Api.esc(book.title) : ""
-                font.bold: true
+                text: book ? book.author || "Anonymous" : ""
+            }
+            Label {
+                width: parent.width
+                color: app.subColor
+                font.pixelSize: platformStyle.fontSizeSmall
                 wrapMode: Text.Wrap
-            }
-            Label {
-                width: parent.width
-                color: app.subColor
-                textFormat: Text.PlainText
-text: book ? Api.esc(book.author || "Anonymous") + " · " + book.chapters.length + " chapters" : ""
-                font.italic: true
-            }
-            Label {
-                width: parent.width
-                color: app.subColor
-                textFormat: Text.PlainText
-text: book ? Api.bookStatsLabel(book) : ""
-                visible: text !== ""
-                font.italic: true
-            }
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: book !== null && Api.bookProgressLabel(book) !== ""
-                text: "Continue — " + Api.bookProgressLabel(book)
-                onClicked: {
-                    var at = Api.continueAt(book);
-                    bookPage.openAt(at.ch, at.page);
-                }
-            }
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: book !== null && Api.bookProgressLabel(book) !== ""
-                text: "Start over"
-                onClicked: bookPage.startOver()
-            }
-            Label {
-                color: app.subColor
-                textFormat: Text.PlainText
-text: Api.esc(bookPage.error)
-                visible: bookPage.error !== ""
+                text: Api.bookStatsLabel(book)
             }
         }
+    }
 
-        ListView {
-            id: toc
-            y: headerColumn.height + platformStyle.paddingMedium
+    Column {
+        id: readBox
+        anchors {
+            top: header.bottom; left: parent.left; right: parent.right
+            leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingLarge
+        }
+        spacing: platformStyle.paddingMedium
+        visible: book !== null
+        Button {
             width: parent.width
-            height: bookPage.height - y - marksBox.height
-            model: book ? book.chapters : []
+            platformInverted: app.platformInverted
+            text: Api.bookProgressLabel(book) === "" ? "Start reading" : "Continue reading"
+            onClicked: {
+                var at = Api.continueAt(book);
+                bookPage.openAt(at.ch, at.page);
+            }
+        }
+        Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            font.pixelSize: platformStyle.fontSizeSmall
+            color: app.subColor
+            visible: text !== ""
+            text: Api.bookPlaceLabel(book)
+        }
+        Item { width: 1; height: platformStyle.paddingSmall }
+    }
+
+    Label {
+        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 2 * platformStyle.paddingLarge }
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        color: app.subColor
+        textFormat: Text.PlainText
+        text: bookPage.error
+    }
+    BusyIndicator {
+        anchors.centerIn: parent
+        platformInverted: app.platformInverted
+        running: visible
+        visible: book === null && bookPage.error === ""
+    }
+
+    ListView {
+        id: toc
+        anchors { top: readBox.bottom; left: parent.left; right: parent.right; bottom: marksBox.top }
+        model: book ? book.chapters : []
+        clip: true
+        delegate: ListItem {
+            height: 56
+            platformInverted: app.platformInverted
+            onClicked: bookPage.openAt(index, 0)
+            ListItemText {
+                id: tocPages
+                anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                role: "SubTitle"
+                color: app.subColor
+                text: Api.tocPages(modelData)
+            }
+            ListItemText {
+                anchors {
+                    left: parent.left; right: tocPages.left; verticalCenter: parent.verticalCenter
+                    leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingMedium
+                }
+                role: "Title"
+                color: app.textColor
+                textFormat: Text.PlainText
+                text: Api.tocLabel(modelData, index)
+            }
+        }
+    }
+
+    Column {
+        id: marksBox
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        visible: book !== null && book.bookmarks && book.bookmarks.length > 0
+        height: visible ? marksTitle.height + marksList.height + 1 : 0
+        Rectangle { width: parent.width; height: 1; color: app.lineColor }
+        Item {
+            id: marksTitle
+            width: parent.width
+            height: marksName.height + 2 * platformStyle.paddingMedium
+            Label {
+                id: marksName
+                anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                text: "Bookmarks"
+                font.pixelSize: platformStyle.fontSizeSmall
+                color: app.accentColor
+            }
+            Label {
+                anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                text: "Hold to delete"
+                font.pixelSize: platformStyle.fontSizeSmall
+                color: app.subColor
+            }
+        }
+        ListView {
+            id: marksList
+            width: parent.width
+            height: Math.min(contentHeight, 144)
             clip: true
+            model: book && book.bookmarks ? book.bookmarks : []
             delegate: ListItem {
-                height: tocText.height + 2 * platformStyle.paddingMedium
-                onClicked: bookPage.openAt(index, 0)
+                height: 48
+                platformInverted: app.platformInverted
+                onClicked: bookPage.openAt(modelData.ch, modelData.page)
+                onPressAndHold: { markDialog.mark = index; markDialog.open(); }
                 ListItemText {
-                    id: tocText
-                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingMedium }
-                    role: "Title"
+                    anchors {
+                        left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter
+                        leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingLarge
+                    }
+                    role: "SubTitle"
                     color: app.textColor
                     textFormat: Text.PlainText
-text: Api.tocLabel(modelData, index)
+                    text: Api.bookmarkLabel(modelData)
                 }
             }
         }
+    }
 
-        // bookmarks, pinned to the bottom of the scroll area
-        Column {
-            id: marksBox
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            visible: book !== null && book.bookmarks && book.bookmarks.length > 0
-            height: visible ? marksTitle.height + marksList.height : 0
-            Label {
-                id: marksTitle
-                text: "Bookmarks (" + (book && book.bookmarks ? book.bookmarks.length : 0) + "):"
-                color: app.subColor
-                font.italic: true
+    QueryDialog {
+        id: markDialog
+        property int mark: -1
+        platformInverted: app.platformInverted
+        titleText: "Delete bookmark?"
+        message: "You'll keep your place in the book."
+        acceptButtonText: "Delete"
+        rejectButtonText: "Cancel"
+        onAccepted: bookPage.delBookmark(mark)
+    }
+
+    QueryDialog {
+        id: repageDialog
+        platformInverted: app.platformInverted
+        titleText: "Change page length?"
+        message: "This splits the book into pages of " + Api.fmtNum(app.rechunkChars)
+                 + " characters, the length chosen in Settings. You'll lose your place and bookmarks in it."
+        acceptButtonText: "Change"
+        rejectButtonText: "Cancel"
+        onAccepted: bookPage.repage()
+    }
+
+    Menu {
+        id: menu
+        platformInverted: app.platformInverted
+        content: MenuLayout {
+            MenuItem {
+                text: "Start over"
+                platformInverted: app.platformInverted
+                visible: Api.bookProgressLabel(book) !== ""
+                onClicked: bookPage.startOver()
             }
-            ListView {
-                id: marksList
-                width: parent.width
-                height: Math.min(contentHeight, 160)
-                clip: true
-                model: book ? book.bookmarks : []
-                delegate: ListItem {
-                    height: markText.height + 2 * platformStyle.paddingSmall
-                    onClicked: bookPage.openAt(modelData.ch, modelData.page)
-                    onPressAndHold: bookPage.delBookmark(index)
-                    ListItemText {
-                        id: markText
-                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
-                        role: "SubTitle"
-                        color: app.subColor
-                        textFormat: Text.PlainText
-text: "★ " + Api.bookmarkLabel(modelData)
-                    }
-                }
+            MenuItem {
+                text: "Change page length"
+                platformInverted: app.platformInverted
+                onClicked: repageDialog.open()
             }
         }
     }
 
     tools: ToolBarLayout {
         ToolButton {
-            text: "Back"
+            iconSource: "toolbar-back"
+            platformInverted: app.platformInverted
             onClicked: app.pageStack.pop()
         }
         ToolButton {
-            text: "Reload"
+            iconSource: "toolbar-refresh"
+            platformInverted: app.platformInverted
             onClicked: bookPage.load()
         }
         ToolButton {
-            text: "Re-page"
-            visible: book !== null
-            onClicked: bookPage.repage()
+            iconSource: "toolbar-menu"
+            platformInverted: app.platformInverted
+            enabled: book !== null
+            onClicked: menu.open()
         }
     }
 

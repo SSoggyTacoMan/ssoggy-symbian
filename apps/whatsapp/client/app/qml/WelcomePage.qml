@@ -88,7 +88,7 @@ Page {
                 app.accountChanged();  // replies for the old account are stale from now on
                 busy = false;
                 ok = true;
-                result = "You're in. Now link WhatsApp...";
+                result = "You're in. Now link WhatsApp…";
                 startTimer.start();
             } else {
                 // full, or turned invite-only meanwhile: the code field takes over
@@ -279,7 +279,7 @@ Page {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: page.ok ? page.result : "Getting things ready..."
+                    text: page.ok ? page.result : "Getting things ready…"
                     color: page.ok ? app.green : platformStyle.colorNormalLight
                 }
             }
@@ -292,7 +292,7 @@ Page {
                 Label { width: parent.width; wrapMode: Text.WordWrap; color: "#FF8A80"; text: page.result }
                 Button {
                     width: parent.width
-                    text: page.busy ? "Trying..." : "Try again"
+                    text: page.busy ? "Trying…" : "Try again"
                     enabled: !page.busy
                     onClicked: page.probe()
                 }
@@ -320,7 +320,7 @@ Page {
             Button {
                 visible: invite.visible
                 width: parent.width
-                text: page.busy ? "Joining..." : "Join"
+                text: page.busy ? "Joining…" : "Join"
                 enabled: !page.busy && !page.ok
                 onClicked: page.join()
             }
@@ -365,7 +365,7 @@ Page {
                     wrapMode: Text.WordWrap
                     color: platformStyle.colorNormalMid
                     font.pixelSize: platformStyle.fontSizeSmall
-                    text: "They run: admin approve " + page.pairCode + "\nWaiting for approval..."
+                    text: "They run: admin approve " + page.pairCode + "\nWaiting for approval…"
                 }
                 Button {
                     width: parent.width

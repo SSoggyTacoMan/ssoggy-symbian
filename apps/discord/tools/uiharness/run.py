@@ -849,10 +849,15 @@ class Harness:
         elif s == "settings":
             self.at(2200, lambda: self.pjs("openTab('you')"))
             self.at(3000, lambda: self.shot("01-you"))
-            self.at(3200, lambda: self.js("app.openSetup(false)"))
-            self.at(4200, lambda: self.shot("02-connection-settings"))
-            self.at(4400, lambda: self.check(self.pjs("urlField.text") == BASE, "relay url not shown"))
-            end = 4800
+            # the App rows are below the fold
+            self.at(3100, lambda: self.pjs("youFlick.contentY = Math.min(560, youFlick.contentHeight - youFlick.height)"))
+            self.at(3500, lambda: self.shot("01b-you-app"))
+            self.at(3600, lambda: self.pjs("youFlick.contentY = youFlick.contentHeight - youFlick.height"))
+            self.at(4000, lambda: self.shot("01c-you-end"))
+            self.at(4200, lambda: self.js("app.openSetup(false)"))
+            self.at(5200, lambda: self.shot("02-connection-settings"))
+            self.at(5400, lambda: self.check(self.pjs("urlField.text") == BASE, "relay url not shown"))
+            end = 5800
         elif s == "offline":
             self.at(2600, lambda: self.shot("01-online"))
             # point the client at a dead port: reconnect fails, pill + outbox appear

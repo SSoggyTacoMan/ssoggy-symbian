@@ -1,12 +1,10 @@
 import QtQuick 1.1
 import com.nokia.symbian 1.1
-import com.nokia.extras 1.1
 import "js/Api.js" as Api
 import "js/Store.js" as Store
 
 Page {
     id: libraryPage
-    anchors.margins: platformStyle.paddingMedium
 
     Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
 
@@ -16,9 +14,10 @@ Page {
     property variant allBooks: []        // everything the relay sent, before the filter
     property variant books: []           // local title/author matches shown in the list
     property variant globalResults: []  // /v1/search hits inside all books
-    property alias continueVisible: continueBtn.visible  // exposed for the UI harness
-    property alias continueText: continueBtn.text
+    property alias continueVisible: continueRow.visible  // exposed for the UI harness
+    property alias continueText: continueTitle.text
     property int coversLoaded: 0  // rows whose cover thumbnail fetched OK (harness assertion)
+    property bool searchRetry: false  // true while backing off after a 429
 
     function apply() {
         books = Api.sortBooks(Api.filterBooks(allBooks, filter), app.sortMode);
@@ -27,8 +26,6 @@ Page {
         searchTimer.interval = 600;
         searchTimer.restart();  // debounced: the relay rate-limits global search to 1 per 2 s
     }
-
-    property bool searchRetry: false  // true while backing off after a 429
 
     function runGlobalSearch() {
         if (filter.replace(/^\s+|\s+$/g, "") === "" || !app.configured)
@@ -54,22 +51,21 @@ Page {
     }
 
     function refresh() {
+        error = "";
         if (!app.configured) {
-            error = "Set the relay URL and key in Settings first.";
             loadCached();
             return;
         }
         loading = true;
-        error = "";
         app.getJson("/v1/library", function (status, data, err) {
             loading = false;
             if (status === 200 && data && data.books) {
                 allBooks = data.books;
                 Store.cacheLibrary(JSON.stringify(data));
-                error = "";
+                error = "";   // an overlapping refresh may have failed in the meantime
                 apply();
             } else {
-                error = err === "" ? "Could not reach the relay." : err;
+                error = err === "" ? "The relay sent something unexpected. Try again later." : err;
                 loadCached();
             }
         });
@@ -90,39 +86,117 @@ Page {
         apply();
     }
 
+    function emptyText() {
+        if (!app.configured)
+            return "Symao3 reads EPUBs from your own relay. Add its address and key to get started.";
+        if (error !== "")
+            return error;
+        if (allBooks.length === 0)
+            return "No books yet. Open your relay's address followed by /upload on a computer to add an EPUB.";
+        return globalResults.length > 0 ? "No title or author matches." : "Nothing matches \"" + filter + "\".";
+    }
+
     function removeBook(id) {
         deleteDialog.bookId = id;
+        deleteDialog.bookTitle = "";
+        for (var i = 0; i < allBooks.length; i++)
+            if (allBooks[i].id === id)
+                deleteDialog.bookTitle = Api.dialogText(allBooks[i].title);
         deleteDialog.open();
     }
 
-
-    // "Continue reading" shortcut: the book with the newest progress, when there is one
-    Button {
-        id: continueBtn
+    Column {
+        id: top
         anchors { top: parent.top; left: parent.left; right: parent.right }
-        property variant cont: Api.continueBook(libraryPage.allBooks)
-        visible: cont !== null
-        text: cont ? "Continue: " + Api.esc(cont.title)
-                     + (Api.rowProgressLabel(cont) !== "" ? " (" + Api.rowProgressLabel(cont) + ")" : "") : ""
-        onClicked: if (cont) app.pageStack.push(Qt.resolvedUrl("BookPage.qml"), { bookId: cont.id })
-    }
 
-    TextField {
-        id: filterField
-        anchors { top: continueBtn.visible ? continueBtn.bottom : parent.top; left: parent.left; right: parent.right }
-        placeholderText: "Filter by title or author"
-        text: libraryPage.filter
-        onTextChanged: { libraryPage.filter = text; libraryPage.apply(); }
+        Label {
+            x: platformStyle.paddingLarge
+            height: implicitHeight + 2 * platformStyle.paddingMedium
+            verticalAlignment: Text.AlignVCenter
+            text: "Library"
+            font.pixelSize: platformStyle.fontSizeLarge + 4
+            color: app.textColor
+        }
+
+        // the book with the newest progress, when there is one; out of the way while searching
+        ListItem {
+            id: continueRow
+            property variant cont: Api.continueBook(libraryPage.allBooks)
+            visible: cont !== null && libraryPage.filter === ""
+            height: continueCol.height + 2 * platformStyle.paddingMedium
+            platformInverted: app.platformInverted
+            onClicked: if (cont) app.pageStack.push(Qt.resolvedUrl("BookPage.qml"), { bookId: cont.id })
+            Column {
+                id: continueCol
+                anchors {
+                    left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter
+                    leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingLarge
+                }
+                Label {
+                    text: "Continue reading"
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    color: app.accentColor
+                }
+                Label {
+                    id: continueTitle
+                    width: parent.width
+                    elide: Text.ElideRight
+                    font.pixelSize: platformStyle.fontSizeLarge
+                    color: app.textColor
+                    textFormat: Text.PlainText
+                    text: continueRow.cont ? continueRow.cont.title : ""
+                }
+                Label {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    font.pixelSize: platformStyle.fontSizeSmall
+                    color: app.subColor
+                    text: Api.rowProgressLabel(continueRow.cont)
+                }
+            }
+        }
+
+        Item {
+            visible: app.configured || libraryPage.allBooks.length > 0
+            width: parent.width
+            height: filterField.height + 2 * platformStyle.paddingMedium
+            TextField {
+                id: filterField
+                anchors {
+                    left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter
+                    leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingLarge
+                }
+                platformInverted: app.platformInverted
+                placeholderText: "Search titles, authors and text"
+                inputMethodHints: Qt.ImhNoPredictiveText
+                text: libraryPage.filter
+                onTextChanged: { libraryPage.filter = text; libraryPage.apply(); }
+            }
+        }
+
+        // the list below is the saved one
+        Label {
+            visible: libraryPage.error !== "" && libraryPage.allBooks.length > 0
+            x: platformStyle.paddingLarge
+            width: parent.width - 2 * x
+            height: visible ? implicitHeight + platformStyle.paddingMedium : 0
+            wrapMode: Text.Wrap
+            font.pixelSize: platformStyle.fontSizeSmall
+            color: app.subColor
+            textFormat: Text.PlainText
+            text: libraryPage.error + " This is the saved list."
+        }
     }
 
     ListView {
         id: list
-        anchors { top: filterField.bottom; left: parent.left; right: parent.right; bottom: hitsBox.top }
+        anchors { top: top.bottom; left: parent.left; right: parent.right; bottom: hitsBox.top }
         model: books
         clip: true
         delegate: ListItem {
             id: row
-            height: Math.max(thumb.height, titleText.height + subText.height) + 2 * platformStyle.paddingMedium
+            height: 76
+            platformInverted: app.platformInverted
             onClicked: app.pageStack.push(Qt.resolvedUrl("BookPage.qml"), { bookId: modelData.id })
             onPressAndHold: libraryPage.removeBook(modelData.id)
 
@@ -147,95 +221,127 @@ Page {
             }
             Image {
                 id: thumb
-                anchors { left: parent.paddingItem.left; verticalCenter: parent.verticalCenter }
+                anchors { left: parent.left; leftMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
                 width: 40
                 height: 56
                 sourceSize.width: width   // decode at display size, never the raw cover's pixels
                 sourceSize.height: height
                 fillMode: Image.PreserveAspectCrop
+                clip: true                // PreserveAspectCrop paints outside the item without it
                 source: row.coverUri
                 visible: row.coverUri !== "" && status === Image.Ready
                 onStatusChanged: if (status === Image.Error) row.coverUri = ""  // data: URI unsupported -> no thumb
             }
-
             ListItemText {
-                id: titleText
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: platformStyle.paddingMedium }
-                anchors.leftMargin: platformStyle.paddingMedium + (thumb.visible ? thumb.width + platformStyle.paddingSmall : 0)
-                role: "Title"
-                color: app.textColor
-                textFormat: Text.PlainText
-text: Api.esc(modelData.title) + (modelData.author ? " — " + Api.esc(modelData.author) : "")
-            }
-            ListItemText {
-                id: subText
-                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: platformStyle.paddingMedium }
-                anchors.leftMargin: platformStyle.paddingMedium + (thumb.visible ? thumb.width + platformStyle.paddingSmall : 0)
-                textFormat: Text.PlainText
-role: "SubTitle"
+                id: placeText
+                anchors { right: parent.right; rightMargin: platformStyle.paddingLarge; verticalCenter: parent.verticalCenter }
+                role: "SubTitle"
                 color: app.subColor
-                text: modelData.chapters + " chapter" + (modelData.chapters === 1 ? "" : "s")
-                      + (modelData.pages ? " · " + modelData.pages + " p" : "")
-                      + (modelData.words ? " · " + Api.fmtNum(modelData.words) + " words" : "")
-                      + (Api.rowProgressLabel(modelData) !== "" ? " · " + Api.rowProgressLabel(modelData) : "")
+                text: Api.rowPlaceShort(modelData)
             }
-        }
-
-        BusyIndicator {
-            anchors.centerIn: parent
-            running: libraryPage.loading
-            visible: libraryPage.loading
-        }
-        Label {
-            anchors.centerIn: parent
-            visible: !libraryPage.loading && books.length === 0
-            color: app.subColor
-            textFormat: Text.PlainText
-text: libraryPage.error !== "" ? Api.esc(libraryPage.error)
-                 : (libraryPage.allBooks.length === 0
-                    ? "No books yet.\nUpload an EPUB from the relay's /upload page."
-                    : "No title/author matches for \"" + Api.esc(libraryPage.filter) + "\".")
-            horizontalAlignment: Text.AlignHCenter
-        }
-        Label {
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; margins: platformStyle.paddingSmall }
-            visible: libraryPage.error !== "" && books.length > 0
-            color: app.subColor
-            textFormat: Text.PlainText
-text: Api.esc(libraryPage.error) + " (showing the last good list)"
-            font.italic: true
+            Column {
+                anchors {
+                    left: thumb.visible ? thumb.right : parent.left
+                    leftMargin: platformStyle.paddingLarge
+                    right: placeText.left; rightMargin: platformStyle.paddingMedium
+                    verticalCenter: parent.verticalCenter
+                }
+                ListItemText {
+                    width: parent.width
+                    role: "Title"
+                    color: app.textColor
+                    textFormat: Text.PlainText
+                    text: modelData.title
+                }
+                ListItemText {
+                    width: parent.width
+                    role: "SubTitle"
+                    color: app.subColor
+                    textFormat: Text.PlainText
+                    text: Api.rowSubtitle(modelData)
+                }
+            }
         }
     }
 
-    // global in-book search hits (relay /v1/search), shown under the filtered list
+    BusyIndicator {
+        anchors.centerIn: list
+        platformInverted: app.platformInverted
+        running: visible
+        visible: libraryPage.loading && libraryPage.books.length === 0
+    }
+
+    Column {
+        anchors {
+            left: parent.left; right: parent.right; verticalCenter: list.verticalCenter
+            leftMargin: 2 * platformStyle.paddingLarge; rightMargin: 2 * platformStyle.paddingLarge
+        }
+        spacing: platformStyle.paddingLarge
+        visible: !libraryPage.loading && libraryPage.books.length === 0
+        Label {
+            width: parent.width
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
+            color: app.subColor
+            textFormat: Text.PlainText
+            text: libraryPage.emptyText()
+        }
+        Button {
+            anchors.horizontalCenter: parent.horizontalCenter
+            platformInverted: app.platformInverted
+            visible: !app.configured
+            text: "Open settings"
+            onClicked: app.pageStack.push(Qt.resolvedUrl("SettingsPage.qml"))
+        }
+    }
+
+    // hits inside the books (relay /v1/search), under the filtered list
     Item {
         id: hitsBox
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         visible: globalResults.length > 0
-        height: visible ? Math.min(220, parent.height * 0.45) : 0
+        height: visible ? (books.length === 0 ? parent.height * 0.6 : parent.height * 0.4) : 0
+        Rectangle { width: parent.width; height: 1; color: app.lineColor }
         Label {
             id: hitsTitle
-            anchors { top: parent.top; left: parent.left; right: parent.right }
-            text: "In all books (" + globalResults.length + "):"
-            color: app.subColor
-            font.italic: true
+            x: platformStyle.paddingLarge
+            height: implicitHeight + 2 * platformStyle.paddingMedium
+            verticalAlignment: Text.AlignVCenter
+            text: "Found inside books"
+            font.pixelSize: platformStyle.fontSizeSmall
+            color: app.accentColor
         }
         ListView {
             anchors { top: hitsTitle.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
             clip: true
             model: globalResults
             delegate: ListItem {
-                height: hitText.implicitHeight + 2 * platformStyle.paddingSmall
+                height: hitCol.height + 2 * platformStyle.paddingMedium
+                platformInverted: app.platformInverted
                 onClicked: app.pageStack.push(Qt.resolvedUrl("ReaderPage.qml"),
                                                { bookId: modelData.book, ch: modelData.ch, page: modelData.page })
-                ListItemText {
-                    id: hitText
-                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: platformStyle.paddingSmall }
-                    role: "SubTitle"
-                    color: app.subColor
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-text: Api.globalHitLabel(modelData)
+                Column {
+                    id: hitCol
+                    anchors {
+                        left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter
+                        leftMargin: platformStyle.paddingLarge; rightMargin: platformStyle.paddingLarge
+                    }
+                    ListItemText {
+                        width: parent.width
+                        role: "SubTitle"
+                        color: app.subColor
+                        textFormat: Text.PlainText
+                        text: Api.hitPlaceLabel(modelData)
+                    }
+                    ListItemText {
+                        width: parent.width
+                        role: "SubTitle"
+                        color: app.textColor
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        textFormat: Text.PlainText
+                        text: modelData.snippet
+                    }
                 }
             }
         }
@@ -244,29 +350,52 @@ text: Api.globalHitLabel(modelData)
     QueryDialog {
         id: deleteDialog
         property string bookId: ""
-        titleText: "Remove this book from the relay?"
+        property string bookTitle: ""
+        platformInverted: app.platformInverted
+        titleText: "Remove book?"
+        message: bookTitle + "\n\nThis deletes it from the relay, along with your place and bookmarks."
         acceptButtonText: "Remove"
         rejectButtonText: "Cancel"
         onAccepted: {
             app.deleteBook(bookId, function (ok, err) {
-                app.toast(ok ? "Removed." : "Remove failed: " + err);
+                app.toast(ok ? "Book removed" : "Couldn't remove the book. " + err);
                 refresh();
             });
         }
     }
 
+    Menu {
+        id: menu
+        platformInverted: app.platformInverted
+        content: MenuLayout {
+            MenuItem {
+                text: app.sortMode === "recent" ? "Sort by title" : "Sort by last read"
+                platformInverted: app.platformInverted
+                onClicked: { app.cycleSort(); libraryPage.reSort(); }
+            }
+            MenuItem {
+                text: "Settings"
+                platformInverted: app.platformInverted
+                onClicked: app.pageStack.push(Qt.resolvedUrl("SettingsPage.qml"))
+            }
+        }
+    }
+
     tools: ToolBarLayout {
         ToolButton {
-            text: "Refresh"
+            iconSource: "toolbar-back"
+            platformInverted: app.platformInverted
+            onClicked: Qt.quit()
+        }
+        ToolButton {
+            iconSource: "toolbar-refresh"
+            platformInverted: app.platformInverted
             onClicked: libraryPage.refresh()
         }
         ToolButton {
-            text: app.sortMode === "recent" ? "Sort: recent" : "Sort: title"
-            onClicked: { app.cycleSort(); libraryPage.reSort(); }
-        }
-        ToolButton {
-            text: "Settings"
-            onClicked: app.pageStack.push(Qt.resolvedUrl("SettingsPage.qml"))
+            iconSource: "toolbar-menu"
+            platformInverted: app.platformInverted
+            onClicked: menu.open()
         }
     }
 

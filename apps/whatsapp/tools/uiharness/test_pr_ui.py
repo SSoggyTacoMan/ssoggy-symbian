@@ -82,7 +82,7 @@ def check_empty_chat_list_states(ui):
     ui.pjs("filter = 'groups'")
     assert ui.pjs(f"({state}).title") == "No groups yet"
     ui.pjs("filter = 'all'; app.accountState = 'starting'")
-    assert ui.pjs(f"({state}).title") == "Getting your chats..."
+    assert ui.pjs(f"({state}).title") == "Getting your chats…"
     assert ui.pjs(f"({state}).icon") == "wait"
     ui.pjs("query = 'zebra'; searchingServer = false")
     assert ui.pjs(f"({state}).title") == "Nothing found"

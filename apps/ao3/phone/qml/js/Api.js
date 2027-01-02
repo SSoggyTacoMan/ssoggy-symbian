@@ -48,22 +48,42 @@ function parseJson(text) {
     }
 }
 
-// "Ch 3/12 · p 2 · 25%" for a library row (row.chapters is a count, row.progress may be null).
-// The % is chapter-based (rows don't carry per-chapter page counts); BookPage shows the exact one.
+// "Chapter 3 of 12, page 2"
+function placeLabel(ch, chapters, page) {
+    return "Chapter " + (ch + 1) + " of " + chapters + ", page " + (page + 1);
+}
+
+// where you are in a library row (row.chapters is a count, row.progress may be null)
 function rowProgressLabel(row) {
     var p = row && row.progress;
     if (!p || typeof row.chapters !== "number" || row.chapters < 1)
         return "";
-    var pct = Math.round(100 * Math.min(1, Math.max(0, p.ch / row.chapters)));
-    return "Ch " + (p.ch + 1) + "/" + row.chapters + " · p " + (p.page + 1) + " · " + pct + "%";
+    return placeLabel(p.ch, row.chapters, p.page);
 }
 
-// same, for a book whose chapters are a list (book_info response)
+// "Chapter 3" at the end of a library row ("Page 3" for a one-chapter work), "" when unread. Not a
+// percentage: rows carry no per-chapter page counts, so it would disagree with the book page's.
+function rowPlaceShort(row) {
+    var p = row && row.progress;
+    if (!p)
+        return "";
+    return row.chapters === 1 ? "Page " + (p.page + 1) : "Chapter " + (p.ch + 1);
+}
+
+// "writer one, 4,510 words" under a title in the library
+function rowSubtitle(row) {
+    if (!row)
+        return "";
+    var s = row.author || "Anonymous";
+    return row.words ? s + ", " + plural(row.words, "word") : s;
+}
+
+// same as rowProgressLabel, for a book whose chapters are a list (book_info response)
 function bookProgressLabel(book) {
     var p = book && book.progress;
     if (!p || !book.chapters || book.chapters.length < 1)
         return "";
-    return "Ch " + (p.ch + 1) + "/" + book.chapters.length + " · p " + (p.page + 1);
+    return placeLabel(p.ch, book.chapters.length, p.page);
 }
 
 // exact 0..1 fraction read for a book_info response: pages of the finished chapters plus the
@@ -84,36 +104,39 @@ function bookProgressFrac(book) {
     return frac;
 }
 
-// 1234567 -> "1 234 567" (space group separator; Qt 4.7 has no toLocaleString)
+// 1234567 -> "1,234,567" (Qt 4.7 has no toLocaleString)
 function fmtNum(n) {
     var s = "" + (n || 0), out = "";
     while (s.length > 3) {
-        out = " " + s.slice(-3) + out;
+        out = "," + s.slice(-3) + out;
         s = s.slice(0, -3);
     }
     return s + out;
 }
 
-// "1 234 pages · 56 789 words · 42% read" for the book page header; "" when nothing to show
+// "1 page", "1,234 pages"
+function plural(n, word) {
+    return fmtNum(n) + " " + word + (n === 1 ? "" : "s");
+}
+
+// "2 chapters, 1,234 pages, 56,789 words" for the book page; "" when nothing to show
 function bookStatsLabel(book) {
     if (!book || !book.chapters || book.chapters.length < 1)
         return "";
-    var s = fmtNum(book.pages) + " pages · " + fmtNum(book.words || 0) + " words";
-    if (book.progress)
-        s += " · " + Math.round(bookProgressFrac(book) * 100) + "% read";
-    return s;
+    var s = plural(book.chapters.length, "chapter") + ", " + plural(book.pages || 0, "page");
+    return book.words ? s + ", " + plural(book.words, "word") : s;
 }
 
-// Remote strings shown in Label/ListItemText/Button (AutoText inside those components):
-// escape so markup in a title, author or snippet can never render as rich text or a link.
-function esc(s) {
-    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// "Chapter 2 of 2, page 1 (42% read)"; "" for a book that was never opened
+function bookPlaceLabel(book) {
+    var s = bookProgressLabel(book);
+    return s === "" ? "" : s + " (" + Math.round(bookProgressFrac(book) * 100) + "% read)";
 }
 
 function pageLabel(page) {
     if (!page)
         return "";
-    return esc(page.title) + " · " + (page.page + 1) + "/" + page.pages;
+    return "Page " + (page.page + 1) + " of " + page.pages;
 }
 
 // 0..1 fraction of the book read, for the reader's progress bar. Chapters are weighted
@@ -128,19 +151,30 @@ function progressFrac(page) {
     return frac;
 }
 
-// "~12 min left" from the book's word count and where we are (pages as the fraction read).
+// "12 min left" from the book's word count and where we are (pages as the fraction read).
 // 200 wpm is a calm reading pace; returns "" when the relay didn't say the word count.
 function etaLabel(bookWords, chapters, ch, page, pages, wpm) {
     if (!bookWords || !chapters || chapters < 1)
         return "";
     wpm = wpm || 200;
     var left = Math.round(bookWords * (1 - progressFrac({ chapters: chapters, ch: ch, page: page, pages: pages })) / wpm);
-    return "~" + left + " min left";
+    if (left < 1)
+        return "less than a minute left";
+    if (left < 60)
+        return left + " min left";
+    return Math.floor(left / 60) + " h " + (left % 60) + " min left";
 }
 
+// "2. Two", or the bare title when it already numbers itself ("Chapter 2", "2. Two")
 function tocLabel(ch, index) {
-    var pages = ch && typeof ch.pages === "number" ? " (" + ch.pages + " p)" : "";
-    return (index + 1) + ". " + (ch && ch.title ? esc(ch.title) : "Chapter " + (index + 1)) + pages;
+    var title = ch && ch.title ? "" + ch.title : "";
+    if (title === "")
+        return "Chapter " + (index + 1);
+    return /^(chapter\b|\d)/i.test(title) ? title : (index + 1) + ". " + title;
+}
+
+function tocPages(ch) {
+    return ch && typeof ch.pages === "number" ? plural(ch.pages, "page") : "";
 }
 
 function dataUri(mime, b64) {
@@ -233,20 +267,37 @@ function continueAt(book) {
     return { ch: 0, page: 0 };
 }
 
-// "Ch 3 p 2 — the good part" (note omitted when empty)
+// "Chapter 3, page 2: the good part" (note omitted when empty)
 function bookmarkLabel(bm) {
     if (!bm)
         return "";
-    var s = "Ch " + ((bm.ch || 0) + 1) + " p " + ((bm.page || 0) + 1);
-    return bm.note ? s + " — " + bm.note : s;
+    var s = "Chapter " + ((bm.ch || 0) + 1) + ", page " + ((bm.page || 0) + 1);
+    return bm.note ? s + ": " + bm.note : s;
 }
 
-// Label for a global-search hit: "Title — Ch 3 p 2: …snippet…"
-function globalHitLabel(hit) {
+// Belle's dialogs have no textFormat (AutoText), so a title must not look like markup there.
+function dialogText(s) { return ("" + (s || "")).replace(/</g, "\u2039").replace(/&lt;/g, "\u2039"); }
+
+// What to tell the reader when the relay answered with an error status.
+function httpErrText(status, text) {
+    if (status === 401 || status === 403)
+        return "The relay key is wrong. Check it in Settings.";
+    if (status === 404)
+        return "The relay doesn't have this. Check its address in Settings, or refresh the library.";
+    if (status === 429)
+        return "Too many requests. Wait a few seconds and try again.";
+    // the relay's own messages are one plain line; a proxy's error page is HTML
+    if (text && text.length < 160 && text.indexOf("<") < 0 && text.indexOf("{") < 0)
+        return text;
+    return "The relay had a problem (error " + status + "). Try again later.";
+}
+
+// Where a search hit is: "Long Sample, chapter 3, page 2", or without the title inside one book
+function hitPlaceLabel(hit) {
     if (!hit)
         return "";
-    var ch = hit.ch || 0, page = hit.page || 0;  // missing fields must not print NaN
-    return esc(hit.title || "?") + " — Ch " + (ch + 1) + " p " + (page + 1) + ": " + esc(hit.snippet || "");
+    var place = "hapter " + ((hit.ch || 0) + 1) + ", page " + ((hit.page || 0) + 1);  // missing fields must not print NaN
+    return hit.title ? hit.title + ", c" + place : "C" + place;
 }
 
 // Case-insensitive substring filter over title+author for the library list. Pure; new array.

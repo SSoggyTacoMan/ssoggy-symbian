@@ -136,7 +136,7 @@ Page {
                 color: page.error === "rate_limited" ? "#fee75c" : "#ed4245"
                 font.pixelSize: T.fontSmall
                 text: page.error === "rate_limited"
-                      ? "Too many requests — try again in a moment."
+                      ? "Too many requests. Try again in a moment."
                       : "Couldn't load this profile."
             }
         }

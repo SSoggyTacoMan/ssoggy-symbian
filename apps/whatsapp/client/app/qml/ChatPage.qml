@@ -285,7 +285,7 @@ Page {
         if (text.replace(/\s+/g, "") === "")
             return;
         if (text.length > 4096) {  // the relay's MAX_TEXT: refuse here, not with a 400 after the fact
-            sendNote = "Message too long - the limit is 4096 characters";
+            sendNote = "That message is too long. The limit is 4096 characters.";
             noteTimer.restart();
             return;
         }
@@ -302,7 +302,7 @@ Page {
         composer.text = "";
         Store.saveDraft(chatId, "");
         unreadMarker = -1;
-        typingSentAt = 0;  // the message itself ends our "typing..." in WhatsApp
+        typingSentAt = 0;  // the message itself ends our "typing…" in WhatsApp
         pausedTimer.stop();
         app.outbox.add({ cid: cid, chat: chatId, text: text, replyTo: replyTo,
                          quoted: replyTo !== "" ? quotedText : "", ts: now });
@@ -663,7 +663,7 @@ Page {
         anchors.top: header.bottom
         visible: page.slowDown !== ""
         kind: "warn"
-        text: page.slowDown + " - sending in " + Util.waitText(page.retryIn)
+        text: page.slowDown + ", sending in " + Util.waitText(page.retryIn)
     }
     Banner {
         id: noteBanner
@@ -682,7 +682,7 @@ Page {
         anchors.top: slowBanner.bottom
         visible: !app.online || app.accountState !== "ready"
         kind: "warn"
-        text: !app.online ? "Reconnecting..." : "WhatsApp isn't connected right now"
+        text: !app.online ? "Reconnecting…" : "WhatsApp isn't connected right now"
     }
 
     Rectangle {  // opened at a search hit: the newest messages are a tap away

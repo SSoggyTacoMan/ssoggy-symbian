@@ -78,30 +78,31 @@ Page {
                 text: model.prefix
                 color: item.mode === "pressed" ? platformStyle.colorPressed : platformStyle.colorNormalDark
             }
-            ListItemText {
-                textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                role: "Title"
+            Column {
                 anchors.left: hash.right; anchors.leftMargin: platformStyle.paddingSmall
                 anchors.right: badge.left; anchors.rightMargin: platformStyle.paddingMedium
                 anchors.verticalCenter: parent.verticalCenter
-                text: name
-                elide: Text.ElideRight
-                // No `mode` passed: ListItemText would overwrite this binding on press.
-                color: item.mode === "pressed" ? platformStyle.colorPressed
-                     : item.muted ? platformStyle.colorNormalDark
-                     : hasUnread ? platformStyle.colorNormalLight : platformStyle.colorNormalMid
-            }
-            ListItemText {
-                visible: model.kind === "thread" || model.kind === "forum"
-                role: "SubTitle"
-                anchors.left: hash.right; anchors.leftMargin: platformStyle.paddingSmall
-                anchors.right: badge.left; anchors.rightMargin: platformStyle.paddingMedium
-                anchors.bottom: item.paddingItem.bottom
-                textFormat: Text.PlainText
-                text: model.kind === "forum" ? "Forum — posts live in threads"
-                     : (model.replies || 0) + " replies"
-                color: platformStyle.colorNormalMid
-                font.pixelSize: T.fontTiny
+                ListItemText {
+                    textFormat: Text.PlainText  // remote strings: never auto-detect rich text
+                    role: "Title"
+                    width: parent.width
+                    text: name
+                    elide: Text.ElideRight
+                    // No `mode` passed: ListItemText would overwrite this binding on press.
+                    color: item.mode === "pressed" ? platformStyle.colorPressed
+                         : item.muted ? platformStyle.colorNormalDark
+                         : hasUnread ? platformStyle.colorNormalLight : platformStyle.colorNormalMid
+                }
+                ListItemText {
+                    visible: model.kind === "thread" || model.kind === "forum"
+                    role: "SubTitle"
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    text: model.kind === "forum" ? "Forum"
+                         : (model.replies || 0) + (model.replies === 1 ? " reply" : " replies")
+                    color: platformStyle.colorNormalMid
+                    font.pixelSize: T.fontTiny
+                }
             }
             Badge {
                 lite: page.client ? page.client.liteMode : false

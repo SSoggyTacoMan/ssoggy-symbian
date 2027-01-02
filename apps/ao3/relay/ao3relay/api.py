@@ -39,39 +39,82 @@ class _RateLimit:
 _uploads = _RateLimit(UPLOAD_MIN_INTERVAL)
 _searches = _RateLimit(SEARCH_MIN_INTERVAL)
 
-UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Symao3</title>
-<style>body{font-family:sans-serif;max-width:34em;margin:1em auto;padding:0 .5em}li{margin:.4em 0}
-button{margin-left:.5em}pre{white-space:pre-wrap;background:#eee;padding:.5em}</style>
-<h3>Symao3 — EPUB library</h3>
-<p>Relay key: <input id=k type=password size=40></p>
-<p><input id=f type=file accept=".epub"> <button onclick=up()>Upload</button> <span id=s></span></p>
-<pre id=o></pre>
+UPLOAD_PAGE = """<!doctype html><html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Symao3 library</title>
+<style>
+:root{color-scheme:light dark;--line:#ccc;--sub:#555;--accent:#2b5797}
+@media(prefers-color-scheme:dark){:root{--line:#444;--sub:#aaa;--accent:#8fb4e8}}
+body{font:16px/1.45 system-ui,sans-serif;max-width:36em;margin:1.5em auto;padding:0 1em}
+h1{font-size:1.5em;margin:0 0 .8em}h2{font-size:1.15em;margin:2em 0 .3em}
+label{display:block;margin:.9em 0 .25em}input{font:inherit;max-width:100%;box-sizing:border-box}
+input[type=password]{width:100%;padding:.4em}button{font:inherit;padding:.3em .8em}
+.sub{color:var(--sub)}#msg{min-height:1.5em;margin:.8em 0}
+ul{list-style:none;margin:0;padding:0}li{border-top:1px solid var(--line);padding:.8em 0}
+li p{margin:0 0 .5em}li b{color:var(--accent)}li button{margin-right:.5em}
+</style>
+<h1>Symao3 library</h1>
+<form id=key-form><label for=k>Relay key</label>
+<input id=k type=password autocomplete=current-password> <p><button>Show my books</button></p></form>
+<label for=f>Add an EPUB</label>
+<input id=f type=file accept=".epub"> <button id=add>Upload</button>
+<p id=msg role=status></p>
+<h2>Books</h2>
+<p id=empty class=sub>Enter your relay key to see your books.</p>
 <ul id=lib></ul>
 <script>
-function key(){return document.getElementById('k').value}
-function up(){var f=document.getElementById('f').files[0];if(!f)return;
-document.getElementById('s').textContent='uploading…';
-fetch('/v1/upload',{method:'POST',headers:{'X-Relay-Key':key()},body:f})
-.then(function(r){return r.text().then(function(t){return {s:r.status,t:t}})})
-.then(function(r){document.getElementById('o').textContent=r.t;
-document.getElementById('s').textContent=r.s===200?'uploaded':'failed ('+r.s+')';list()})}
-function del(id){fetch('/v1/book/'+id,{method:'DELETE',headers:{'X-Relay-Key':key()}}).then(list)}
-function rechunk(id){var n=prompt('Page size in characters (1000-20000, default 5000):','5000');if(!n)return;
-fetch('/v1/book/'+id+'/rechunk?chars='+encodeURIComponent(n),{method:'POST',headers:{'X-Relay-Key':key()}})
-.then(function(r){return r.text().then(function(t){return {s:r.status,t:t}})})
-.then(function(r){document.getElementById('o').textContent=r.s===200?'re-chunked (progress and bookmarks reset): '+r.t:'failed ('+r.s+') '+r.t;list()})}
-function list(){fetch('/v1/library',{headers:{'X-Relay-Key':key()}}).then(function(r){return r.json()})
-.then(function(d){var u=document.getElementById('lib');u.textContent='';
-(d.books||[]).forEach(function(b){var li=document.createElement('li');
-li.textContent=b.title+(b.author?' — '+b.author:'')+' · '+b.chapters+' ch'+(b.pages?', '+b.pages+' p':'')
-+(b.words?', '+b.words+' words':'')+(b.progress?' · at ch '+(b.progress.ch+1)+' p '+(b.progress.page+1):'');
-var btn=document.createElement('button');btn.textContent='remove';btn.onclick=function(){del(b.id)};
-li.appendChild(btn);
-var rb=document.createElement('button');rb.textContent='re-chunk';rb.onclick=function(){rechunk(b.id)};
-li.appendChild(rb);u.appendChild(li)})})}
-list();
-</script>"""
+function $(id){return document.getElementById(id)}
+function say(t){$('msg').textContent=t}
+function n(v,w){return Number(v||0).toLocaleString('en')+' '+w+(v===1?'':'s')}
+function call(method,path,body){
+  return fetch(path,{method:method,headers:{'X-Relay-Key':$('k').value},body:body}).then(function(r){
+    return r.text().then(function(t){
+      var d=null;try{d=JSON.parse(t)}catch(e){}
+      if(r.ok)return d;
+      if(r.status===403)throw new Error('That relay key is wrong.');
+      if(r.status===429)throw new Error('Too many requests. Wait a few seconds and try again.');
+      throw new Error(d&&d.error?'The relay said: '+d.error+'.':'The relay had a problem (error '+r.status+').');
+    })},function(){throw new Error("The relay didn't answer. Check your connection.")});
+}
+function fail(e){say(e.message)}
+function upload(){
+  var f=$('f').files[0];
+  if(!f){say('Choose an EPUB file first.');return}
+  say('Uploading '+f.name+'\u2026');$('add').disabled=true;
+  call('POST','/v1/upload',f).then(function(){say(f.name+' is in your library.');$('f').value='';return list()})
+    .catch(fail).then(function(){$('add').disabled=false});
+}
+function remove(b){
+  if(!confirm('Remove "'+b.title+'"? Your place and bookmarks in it are deleted too.'))return;
+  call('DELETE','/v1/book/'+b.id).then(function(){say('Removed '+b.title+'.');return list()}).catch(fail);
+}
+function resize(b){
+  var c=prompt('Characters per page, from 1000 to 20000. You lose your place and bookmarks in this book.','5000');
+  if(!c)return;
+  call('POST','/v1/book/'+b.id+'/rechunk?chars='+encodeURIComponent(c))
+    .then(function(d){say(b.title+' now has '+n(d.pages,'page')+'.');return list()}).catch(fail);
+}
+function button(text,fn){var b=document.createElement('button');b.textContent=text;b.onclick=fn;return b}
+function line(tag,text,cls){var e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function list(){
+  return call('GET','/v1/library').then(function(d){
+    var u=$('lib'),books=d.books||[];u.textContent='';
+    $('empty').textContent=books.length?'':'No books yet. Upload an EPUB to start.';
+    books.forEach(function(b){
+      var li=document.createElement('li'),p=document.createElement('p');
+      p.appendChild(line('b',b.title));p.appendChild(document.createElement('br'));
+      p.appendChild(line('span',b.author||'Anonymous'));p.appendChild(document.createElement('br'));
+      p.appendChild(line('span',n(b.chapters,'chapter')+', '+n(b.pages,'page')+', '+n(b.words,'word')
+        +(b.progress?'. You are at chapter '+(b.progress.ch+1)+', page '+(b.progress.page+1)+'.':''),'sub'));
+      li.appendChild(p);
+      li.appendChild(button('Change page length',function(){resize(b)}));
+      li.appendChild(button('Remove',function(){remove(b)}));
+      u.appendChild(li);
+    })});
+}
+$('add').onclick=upload;
+$('key-form').onsubmit=function(e){e.preventDefault();say('');list().catch(fail)};
+</script></html>"""
 
 
 def _chapter_page(book, n, page):
