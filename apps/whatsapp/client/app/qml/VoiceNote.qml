@@ -69,10 +69,10 @@ Item {
 
     Text {
         anchors { left: track.left; top: track.bottom; topMargin: 6 }
-        text: root.failed ? "Not sent - tap to retry"
-            : root.sending ? "Sending..."
+        text: root.failed ? "Not sent. Tap to retry."
+            : root.sending ? "Sending…"
             : root.current ? Util.duration(app.voicePosition) + " / " + Util.duration(app.voiceDuration)
-            : (root.loading ? "Loading..." : "Voice message")
+            : (root.loading ? "Loading…" : "Voice message")
         color: root.mine ? "#DDEFEA" : platformStyle.colorNormalMid
         font.family: platformStyle.fontFamilyRegular
         font.pixelSize: platformStyle.fontSizeSmall

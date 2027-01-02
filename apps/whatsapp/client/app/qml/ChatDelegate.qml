@@ -81,7 +81,7 @@ ListItem {
         }
     }
 
-    Text {  // last message, or "typing..." in green while they type
+    Text {  // last message, or "typing…" in green while they type
         id: snippet
         property bool typing: model.typing !== undefined && model.typing !== ""
         anchors {
@@ -89,7 +89,7 @@ ListItem {
             right: badges.left; rightMargin: platformStyle.paddingMedium
             bottom: root.paddingItem.bottom
         }
-        text: typing ? model.typing + "..." : Util.snippetText({ snippet: model.snippet, snippet_me: model.snippetMe })
+        text: typing ? model.typing + "…" : Util.snippetText({ snippet: model.snippet, snippet_me: model.snippetMe })
         elide: Text.ElideRight
         maximumLineCount: 1
         textFormat: Text.PlainText

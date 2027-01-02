@@ -80,7 +80,7 @@ Page {
         probe = Catalog.smallest(parsed.apps);
         step = 3;
         startedAt = "" + ms();
-        add(true, "Downloading " + probe.sisFile + " (" + Catalog.formatSize(probe.size) + ")...");
+        add(true, "Downloading " + probe.sisFile + " (" + Catalog.formatSize(probe.size) + ")…");
         job = fetcher.download(probe.sisFile, probe.size, probe.sha256);
     }
 
@@ -119,7 +119,7 @@ Page {
         spacing: platformStyle.paddingMedium
         Button {
             width: parent.width
-            text: page.running ? "Testing..." : "Run the tests"
+            text: page.running ? "Testing…" : "Run the tests"
             enabled: !page.running
             onClicked: page.run()
         }

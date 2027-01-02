@@ -3,6 +3,14 @@
 What got built, when, and what was learned on the way. Newest first. Add an entry for each
 meaningful batch of work; keep it short and say what is still unverified.
 
+## 2027-01-02 — Rows that don't overlap, plainer wording (branch `ui/less-slop`)
+
+- Channel, forum and settings rows drew their second line on top of the title. All three now stack the two lines;
+  settings rows share the new `SettingRow.qml`, which grows with its text instead of cutting it off.
+- Shorter settings hints and error messages that say what to do next. No protocol change.
+- The UI harness's `settings` scenario now also shows the lower half of the You tab.
+- Rendered in the Qt 6 harness only; not verified on N8.
+
 ## 2026-12-28 — One relay, several people
 
 - `RELAY_USERS=2` or more: single-use invites (`symrelay --invite`), a session secret per phone,

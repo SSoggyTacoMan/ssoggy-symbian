@@ -31,13 +31,20 @@ phone app (Qt Quick 1.1)  <--plain JSON over TLS 1.0-1.2, key-protected--  ao3re
     bookmarks (max 50/book, note ≤120 chars), listed in `/v1/book/<id>`, removed with the book
   - `DELETE /v1/book/<id>` — remove the book, its cover and its progress
   - `GET /v1/health` — open; every other `/v1/` path needs the `X-Relay-Key` header
-- **Phone app** ([phone/](phone)): pure-QML Qt Quick 1.1 reader — library list with cover thumbnails, chapter/page/word
-  counts, progress labels and a "Continue reading" shortcut (book/page responses cached locally; content is immutable
-  per book id, so cached pages are always valid — re-reading works offline),
-  book page with cover, stats line, "Continue" / "Start over" / "Re-page", paged reader with prev/next, edge-tap and
-  volume-key page turn, book-wide page scrubber, top progress bar, next-page prefetch,
-  "~min left" estimate, font size, in-book search, ★ bookmarks (reader button / camera key, list + delete on the book page), library filter box (also searches inside all books via /v1/search), sort (title / recently read), settings page
-  (relay URL + key, dark/light/sepia theme, stored in QML LocalStorage, key sent as a header only). JS logic lives in `qml/js/Api.js` and is
+- **Phone app** ([phone/](phone)): pure-QML Qt Quick 1.1 reader.
+  - Library: covers, author and word count, where you are in each book, a "Continue reading" row, sort by title or
+    last read, and a search box that filters titles and authors and also looks inside every book (`/v1/search`).
+    Hold a book to remove it.
+  - Book page: cover, length, "Start reading" / "Continue reading", chapter list and bookmarks (hold one to delete
+    it). "Start over" and "Change page length" are in its menu.
+  - Reader: previous/next buttons, page turns by tapping an edge or with the volume keys, a slider over the whole
+    book, time left, chapter list, in-book search, bookmarks (menu or camera key) and text size. The next page is
+    fetched ahead. Pages you've read are saved on the phone and never go stale (a book's id is the hash of its EPUB),
+    so rereading works offline.
+  - Settings: relay address and key, dark/light/sepia theme, page length. They are stored in QML LocalStorage and the
+    key is only ever sent as a header.
+
+  JS logic lives in `qml/js/Api.js` and is
   unit-tested with node (`node --test phone/tests/*.test.js`); `sh phone/tools/check_qml.sh` checks Qt Quick 1.1
   imports, ES3-only syntax and qrc completeness; `ao3` is in the Qt 4.8 `qml4check` matrix; and
   [tools/uiharness/run.py](tools/uiharness/run.py) renders the real QML on Qt 6 against the real relay seeded with

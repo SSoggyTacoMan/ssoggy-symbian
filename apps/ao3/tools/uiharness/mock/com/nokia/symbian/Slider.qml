@@ -5,6 +5,7 @@ Item {
     property real maximumValue: 100
     property real value: 0
     property bool pressed: false
+    property bool platformInverted: false
     width: 200; height: 24
     Rectangle { anchors.fill: parent; radius: 4; color: "#333" }
     Rectangle {

@@ -224,9 +224,9 @@ function newsText(events) {
     return text.charAt(0).toUpperCase() + text.substring(1);
 }
 
-// "offline — bijgewerkt om 10:00" or "offline — oude gegevens"
+// "Offline, bijgewerkt om 10:00" or "Offline, oude gegevens"
 function staleLabel(updatedAt, nowIso) {
-    return "offline — " + (formatTime(updatedAt) ? updatedLabel(updatedAt, nowIso) : "oude gegevens");
+    return "Offline, " + (formatTime(updatedAt) ? updatedLabel(updatedAt, nowIso) : "oude gegevens");
 }
 
 // "7,5" (server sends "7.5" or a letter like "V")

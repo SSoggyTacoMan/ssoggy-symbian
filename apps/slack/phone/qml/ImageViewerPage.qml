@@ -82,7 +82,7 @@ Page {
         visible: img.status === Image.Error
         spacing: 6
         Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText
-               text: "Couldn’t load the picture"; color: T.textBright; font.pixelSize: T.fontSmall; font.bold: true }
+               text: "Couldn't load the picture"; color: T.textBright; font.pixelSize: T.fontSmall; font.bold: true }
         Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText
                text: "Tap Refresh to try again"; color: T.text2; font.pixelSize: T.fontTiny }
     }

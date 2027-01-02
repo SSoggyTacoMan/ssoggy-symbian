@@ -115,11 +115,14 @@ def register(app, c) -> None:
         have = settings.app_sis.exists()
         how = ("scan the code it shows with WhatsApp on your main phone" if settings.signup == "open"
                else "type the invite code you were given")
-        link = '<p><a href="/dl/app.sis">Install Symchat</a></p>' if have else "<p>No build uploaded yet.</p>"
+        link = ('<p><a href="/dl/app.sis" style="display:block;padding:14px;background:#075e54;color:#fff;'
+                'text-align:center;text-decoration:none">Install Symchat</a></p>' if have
+                else "<p>The app isn't on this server yet. Ask whoever runs it to add Symchat.sis.</p>")
         return (
             "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width'>"
-            "<title>Symchat</title></head><body style='font-family:sans-serif'>"
-            f"<h2>Symchat</h2><p>Unofficial WhatsApp client for Symbian. Install it, open it and {how}.</p>{link}"
+            "<title>Install Symchat</title></head><body style='font-family:sans-serif;margin:16px'>"
+            f"<h2>Symchat</h2><p>An unofficial WhatsApp app for Symbian phones.</p>{link}"
+            f"<p>Once it's installed, open it and {how}.</p>"
             "</body></html>"
         )
 

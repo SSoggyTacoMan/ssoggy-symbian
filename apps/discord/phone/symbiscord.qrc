@@ -29,6 +29,7 @@
         <file>qml/NewThreadPage.qml</file>
         <file>qml/ImageViewerPage.qml</file>
         <file>qml/SearchPage.qml</file>
+        <file>qml/SettingRow.qml</file>
         <file>qml/TrustDialog.qml</file>
         <file>qml/UserProfilePage.qml</file>
         <file>qml/js/theme.js</file>

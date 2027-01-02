@@ -39,13 +39,13 @@ Page {
         set("App", config.version, "info");
         set("TLS on this phone", config.sslSupported ? "available" : "missing: only plain http servers work", config.sslSupported ? "ok" : "warn");
         var https = config.relayUrl.indexOf("https://") === 0;
-        set("Connection", https ? (config.certHint !== "" ? "encrypted, certificate " + config.certHint + "..." : "encrypted, certificate not pinned yet")
+        set("Connection", https ? (config.certHint !== "" ? "encrypted, certificate " + config.certHint + "…" : "encrypted, certificate not pinned yet")
                                 : (config.signsRequests ? "plain http, requests signed (key not sent)" : "plain http, key sent as a header"),
             https ? (config.certHint !== "" ? "ok" : "warn") : (config.signsRequests ? "ok" : "warn"));
         var free = platform.freeSpaceMb("E:");
         set("Free space on E:", free < 0 ? "unknown" : Math.round(free) + " MB", free < 0 ? "info" : free < 50 ? "warn" : "ok");
-        set("Server", "asking...", "wait");
-        set("Account", "asking...", "wait");
+        set("Server", "asking…", "wait");
+        set("Account", "asking…", "wait");
         var t0 = nowMs();
         app.request("GET", "/health", null, function (status, data) {
             var ms = nowMs() - t0;
@@ -158,7 +158,7 @@ Page {
                 spacing: platformStyle.paddingMedium
                 Button {
                     width: parent.width
-                    text: page.running ? "Checking..." : "Check again"
+                    text: page.running ? "Checking…" : "Check again"
                     enabled: !page.running
                     onClicked: page.run()
                 }

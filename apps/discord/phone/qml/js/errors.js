@@ -14,9 +14,9 @@ function describe(status, code) {
     if (code === "cert_changed" || code === "cert_untrusted")
         return { text: "The relay's certificate changed or isn't trusted.", action: "trust" };
     if (code === "no_tls" || code === "tls_unsupported")
-        return { text: "This phone has no working TLS — direct mode needs the Qt TLS patch (Reborn CFW).", action: "settings" };
+        return { text: "This phone has no working TLS. Direct mode needs the Qt TLS patch (Reborn CFW).", action: "settings" };
     if (code === "rate_limited")
-        return { text: "Too many requests — Discord wants a pause.", action: "retry" };
+        return { text: "Too many requests. Wait a moment, then try again.", action: "retry" };
     if (code === "discord_error" || (status >= 500 && status < 600))
         return { text: "Discord returned an error (" + status + ").", action: "retry" };
     if (code === "no_space" || status === 413)

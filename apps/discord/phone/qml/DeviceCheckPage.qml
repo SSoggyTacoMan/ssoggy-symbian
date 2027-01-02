@@ -191,7 +191,7 @@ Page {
                 }
                 ListItemText {
                     role: "SubTitle"; width: parent.width; visible: detail !== ""
-                    text: (state === "pass" ? "pass" : state === "fail" ? "FAIL" : state === "skip" ? "skip" : "…") + (detail !== "" ? " — " + detail : "")
+                    text: (state === "pass" ? "pass" : state === "fail" ? "FAIL" : state === "skip" ? "skip" : "…") + (detail !== "" ? ": " + detail : "")
                 }
             }
         }

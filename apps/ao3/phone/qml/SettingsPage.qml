@@ -5,7 +5,6 @@ import "js/Store.js" as Store
 
 Page {
     id: settingsPage
-    anchors.margins: platformStyle.paddingMedium
 
     Rectangle { anchors.fill: parent; color: app.pageColor; z: -1 }  // theme background
 
@@ -38,116 +37,148 @@ Page {
             if (x.status === 200) {
                 var p = Api.parseJson(x.responseText);
                 var n = p.ok && p.data && p.data.books ? p.data.books.length : 0;
-                app.toast("Relay OK — " + n + " book" + (n === 1 ? "" : "s"));
+                app.toast("Connected. Your library has " + Api.plural(n, "book") + ".");
             } else {
-                app.toast(x.status === 403 ? "Relay answered, but the key is wrong"
-                          : x.status === 0 ? app.errText(0, "", {ok: false}) : "No answer (HTTP " + x.status + ")");
+                app.toast(x.status === 403 ? "The relay answered, but the key is wrong." : app.errText(x.status, x.responseText));
             }
             settingsPage.showPin(base);
         };
         x.send(null);
     }
 
+    function save() {
+        Store.set("baseUrl", urlField.text.replace(/\s+/g, ""));
+        Store.set("relayKey", keyField.text);
+        Store.setNum("rechunkChars", Api.clampChars(rechunkField.text));
+        app.reloadSettings();
+        app.toast("Settings saved");
+        app.pageStack.pop();
+    }
+
     Flickable {
         anchors.fill: parent
         contentWidth: width
-        contentHeight: col.height
+        contentHeight: col.height + 2 * platformStyle.paddingLarge
         clip: true
 
         Column {
             id: col
-            width: parent.width
-            spacing: platformStyle.paddingLarge
+            x: platformStyle.paddingLarge
+            y: platformStyle.paddingLarge
+            width: parent.width - 2 * x
+            spacing: platformStyle.paddingMedium
 
-            Label { text: "Relay URL"; font.bold: true }
+            Label { text: "Relay address"; color: app.textColor }
             TextField {
                 id: urlField
                 width: parent.width
+                platformInverted: app.platformInverted
                 text: app.baseUrl
                 placeholderText: "https://your-relay.example/ao3"
                 inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
             }
-            Label { text: "Relay key"; font.bold: true }
+            Label { text: "Relay key"; color: app.textColor }
             TextField {
                 id: keyField
                 width: parent.width
+                platformInverted: app.platformInverted
                 text: app.relayKey
                 echoMode: TextInput.Password
-                placeholderText: "X-Relay-Key value"
             }
             Label {
-                text: "The key is sent as the X-Relay-Key header on every request and stored only on this phone."
-                font.italic: true
+                width: parent.width
                 wrapMode: Text.Wrap
-                width: parent.width
-            }
-            Label {
-                visible: settingsPage.pin !== ""
-                text: "Relay certificate (SHA-1): " + settingsPage.pin.toUpperCase()
-                wrapMode: Text.WrapAnywhere
-                width: parent.width
+                font.pixelSize: platformStyle.fontSizeSmall
                 color: app.subColor
+                text: "The key is the one you set up the relay with. It stays on this phone and is only sent to your relay."
             }
             Button {
-                visible: settingsPage.pin !== ""
-                text: "Forget relay certificate"
-                onClicked: {
-                    app.trust(settingsPage.pinUrl);
-                    relayTrust.forget();
-                    settingsPage.pin = "";
-                    app.toast("Forgotten. The next connection keeps the certificate it sees.");
-                }
-            }
-            Label { text: "Theme"; font.bold: true }
-            Row {
-                spacing: platformStyle.paddingSmall
-                Button {
-                    text: app.theme === "dark" ? "Dark ✓" : "Dark"
-                    onClicked: { Store.set("theme", "dark"); app.reloadSettings(); }
-                }
-                Button {
-                    text: app.theme === "light" ? "Light ✓" : "Light"
-                    onClicked: { Store.set("theme", "light"); app.reloadSettings(); }
-                }
-                Button {
-                    text: app.theme === "sepia" ? "Sepia ✓" : "Sepia"
-                    onClicked: { Store.set("theme", "sepia"); app.reloadSettings(); }
-                }
-            }
-            Label {
-                text: app.theme + " theme on"
-                font.italic: true
-                color: app.subColor
-            }
-            Button {
-                text: "Save"
-                onClicked: {
-                    Store.set("baseUrl", urlField.text.replace(/\s+/g, ""));
-                    Store.set("relayKey", keyField.text);
-                    Store.setNum("rechunkChars", Api.clampChars(rechunkField.text));
-                    app.reloadSettings();
-                    app.toast("Saved.");
-                    app.pageStack.pop();
-                }
-            }
-            Button {
+                width: parent.width
+                platformInverted: app.platformInverted
                 text: "Test connection"
                 enabled: urlField.text !== "" && keyField.text !== ""
                 onClicked: settingsPage.testConnection()
             }
-            Label { text: "Page size for re-chunking a book (1000–20000)"; font.bold: true }
+            Label {
+                visible: settingsPage.pin !== ""
+                width: parent.width
+                wrapMode: Text.WrapAnywhere
+                font.pixelSize: platformStyle.fontSizeSmall
+                color: app.subColor
+                text: "Relay certificate (SHA-1): " + settingsPage.pin.toUpperCase()
+            }
+            Button {
+                visible: settingsPage.pin !== ""
+                width: parent.width
+                platformInverted: app.platformInverted
+                text: "Forget certificate"
+                onClicked: {
+                    app.trust(settingsPage.pinUrl);
+                    relayTrust.forget();
+                    settingsPage.pin = "";
+                    app.toast("Certificate forgotten. The next connection keeps the one it sees.");
+                }
+            }
+
+            Item { width: 1; height: platformStyle.paddingMedium }
+            Label { text: "Theme"; color: app.textColor }
+            // each swatch is drawn in its own theme's page and text colours
+            Row {
+                id: themes
+                width: parent.width
+                spacing: platformStyle.paddingMedium
+                Repeater {
+                    model: ListModel {
+                        ListElement { key: "dark"; name: "Dark"; page: "#000000"; ink: "#FFFFFF" }
+                        ListElement { key: "light"; name: "Light"; page: "#F2F2F2"; ink: "#1A1A1A" }
+                        ListElement { key: "sepia"; name: "Sepia"; page: "#F4ECD8"; ink: "#3B2F1E" }
+                    }
+                    Rectangle {
+                        width: (themes.width - 2 * themes.spacing) / 3
+                        height: 64
+                        color: model.page
+                        border.width: app.theme === model.key ? 3 : 1
+                        border.color: app.theme === model.key ? app.accentColor : app.subColor
+                        Label { anchors.centerIn: parent; text: model.name; color: model.ink; textFormat: Text.PlainText }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: { Store.set("theme", model.key); app.theme = model.key; }
+                        }
+                    }
+                }
+            }
+
+            Item { width: 1; height: platformStyle.paddingMedium }
+            Label { text: "Page length"; color: app.textColor }
             TextField {
                 id: rechunkField
                 width: parent.width
+                platformInverted: app.platformInverted
                 text: "" + app.rechunkChars
                 inputMethodHints: Qt.ImhDigitsOnly
             }
-            Label { text: "Cached book text on this phone"; font.bold: true }
+            Label {
+                width: parent.width
+                wrapMode: Text.Wrap
+                font.pixelSize: platformStyle.fontSizeSmall
+                color: app.subColor
+                text: "In characters, from 1,000 to 20,000. To use it on a book you already have, open the book and choose Change page length from its menu."
+            }
+
+            Item { width: 1; height: platformStyle.paddingMedium }
+            Label {
+                width: parent.width
+                wrapMode: Text.Wrap
+                color: app.textColor
+                text: "Pages you've read are saved on this phone so you can reread them offline."
+            }
             Button {
-                text: "Clear cached books and pages"
+                width: parent.width
+                platformInverted: app.platformInverted
+                text: "Clear saved pages"
                 onClicked: {
                     Store.clearContentCache();
-                    app.toast("Local cache cleared.");
+                    app.toast("Saved pages cleared");
                 }
             }
         }
@@ -155,8 +186,14 @@ Page {
 
     tools: ToolBarLayout {
         ToolButton {
-            text: "Back"
+            iconSource: "toolbar-back"
+            platformInverted: app.platformInverted
             onClicked: app.pageStack.pop()
+        }
+        ToolButton {
+            text: "Save"
+            platformInverted: app.platformInverted
+            onClicked: settingsPage.save()
         }
     }
 }

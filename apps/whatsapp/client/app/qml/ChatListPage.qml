@@ -308,7 +308,7 @@ Page {
         Banner {
             visible: !app.keyRejected && !app.online
             kind: "warn"
-            text: "Reconnecting..."
+            text: "Reconnecting…"
             onClicked: page.refresh()
         }
         Banner {
@@ -319,7 +319,7 @@ Page {
         Banner {
             visible: app.online && !app.gatewayDown && app.accountState === "connecting"
             kind: "info"
-            text: "Connecting to WhatsApp..."
+            text: "Connecting to WhatsApp…"
         }
     }
 
@@ -379,7 +379,7 @@ Page {
         title: page.query !== "" ? "Nothing found"
              : page.filter === "unread" ? "All caught up"
              : page.filter === "groups" ? "No groups yet"
-             : app.accountState === "ready" ? "No chats yet" : "Getting your chats..."
+             : app.accountState === "ready" ? "No chats yet" : "Getting your chats…"
         hint: page.query !== "" ? "No chat names or messages match \"" + page.query + "\". Messages are searched in chats you've opened on this phone or that have received new messages."
             : page.filter === "unread" ? "You've read everything."
             : page.filter === "groups" ? "Group chats you're in show up here."

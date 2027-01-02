@@ -123,26 +123,27 @@ Page {
         delegate: ListItem {
             id: item
             onClicked: page.app.openChat(cid)
-            ListItemText {
-                role: "Title"
+            Column {
                 anchors.left: item.paddingItem.left
                 anchors.right: badge.left; anchors.rightMargin: platformStyle.paddingMedium
                 anchors.verticalCenter: parent.verticalCenter
-                textFormat: Text.PlainText  // remote strings: never auto-detect rich text
-                text: name
-                elide: Text.ElideRight
-                color: hasUnread ? platformStyle.colorNormalLight : platformStyle.colorNormalMid
-            }
-            ListItemText {
-                role: "SubTitle"
-                anchors.left: item.paddingItem.left
-                anchors.right: item.paddingItem.right
-                anchors.bottom: item.paddingItem.bottom
-                textFormat: Text.PlainText
-                text: (replies || 0) + " replies" + (tags !== "" ? " · " + tags : "") +
-                      (locked ? " · locked" : "") + (archived ? " · archived" : "")
-                color: platformStyle.colorNormalDark
-                font.pixelSize: T.fontTiny
+                ListItemText {
+                    role: "Title"
+                    width: parent.width
+                    textFormat: Text.PlainText  // remote strings: never auto-detect rich text
+                    text: name
+                    elide: Text.ElideRight
+                    color: hasUnread ? platformStyle.colorNormalLight : platformStyle.colorNormalMid
+                }
+                ListItemText {
+                    role: "SubTitle"
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    text: (replies || 0) + (replies === 1 ? " reply" : " replies") + (tags !== "" ? ", " + tags : "")
+                          + (locked ? ", locked" : "") + (archived ? ", archived" : "")
+                    color: platformStyle.colorNormalMid
+                    font.pixelSize: T.fontTiny
+                }
             }
             Badge {
                 lite: page.client ? page.client.liteMode : false

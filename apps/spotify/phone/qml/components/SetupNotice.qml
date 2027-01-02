@@ -11,7 +11,7 @@ Rectangle {
     property string step
     step: {
         if (!store || !store.connected) return "";
-        if (!setup.client_id) return "Add your Spotify app’s Client ID.";
+        if (!setup.client_id) return "Add your Spotify app's Client ID.";
         if (!setup.signed_in) return "Sign in with Spotify.";
         if (phoneStatus === "missing") return "Install librespot so this phone can play music (see the README).";
         if (phoneStatus === "needs_login" || phoneStatus === "error")
@@ -53,7 +53,7 @@ Rectangle {
             text: notice.step + (notice.link !== ""
                     ? "\nGo to " + notice.link.replace(/^https?:[\/]{2}/, "")
                       + " on a computer or another phone. Signed out there? Settings → Sign in on a computer gives you a code."
-                    : "\nOpen http://127.0.0.1:8800/setup on the relay’s computer.")
+                    : "\nOpen http://127.0.0.1:8800/setup on the relay's computer.")
         }
     }
 }

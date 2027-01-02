@@ -22,7 +22,7 @@ Item {
         if (client.presetAll > 0)
             return S.presetBusy(client.presetDone, client.presetAll);
         var text = client.refreshing ? S.refreshing : F.updated(client.updatedAt, new Date().getTime(), S.updatedAt, S.updatedOn);
-        return client.offline ? S.offline + (text ? " — " + text : "") : text;
+        return client.offline ? S.offline + (text ? ", " + text : "") : text;
     }
 
     Header {

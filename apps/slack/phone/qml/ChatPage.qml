@@ -423,7 +423,7 @@ Page {
             return;
         }
         if (composer.text.length > 4000) {  // the relay's MAX_CONTENT: refuse here, not with a 400
-            app.toast("Message too long - the limit is 4000 characters");
+            app.toast("That message is too long. The limit is 4000 characters.");
             return;
         }
         if (editMid !== "") {

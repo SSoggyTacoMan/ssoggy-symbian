@@ -52,11 +52,11 @@ test("message dates are vandaag / gisteren / short date", () => {
 test("stale and updated labels", () => {
     assert.equal(F.updatedLabel("2026-12-15T10:00:00+01:00"), "bijgewerkt om 10:00");
     assert.equal(F.updatedLabel(""), "bijgewerkt");
-    assert.equal(F.staleLabel("2026-12-15T10:00:00+01:00"), "offline — bijgewerkt om 10:00");
-    assert.equal(F.staleLabel(""), "offline — oude gegevens");
+    assert.equal(F.staleLabel("2026-12-15T10:00:00+01:00"), "Offline, bijgewerkt om 10:00");
+    assert.equal(F.staleLabel(""), "Offline, oude gegevens");
     assert.equal(F.updatedLabel("2026-12-15T10:00:00+01:00", "2026-12-15T23:00:00"), "bijgewerkt om 10:00");
-    assert.equal(F.staleLabel("2026-12-15T10:00:00+01:00", "2026-12-16T08:00:00"), "offline — bijgewerkt gisteren 10:00");
-    assert.equal(F.staleLabel("2026-12-15T10:00:00+01:00", "2026-12-20T08:00:00"), "offline — bijgewerkt 15 dec");
+    assert.equal(F.staleLabel("2026-12-15T10:00:00+01:00", "2026-12-16T08:00:00"), "Offline, bijgewerkt gisteren 10:00");
+    assert.equal(F.staleLabel("2026-12-15T10:00:00+01:00", "2026-12-20T08:00:00"), "Offline, bijgewerkt 15 dec");
 });
 
 test("grades, averages, weights and input numbers use a comma", () => {

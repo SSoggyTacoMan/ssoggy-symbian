@@ -183,7 +183,7 @@ function streamHint(stream, phoneIsPlayer) {
     if (!phoneIsPlayer || !stream)
         return "";
     switch (stream.degraded) {
-    case "no_audio": return "Waiting for sound from the relay...";
+    case "no_audio": return "Waiting for sound from the relay…";
     case "fell_behind": return "Slow connection: the music skipped ahead.";
     default: return "";
     }

@@ -55,7 +55,7 @@ Page {
                 ListItemText { anchors.left: parent.paddingItem.left; anchors.top: parent.paddingItem.top; role: "Title"; text: "Certificate" }
                 ListItemText {
                     anchors.left: parent.paddingItem.left; anchors.bottom: parent.paddingItem.bottom; role: "SubTitle"
-                    text: config.certHint !== "" ? "SHA-256 " + config.certHint + "..."
+                    text: config.certHint !== "" ? "SHA-256 " + config.certHint + "…"
                           : config.relayUrl.indexOf("https://") === 0 ? "Not pinned"
                           : config.signsRequests ? "Plain connection, requests signed" : "Plain connection"
                 }

@@ -1403,13 +1403,13 @@ Item {
         if (ch && ch.guild !== dmGuild) {
             request("POST", "/settings/mute", { id: id, kind: "channel", guild: ch.guild, "on": on },
                     function (st) {
-                        if (st === 429) note("Discord rate limit: the mute will sync on the next change");
+                        if (st === 429) note("Discord is limiting requests. This is saved here and syncs the next time you change a mute.");
                         else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
                     }, 10000);
         } else if (!ch) {
             request("POST", "/settings/mute", { id: id, kind: "guild", "on": on },
                     function (st) {
-                        if (st === 429) note("Discord rate limit: the mute will sync on the next change");
+                        if (st === 429) note("Discord is limiting requests. This is saved here and syncs the next time you change a mute.");
                         else if (st !== 200) note("Mute saved on this phone only (couldn't sync to Discord)");
                     }, 10000);
         }

@@ -610,7 +610,7 @@ class Harness(HarnessBase):
         self.check("the saved list is there at once", self.client("viewModel.count") > 20)
         self.until("offline", lambda: self.client("offline"))
         self.shot("01-list")
-        self.check("status says offline", self.sees("offline — bijgewerkt om "))
+        self.check("status says offline", self.sees("offline, bijgewerkt om "))
         unread, first = self.client("unread"), int(self.client("viewModel.get(0).eid"))
         self.js(f"openEntry({first}, 'unread')")
         self.on_page("reader")

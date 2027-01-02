@@ -203,7 +203,7 @@ Page {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
-                            text: app.accountState === "linking" ? "Making your code..." : "Starting WhatsApp on the server. This can take half a minute."
+                            text: app.accountState === "linking" ? "Making your code…" : "Starting WhatsApp on the server. This can take half a minute."
                             color: platformStyle.colorNormalMid
                             font.family: platformStyle.fontFamilyRegular
                             font.pixelSize: platformStyle.fontSizeSmall
@@ -289,7 +289,7 @@ Page {
                 }
                 Button {
                     width: parent.width
-                    text: page.codeBusy ? "Waiting for WhatsApp..." : "Get code"
+                    text: page.codeBusy ? "Waiting for WhatsApp…" : "Get code"
                     enabled: !page.codeBusy && phone.text.length >= 6
                     onClicked: page.requestCode()
                 }

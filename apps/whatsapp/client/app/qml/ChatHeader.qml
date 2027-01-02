@@ -16,7 +16,7 @@ Rectangle {
         initials: page.initials
         size: 38
     }
-    Column {  // name, and under it "typing..." with bouncing dots while they type
+    Column {  // name, and under it "typing…" with bouncing dots while they type
         anchors {
             left: avatar.right; leftMargin: platformStyle.paddingMedium
             right: parent.right; rightMargin: platformStyle.paddingLarge

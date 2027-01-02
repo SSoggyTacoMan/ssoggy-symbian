@@ -59,7 +59,7 @@ Page {
             }
             spacing: 2
             Text {
-                text: "Forward to..."
+                text: "Forward to…"
                 color: platformStyle.colorNormalLight
                 font.family: platformStyle.fontFamilyRegular
                 font.pixelSize: platformStyle.fontSizeLarge + 4

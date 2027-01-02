@@ -74,12 +74,11 @@ test("every qml/js/icon file is in app.qrc and no qrc entry is orphaned", () => 
     for (const f of listed) assert.ok(fs.existsSync(path.join(PHONE, f)), "app.qrc lists " + f + ", which does not exist");
 });
 
-// Remote strings: Text must be PlainText (StyledText only for the relay-sanitized book HTML);
-// Label/ListItemText/Button have no textFormat property and are AutoText inside, so remote
-// bindings there must go through Api.esc().
-// Api.globalHitLabel/Api.tocLabel/Api.pageLabel escape their remote parts internally.
+// Remote strings: every Text, Label and ListItemText that shows one must set PlainText (StyledText
+// only for the relay-sanitized book HTML), or markup in a title could render. Button has no textFormat,
+// so remote text doesn't go in one.
 const REMOTE = /\btext:\s*(?!")[^\n]*\b(modelData\.(title|author|snippet|name|label)|model\.(name|title|label)|book\.(title|author)|hit\.|\.error\b|[a-zA-Z_]+\.(title|author|snippet)\b)/;
-test("remote strings never auto-detect rich text (PlainText on Text, Api.esc elsewhere)", () => {
+test("remote strings never auto-detect rich text (PlainText)", () => {
     for (const rel of qmlFiles) {
         const src = read(rel);
         for (const m of src.matchAll(/\b(Text|Label|ListItemText|Button)\s*\{/g)) {
@@ -88,10 +87,7 @@ test("remote strings never auto-detect rich text (PlainText on Text, Api.esc els
             const t = block.match(/\btext:\s*([^\n]+)/);
             if (!t || !REMOTE.test(t[0])) continue;
             const line = src.slice(0, m.index).split("\n").length;
-            if (m[1] === "Text") {
-                assert.fail(rel + ":" + line + ": Text remote text without PlainText: " + t[1].trim());
-            }
-            assert.ok(/\besc\(/.test(t[0]), rel + ":" + line + ": remote text in " + m[1] + " must be Api.esc(...): " + t[1].trim());
+            assert.fail(rel + ":" + line + ": remote text in " + m[1] + " without PlainText: " + t[1].trim());
         }
     }
 });

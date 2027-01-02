@@ -31,7 +31,7 @@ var busy = "Bezig…";
 
 // ---- banners and errors
 var authExpired = "Opnieuw inloggen nodig op de relay";
-var globalOffline = "Geen verbinding met de relay — oude gegevens";
+var globalOffline = "Geen verbinding met de relay. Je ziet oude gegevens.";
 var unpairedNotice = "Deze telefoon is niet meer gekoppeld. Begin opnieuw.";
 var unpairedByUser = "Deze telefoon is ontkoppeld.";
 var unpairedOffline = "Deze telefoon is ontkoppeld, maar de relay was niet bereikbaar. Je gegevens daar kan niemand meer openen; ze worden na 90 dagen gewist.";
@@ -97,7 +97,7 @@ var noCurrentLesson = "Geen les nu";
 var nothingAllowed = "Je school geeft geen toegang tot rooster, cijfers en berichten.";
 var noLessons = "Geen lessen";
 var noMoreToday = "Geen lessen meer vandaag";
-var nextSchoolDay = "Volgende lesdag →";
+var nextSchoolDay = "Volgende lesdag";
 var unknownDay = "Deze dag kon niet worden opgehaald.";
 var breakWord = "Pauze";
 var allDay = "hele dag";
