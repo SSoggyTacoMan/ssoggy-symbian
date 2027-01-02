@@ -32,6 +32,7 @@ Page {
     property bool searching: false
     property variant results: []
     property string searchNote: ""    // what the search overlay says when it has no hits to show
+    property int searchSeq: 0         // drops answers to a search that was replaced or closed
     property bool showToc: false
     property variant bookInfo: null   // chapters list for the jump-to-chapter overlay
     property alias scrubMax: scrubber.maximumValue  // exposed for the UI harness
@@ -94,9 +95,7 @@ Page {
             return;
         ch = ref.ch;
         page = ref.page;
-        results = [];
-        searchNote = "";
-        searching = false;
+        closeSearch();
         showToc = false;
         flick.contentY = 0;   // a new page starts at its top
         load();
@@ -131,6 +130,7 @@ Page {
     }
 
     function closeSearch() {
+        searchSeq++;
         searching = false;
         results = [];
         searchNote = "";
@@ -139,13 +139,17 @@ Page {
     function search(q) {
         if (q === "")
             return;
+        var mine = ++searchSeq;
         searchNote = "Searching\u2026";
         results = [];
         app.getJson("/v1/book/" + bookId + "/search?q=" + encodeURIComponent(q), function (status, data, err) {
+            if (mine !== searchSeq)
+                return;
             if (status === 200 && data) {
                 results = data.results;
                 searchNote = results.length > 0 ? "" : "\"" + q + "\" isn't in this book.";
             } else {
+                results = [];
                 searchNote = err;
             }
         });

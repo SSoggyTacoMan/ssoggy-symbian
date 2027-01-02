@@ -62,6 +62,7 @@ Page {
             if (status === 200 && data && data.books) {
                 allBooks = data.books;
                 Store.cacheLibrary(JSON.stringify(data));
+                error = "";   // an overlapping refresh may have failed in the meantime
                 apply();
             } else {
                 error = err === "" ? "The relay sent something unexpected. Try again later." : err;
