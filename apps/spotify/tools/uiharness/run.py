@@ -569,7 +569,10 @@ class Harness(HarnessBase):
             step(100, lambda: self.js(POP_PAGE))
             step(400, lambda: self.js(POP_PAGE))
             step(200, go("Replay", {}))
-            step(1800, lambda: self.shot("12-replay"))
+            # The demo's plays have fixed dates, so "this month" is empty in any later month.
+            step(300, lambda: self.pjs("pick(3)"))
+            step(1800, lambda: self.check(self.pjs("summary && summary.plays > 1"), "Replay has plays for all time"))
+            step(0, lambda: self.shot("12-replay"))
             step(100, lambda: self.js("window.pageStack.push(Qt.resolvedUrl('pages/ReplayStoriesPage.qml'), {store: appStore, "
                                       "summary: window.pageStack.currentPage.summary})"))
             step(1200, lambda: self.shot("12b-replay-story"))
